@@ -4,10 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type lcdBatchDriver struct {
@@ -37,12 +38,9 @@ func (d *lcdBatchDriver) UpdateTextures([]render.TextureUpdate) error {
 
 func lcdBatchFixture(t testing.TB, value string) (*graphics.Canvas2D, *Text2D, *lcdBatchDriver) {
 	t.Helper()
-	render.Uninstall()
+
 	driver := &lcdBatchDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	canvas := graphics.Canvas2DContext(20000, 100)
 	text := NewText2D(value)
 	text.Font, text.LCD = notosanssc.NotoSansSCRegular, true

@@ -33,13 +33,6 @@ const codeLengthCodes = (repeatZeroCodeLength + 1)
 /* "code length of 8 is repeated" */
 const initialRepeatedCodeLength = 8
 
-/* "Large Window Brotli" */
-const largeMaxDistanceBits = 62
-
-const largeMinWbits = 10
-
-const largeMaxWbits = 30
-
 /* Specification: 4. Encoding of distances */
 const numDistanceShortCodes = 16
 
@@ -49,14 +42,11 @@ const maxNdirect = 120
 
 const maxDistanceBits = 24
 
-func distanceAlphabetSize(NPOSTFIX uint, NDIRECT uint, MAXNBITS uint) uint {
-	return numDistanceShortCodes + NDIRECT + uint(MAXNBITS<<(NPOSTFIX+1))
+func distanceAlphabetSize(npostfix, ndirect uint32) uint32 {
+	return numDistanceShortCodes + ndirect + (maxDistanceBits << (npostfix + 1))
 }
 
-/* numDistanceSymbols == 1128 */
-const numDistanceSymbols = 1128
-
-const maxDistance = 0x3FFFFFC
+const numDistanceSymbols = numDistanceShortCodes + maxNdirect + (maxDistanceBits << (maxNpostfix + 1))
 
 const maxAllowedDistance = 0x7FFFFFFC
 

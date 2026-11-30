@@ -58,10 +58,6 @@ type htmlSelectorPopup struct {
 }
 type htmlAutofocusApplied struct{}
 
-func SetHTMLControlValue(world *ecs.World, control ecs.Entity, value string) bool {
-	return htmlui.SetControlValue(world, control, value)
-}
-
 func SetHTMLControlChecked(world *ecs.World, control ecs.Entity, checked bool) bool {
 	if !htmlui.SetControlChecked(world, control, checked) {
 		return false
@@ -94,14 +90,6 @@ func SetHTMLControlSelectionRange(world *ecs.World, control ecs.Entity, anchor, 
 	}
 	syncHTMLSelectorState(world, control)
 	return true
-}
-
-func SetHTMLEditableValue(world *ecs.World, editable ecs.Entity, value string) bool {
-	return htmlui.SetEditableValue(world, editable, value)
-}
-
-func SetHTMLEditableSelection(world *ecs.World, editable ecs.Entity, anchor, focus int) bool {
-	return htmlui.SetEditableSelection(world, editable, anchor, focus)
 }
 
 func ResetHTMLForm(world *ecs.World, owner ecs.Entity, formID string) bool {
@@ -397,7 +385,7 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			if state := world.GetMut[htmlControlState](event.Entity); state != nil {
 				state.FocusVisible = event.FocusVisible || isHTMLTextControl(control)
 			}
-			htmlui.SetControlFocusVisible(world, event.Entity, true, event.FocusVisible)
+			htmlui.SetFocusableFocusVisible(world, event.Entity, true, event.FocusVisible)
 			writeHTMLEvent(world, event.Entity, control, htmlui.EventFocus)
 			continue
 		}
@@ -405,7 +393,7 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 		if state := world.GetMut[htmlControlState](event.Entity); state != nil {
 			state.FocusVisible = false
 		}
-		htmlui.SetControlFocus(world, event.Entity, false)
+		htmlui.SetFocusableFocusVisible(world, event.Entity, false, false)
 		writeHTMLEvent(world, event.Entity, control, htmlui.EventBlur)
 	}
 	return nil

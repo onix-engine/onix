@@ -7,12 +7,10 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
 
 func TestModuleShaderProgramsAreSharedAndUniformsBelongToElements(t *testing.T) {
-	render.Uninstall()
 	const fragment = "resources/effect.frag"
 	source := fstest.MapFS{
 		"effect/" + fragment: {Data: []byte("generated fragment")},

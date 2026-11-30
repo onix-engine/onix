@@ -6,6 +6,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -25,11 +26,8 @@ func (d *preparationFailureDriver) CreateTexture(desc render.TextureDescriptor, 
 
 func TestPrepareRenderResourcesQueuesMainViewsAndDiscardsFailure(t *testing.T) {
 	driver := &preparationFailureDriver{fail: true}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	world := ecs.NewWorld()
 	graphics.BindFrame(world, graphics.NewCanvas2D(render.ActiveDevice(), 320, 200))
 	Register(world)

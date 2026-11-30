@@ -238,6 +238,9 @@ func TestMacOSBuildEnvironmentUsesSelectedArchitecture(t *testing.T) {
 			if err != nil {
 				t.Fatalf("macOS build environment: %v", err)
 			}
+			if !slices.Contains(env, "MACOSX_DEPLOYMENT_TARGET=13.3") {
+				t.Fatal("missing macOS 13.3 deployment target")
+			}
 			if !slices.Contains(env, test.goArch) {
 				t.Fatalf("missing %q in environment: %v", test.goArch, env)
 			}

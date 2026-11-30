@@ -116,7 +116,7 @@ func TestDispatchInputEvents2DSystemEmitsTapForPickTarget(t *testing.T) {
 	}
 
 	var reader ecs.MessageReader[InputEvent]
-	events := reader.Read(world)
+	events := reader.ReadInto(world, nil)
 	if len(events) != 4 {
 		t.Fatalf("expected 4 input events, got %d: %#v", len(events), events)
 	}
@@ -173,7 +173,7 @@ func TestDispatchInputCacheInvalidatesWhenTargetComponentIsRemoved(t *testing.T)
 	if pointer, _ := world.Get[InputState2D](target); pointer.Hovered {
 		t.Fatal("removed input target retained hover state")
 	}
-	events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 	if len(events) != 2 || events[0].Kind != InputEventEnter || events[1].Kind != InputEventLeave {
 		t.Fatalf("events after removing hovered target = %#v", events)
 	}
@@ -224,7 +224,7 @@ func TestRemapInputEntity2DPreservesReleaseAndTap(t *testing.T) {
 	if err := DispatchInputEvents2DSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 	var released, tapped bool
 	for _, event := range events {
 		if event.Entity != current {
@@ -285,7 +285,7 @@ func TestInputHandlerBubblesAndConsumes(t *testing.T) {
 	if len(visited) != 2 || visited[0] != child || visited[1] != root {
 		t.Fatalf("unexpected bubble order: %#v", visited)
 	}
-	events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 	if len(events) != 1 || !events[0].Handled {
 		t.Fatalf("consumed input event was not marked handled: %#v", events)
 	}
@@ -341,7 +341,7 @@ func TestInputEventArenaPreservesNestedEventContext(t *testing.T) {
 	if outerKind != InputEventTap {
 		t.Fatalf("outer input kind = %q, want %q", outerKind, InputEventTap)
 	}
-	events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 	if len(events) != 2 || events[0].Kind != InputEventMove || events[1].Kind != InputEventTap {
 		t.Fatalf("unexpected nested input messages: %#v", events)
 	}
@@ -389,7 +389,7 @@ func TestInputBlockerPreventsEventsUnlessConfiguredToPassThrough(t *testing.T) {
 		if err := DispatchInputEvents2DSystem("").Run(world); err != nil {
 			t.Fatal(err)
 		}
-		events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+		events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 		if passThrough && (len(events) != 2 || events[0].Kind != InputEventEnter || events[1].Kind != InputEventPress) {
 			t.Fatalf("pass-through blocker should expose target, got %#v", events)
 		}
@@ -419,7 +419,7 @@ func TestInputFilterIgnoreSkipsTarget(t *testing.T) {
 	if err := DispatchInputEvents2DSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if events := (&ecs.MessageReader[InputEvent]{}).Read(world); len(events) != 0 {
+	if events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil); len(events) != 0 {
 		t.Fatalf("ignored target received input events: %#v", events)
 	}
 }
@@ -507,7 +507,7 @@ func TestInputPickingUsesCameraViewportAndRenderLayers(t *testing.T) {
 	if err := DispatchInputEvents2DSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 	if len(events) != 2 || events[0].Entity != target || events[0].Kind != InputEventEnter || events[1].Entity != target || events[1].Kind != InputEventPress {
 		t.Fatalf("secondary camera target was not picked: %+v", events)
 	}
@@ -561,7 +561,7 @@ func TestDispatchInputUsesPressPositionBeforeSameFrameMove(t *testing.T) {
 	}
 	var reader ecs.MessageReader[InputEvent]
 	pressed, moved := false, false
-	for _, event := range reader.Read(world) {
+	for event := range reader.All(world) {
 		switch event.Kind {
 		case InputEventPress:
 			pressed = event.Entity == first && event.X == 24 && event.Y == 36

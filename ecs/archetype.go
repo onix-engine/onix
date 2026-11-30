@@ -9,12 +9,6 @@ import (
 
 type componentMask []uint64
 
-// maskFor builds a mask from ids in any order. Words grow on demand, so the
-// result never keeps trailing zero words.
-func maskFor(ids []componentID) componentMask {
-	return maskForInto(nil, ids)
-}
-
 // maskForInto rebuilds a caller-owned mask in place, reusing its capacity.
 func maskForInto(mask componentMask, ids []componentID) componentMask {
 	mask = mask[:0]

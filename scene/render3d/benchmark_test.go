@@ -4,21 +4,18 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func BenchmarkRender3DPreparedFrame(b *testing.B) {
 	for _, count := range []int{100, 1000} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
-			render.Uninstall()
-			if err := render.Install(&meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}); err != nil {
-				b.Fatal(err)
-			}
-			b.Cleanup(render.Uninstall)
+			rendertest.Activate(b, &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}})
 			restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(800, 600))
 			b.Cleanup(restore)
 			world := ecs.NewWorld()

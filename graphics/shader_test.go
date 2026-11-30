@@ -7,7 +7,6 @@ import (
 )
 
 func TestMeshShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
-	render.Uninstall()
 	shader, err := NewMeshShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
 	if err != nil {
 		t.Fatalf("create deferred mesh shader: %v", err)
@@ -26,7 +25,6 @@ func TestMeshShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
 }
 
 func TestMaterial2DShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
-	render.Uninstall()
 	shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
 	if err != nil {
 		t.Fatalf("create deferred Material2D shader: %v", err)

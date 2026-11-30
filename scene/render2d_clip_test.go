@@ -3,9 +3,10 @@ package scene
 import (
 	"testing"
 
-	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
+	"github.com/onix-engine/onix/render"
 )
 
 type roundedClipDrawDriver struct {
@@ -31,12 +32,8 @@ func TestSolidShapeRoundedClipIgnoresInvisibleBorder(t *testing.T) {
 		{"zero width opaque border", graphics.White, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			render.Uninstall()
 			driver := &roundedClipDrawDriver{}
-			if err := render.Install(driver); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(render.Uninstall)
+			rendertest.Activate(t, driver)
 			canvas := graphics.Canvas2DContext(100, 80)
 			rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 			sprite := Sprite2D{
@@ -64,10 +61,7 @@ func TestSolidShapeRoundedClipIgnoresInvisibleBorder(t *testing.T) {
 
 func TestRoundedClipColorsReuseWhiteTextureAndPreserveRGBA8(t *testing.T) {
 	driver := &roundedClipDrawDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	canvas := graphics.Canvas2DContext(100, 80)
 	rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Width: 98, Height: 78, Alpha: .7}

@@ -7,6 +7,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
@@ -39,11 +40,8 @@ func workspaceElementDragFixture(t *testing.T) (*ModuleEditor, *ecs.SystemContex
 
 func TestWorkspaceCanvasTreeSelectionHighlightsModulesAndElements(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
 	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 	a, context := workspaceElementDragFixture(t)

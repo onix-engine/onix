@@ -19,5 +19,5 @@ func cameraOptions(camera *Camera) scene.CameraRenderOptions {
 
 func drawCamera(canvas *graphics.Canvas2D, world *ecs.World, camera scene.ExtractedCamera) error {
 	state := WorldFor(world)
-	return render3DView(canvas, state, state.views[camera.Entity])
+	return renderCamera3D(canvas, state, state.views[camera.Entity])
 }

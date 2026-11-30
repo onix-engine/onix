@@ -7,8 +7,9 @@ import (
 	"math/rand"
 	"testing"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/rendertest"
+	"github.com/onix-engine/onix/render"
 )
 
 func TestMultiplyAffineMatchesMatrixComposition(t *testing.T) {
@@ -310,11 +311,9 @@ func TestBindingSameMaterial2DShaderUploadsToReplacementRenderer(t *testing.T) {
 	}
 	context.BindMaterial2D(shader)
 
-	render.Uninstall()
+	context.device.Destroy()
 	second := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	if err := render.Install(second); err != nil {
-		t.Fatalf("install replacement renderer: %v", err)
-	}
+	rendertest.Activate(t, second)
 	context = NewCanvas2D(render.ActiveDevice(), 320, 240)
 	context.BindMaterial2D(shader)
 	if second.nextShaderID != 1 {
@@ -359,11 +358,8 @@ func TestShapePipelinePreservesSubmissionOrder(t *testing.T) {
 
 func BenchmarkCanvasSpritePacket1000(b *testing.B) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 1920, Height: 1080}, discardBatches: true}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(render.Uninstall)
+
+	rendertest.Activate(b, driver)
 	context := &Canvas2D{device: render.ActiveDevice(),
 		width: 1920, height: 1080,
 		viewMatrix: mgl32.Ident4(),
@@ -387,11 +383,8 @@ func BenchmarkCanvasSpritePacket1000(b *testing.B) {
 
 func BenchmarkCanvasSpriteAffinePacket1000(b *testing.B) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 1920, Height: 1080}, discardBatches: true}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(render.Uninstall)
+
+	rendertest.Activate(b, driver)
 	context := &Canvas2D{device: render.ActiveDevice(),
 		width:      1920,
 		height:     1080,
@@ -418,11 +411,8 @@ func BenchmarkCanvasSpriteAffinePacket1000(b *testing.B) {
 
 func BenchmarkCanvasSpritePreparedMatrices1000(b *testing.B) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 1920, Height: 1080}, discardBatches: true}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(render.Uninstall)
+
+	rendertest.Activate(b, driver)
 	context := &Canvas2D{device: render.ActiveDevice(),
 		width:      1920,
 		height:     1080,
@@ -473,11 +463,8 @@ func benchmarkApplyViewAffineBatch1000(
 
 func installCanvasTestDriver(t *testing.T, driver render.Driver) {
 	t.Helper()
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatalf("install render driver: %v", err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 }
 
 type canvasTestDriver struct {

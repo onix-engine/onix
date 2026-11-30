@@ -38,7 +38,7 @@ compiled; custom shader packages and resource caches also use the selected
 backend. Initialization errors are reported without loading another backend.
 WebGL output excludes the WebGPU JavaScript bridge.
 
-Vulkan on macOS requires MoltenVK; OpenGL uses the system OpenGL framework.
+The Vulkan backend requires a Vulkan 1.1 device and loader. On macOS it requires MoltenVK; OpenGL uses the system OpenGL framework.
 Linux OpenGL uses GLX through X11/XWayland and requires OpenGL development
 libraries. Windows OpenGL uses WGL. Android defaults to Vulkan and can select
 OpenGL ES with `onix_opengl`; iOS uses Metal.
@@ -50,12 +50,11 @@ their packaged HLSL when loaded.
 
 ## Application icon
 
-Set App Icon in Project Settings. PNG, JPEG, GIF, WebP and SVG are supported;
-paths are relative to the project's `resources/`. The default is the editor's
+Set App Icon in Project Settings to a PNG or SVG relative to the project's
+`resources/` directory. The default is the editor's
 `resources/images/logo.svg`. SVG is rasterized directly at each target size for
 ICO, ICNS or PNG packaging on Windows, macOS, Android, iOS and WeChat. Linux and
-Web retain SVG; Web additionally generates an Apple touch PNG. The build panel's
-fallback icon also accepts SVG.
+Web retain SVG. Web additionally generates an Apple touch PNG.
 
 ## Linux
 
@@ -67,7 +66,11 @@ Linux builds require a Linux host and CGO development libraries for X11, Xext,
 Xrender, Xi, Wayland including wayland-cursor, and xkbcommon. Output dynamically
 links the target's graphics and C runtime libraries.
 
+Native Wayland file drops require `wl_data_device_manager` v3. Clipboard transfers also work with v1 and v2.
+
 ## macOS
+
+Applications target macOS 13.3 or later. Build with the macOS 13.3 SDK or a newer SDK.
 
 App Bundle produces `<AppName>.app`. DMG first builds the app and uses `hdiutil`
 to create `<AppName>.dmg` with an `/Applications` link, then removes the temporary

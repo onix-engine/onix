@@ -106,7 +106,7 @@ func TestEditorDialogFieldsAreAuthoredHTMLControls(t *testing.T) {
 			"resource-packages.keep", "resource-packages.name", "resource-packages.include", "resource-packages.exclude", "resource-packages.dependencies", "resource-packages.required",
 		},
 		"project-dialog":     {"project-dialog.name", "project-dialog.width", "project-dialog.height"},
-		"build":              {buildAppNameField, buildIconField, buildJavaPackageField, buildAndroidMinSDKField, buildAndroidSDKField, buildAndroidNDKField, buildWebTitleField, buildWeChatAppIDField},
+		"build":              {buildAppNameField, buildJavaPackageField, buildAndroidMinSDKField, buildAndroidSDKField, buildAndroidNDKField, buildWebTitleField, buildWeChatAppIDField},
 		"run-failure":        {"output"},
 		"instance-duplicate": {"instance-name"},
 		"color-picker":       {"color-picker.hex", "color-picker.r", "color-picker.g", "color-picker.b", "color-picker.a"},

@@ -104,7 +104,11 @@ static int onix_gl_compressed_format_supported(GLint internal_format) {
 		return onix_gl_has_extension("GL_EXT_texture_compression_s3tc");
 	}
 	if (internal_format == 0x8DBB || internal_format == 0x8DBD) {
+#ifdef ONIX_DESKTOP_GL
+		return 1; // RGTC is core in desktop OpenGL 3.0 and later.
+#else
 		return onix_gl_has_extension("GL_EXT_texture_compression_rgtc");
+#endif
 	}
 	if (internal_format == 0x8E8C || internal_format == 0x8E8D) {
 		return onix_gl_has_extension("GL_EXT_texture_compression_bptc");

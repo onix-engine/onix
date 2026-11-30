@@ -8,17 +8,9 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 )
 
-func TestSortedCameraEntitiesPanicsForNilWorld(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected nil world to panic")
-		}
-	}()
-	SortedCameraEntities(nil)
-}
-
 func TestCameraFallbackTracksAuthoredCameraActivity(t *testing.T) {
 	world := ecs.NewWorld()
+	graphics.BindFrame(world, graphics.Canvas2DContext(320, 180))
 	fallback := SpawnCamera2D(world)
 	world.GetMut[Camera](fallback).Fallback = true
 	parentBundle := ecs.NewBundle(1)
@@ -35,7 +27,10 @@ func TestCameraFallbackTracksAuthoredCameraActivity(t *testing.T) {
 		if got, ok := PrimaryCamera2D(world); !ok || got != want {
 			t.Fatal("incorrect primary camera", active, got)
 		}
-		if cameras := SortedCameraEntities(world); len(cameras) != 1 || cameras[0] != want {
+		if err := ExtractCamerasSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		if cameras := RenderWorldFor(world).Cameras; len(cameras) != 1 || cameras[0].Entity != want {
 			t.Fatal("fallback camera participated alongside authored camera", cameras)
 		}
 	}
@@ -71,27 +66,30 @@ func TestRenderLayersZeroValueUsesDefaultLayer(t *testing.T) {
 	}
 }
 
-func TestSortedCameraEntitiesUsesOrderThenEntity(t *testing.T) {
+func TestExtractCamerasUsesOrderThenEntity(t *testing.T) {
 	world := ecs.NewWorld()
+	graphics.BindFrame(world, graphics.Canvas2DContext(320, 180))
 	spawn := func(order int, active bool) ecs.Entity {
-		bundle := ecs.NewBundle(1)
-		camera := NewCamera()
+		entity := SpawnCamera2D(world)
+		camera := world.GetMut[Camera](entity)
 		camera.Order = order
 		camera.Active = active
-		bundle.Put(camera)
-		return world.Spawn(bundle)
+		return entity
 	}
 	first := spawn(5, true)
 	second := spawn(-1, true)
 	third := spawn(5, true)
 	spawn(-10, false)
-	got := SortedCameraEntities(world)
+	if err := ExtractCamerasSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	got := RenderWorldFor(world).Cameras
 	want := []ecs.Entity{second, first, third}
 	if len(got) != len(want) {
 		t.Fatalf("sorted cameras = %v, want %v", got, want)
 	}
 	for index := range want {
-		if got[index] != want[index] {
+		if got[index].Entity != want[index] {
 			t.Fatalf("sorted cameras = %v, want %v", got, want)
 		}
 	}

@@ -73,8 +73,6 @@ type MarkdownOptions struct {
 	PassThrough bool
 }
 
-type MarkdownLayout = htmlui.Layout
-
 type markdownRenderState struct {
 	Key Markdown
 }
@@ -180,7 +178,7 @@ func SpawnMarkdown(world *ecs.World, opts MarkdownOptions) ecs.Entity {
 	return entity
 }
 
-func UpdateMarkdown(world *ecs.World, entity ecs.Entity, opts MarkdownOptions) MarkdownLayout {
+func UpdateMarkdown(world *ecs.World, entity ecs.Entity, opts MarkdownOptions) htmlui.Layout {
 	component := markdownFromOptions(world, opts)
 	if current := world.GetMut[Markdown](entity); current != nil {
 		*current = component
@@ -196,10 +194,6 @@ func SetMarkdownVisible(world *ecs.World, entity ecs.Entity, visible bool) {
 	if visibility := world.GetMut[scene.Visibility](entity); visibility != nil {
 		visibility.Visible = visible
 	}
-}
-
-func DespawnMarkdown(world *ecs.World, entity ecs.Entity) bool {
-	return world.Despawn(entity)
 }
 
 func markdownFromOptions(world *ecs.World, opts MarkdownOptions) Markdown {

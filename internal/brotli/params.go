@@ -24,14 +24,11 @@ type distanceParams struct {
 
 /* Encoding parameters */
 type encoderParams struct {
-	dictionary                       encoderDictionary
-	hasher                           hasherParams
-	dist                             distanceParams
-	mode                             int
-	quality                          int
-	lgwin                            uint
-	lgblock                          int
-	size_hint                        uint
-	disable_literal_context_modeling bool
-	large_window                     bool
+	dictionary encoderDictionary
+	hasher     hasherParams
+	dist       distanceParams
+	quality    int
+	lgwin      uint
+	lgblock    int
+	size_hint  uint
 }

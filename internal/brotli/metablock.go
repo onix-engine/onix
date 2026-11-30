@@ -56,35 +56,12 @@ func freeMetaBlockSplit(mb *metaBlockSplit) {
 }
 
 func initDistanceParams(params *encoderParams, npostfix uint32, ndirect uint32) {
-	var dist_params *distanceParams = &params.dist
-	var alphabet_size uint32
-	var max_distance uint32
-
-	dist_params.distance_postfix_bits = npostfix
-	dist_params.num_direct_distance_codes = ndirect
-
-	alphabet_size = uint32(distanceAlphabetSize(uint(npostfix), uint(ndirect), maxDistanceBits))
-	max_distance = ndirect + (1 << (maxDistanceBits + npostfix + 2)) - (1 << (npostfix + 2))
-
-	if params.large_window {
-		var bound = [maxNpostfix + 1]uint32{0, 4, 12, 28}
-		var postfix uint32 = 1 << npostfix
-		alphabet_size = uint32(distanceAlphabetSize(uint(npostfix), uint(ndirect), largeMaxDistanceBits))
-
-		/* The maximum distance is set so that no distance symbol used can encode
-		   a distance larger than BROTLI_MAX_ALLOWED_DISTANCE with all
-		   its extra bits set. */
-		if ndirect < bound[npostfix] {
-			max_distance = maxAllowedDistance - (bound[npostfix] - ndirect)
-		} else if ndirect >= bound[npostfix]+postfix {
-			max_distance = (3 << 29) - 4 + (ndirect - bound[npostfix])
-		} else {
-			max_distance = maxAllowedDistance
-		}
+	params.dist = distanceParams{
+		distance_postfix_bits:     npostfix,
+		num_direct_distance_codes: ndirect,
+		alphabet_size:             distanceAlphabetSize(npostfix, ndirect),
+		max_distance:              uint(ndirect + (1 << (maxDistanceBits + npostfix + 2)) - (1 << (npostfix + 2))),
 	}
-
-	dist_params.alphabet_size = alphabet_size
-	dist_params.max_distance = uint(max_distance)
 }
 
 func recomputeDistancePrefixes(cmds []command, orig_params *distanceParams, new_params *distanceParams) {
@@ -140,11 +117,8 @@ var buildMetaBlock_kMaxNumberOfHistograms uint = 256
 func buildMetaBlock(ringbuffer []byte, pos uint, mask uint, params *encoderParams, prev_byte byte, prev_byte2 byte, cmds []command, literal_context_mode int, mb *metaBlockSplit) {
 	var distance_histograms []histogramDistance
 	var literal_histograms []histogramLiteral
-	var literal_context_modes []int = nil
 	var literal_histograms_size uint
 	var distance_histograms_size uint
-	var i uint
-	var literal_context_multiplier uint = 1
 	var npostfix uint32
 	var ndirect_msb uint32 = 0
 	var check_orig bool = true
@@ -193,15 +167,7 @@ func buildMetaBlock(ringbuffer []byte, pos uint, mask uint, params *encoderParam
 
 	splitBlock(cmds, ringbuffer, pos, mask, params, &mb.literal_split, &mb.command_split, &mb.distance_split)
 
-	if !params.disable_literal_context_modeling {
-		literal_context_multiplier = 1 << literalContextBits
-		literal_context_modes = make([]int, (mb.literal_split.num_types))
-		for i = 0; i < mb.literal_split.num_types; i++ {
-			literal_context_modes[i] = literal_context_mode
-		}
-	}
-
-	literal_histograms_size = mb.literal_split.num_types * literal_context_multiplier
+	literal_histograms_size = mb.literal_split.num_types << literalContextBits
 	literal_histograms = make([]histogramLiteral, literal_histograms_size)
 	clearHistogramsLiteral(literal_histograms, literal_histograms_size)
 
@@ -217,8 +183,7 @@ func buildMetaBlock(ringbuffer []byte, pos uint, mask uint, params *encoderParam
 	}
 	clearHistogramsCommand(mb.command_histograms, mb.command_histograms_size)
 
-	buildHistogramsWithContext(cmds, &mb.literal_split, &mb.command_split, &mb.distance_split, ringbuffer, pos, mask, prev_byte, prev_byte2, literal_context_modes, literal_histograms, mb.command_histograms, distance_histograms)
-	literal_context_modes = nil
+	buildHistogramsWithContext(cmds, &mb.literal_split, &mb.command_split, &mb.distance_split, ringbuffer, pos, mask, prev_byte, prev_byte2, getContextLUT(literal_context_mode), literal_histograms, mb.command_histograms, distance_histograms)
 
 	mb.literal_context_map_size = mb.literal_split.num_types << literalContextBits
 	if cap(mb.literal_context_map) < int(mb.literal_context_map_size) {
@@ -236,17 +201,6 @@ func buildMetaBlock(ringbuffer []byte, pos uint, mask uint, params *encoderParam
 
 	clusterHistogramsLiteral(literal_histograms, literal_histograms_size, buildMetaBlock_kMaxNumberOfHistograms, mb.literal_histograms, &mb.literal_histograms_size, mb.literal_context_map)
 	literal_histograms = nil
-
-	if params.disable_literal_context_modeling {
-		/* Distribute assignment to all contexts. */
-		for i = mb.literal_split.num_types; i != 0; {
-			var j uint = 0
-			i--
-			for ; j < 1<<literalContextBits; j++ {
-				mb.literal_context_map[(i<<literalContextBits)+j] = mb.literal_context_map[i]
-			}
-		}
-	}
 
 	mb.distance_context_map_size = mb.distance_split.num_types << distanceContextBits
 	if cap(mb.distance_context_map) < int(mb.distance_context_map_size) {

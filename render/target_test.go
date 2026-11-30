@@ -7,7 +7,7 @@ import (
 
 func TestR8RenderTargetReadbackUsesOneBytePerPixel(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	installRenderTargetTestDriver(t, driver)
+	activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 7, Height: 3, ColorFormat: RenderTargetR8})
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestR8RenderTargetReadbackUsesOneBytePerPixel(t *testing.T) {
 
 func TestRenderTargetDefersRealizationAndResize(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	installRenderTargetTestDriver(t, driver)
+	activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 320, Height: 180, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestRenderTargetDefersRealizationAndResize(t *testing.T) {
 
 func TestRenderTargetBeginReadAndDispose(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	installRenderTargetTestDriver(t, driver)
+	activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 8, Height: 4, ColorFormat: RenderTargetUint32, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestRenderTargetBeginReadAndDispose(t *testing.T) {
 
 func TestRealizedRenderTargetBeginDoesNotAllocate(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	installRenderTargetTestDriver(t, driver)
+	activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 64, Height: 64, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestRealizedRenderTargetBeginDoesNotAllocate(t *testing.T) {
 
 func TestRenderTargetRecreatesForNewDeviceGeneration(t *testing.T) {
 	firstDriver := &renderTargetTestDriver{}
-	installRenderTargetTestDriver(t, firstDriver)
+	first := activateRenderTargetTestDriver(t, firstDriver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 64, Height: 64, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -134,10 +134,9 @@ func TestRenderTargetRecreatesForNewDeviceGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	first.Destroy()
 	secondDriver := &renderTargetTestDriver{}
-	if err := Install(secondDriver); err != nil {
-		t.Fatal(err)
-	}
+	activateRenderTargetTestDriver(t, secondDriver)
 	if _, err := target.ColorTexture(); err != nil {
 		t.Fatal(err)
 	}
@@ -186,13 +185,15 @@ func TestFlipRenderTargetRowsUsesTopLeftOrder(t *testing.T) {
 	}
 }
 
-func installRenderTargetTestDriver(t *testing.T, driver *renderTargetTestDriver) {
+func activateRenderTargetTestDriver(t *testing.T, driver *renderTargetTestDriver) *Device {
 	t.Helper()
-	Uninstall()
-	if err := Install(driver); err != nil {
+	device, err := NewDevice(driver)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(Uninstall)
+	device.Activate()
+	t.Cleanup(device.Destroy)
+	return device
 }
 
 type renderTargetTestDriver struct {

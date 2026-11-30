@@ -9,6 +9,7 @@ import (
 
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -71,10 +72,7 @@ func (d *sharedRasterDriver) CreateTexture(descriptor render.TextureDescriptor, 
 
 func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 	driver := &sharedRasterDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	state := htmlRenderState{}
 	defer state.Textures.dispose()
 	computed := &style.ComputedStyle{BackgroundColor: style.ColorValue(style.Color{R: 231, A: 255}), Opacity: style.Number(.5)}

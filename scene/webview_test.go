@@ -74,13 +74,13 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 		t.Fatalf("create calls = %d, invoke callbacks = %d", len(backend.options), len(backend.invoke))
 	}
 	backend.events[0](WebViewEvent{Kind: WebViewEventReady})
-	if events := reader.Read(world); len(events) != 0 {
+	if events := reader.ReadInto(world, nil); len(events) != 0 {
 		t.Fatalf("events were delivered before the next sync: %#v", events)
 	}
 	if err := SyncWebViews(world); err != nil {
 		t.Fatal(err)
 	}
-	events := reader.Read(world)
+	events := reader.ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != entity || events[0].Kind != WebViewEventReady {
 		t.Fatalf("events after sync = %#v", events)
 	}
@@ -96,7 +96,7 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 	value := world.GetMut[WebView](entity)
 	value.URL = ""
 	value.HTML = "<strong>ready</strong>"
-	value.X, value.Y, value.Width, value.Height = 2, 3, 40, 20
+	value.Bounds = WebViewBounds{X: 2, Y: 3, Width: 40, Height: 20}
 	if err := SyncWebViews(world); err != nil {
 		t.Fatal(err)
 	}
@@ -153,8 +153,8 @@ func TestWebViewBindingUsesCurrentComponent(t *testing.T) {
 	if err := SyncWebViews(world); err != nil {
 		t.Fatal(err)
 	}
-	events := reader.Read(world)
-	if len(events) != 1 || events[0].Kind != WebViewEventMessage || events[0].Name != "add" || events[0].Message != "ok" {
+	events := reader.ReadInto(world, nil)
+	if len(events) != 1 || events[0].Kind != WebViewEventMessage || events[0].Name != "add" || events[0].Payload != "ok" {
 		t.Fatalf("bridge events = %#v", events)
 	}
 	if _, err := backend.invoke[0]("missing", ""); err == nil || err.Error() != `ecs: webview binding "missing" is not registered` {
@@ -172,7 +172,7 @@ func TestWebViewRuntimeUnavailableEmitsError(t *testing.T) {
 	if err := SyncWebViews(world); err != nil {
 		t.Fatal(err)
 	}
-	events := (&ecs.MessageReader[WebViewEvent]{}).Read(world)
+	events := (&ecs.MessageReader[WebViewEvent]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != entity || events[0].Kind != WebViewEventError || events[0].Error != ErrWebViewUnavailable.Error() {
 		t.Fatalf("events = %#v", events)
 	}

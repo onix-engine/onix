@@ -46,10 +46,10 @@ func TestVirtualJoystickTracksPointerAndResets(t *testing.T) {
 	if knobTransform.Translation.X.Value != 80 || knobTransform.Translation.Y.Value != 40 {
 		t.Fatalf("knob position after press = %#v", knobTransform.Translation)
 	}
-	if got := changes.Read(world); len(got) != 1 || got[0].Entity != entity || got[0].Value != (mgl32.Vec2{1, 0}) {
+	if got := changes.ReadInto(world, nil); len(got) != 1 || got[0].Entity != entity || got[0].Value != (mgl32.Vec2{1, 0}) {
 		t.Fatalf("changed events after press = %#v", got)
 	}
-	if got := activeEvents.Read(world); len(got) != 1 || got[0] != (VirtualJoystickActiveEvent{Entity: entity, Active: true}) {
+	if got := activeEvents.ReadInto(world, nil); len(got) != 1 || got[0] != (VirtualJoystickActiveEvent{Entity: entity, Active: true}) {
 		t.Fatalf("active events after press = %#v", got)
 	}
 
@@ -62,10 +62,10 @@ func TestVirtualJoystickTracksPointerAndResets(t *testing.T) {
 	if joystick.Active || joystick.RawValue != (mgl32.Vec2{}) || joystick.Value != (mgl32.Vec2{}) {
 		t.Fatalf("released joystick = %#v", joystick)
 	}
-	if got := changes.Read(world); len(got) != 1 || got[0].Value != (mgl32.Vec2{}) {
+	if got := changes.ReadInto(world, nil); len(got) != 1 || got[0].Value != (mgl32.Vec2{}) {
 		t.Fatalf("changed events after release = %#v", got)
 	}
-	if got := activeEvents.Read(world); len(got) != 1 || got[0] != (VirtualJoystickActiveEvent{Entity: entity, Active: false}) {
+	if got := activeEvents.ReadInto(world, nil); len(got) != 1 || got[0] != (VirtualJoystickActiveEvent{Entity: entity, Active: false}) {
 		t.Fatalf("active events after release = %#v", got)
 	}
 }
@@ -110,7 +110,7 @@ func TestSetVirtualJoystickRawValueClampsAndPublishes(t *testing.T) {
 	if joystick.RawValue != (mgl32.Vec2{.6, .8}) || joystick.Value != (mgl32.Vec2{.6, .8}) {
 		t.Fatalf("clamped joystick = %#v", joystick)
 	}
-	if got := changes.Read(world); len(got) != 1 || got[0].Entity != entity || got[0].Value != joystick.Value {
+	if got := changes.ReadInto(world, nil); len(got) != 1 || got[0].Entity != entity || got[0].Value != joystick.Value {
 		t.Fatalf("changed events = %#v", got)
 	}
 	if !ResetVirtualJoystick(world, entity) {
@@ -127,7 +127,7 @@ func TestBindVirtualJoystickUsesAuthoredRoot(t *testing.T) {
 	entity := spawnAnchor(world, 30, 40)
 	track := spawnAuthoredVirtualJoystickPart(world, entity, 0, 0, 100, 100)
 	knob := spawnAuthoredVirtualJoystickPart(world, entity, 30, 30, 40, 40)
-	if err := BindVirtualJoystick(world, entity, ControlOptions{Width: 100, Height: 100}, VirtualJoystick{
+	if err := BindControl(world, entity, ControlOptions{Width: 100, Height: 100}, VirtualJoystick{
 		Axis: VirtualJoystickVertical, Track: track, Knob: knob,
 	}); err != nil {
 		t.Fatalf("bind virtual joystick: %v", err)
@@ -158,7 +158,7 @@ func TestFloatingVirtualJoystickShowsAtPressPosition(t *testing.T) {
 	entity := spawnAnchor(world, 0, 0)
 	track := spawnAuthoredVirtualJoystickPart(world, entity, 0, 0, 120, 120)
 	knob := spawnAuthoredVirtualJoystickPart(world, entity, 40, 40, 40, 40)
-	if err := BindVirtualJoystick(world, entity, ControlOptions{Width: 400, Height: 300}, VirtualJoystick{
+	if err := BindControl(world, entity, ControlOptions{Width: 400, Height: 300}, VirtualJoystick{
 		DeadZone: .2, Floating: true, Track: track, Knob: knob,
 	}); err != nil {
 		t.Fatalf("bind floating joystick: %v", err)
@@ -233,7 +233,7 @@ func TestFloatingVirtualJoystickMoveDoesNotAllocateAfterWarmup(t *testing.T) {
 	entity := spawnAnchor(world, 0, 0)
 	track := spawnAuthoredVirtualJoystickPart(world, entity, 0, 0, 120, 120)
 	knob := spawnAuthoredVirtualJoystickPart(world, entity, 40, 40, 40, 40)
-	if err := BindVirtualJoystick(world, entity, ControlOptions{Width: 400, Height: 300}, VirtualJoystick{
+	if err := BindControl(world, entity, ControlOptions{Width: 400, Height: 300}, VirtualJoystick{
 		Floating: true, Track: track, Knob: knob,
 	}); err != nil {
 		t.Fatalf("bind floating joystick: %v", err)

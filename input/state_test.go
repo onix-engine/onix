@@ -10,10 +10,18 @@ import (
 func TestStateCopyFromSharesClipboardAndIsolatesKeys(t *testing.T) {
 	source, snapshot := NewState(), NewState()
 	clipboard := ""
-	source.SetClipboard(func(value string) bool { clipboard = value; return true }, func() (string, bool) { return clipboard, true })
+	source.SetClipboard(func(value string, complete func(bool)) {
+		clipboard = value
+		if complete != nil {
+			complete(true)
+		}
+	}, func() (string, bool) { return clipboard, true })
 	source.PressKey(KeyC)
 	snapshot.CopyFrom(source)
-	if !snapshot.SetClipboardText("选区🙂") {
+	written := false
+	completed := func(ok bool) { written = ok }
+	snapshot.SetClipboardText("选区🙂", completed)
+	if !written {
 		t.Fatal("input snapshot lost clipboard access")
 	}
 	if value, ok := source.ClipboardText(); !ok || value != "选区🙂" {
@@ -28,7 +36,8 @@ func TestStateCopyFromSharesClipboardAndIsolatesKeys(t *testing.T) {
 	}
 	source.SetClipboard(nil, nil)
 	snapshot.CopyFrom(source)
-	if snapshot.SetClipboardText("stale") {
+	snapshot.SetClipboardText("stale", completed)
+	if written {
 		t.Fatal("input snapshot retained an unavailable clipboard")
 	}
 }

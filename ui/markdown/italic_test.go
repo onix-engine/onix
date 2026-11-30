@@ -13,7 +13,7 @@ func TestMarkdownItalicAndBoldItalic(t *testing.T) {
 	style.Font = notosanssc.NotoSansSCRegular
 	style.BoldFont = notosanssc.NotoSansSCBold
 	owner := SpawnMarkdown(world, MarkdownOptions{Width: 300, Value: "*italic* and ***both***", Style: &style})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	italic, both := false, false

@@ -29,8 +29,7 @@ func NewReader(src io.Reader) *Reader {
 // Reset discards the Reader's state and makes it equivalent to the result of
 // its original state from NewReader, but reading from src instead.
 // This permits reusing a Reader rather than allocating a new one.
-// Error is always nil
-func (r *Reader) Reset(src io.Reader) error {
+func (r *Reader) Reset(src io.Reader) {
 	if r.error_code < 0 {
 		// There was an unrecoverable error, leaving the Reader's state
 		// undefined. Clear out everything but the buffer.
@@ -42,7 +41,6 @@ func (r *Reader) Reset(src io.Reader) error {
 	if r.buf == nil {
 		r.buf = make([]byte, readBufSize)
 	}
-	return nil
 }
 
 func (r *Reader) Read(p []byte) (n int, err error) {

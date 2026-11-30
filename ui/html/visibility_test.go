@@ -123,7 +123,7 @@ func TestHTMLVisibilityInlineFragmentsAndFocus(t *testing.T) {
 	}
 	parent := incrementalHTMLNode(t, world, owner, "parent")
 	focus := htmlCullRole(world, owner, parent, htmlRoleFocusable)
-	if focus == 0 || scene.IsInteractive(world, focus) || SetControlFocus(world, focus, true) {
+	if focus == 0 || scene.IsInteractive(world, focus) || SetFocusableFocusVisible(world, focus, true, false) {
 		t.Fatal("hidden focus target accepted focus")
 	}
 	link := incrementalHTMLNode(t, world, owner, "link")

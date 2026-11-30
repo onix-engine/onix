@@ -13,7 +13,7 @@ func TestInactiveDeformationDoesNotInvalidateComponents(t *testing.T) {
 	deformations := world.NewSpawner1[Deformation]()
 	deformations.Spawn(Deformation{MorphWeights: []float32{.5}})
 	context := ecs.SystemContext{World: world}
-	version := world.ComponentVersion[Deformation]()
+	version, _ := world.ComponentRevision[Deformation]()
 	update := func() {
 		if err := updateMeshDeformations3D(&context); err != nil {
 			panic(err)
@@ -22,7 +22,7 @@ func TestInactiveDeformationDoesNotInvalidateComponents(t *testing.T) {
 	if allocations := testing.AllocsPerRun(100, update); allocations != 0 {
 		t.Fatalf("inactive update allocated %v times", allocations)
 	}
-	if world.ComponentVersion[Deformation]() != version {
+	if current, _ := world.ComponentRevision[Deformation](); current != version {
 		t.Fatal("inactive deformation marked the column changed")
 	}
 }
@@ -70,12 +70,12 @@ func TestInvalidDeformationDoesNotMutateBuffersAndReleasesQuery(t *testing.T) {
 			world := ecs.NewWorld()
 			deformations := world.NewSpawner2[Deformation, scene.GlobalTransform]()
 			entity := deformations.Spawn(test.deformation, scene.GlobalTransform{Matrix: test.transform})
-			version := world.ComponentVersion[Deformation]()
+			version, _ := world.ComponentRevision[Deformation]()
 			if err := updateMeshDeformations3D(&ecs.SystemContext{World: world}); err == nil {
 				t.Fatal("invalid deformation was accepted")
 			}
 			value := world.GetRef[Deformation](entity)
-			if world.ComponentVersion[Deformation]() != version || len(value.JointMatrices) != 0 || len(value.NodeMatrices) != 0 {
+			if current, _ := world.ComponentRevision[Deformation](); current != version || len(value.JointMatrices) != 0 || len(value.NodeMatrices) != 0 {
 				t.Fatal("validation error mutated deformation buffers")
 			}
 			if !world.Despawn(entity) {

@@ -222,7 +222,7 @@ func (a *ModuleEditor) tilemapCellAt(entity ecs.Entity, windowX, windowY float32
 	matrix, ui := viewportContentMatrix(v.world, entity)
 	anchor, _ := v.world.Get[scene.Anchor](entity)
 	tilemap := v.world.GetRef[scene.Tilemap2D](entity)
-	if tilemap == nil || !tilemap.Valid() {
+	if !tilemap.ValidFor(graphics.DeviceFor(v.world)) {
 		return 0, false
 	}
 	bounds := a.canvasBounds()

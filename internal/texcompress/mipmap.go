@@ -1,9 +1,6 @@
 package texcompress
 
-import (
-	"fmt"
-	"math"
-)
+import "math"
 
 // The transfer function tables keep mip generation in integer arithmetic, so a
 // build produces byte-identical results on every machine.
@@ -35,16 +32,8 @@ func linearToSRGBUnit(value float64) float64 {
 	return 1.055*math.Pow(value, 1/2.4) - 0.055
 }
 
-// downsample halves a level with a box filter. sRGB levels are averaged in
-// linear light, which is what the device blit path already does for sRGB image
-// formats; averaging encoded values instead would darken every mip.
-func downsample(pixels []byte, width, height int, srgb bool) []byte {
-	targetWidth, targetHeight := max(1, width/2), max(1, height/2)
-	target := make([]byte, targetWidth*targetHeight*4)
-	downsampleInto(target, pixels, width, height, srgb)
-	return target
-}
-
+// downsampleInto halves a level with a box filter. sRGB levels are averaged
+// in linear light to match the device blit path.
 func downsampleInto(target, pixels []byte, width, height int, srgb bool) {
 	targetWidth, targetHeight := max(1, width/2), max(1, height/2)
 	for y := range targetHeight {
@@ -79,14 +68,4 @@ func downsampleInto(target, pixels []byte, width, height int, srgb bool) {
 			target[offset+3] = uint8(sums[3] / 4)
 		}
 	}
-}
-
-// DownsampleRGBA halves one RGBA8 level with the same deterministic box filter
-// used by EncodeChain. External block encoders use it so every target ships an
-// identical mip hierarchy.
-func DownsampleRGBA(pixels []byte, width, height int, srgb bool) ([]byte, error) {
-	if width <= 0 || height <= 0 || len(pixels) != width*height*4 {
-		return nil, fmt.Errorf("texcompress: level %dx%d needs %d bytes, got %d", width, height, width*height*4, len(pixels))
-	}
-	return downsample(pixels, width, height, srgb), nil
 }

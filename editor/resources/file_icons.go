@@ -58,7 +58,7 @@ func FileIconName(filename string, directory bool) string {
 		}
 		name = strings.TrimSuffix(name, extension)
 		extension = path.Ext(name)
-		if strings.HasPrefix(filename, "resources/scenes/") || extension == ".scene" {
+		if strings.HasPrefix(filename, "resources/scenes/") {
 			return "scene"
 		}
 		switch extension {

@@ -10,7 +10,7 @@ import "C"
 
 import "unsafe"
 
-func (c *Context) SetClipboardText(text string) bool {
+func (c *Context) writeClipboardText(text string) bool {
 	if c == nil || c.nativeWindow == nil {
 		return false
 	}

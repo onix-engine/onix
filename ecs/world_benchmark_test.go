@@ -99,7 +99,7 @@ func BenchmarkSpawner2OneThousand(b *testing.B) {
 	}
 }
 
-func BenchmarkMessageReaderReadOneHundred(b *testing.B) {
+func BenchmarkMessageReaderReadIntoOneHundred(b *testing.B) {
 	world := NewWorld()
 	var reader MessageReader[int]
 	b.ReportAllocs()
@@ -107,7 +107,7 @@ func BenchmarkMessageReaderReadOneHundred(b *testing.B) {
 		for message := range 100 {
 			world.WriteMessage(message)
 		}
-		benchmarkTotal += float32(len(reader.Read(world)))
+		benchmarkTotal += float32(len(reader.ReadInto(world, nil)))
 		world.AdvanceMessages()
 	}
 }

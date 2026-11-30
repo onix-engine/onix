@@ -143,13 +143,13 @@ func TestResourcesAndMessages(t *testing.T) {
 	world.WriteMessage(2)
 	var first MessageReader[int]
 	var second MessageReader[int]
-	if got := first.Read(world); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	if got := first.ReadInto(world, nil); len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("unexpected first reader messages: %v", got)
 	}
-	if got := second.Read(world); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	if got := second.ReadInto(world, nil); len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Fatalf("unexpected second reader messages: %v", got)
 	}
-	if got := first.Read(world); len(got) != 0 {
+	if got := first.ReadInto(world, nil); len(got) != 0 {
 		t.Fatalf("expected first reader to have no unread messages: %v", got)
 	}
 	buffer := make([]int, 0, 2)
@@ -160,7 +160,7 @@ func TestResourcesAndMessages(t *testing.T) {
 
 	world.AdvanceMessages()
 	world.WriteMessage(4)
-	if got := first.Read(world); len(got) != 1 || got[0] != 4 {
+	if got := first.ReadInto(world, nil); len(got) != 1 || got[0] != 4 {
 		t.Fatalf("unexpected next-frame messages: %v", got)
 	}
 }
@@ -321,21 +321,22 @@ func TestEntitySlotBindsWorldAndRejectsEmptyAndStaleEntities(t *testing.T) {
 		t.Fatal("test requires identical handles in different worlds")
 	}
 	foreignSlot.MustMut[testPosition]().X = 9
-	tick, version := world.ChangeTick(), world.ComponentVersion[testPosition]()
+	tick := world.ChangeTick()
+	version, _ := world.ComponentRevision[testPosition]()
 	if value, ok := slot.Get[testPosition](); !ok || value.X != 4 {
 		t.Fatalf("slot read from wrong world: %+v/%v", value, ok)
 	}
 	if value := slot.GetRef[testPosition](); value == nil || value.X != 4 {
 		t.Fatalf("slot reference came from wrong world: %+v", value)
 	}
-	if world.ChangeTick() != tick || world.ComponentVersion[testPosition]() != version {
+	if current, _ := world.ComponentRevision[testPosition](); world.ChangeTick() != tick || current != version {
 		t.Fatal("slot reads marked the component changed")
 	}
 	slot.GetMut[testPosition]().X = 5
 	if value := foreignSlot.GetRef[testPosition](); value.X != 9 {
 		t.Fatal("slot mutation affected a different world")
 	}
-	if world.ChangeTick() <= tick || world.ComponentVersion[testPosition]() <= version {
+	if current, _ := world.ComponentRevision[testPosition](); world.ChangeTick() <= tick || current <= version {
 		t.Fatal("slot mutation did not mark the component changed")
 	}
 

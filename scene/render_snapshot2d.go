@@ -18,7 +18,6 @@ type renderSnapshots2D struct {
 	texts               []textPaint2D
 	spines              []Spine2D
 	nineSlices          []NineSlice2D
-	particleColors      []graphics.ColorRGBA
 	particles           []particleState2D
 	particleAppearances []ParticleAppearance2D
 	previousMaterials   int
@@ -34,12 +33,12 @@ type renderSnapshots2D struct {
 
 func (s *renderSnapshots2D) capacity() int {
 	return cap(s.materials) + cap(s.sprites) + cap(s.emitters) + cap(s.tilemaps) + cap(s.texts) + cap(s.spines) +
-		cap(s.nineSlices) + cap(s.particleColors) + cap(s.particles) + cap(s.particleAppearances)
+		cap(s.nineSlices) + cap(s.particles) + cap(s.particleAppearances)
 }
 
 func (s *renderSnapshots2D) length() int {
 	return len(s.materials) + len(s.sprites) + len(s.emitters) + len(s.tilemaps) + len(s.texts) + len(s.spines) +
-		len(s.nineSlices) + len(s.particleColors) + len(s.particles) + len(s.particleAppearances)
+		len(s.nineSlices) + len(s.particles) + len(s.particleAppearances)
 }
 
 // Borrow components only while a retained collector builds its temporary item
@@ -64,7 +63,6 @@ func (s *renderSnapshots2D) reset() {
 	s.texts = s.texts[:0]
 	s.spines = s.spines[:0]
 	s.nineSlices = s.nineSlices[:0]
-	s.particleColors = resetLayoutBuffer(s.particleColors, len(s.particleColors))
 	s.particleAppearances = resetLayoutBuffer(s.particleAppearances, len(s.particleAppearances))
 	s.particles = resetLayoutBuffer(s.particles, len(s.particles))
 }
@@ -97,7 +95,6 @@ func (s *renderSnapshots2D) addSprite(value Sprite2D) *Sprite2D {
 }
 
 func (s *renderSnapshots2D) addEmitter(value ParticleEmitter2D) *ParticleEmitter2D {
-	value.Colors = appendSnapshotValues(&s.particleColors, value.Colors)
 	value.Appearances = appendSnapshotValues(&s.particleAppearances, value.Appearances)
 	value.particles = appendSnapshotValues(&s.particles, value.particles)
 	s.emitters = append(s.emitters, value)

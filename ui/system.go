@@ -421,7 +421,11 @@ func applyUISyncVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
 }
 func syncInputBlockers(world *ecs.World) {
 	state := world.FrameValue[syncBlockerStateTag, componentSyncState]()
-	versions := [4]uint64{world.ComponentVersion[scene.InputBlocker2D](), world.ComponentVersion[scene.Size2D](), world.ComponentVersion[scene.Text2D](), world.ComponentVersion[ScrollArea]()}
+	var versions [4]uint64
+	versions[0], _ = world.ComponentRevision[scene.InputBlocker2D]()
+	versions[1], _ = world.ComponentRevision[scene.Size2D]()
+	versions[2], _ = world.ComponentRevision[scene.Text2D]()
+	versions[3], _ = world.ComponentRevision[ScrollArea]()
 	if state.initialized && state.versions == versions {
 		return
 	}
@@ -438,7 +442,7 @@ func syncInputBlockers(world *ecs.World) {
 		}
 		ecs.CommitComponent(access, blocker)
 	}
-	versions[0] = world.ComponentVersion[scene.InputBlocker2D]()
+	versions[0], _ = world.ComponentRevision[scene.InputBlocker2D]()
 	state.versions, state.initialized = versions, true
 }
 
@@ -808,7 +812,10 @@ func syncPanels(world *ecs.World, skin *Skin) {
 
 func syncControls(world *ecs.World) {
 	state := world.FrameValue[syncControlStateTag, componentSyncState]()
-	versions := [4]uint64{world.ComponentVersion[Control](), world.ComponentVersion[scene.InputTarget2D](), world.ComponentVersion[scene.Size2D]()}
+	var versions [4]uint64
+	versions[0], _ = world.ComponentRevision[Control]()
+	versions[1], _ = world.ComponentRevision[scene.InputTarget2D]()
+	versions[2], _ = world.ComponentRevision[scene.Size2D]()
 	if state.initialized && state.versions == versions {
 		return
 	}
@@ -818,7 +825,7 @@ func syncControls(world *ecs.World) {
 
 		ecs.CommitComponent(size, scene.Size2D{Width: target.Ref().Width, Height: target.Ref().Height})
 	}
-	versions[2] = world.ComponentVersion[scene.Size2D]()
+	versions[2], _ = world.ComponentRevision[scene.Size2D]()
 	state.versions, state.initialized = versions, true
 }
 
@@ -1613,7 +1620,8 @@ func syncMenuIndicators(world *ecs.World, skin *Skin) {
 func ensureButtonIcons(world *ecs.World, theme Theme) {
 	_, scope := world.QueryScopeKey()
 	state := world.ScopeValue[pendingButtonIcon, [3]uint64]()
-	versions := [3]uint64{world.ComponentVersion[IconContent](), world.ComponentStructureVersion[pendingButtonIcon](), scope}
+	iconVersion, _ := world.ComponentRevision[IconContent]()
+	versions := [3]uint64{iconVersion, world.ComponentStructureVersion[pendingButtonIcon](), scope}
 	if *state == versions {
 		return
 	}
@@ -1844,7 +1852,8 @@ func syncTabs(world *ecs.World, skin *Skin) {
 		return
 	}
 	hierarchy := world.FrameValue[tabHierarchyScratch, tabHierarchy]()
-	versions := [2]uint64{world.ComponentVersion[scene.Parent](), world.ComponentStructureVersion[scene.Parent]()}
+	var versions [2]uint64
+	versions[0], versions[1] = world.ComponentRevision[scene.Parent]()
 	if !hierarchy.initialized || hierarchy.versions != versions {
 		hierarchy.children = hierarchy.children[:0]
 		if hierarchy.ranges == nil {

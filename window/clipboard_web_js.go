@@ -2,17 +2,22 @@
 
 package window
 
-func (c *Context) SetClipboardText(text string) bool {
-	if c == nil || !c.textInput.Truthy() {
-		return false
+func (c *Context) SetClipboardText(text string, complete func(bool)) {
+	if c == nil || !c.Get("isSecureContext").Truthy() {
+		if complete != nil {
+			complete(false)
+		}
+		return
 	}
-	previous := c.textInput.Get("value").String()
-	c.textInput.Set("value", text)
-	c.textInput.Call("select")
-	ok := c.document.Call("execCommand", "copy").Bool()
-	c.textInput.Set("value", previous)
-	c.resetTextInputBuffer()
-	return ok
+	clipboard := c.Get("navigator").Get("clipboard")
+	if !clipboard.Truthy() {
+		if complete != nil {
+			complete(false)
+		}
+		return
+	}
+	success, failure := c.clipboardCallbacks(complete)
+	clipboard.Call("writeText", text).Call("then", success, failure)
 }
 
 func (c *Context) ClipboardText() (string, bool) { return "", false }

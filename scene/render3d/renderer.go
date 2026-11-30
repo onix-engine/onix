@@ -419,13 +419,6 @@ func SortSystem(name string) ecs.SystemConfig {
 	return ecs.SystemConfig{Name: name, System: sortRenderPhases3D}
 }
 
-func DrawSystem(name string) ecs.SystemConfig {
-	if name == "" {
-		name = "render_3d"
-	}
-	return ecs.SystemConfig{Name: name, System: render3D}
-}
-
 // WorldFor returns the world's 3D render state, creating it on first use.
 func WorldFor(world *ecs.World) *World {
 	state, ok := world.GetResource[*World]()
@@ -825,20 +818,6 @@ func compareOpaque3D(a, b extractedMesh3D) int {
 		return cmp.Compare(a.firstIndex, b.firstIndex)
 	}
 	return cmp.Compare(a.entity, b.entity)
-}
-
-func render3D(context *ecs.SystemContext) error {
-	state := WorldFor(context.World)
-	c := graphics.CanvasFor(context.World)
-	if c == nil {
-		return nil
-	}
-	for _, entity := range state.viewOrder {
-		if err := renderCamera3D(c, state, state.views[entity]); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error {

@@ -5,8 +5,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/rendertest"
+	"github.com/onix-engine/onix/render"
 )
 
 func TestSpriteTextureSlotsPreserveOrder(t *testing.T) {
@@ -146,11 +147,8 @@ func BenchmarkCanvasSpriteMultiTexture1000(b *testing.B) {
 	for _, count := range []int{1, 4, 5} {
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
 			driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}, discardBatches: true}
-			render.Uninstall()
-			if err := render.Install(driver); err != nil {
-				b.Fatal(err)
-			}
-			b.Cleanup(render.Uninstall)
+
+			rendertest.Activate(b, driver)
 			canvas := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
 			textures := make([]*Texture, count)
 			for index := range textures {

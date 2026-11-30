@@ -9,7 +9,6 @@ import (
 )
 
 func TestResourcesKeepResidencyAndDisposeOnTheirDevices(t *testing.T) {
-	render.Uninstall()
 	firstDriver, secondDriver := &meshLifecycleDriver{}, &meshLifecycleDriver{}
 	first, err := render.NewDevice(firstDriver)
 	if err != nil {
@@ -97,7 +96,6 @@ func TestTextureUpdateUsesExistingResidenciesAndExplicitUpload(t *testing.T) {
 }
 
 func TestCanvasUsesOwningDeviceAfterAnotherIsActivated(t *testing.T) {
-	render.Uninstall()
 	firstDriver, secondDriver := &canvasTestDriver{viewport: render.Rect{Width: 20, Height: 20}}, &canvasTestDriver{}
 	first, _ := render.NewDevice(firstDriver)
 	second, _ := render.NewDevice(secondDriver)

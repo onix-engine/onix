@@ -46,8 +46,12 @@ func TestEqualAnimationSamplesPreserveComponentChanges(t *testing.T) {
 			if err := system.Run(world); err != nil {
 				t.Fatal(err)
 			}
-			versions := func() [4]uint64 {
-				return [4]uint64{world.ComponentVersion[Transform](), world.ComponentVersion[UITransform](), world.ComponentVersion[Sprite2D](), world.ComponentVersion[Visibility]()}
+			versions := func() (versions [4]uint64) {
+				versions[0], _ = world.ComponentRevision[Transform]()
+				versions[1], _ = world.ComponentRevision[UITransform]()
+				versions[2], _ = world.ComponentRevision[Sprite2D]()
+				versions[3], _ = world.ComponentRevision[Visibility]()
+				return versions
 			}
 			before := versions()
 			apply := func() {
@@ -114,7 +118,8 @@ func TestSampleAnimationTrackIgnoresStaleInverseSpan(t *testing.T) {
 }
 
 func TestAnimatorOwnerOnlyBindingIsBound(t *testing.T) {
-	animator := NewBoundAnimator(nil, false, ecs.Entity(7), nil, nil, nil)
+	animator := NewAnimator(nil, false)
+	animator.BindTargets(7, nil, nil, nil)
 	if !animator.IsBound() {
 		t.Fatal("owner-only bound animator was reported as unbound")
 	}
@@ -157,7 +162,7 @@ func TestBoundAnimatorOwnerFallbackOnlyAppliesRootTracks(t *testing.T) {
 		[]AnimationKeyframe[float32]{{Time: 0, Value: 1}, {Time: 1, Value: 3}},
 	)}}
 	spawner := world.NewSpawner2[Animator, Transform]()
-	root := spawner.Spawn(NewBoundAnimator(clip, false, ecs.Entity(0), nil, nil, nil), NewTransform())
+	root := spawner.Spawn(NewAnimator(clip, false), NewTransform())
 	animator := world.GetMut[Animator](root)
 	if animator == nil {
 		t.Fatal("bound animator was not spawned")
@@ -203,7 +208,8 @@ func TestBoundAnimatorKeepsTypedTargetSlicesContiguous(t *testing.T) {
 			NewAnimationTrack(AnimationBinding{Target: AnimationTargetVisibility}, []AnimationKeyframe[bool]{{Time: 0, Value: false}}),
 		},
 	}
-	animator := NewBoundAnimator(clip, false, ecs.Entity(0), floatEntities, textureEntities, visibilityEntities)
+	animator := NewAnimator(clip, false)
+	animator.BindTargets(0, floatEntities, textureEntities, visibilityEntities)
 	animator.Pause()
 	animatorSpawner := world.NewSpawner1[Animator]()
 	animatorEntity := animatorSpawner.Spawn(animator)
@@ -301,8 +307,9 @@ func TestAnimatorBindingTargetsChildNode(t *testing.T) {
 	childSpawner := world.NewSpawner1[Transform]()
 	child := childSpawner.Spawn(NewTransform())
 	rootSpawner := world.NewSpawner2[Animator, Transform]()
-	root := rootSpawner.Spawn(NewBoundAnimator(clip, false, ecs.Entity(0), []ecs.Entity{child}, nil, nil), NewTransform())
+	root := rootSpawner.Spawn(NewAnimator(clip, false), NewTransform())
 	animator := world.GetMut[Animator](root)
+	animator.BindTargets(root, []ecs.Entity{child}, nil, nil)
 	animator.Seek(.5)
 	animator.Pause()
 	if err := UpdateWorldAnimatorSystem("").Run(world); err != nil {
@@ -326,7 +333,8 @@ func TestAnimatorAppliesXYZRotationTracksToChild(t *testing.T) {
 	world := ecs.NewWorld()
 	childSpawner := world.NewSpawner1[Transform]()
 	child := childSpawner.Spawn(NewTransform())
-	animator := NewBoundAnimator(clip, false, ecs.Entity(0), []ecs.Entity{child, child, child}, nil, nil)
+	animator := NewAnimator(clip, false)
+	animator.BindTargets(0, []ecs.Entity{child, child, child}, nil, nil)
 	animator.Seek(.5)
 	animator.Pause()
 	rootSpawner := world.NewSpawner1[Animator]()
@@ -374,11 +382,12 @@ func TestBoundRotationUpdateDoesNotAllocateAfterWarmup(t *testing.T) {
 		t.Fatal(err)
 	}
 	animatorSpawner := world.NewSpawner1[Animator]()
-	animatorEntity := animatorSpawner.Spawn(NewBoundAnimator(clip, true, ecs.Entity(0), boundTargets, nil, nil))
+	animatorEntity := animatorSpawner.Spawn(NewAnimator(clip, true))
 	animator := world.GetMut[Animator](animatorEntity)
 	if animator == nil {
 		t.Fatal("bound animator was not spawned")
 	}
+	animator.BindTargets(animatorEntity, boundTargets, nil, nil)
 	if len(animator.rotationBaselines) != len(tracks) || len(animator.rotationGroupFirst) != len(tracks) || len(animator.rotationGroupNext) != len(tracks) {
 		t.Fatalf("prepared rotation storage = %d/%d/%d, want %d", len(animator.rotationBaselines), len(animator.rotationGroupFirst), len(animator.rotationGroupNext), len(tracks))
 	}
@@ -448,7 +457,7 @@ func TestAnimatorEmitsEventsAcrossLoopBoundary(t *testing.T) {
 		t.Fatalf("first update: %v", err)
 	}
 	reader := &ecs.MessageReader[AnimationEventMessage]{}
-	first := reader.Read(world)
+	first := reader.ReadInto(world, nil)
 	if len(first) != 2 || first[0].Name != "start" || first[1].Name != "hit" || first[1].Value != "heavy" {
 		t.Fatalf("first events = %+v", first)
 	}
@@ -456,7 +465,7 @@ func TestAnimatorEmitsEventsAcrossLoopBoundary(t *testing.T) {
 	if err := UpdateWorldAnimatorSystem("").Run(world); err != nil {
 		t.Fatalf("wrapped update: %v", err)
 	}
-	wrapped := reader.Read(world)
+	wrapped := reader.ReadInto(world, nil)
 	if len(wrapped) != 1 || wrapped[0].Entity != entity || wrapped[0].Name != "start" {
 		t.Fatalf("wrapped events = %+v", wrapped)
 	}
@@ -585,7 +594,7 @@ func TestBoundAnimatorUpdateDoesNotAllocateAfterWarmup(t *testing.T) {
 		}),
 	}}
 	spawner := world.NewSpawner2[Transform, Animator]()
-	root := spawner.Spawn(NewTransform(), NewBoundAnimator(clip, true, ecs.Entity(0), nil, nil, nil))
+	root := spawner.Spawn(NewTransform(), NewAnimator(clip, true))
 	childSpawner := world.NewSpawner1[Transform]()
 	child := childSpawner.Spawn(NewTransform())
 	animator := world.GetMut[Animator](root)

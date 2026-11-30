@@ -9,6 +9,7 @@ import (
 
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -187,10 +188,7 @@ func TestNextPowerOfTwo(t *testing.T) {
 
 func TestGlyphAtlasFlushesPendingRegionsAsOneBatch(t *testing.T) {
 	driver := &glyphUploadDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatalf("install render driver: %v", err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	atlas := newGlyphAtlas(32)
 	atlas.texture.RenderHandle()
 	atlas.upload(0, 0, image.NewRGBA(image.Rect(0, 0, 4, 5)))
@@ -205,10 +203,7 @@ func TestGlyphAtlasFlushesPendingRegionsAsOneBatch(t *testing.T) {
 
 func TestGlyphAtlasSurvivesRenderDeviceReplacement(t *testing.T) {
 	first := &glyphUploadDriver{}
-	if err := render.Install(first); err != nil {
-		t.Fatalf("install first render driver: %v", err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, first)
 	atlas := newGlyphAtlas(32)
 	bitmap := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	bitmap.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
@@ -216,9 +211,7 @@ func TestGlyphAtlasSurvivesRenderDeviceReplacement(t *testing.T) {
 	atlas.flushUploads()
 
 	second := &glyphUploadDriver{}
-	if err := render.Install(second); err != nil {
-		t.Fatalf("install replacement render driver: %v", err)
-	}
+	rendertest.Activate(t, second)
 	if handle := atlas.texture.RenderHandle(); !handle.Valid() {
 		t.Fatal("expected glyph atlas to upload to the replacement render device")
 	}

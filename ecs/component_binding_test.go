@@ -39,15 +39,18 @@ func TestComponentBindingRowsAndChangeTracking(t *testing.T) {
 	bound := w.BindComponent[int]()
 	missing := w.BindComponent[bool]()
 	row := w.Row(e)
-	version, tick := w.ComponentVersion[int](), w.ChangeTick()
+	version, _ := w.ComponentRevision[int]()
+	tick := w.ChangeTick()
 	access := bound.Access(row)
 	if access.Get() != 1 || missing.Access(row).Ref() != nil || bound.Access(w.Row(0)).Ref() != nil {
 		t.Fatal("incorrect row lookup")
 	}
-	if CommitComponent(access, 1) || w.ComponentVersion[int]() != version || w.ChangeTick() != tick {
+	changed := CommitComponent(access, 1)
+	if current, _ := w.ComponentRevision[int](); changed || current != version || w.ChangeTick() != tick {
 		t.Fatal("read/equal commit changed tracking")
 	}
-	if !CommitComponent(access, 2) || w.ComponentVersion[int]() != version+1 || w.ChangeTick() == tick {
+	changed = CommitComponent(access, 2)
+	if current, _ := w.ComponentRevision[int](); !changed || current != version+1 || w.ChangeTick() == tick {
 		t.Fatal("write did not mark change")
 	}
 	if err := w.Insert(e, true); err != nil {

@@ -4,7 +4,6 @@
 #include <stdint.h>
 
 const char *onix_linux_webview_load(void);
-const char *onix_linux_webview_library(void);
 const char *onix_linux_webview_init(void);
 void onix_linux_webview_run(void);
 void onix_linux_webview_quit(void);

@@ -36,7 +36,7 @@ func TestMessageReaderReturnAndPanicRetainUnreadMessages(t *testing.T) {
 				}()
 				consume()
 			}()
-			if got := reader.Read(world); !slices.Equal(got, []int{3}) {
+			if got := reader.ReadInto(world, nil); !slices.Equal(got, []int{3}) {
 				t.Fatalf("unread messages after %s = %v", stop, got)
 			}
 		})
@@ -63,7 +63,7 @@ func TestMessageReaderDiscardIsLocalAndPreservesLaterWrites(t *testing.T) {
 	if !slices.Equal(messages, []int{3}) {
 		t.Fatalf("messages after discard = %v", messages)
 	}
-	if got := observer.Read(world); !slices.Equal(got, []int{1, 2, 3}) {
+	if got := observer.ReadInto(world, nil); !slices.Equal(got, []int{1, 2, 3}) {
 		t.Fatalf("discard affected another reader: %v", got)
 	}
 	world.AdvanceMessages()
@@ -71,7 +71,7 @@ func TestMessageReaderDiscardIsLocalAndPreservesLaterWrites(t *testing.T) {
 	world.WriteMessage(4)
 	reader.Discard(world)
 	world.WriteMessage(5)
-	if got := reader.Read(world); !slices.Equal(got, []int{5}) {
+	if got := reader.ReadInto(world, nil); !slices.Equal(got, []int{5}) {
 		t.Fatalf("messages after expiry and discard = %v", got)
 	}
 }
@@ -86,7 +86,7 @@ func TestMessageReaderAllBorrowsMessagesAcrossConsumers(t *testing.T) {
 	for message := range first.All(world) {
 		*message += 10
 	}
-	if got := second.Read(world); !slices.Equal(got, []int{11, 12}) {
+	if got := second.ReadInto(world, nil); !slices.Equal(got, []int{11, 12}) {
 		t.Fatalf("borrowed writes were copied: %v", got)
 	}
 	if world.MutationVersion() != version {
@@ -144,7 +144,7 @@ func TestMessageReaderAllIncludesWritesDuringIteration(t *testing.T) {
 				t.Fatalf("iteration order: previousFrame=%v values=%v", previousFrame, values)
 			}
 		}
-		if got := reader.Read(world); len(got) != 0 {
+		if got := reader.ReadInto(world, nil); len(got) != 0 {
 			t.Fatalf("iteration duplicated writes: %v", got)
 		}
 	}

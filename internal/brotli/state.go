@@ -11,8 +11,6 @@ import "io"
 /* Brotli state for partial streaming decoding. */
 const (
 	stateUninited = iota
-	stateLargeWindowBits
-	stateInitialize
 	stateMetablockBegin
 	stateMetablockHeader
 	stateMetablockHeader2
@@ -175,7 +173,6 @@ type Reader struct {
 	code_length_histo          [16]uint16
 	code_length_code_lengths   [codeLengthCodes]byte
 	dist_htree_index           byte
-	large_window               bool
 }
 
 func decoderStateInit(s *Reader) bool {
@@ -183,7 +180,6 @@ func decoderStateInit(s *Reader) bool {
 
 	initBitReader(&s.br)
 	s.state = stateUninited
-	s.large_window = false
 	s.substate_metablock_header = stateMetablockHeaderNone
 	s.substate_tree_group = stateTreeGroupNone
 	s.substate_context_map = stateContextMapNone
@@ -283,10 +279,9 @@ func decoderStateCleanupAfterMetablock(s *Reader) {
 	s.distance_hgroup.htrees = nil
 }
 
-func decoderHuffmanTreeGroupInit(s *Reader, group *huffmanTreeGroup, alphabet_size uint32, max_symbol uint32, ntrees uint32) bool {
+func decoderHuffmanTreeGroupInit(s *Reader, group *huffmanTreeGroup, alphabet_size uint32, ntrees uint32) bool {
 	var max_table_size uint = uint(kMaxHuffmanTableSize[(alphabet_size+31)>>5])
 	group.alphabet_size = uint16(alphabet_size)
-	group.max_symbol = uint16(max_symbol)
 	group.num_htrees = uint16(ntrees)
 	group.htrees = make([][]huffmanCode, ntrees)
 	group.codes = make([]huffmanCode, (uint(ntrees) * max_table_size))

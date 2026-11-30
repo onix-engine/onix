@@ -505,7 +505,7 @@ func (a *ModuleEditor) drawViewport3DTarget(c *graphics.Canvas2D, frame viewport
 	if err := a.syncViewport3DEnvironment(); err != nil {
 		return err
 	}
-	for _, system := range [...]ecs.SystemConfig{scene.ExtractCamerasSystem(""), render3d.ExtractSystem(""), render3d.PrepareSystem(""), render3d.SortSystem(""), render3d.DrawSystem("")} {
+	for _, system := range [...]ecs.SystemConfig{scene.ExtractCamerasSystem(""), render3d.ExtractSystem(""), render3d.PrepareSystem(""), render3d.SortSystem(""), scene.RenderCamerasSystem("")} {
 		if err := system.Run(v.world); err != nil {
 			return err
 		}

@@ -65,7 +65,7 @@ func TestDispatchInputEvents2DEmitsHoverMoveWithoutCapture(t *testing.T) {
 	if err := DispatchInputEvents2DSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	events := (&ecs.MessageReader[InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[InputEvent]{}).ReadInto(world, nil)
 	if len(events) != 2 || events[0].Kind != InputEventEnter || events[1].Kind != InputEventMove || events[1].Entity != target {
 		t.Fatalf("hover movement events = %#v", events)
 	}

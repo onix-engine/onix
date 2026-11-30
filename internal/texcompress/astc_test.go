@@ -25,19 +25,11 @@ func TestEncodeASTCLevelWritesStandardConstantColorBlock(t *testing.T) {
 	}
 }
 
-func TestEncodeASTCChainMatchesGenericEncoder(t *testing.T) {
-	pixels := gradientPixels(7, 5)
-	chain, levels, err := EncodeASTCChain(pixels, 7, 5, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	generic, genericLevels, err := EncodeChain(render.TextureFormatASTC4x4SRGB, pixels, 7, 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if levels != genericLevels || !bytes.Equal(chain, generic) {
-		t.Fatal("ASTC specialized and generic chain encoders differ")
-	}
+func downsample(pixels []byte, width, height int, srgb bool) []byte {
+	targetWidth, targetHeight := max(1, width/2), max(1, height/2)
+	target := make([]byte, targetWidth*targetHeight*4)
+	downsampleInto(target, pixels, width, height, srgb)
+	return target
 }
 
 func TestDownsampleIntoSupportsMipBufferReuse(t *testing.T) {

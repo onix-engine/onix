@@ -251,7 +251,7 @@ func NewWebGPUDriver(canvas js.Value, transparent, antialias bool) (Driver, erro
 	features := adapter.Get("features")
 	required := webGPUArray()
 	hasFeature := func(name string) bool {
-		if !features.Truthy() || !features.Call("has", name).Bool() {
+		if !features.Call("has", name).Bool() {
 			return false
 		}
 		required.Call("push", name)

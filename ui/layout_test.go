@@ -26,17 +26,21 @@ func TestSyncUILayoutHorizontalPositionsChildren(t *testing.T) {
 	}
 	one, two := child(30), child(40)
 	value := world.GetMut[Layout](parent)
-	value.Type, value.PaddingLeft, value.PaddingTop, value.SpacingX = LayoutHorizontal, 10, 5, 7
-	if err := SyncLayoutSystem("").Run(world); err != nil {
-		t.Fatal(err)
-	}
-	first, _ := world.Get[scene.UITransform](one)
-	second, _ := world.Get[scene.UITransform](two)
-	if got := first.Translation.Resolve(scene.UIResolveContext{}); got.X() != 10 || got.Y() != 5 {
-		t.Fatalf("first child position = %v, want (10, 5)", got)
-	}
-	if got := second.Translation.Resolve(scene.UIResolveContext{}); got.X() != 47 || got.Y() != 5 {
-		t.Fatalf("second child position = %v, want (47, 5)", got)
+	value.Type, value.SpacingX = LayoutHorizontal, 7
+	value.Padding = scene.UIRect{Left: scene.Px(10), Top: scene.Percent(6.25)}
+	for _, scale := range []float32{1, 2} {
+		world.InsertResource(scene.ViewportSize{Width: 800, Height: 600, ScaleFactor: scale})
+		if err := UpdateLayout(world); err != nil {
+			t.Fatal(err)
+		}
+		first, _ := world.Get[scene.UITransform](one)
+		second, _ := world.Get[scene.UITransform](two)
+		if got, want := first.Translation, scene.Px2(10*scale, 5); got != want {
+			t.Fatalf("first child position at scale %g = %v, want %v", scale, got, want)
+		}
+		if got, want := second.Translation, scene.Px2(10*scale+37, 5); got != want {
+			t.Fatalf("second child position at scale %g = %v, want %v", scale, got, want)
+		}
 	}
 }
 
@@ -226,7 +230,7 @@ func TestSyncUILayoutReverseDirections(t *testing.T) {
 	parentBundle.Put(scene.NewUITransform())
 	parentBundle.Put(scene.Size2D{Width: 100, Height: 80})
 	parentBundle.Put(scene.AnchorTopLeft)
-	parentBundle.Put(Layout{Type: LayoutHorizontal, HorizontalDirection: LayoutRightToLeft, PaddingRight: 5, SpacingX: 3})
+	parentBundle.Put(Layout{Type: LayoutHorizontal, HorizontalDirection: LayoutRightToLeft, Padding: scene.UIRect{Right: scene.Px(5)}, SpacingX: 3})
 	parent := world.Spawn(parentBundle)
 	children := make([]ecs.Entity, 0, 2)
 	for _, width := range []float32{20, 10} {

@@ -7,10 +7,11 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func memoryTestFont(t *testing.T) *Font {
@@ -207,10 +208,7 @@ func TestGlyphAtlasReclaimsColdPagesAndRegeneratesGlyphs(t *testing.T) {
 
 func TestGlyphAtlasLifetimeIncludesPendingCanvasDraws(t *testing.T) {
 	driver := &glyphUploadDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	value := memoryTestFont(t)
 	cache := value.GlyphCache(16, 72)
 	cache.pool.byteLimit = defaultGlyphAtlasSize * defaultGlyphAtlasSize

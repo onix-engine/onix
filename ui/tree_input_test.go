@@ -34,10 +34,10 @@ func TestTreeInputRoutesMixedTypesAndHonorsConsumption(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Read(world); len(got) != 1 || got[0].Tree != stringTree || got[0].Node != stringNode || got[0].ID != "root" {
+	if got := strings.ReadInto(world, nil); len(got) != 1 || got[0].Tree != stringTree || got[0].Node != stringNode || got[0].ID != "root" {
 		t.Fatalf("string tree events = %+v", got)
 	}
-	if got := ints.Read(world); len(got) != 1 || got[0].Tree != intTree || got[0].Node != intNode || got[0].ID != 7 {
+	if got := ints.ReadInto(world, nil); len(got) != 1 || got[0].Tree != intTree || got[0].Node != intNode || got[0].ID != 7 {
 		t.Fatalf("int tree events = %+v", got)
 	}
 	branch, _ := world.Get[TreeNode[string]](stringNode)
@@ -50,7 +50,7 @@ func TestTreeInputRoutesMixedTypesAndHonorsConsumption(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if len(strings.Read(world)) != 0 || len(ints.Read(world)) != 0 {
+	if len(strings.ReadInto(world, nil)) != 0 || len(ints.ReadInto(world, nil)) != 0 {
 		t.Fatal("tree click delivered twice")
 	}
 	branchMut := world.GetMut[TreeNode[string]](stringNode)
@@ -62,7 +62,7 @@ func TestTreeInputRoutesMixedTypesAndHonorsConsumption(t *testing.T) {
 		t.Fatal(err)
 	}
 	branch, _ = world.Get[TreeNode[string]](stringNode)
-	if !branch.Expanded || len(strings.Read(world)) != 0 || len(ints.Read(world)) != 0 {
+	if !branch.Expanded || len(strings.ReadInto(world, nil)) != 0 || len(ints.ReadInto(world, nil)) != 0 {
 		t.Fatal("disabled or despawned node accepted a click")
 	}
 }

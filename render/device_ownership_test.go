@@ -87,33 +87,18 @@ type statisticsTestDriver struct {
 	driverStatistics
 }
 
-func TestDefaultDeviceReplacementPreservesIndependentOwnership(t *testing.T) {
-	Uninstall()
-	independentDriver := &deviceLifecycleTestDriver{}
-	independent, _ := NewDevice(independentDriver)
-	defer independent.Destroy()
-	independent.Activate()
-	first := &deviceLifecycleTestDriver{}
-	if err := Install(first); err != nil {
-		t.Fatal(err)
-	}
-	if err := Install(first); err != nil {
-		t.Fatal(err)
-	}
-	if first.destroyedDevice != 0 {
-		t.Fatal("reinstalling the same driver destroyed it")
-	}
-	second := &deviceLifecycleTestDriver{}
-	if err := Install(second); err != nil {
-		t.Fatal(err)
-	}
-	if first.destroyedDevice != 1 || independentDriver.destroyedDevice != 0 {
-		t.Fatal("default replacement destroyed wrong owner")
-	}
-	independent.Activate()
-	Uninstall()
-	if second.destroyedDevice != 1 || independentDriver.destroyedDevice != 0 || Current() != independentDriver {
-		t.Fatal("default uninstall destroyed active independent device")
+func TestDestroyingInactiveDevicePreservesActiveOwner(t *testing.T) {
+	firstDriver, secondDriver := &deviceLifecycleTestDriver{}, &deviceLifecycleTestDriver{}
+	first, _ := NewDevice(firstDriver)
+	second, _ := NewDevice(secondDriver)
+	t.Cleanup(first.Destroy)
+	t.Cleanup(second.Destroy)
+	first.Activate()
+	second.Activate()
+	first.Destroy()
+	first.Destroy()
+	if firstDriver.destroyedDevice != 1 || secondDriver.destroyedDevice != 0 || Current() != secondDriver {
+		t.Fatal("destroying an inactive device affected the active owner")
 	}
 }
 

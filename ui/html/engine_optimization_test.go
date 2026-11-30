@@ -6,15 +6,13 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
 func TestHTMLOpacityTextureReusesRasterAndTexture(t *testing.T) {
-	if err := render.Install(&textureTestDriver{}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, &textureTestDriver{})
 	state := htmlRenderState{}
 	root := &layout.Box{Node: &uinode.Node{}, Content: layout.Rect{Width: 16, Height: 16}, Style: &style.ComputedStyle{}}
 	root.Style.BackgroundColor = style.Value{Kind: style.ValueColor, Color: style.Color{R: 255, A: 255}}

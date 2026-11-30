@@ -430,10 +430,6 @@ func TestWorkspaceDialogPathFieldsUseNativePickers(t *testing.T) {
 	a.openNativeFile = func(value window.FileDialogOptions) (string, error) { options = value; return icon, nil }
 	a.action("debug.build")
 	syncWorkspaceTest(t, a, world)
-	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("build", buildIconField)+"-browse", "", htmlui.EventClick)
-	if a.buildOptions.Icon != icon || len(options.Filters) != 1 || options.Filters[0].Name != "Icon" {
-		t.Fatalf("build icon field did not use the native picker: %q %+v", a.buildOptions.Icon, options)
-	}
 	workspaceDialogTestEvent(t, a, world, "build-platform-android", "", htmlui.EventClick)
 	sdk := filepath.Join(a.Document.ProjectDir, "resources")
 	a.openNativeFolder = func(value window.FileDialogOptions) (string, error) { options = value; return sdk, nil }

@@ -118,7 +118,7 @@ func Test3DStepSystemEmitsEntityCollisionMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := ecs.MessageReader[CollisionMessage3D]{}
-	messages := reader.Read(world)
+	messages := reader.ReadInto(world, nil)
 	if len(messages) != 2 {
 		t.Fatalf("collision message count = %d, want 2", len(messages))
 	}

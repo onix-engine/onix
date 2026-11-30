@@ -3,7 +3,7 @@
 package window
 
 /*
-#cgo LDFLAGS: -framework AppKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers
+#cgo LDFLAGS: -mmacosx-version-min=13.3 -framework AppKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework UniformTypeIdentifiers
 #cgo onix_opengl CFLAGS: -DONIX_MAC_OPENGL
 #include <stdlib.h>
 #include "macos_native.h"
@@ -243,7 +243,7 @@ func (c *Context) SetTitle(title string) {
 	C.onix_macos_set_title(c.nativeWindow, ctitle)
 }
 
-func (c *Context) SetClipboardText(text string) bool {
+func (c *Context) writeClipboardText(text string) bool {
 	value := C.CString(text)
 	defer C.free(unsafe.Pointer(value))
 	return C.onix_macos_set_clipboard_text(value) != 0

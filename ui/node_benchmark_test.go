@@ -29,24 +29,6 @@ func BenchmarkSpawnNodeBundleRecycled(b *testing.B) {
 	}
 }
 
-// Recycling keeps capacity growth outside the measured cleanup path.
-func BenchmarkUnbindControlRecycled(b *testing.B) {
-	world := ecs.NewWorld()
-	nodes := world.NewSpawner7[scene.Name, Control, scene.InputTarget2D, scene.InputState2D, Button, Part[BodyPart], Content[string]]()
-	nodes.Reserve(1)
-	run := func() {
-		entity := nodes.Spawn(scene.Name{Value: "authored"}, Control{}, scene.InputTarget2D{}, scene.InputState2D{}, Button{}, Part[BodyPart]{}, Content[string]{})
-		UnbindControl(world, entity)
-		world.Despawn(entity)
-	}
-	run()
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		run()
-	}
-}
-
 func BenchmarkSpawnNodeRecycled(b *testing.B) {
 	world := ecs.NewWorld()
 	nodes := NewNodeSpawner[scene.Size2D](world)

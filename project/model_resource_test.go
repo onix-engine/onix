@@ -24,7 +24,6 @@ import (
 	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/render"
-	"github.com/onix-engine/onix/scene"
 )
 
 func TestImportGLTFExternalBufferAppliesNodeTransforms(t *testing.T) {
@@ -192,6 +191,25 @@ func TestGLTFImporterLoadsDataURIAndBufferViewImages(t *testing.T) {
 	}
 }
 
+func sampleModelNode(t *testing.T, asset compiledModelResource, animation, node string, time float32) mgl32.Mat4 {
+	t.Helper()
+	rig, err := newModelRig(asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip, err := rig.Animation(animation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := rig.NodeIndex(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pose := rig.NewPose()
+	pose.Sample(clip, time, false)
+	return pose.NodeMatrix(index)
+}
+
 func TestGLTFEmbeddedImageDataURIAndCubicSplineFixture(t *testing.T) {
 	const fixture = "resources/fixtures/gltf/embedded_cubic.gltf"
 	data, err := os.ReadFile(fixture)
@@ -214,15 +232,9 @@ func TestGLTFEmbeddedImageDataURIAndCubicSplineFixture(t *testing.T) {
 	if len(resource.Animations) != 1 || resource.Animations[0].Tracks[0].Interpolation != "CUBICSPLINE" {
 		t.Fatalf("fixture animations = %+v", resource.Animations)
 	}
-	clip, err := compileModelAnimation(resource.Animations[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	value, ok := clip.FloatTracks[0].Sample(.5, func(a, b, progress float32) float32 {
-		return a + (b-a)*progress
-	})
-	if !ok || math.Abs(float64(value-.75)) > 1e-6 {
-		t.Fatalf("fixture cubic sample = %g, %v", value, ok)
+	matrix := sampleModelNode(t, resource, "cubic-move", "animated", .5)
+	if x := matrix.Col(3).X(); math.Abs(float64(x-.75)) > 1e-6 {
+		t.Fatalf("fixture cubic midpoint X = %g, want 0.75", x)
 	}
 }
 
@@ -265,18 +277,26 @@ func TestGLTFAnimationsCompileTranslationRotationScaleAndInterpolation(t *testin
 		{Name: "scale", Samplers: []gltfAnimationSampler{{Input: times, Output: scale}}, Channels: []gltfAnimationChannel{{Sampler: 0, Target: gltfAnimationTarget{Node: &node, Path: "scale"}}}},
 	}
 	importer := gltfImporter{document: document, buffers: [][]byte{data}}
+	if err := importer.appendNodes(); err != nil {
+		t.Fatal(err)
+	}
 	if err := importer.appendAnimations(); err != nil {
 		t.Fatal(err)
 	}
 	if len(importer.result.Animations) != 2 || importer.result.Animations[0].Duration != 1 || importer.result.Animations[1].Duration != 1 {
 		t.Fatalf("animations = %+v", importer.result.Animations)
 	}
-	clip, err := compileModelAnimation(importer.result.Animations[0])
-	if err != nil {
-		t.Fatal(err)
+	move := sampleModelNode(t, importer.result, "move", "bone", .5)
+	if move.Col(3).Vec3() != (mgl32.Vec3{}) || move.Col(0).Vec3().Sub(mgl32.Vec3{0, 1, 0}).Len() > 1e-5 {
+		t.Fatalf("midpoint of step translation and linear rotation = %v", move)
 	}
-	if len(clip.FloatTracks) != 6 || clip.FloatTracks[0].Keyframes[0].Tween != scene.AnimationStep || clip.FloatTracks[3].Binding.Target != scene.AnimationTargetTransformRotationX {
-		t.Fatalf("compiled clip = %+v", clip)
+	end := sampleModelNode(t, importer.result, "move", "bone", 1)
+	if got := end.Col(3).Vec3(); got != (mgl32.Vec3{2, 4, 6}) {
+		t.Fatalf("final step translation = %v", got)
+	}
+	scaled := sampleModelNode(t, importer.result, "scale", "bone", .5)
+	if !scaled.ApproxEqualThreshold(mgl32.Scale3D(1.5, 2, 2.5), 1e-5) {
+		t.Fatalf("linear scale midpoint = %v", scaled)
 	}
 }
 
@@ -291,6 +311,9 @@ func TestGLTFCubicSplineAnimationUsesMiddleValues(t *testing.T) {
 	node := 0
 	document.Animations = []gltfAnimation{{Name: "cubic", Samplers: []gltfAnimationSampler{{Input: times, Output: values, Interpolation: "CUBICSPLINE"}}, Channels: []gltfAnimationChannel{{Sampler: 0, Target: gltfAnimationTarget{Node: &node, Path: "translation"}}}}}
 	importer := gltfImporter{document: document, buffers: [][]byte{data}}
+	if err := importer.appendNodes(); err != nil {
+		t.Fatal(err)
+	}
 	if err := importer.appendAnimations(); err != nil {
 		t.Fatal(err)
 	}
@@ -298,17 +321,13 @@ func TestGLTFCubicSplineAnimationUsesMiddleValues(t *testing.T) {
 	if len(track.Keyframes) != 2 || track.Keyframes[0].Value != [4]float32{1, 2, 3} || track.Keyframes[0].OutTangent != [4]float32{6, 0, 0} || track.Keyframes[1].Value != [4]float32{4, 5, 6} {
 		t.Fatalf("cubic spline values = %+v", track.Keyframes)
 	}
-	clip, err := compileModelAnimation(importer.result.Animations[0])
-	if err != nil || len(clip.FloatTracks) != 3 || clip.FloatTracks[0].Keyframes[0].Tween != scene.AnimationCubicSpline {
-		t.Fatalf("compiled cubic spline clip = %+v, err=%v", clip, err)
-	}
-	value, ok := clip.FloatTracks[0].Sample(.5, func(a, b, progress float32) float32 { return a + (b-a)*progress })
-	if !ok || math.Abs(float64(value-3.25)) > 1e-5 {
-		t.Fatalf("compiled cubic spline midpoint = %g, %v", value, ok)
+	matrix := sampleModelNode(t, importer.result, "cubic", "bone", .5)
+	if x := matrix.Col(3).X(); math.Abs(float64(x-3.25)) > 1e-5 {
+		t.Fatalf("cubic spline midpoint X = %g, want 3.25", x)
 	}
 }
 
-func TestGLTFCubicSplineRotationNormalizesQuaternionBeforeEulerBinding(t *testing.T) {
+func TestModelPoseCubicSplineRotationNormalizesQuaternion(t *testing.T) {
 	animation := compiledModelAnimation{Name: "rotate", Duration: 1, Tracks: []compiledModelAnimationTrack{{
 		Path: "bone", Target: "transform.rotation", Components: 4, Interpolation: "CUBICSPLINE",
 		Keyframes: []compiledModelAnimationKeyframe{
@@ -316,16 +335,13 @@ func TestGLTFCubicSplineRotationNormalizesQuaternionBeforeEulerBinding(t *testin
 			{Time: 1, Value: [4]float32{0, 0, 1, 0}},
 		},
 	}}}
-	clip, err := compileModelAnimation(animation)
-	if err != nil {
-		t.Fatal(err)
+	asset := compiledModelResource{
+		Nodes:      []ModelNode{{Path: "bone", Parent: -1, Local: mgl32.Ident4(), World: mgl32.Ident4()}},
+		Animations: []compiledModelAnimation{animation},
 	}
-	if len(clip.FloatTracks) != 3 {
-		t.Fatalf("rotation tracks = %d", len(clip.FloatTracks))
-	}
-	value, ok := clip.FloatTracks[2].Sample(.5, func(a, b, progress float32) float32 { return a + (b-a)*progress })
-	if !ok || math.Abs(float64(value-math.Pi/2)) > 1e-5 {
-		t.Fatalf("cubic quaternion midpoint Z = %g, %v", value, ok)
+	matrix := sampleModelNode(t, asset, "rotate", "bone", .5)
+	if axis := matrix.Col(0).Vec3(); axis.Sub(mgl32.Vec3{0, 1, 0}).Len() > 1e-5 {
+		t.Fatalf("cubic quaternion midpoint = %v, want 90 degrees about Z", matrix)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/render"
-	"github.com/onix-engine/onix/scene"
 )
 
 type compiledModelResource struct {
@@ -26,71 +25,6 @@ type compiledModelResource struct {
 
 type compiledModelSkinVertex = graphics.SkinVertex
 
-func compileModelAnimation(source compiledModelAnimation) (*scene.AnimationClip, error) {
-	clip := &scene.AnimationClip{Duration: source.Duration}
-	for _, track := range source.Tracks {
-		components := int(track.Components)
-		if components != 1 && components != 3 && components != 4 {
-			return nil, fmt.Errorf("model animation track %q has invalid component count", track.Target)
-		}
-		componentCount := min(components, 3)
-		componentStart := 0
-		if components == 1 {
-			componentCount = 1
-			componentStart = int(track.Component)
-			if componentStart >= 3 {
-				return nil, fmt.Errorf("model animation track %q has invalid component index", track.Target)
-			}
-		}
-		for component := 0; component < componentCount; component++ {
-			valueComponent := component
-			if components == 1 {
-				valueComponent = 0
-			}
-			target := scene.AnimationTargetTransformPositionX
-			switch track.Target {
-			case "transform.translation":
-				target = [...]scene.AnimationTarget{scene.AnimationTargetTransformPositionX, scene.AnimationTargetTransformPositionY, scene.AnimationTargetTransformPositionZ}[componentStart+component]
-			case "transform.scale":
-				target = [...]scene.AnimationTarget{scene.AnimationTargetTransformScaleX, scene.AnimationTargetTransformScaleY, scene.AnimationTargetTransformScaleZ}[componentStart+component]
-			case "transform.rotation":
-				target = [...]scene.AnimationTarget{scene.AnimationTargetTransformRotationX, scene.AnimationTargetTransformRotationY, scene.AnimationTargetTransformRotationZ}[componentStart+component]
-			default:
-				return nil, fmt.Errorf("model animation target %q is unsupported", track.Target)
-			}
-			tween := scene.AnimationLinear
-			if track.Interpolation == "STEP" {
-				tween = scene.AnimationStep
-			} else if track.Interpolation == "CUBICSPLINE" {
-				tween = scene.AnimationCubicSpline
-			}
-			keys := make([]scene.AnimationKeyframe[float32], len(track.Keyframes))
-			for index, key := range track.Keyframes {
-				value := key.Value[valueComponent]
-				inTangent := key.InTangent[valueComponent]
-				outTangent := key.OutTangent[valueComponent]
-				if track.Target == "transform.rotation" && components == 4 {
-					euler := modelQuaternionEuler(key.Value)
-					value = euler[component]
-					inTangent, outTangent = 0, 0
-					if index > 0 {
-						value = unwrapModelAngle(keys[index-1].Value, value)
-					}
-				}
-				keys[index] = scene.AnimationKeyframe[float32]{Time: key.Time, Value: value, InTangent: inTangent, OutTangent: outTangent, Tween: tween}
-				if track.Target == "transform.rotation" && components == 4 && tween == scene.AnimationCubicSpline {
-					keys[index].QuaternionSpline = scene.AnimationQuaternionSpline{Value: key.Value, InTangent: key.InTangent, OutTangent: key.OutTangent, Component: uint8(component + 1)}
-				}
-			}
-			clip.FloatTracks = append(clip.FloatTracks, scene.AnimationTrack[float32]{Binding: scene.AnimationBinding{Path: track.Path, Target: target}, Keyframes: keys})
-		}
-	}
-	if err := clip.Prepare(); err != nil {
-		return nil, err
-	}
-	return clip, nil
-}
-
 func modelQuaternionEuler(value [4]float32) [3]float32 {
 	x, y, z, w := float64(value[0]), float64(value[1]), float64(value[2]), float64(value[3])
 	siny := 2 * (w*y - z*x)
@@ -101,19 +35,6 @@ func modelQuaternionEuler(value [4]float32) [3]float32 {
 		siny = -1
 	}
 	return [3]float32{float32(math.Atan2(2*(w*x+y*z), 1-2*(x*x+y*y))), float32(math.Asin(siny)), float32(math.Atan2(2*(w*z+x*y), 1-2*(y*y+z*z)))}
-}
-
-func unwrapModelAngle(reference, value float32) float32 {
-	delta := value - reference
-	for delta > math.Pi {
-		value -= 2 * math.Pi
-		delta -= 2 * math.Pi
-	}
-	for delta < -math.Pi {
-		value += 2 * math.Pi
-		delta += 2 * math.Pi
-	}
-	return value
 }
 
 type compiledModelMaterial struct {

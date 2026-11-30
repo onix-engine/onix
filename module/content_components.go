@@ -12,7 +12,7 @@ type ContentRenderContext[P, S any] struct {
 	State     *S
 	Component ecs.Entity
 }
-type ContentComponentContext[P, S any] = ContentRenderContext[P, S]
+
 type ContentEventContext[P, S any] struct {
 	World     *Content
 	Pointer   *html.PointerEvent
@@ -32,7 +32,7 @@ func (c *ContentEventContext[P, S]) StopPropagation() { c.event.StopPropagation(
 
 type ContentBehavior[P, S any] struct {
 	Render      func(ContentRenderContext[P, S], *html.View)
-	Unmount     func(*ContentComponentContext[P, S])
+	Unmount     func(*ContentRenderContext[P, S])
 	HandleEvent func(*ContentEventContext[P, S])
 }
 
@@ -45,7 +45,7 @@ func (c *Content) Define[P, S any](template html.Template, css string, b Content
 		},
 		Unmount: func(ctx *html.ComponentContext[P, S]) {
 			if b.Unmount != nil {
-				b.Unmount(&ContentComponentContext[P, S]{World: c, Component: ctx.Component, Props: ctx.Props, State: ctx.State})
+				b.Unmount(&ContentRenderContext[P, S]{World: c, Component: ctx.Component, Props: ctx.Props, State: ctx.State})
 			}
 		},
 		HandleEvent: func(ctx *html.ComponentEventContext[P, S]) {

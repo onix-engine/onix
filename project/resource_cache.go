@@ -110,100 +110,6 @@ func (c *resourceCache[K, T]) load(key K, load func() (T, error), dispose func(T
 	return entry.resolve(&c.counters)
 }
 
-func (c *resourceCache[K, T]) replace(key K, value T, dispose func(T) error) error {
-	if c == nil {
-		return iofs.ErrClosed
-	}
-	entry := &cacheEntry[T]{value: value, dispose: dispose, status: cacheEntryStatus{state: cacheEntryReady}}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		if dispose != nil {
-			return joinCacheErrors(iofs.ErrClosed, dispose(value))
-		}
-		return iofs.ErrClosed
-	}
-	previous := c.entries[key]
-	c.entries[key] = entry
-	c.counters.resident.Add(1)
-	c.mu.Unlock()
-	if previous == nil {
-		return nil
-	}
-	return previous.close(&c.counters)
-}
-
-func (c *resourceCache[K, T]) remove(key K) error {
-	if c == nil {
-		return nil
-	}
-	c.mu.Lock()
-	entry := c.entries[key]
-	delete(c.entries, key)
-	c.mu.Unlock()
-	if entry == nil {
-		return nil
-	}
-	return entry.close(&c.counters)
-}
-
-func (c *resourceCache[K, T]) loaded(key K) (T, bool) {
-	if c == nil {
-		var zero T
-		return zero, false
-	}
-	c.mu.RLock()
-	entry := c.entries[key]
-	c.mu.RUnlock()
-	if entry == nil {
-		var zero T
-		return zero, false
-	}
-	return entry.loaded()
-}
-
-// readyValue is the allocation-free fast path for hot cache reads. It only
-// reports entries that have already completed loading; callers can fall back
-// to get when another goroutine is still resolving the entry.
-func (c *resourceCache[K, T]) readyValue(key K) (T, bool, error) {
-	if c == nil {
-		var zero T
-		return zero, false, nil
-	}
-	c.mu.RLock()
-	entry := c.entries[key]
-	c.mu.RUnlock()
-	if entry == nil {
-		var zero T
-		return zero, false, nil
-	}
-	entry.status.mu.Lock()
-	if entry.status.state != cacheEntryReady && entry.status.state != cacheEntryClosed {
-		entry.status.mu.Unlock()
-		var zero T
-		return zero, false, nil
-	}
-	value, err := entry.value, entry.status.err
-	entry.status.mu.Unlock()
-	return value, true, err
-}
-
-func (c *resourceCache[K, T]) ready(key K) bool {
-	if c == nil {
-		return false
-	}
-	c.mu.RLock()
-	entry := c.entries[key]
-	c.mu.RUnlock()
-	if entry == nil {
-		return false
-	}
-	entry.status.mu.Lock()
-	ready := entry.status.state == cacheEntryReady
-	entry.status.mu.Unlock()
-	return ready
-}
-
 func (c *resourceCache[K, T]) len() int {
 	if c == nil {
 		return 0
@@ -306,16 +212,6 @@ func (s *cacheEntryStatus) finishLoad(err error, counters *cacheCounters) bool {
 		counters.resident.Add(1)
 	}
 	return true
-}
-
-func (e *cacheEntry[T]) loaded() (T, bool) {
-	e.status.mu.Lock()
-	defer e.status.mu.Unlock()
-	if e.status.state != cacheEntryReady || e.status.err != nil {
-		var zero T
-		return zero, false
-	}
-	return e.value, true
 }
 
 func (e *cacheEntry[T]) close(counters *cacheCounters) error {

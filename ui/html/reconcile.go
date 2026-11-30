@@ -283,7 +283,7 @@ func (writer *htmlEntityWriter) putScroll(next scene.UIScroll) {
 			old.ViewportSize, old.ContentSize = next.ViewportSize, next.ContentSize
 			old.Horizontal, old.Vertical = next.Horizontal, next.Vertical
 			old.ScrollbarOverlay, old.ScrollbarSize = next.ScrollbarOverlay, next.ScrollbarSize
-			old.ScrollbarMinThumbSize, old.ScrollbarThin = next.ScrollbarMinThumbSize, next.ScrollbarThin
+			old.ScrollbarMinThumbSize = next.ScrollbarMinThumbSize
 			old.ConsumeWheel, old.DisableInput = next.ConsumeWheel, next.DisableInput
 			old.Position[0] = min(max(old.Position[0], -max(next.ContentSize[0]-next.ViewportSize[0], 0)), 0)
 			old.Position[1] = min(max(old.Position[1], -max(next.ContentSize[1]-next.ViewportSize[1], 0)), 0)

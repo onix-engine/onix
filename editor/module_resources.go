@@ -498,7 +498,7 @@ func writeModuleResourcePackages(root, directory, output string, options resourc
 				if strings.EqualFold(path.Ext(name), ".svg") && bytes.Contains(bytes.ToLower(data), []byte("currentcolor")) {
 					continue
 				}
-				packed, err := packTextureSource(data, name, target, options.Mode, false)
+				packed, err := packTextureSource(data, name, target, false)
 				if err != nil {
 					return resource.Catalog{}, nil, err
 				}
@@ -598,7 +598,7 @@ func preprocessModuleContent(context resourcePreprocessContext, plan *project.Pr
 	target := textureTargetForBuildPlatform(context.Options.Platform)
 	if plan.Spec.Engine.TextureCompression && target.Encodable() {
 		options.TextureEncoder = func(data []byte, mime string, opts graphics.TextureOptions) ([]byte, error) {
-			return packEmbeddedTextureSource(data, mime, target, context.Options.Mode, opts)
+			return packEmbeddedTextureSource(data, mime, target, opts)
 		}
 	}
 	files, err := project.PreprocessModuleAssets(os.DirFS(context.ProjectDir), plan, options)

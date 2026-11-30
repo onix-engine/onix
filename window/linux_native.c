@@ -117,11 +117,13 @@ typedef struct {
 	int pending_offer_utf8;
 	int pending_offer_uri;
 	int selection_offer_utf8;
+	int dnd_supported;
 	struct wl_data_offer *dnd_offer;
+	struct wl_data_offer *receiving_offer;
 	int dnd_offer_uri;
-	uint32_t dnd_serial;
 	double dnd_x;
 	double dnd_y;
+	double drop_x, drop_y;
 	int dnd_fd;
 	char *dnd_buffer;
 	size_t dnd_length;
@@ -950,18 +952,20 @@ static void onix_wayland_data_enter(void *data, struct wl_data_device *device, u
 	(void)device;
 	OnixNativeWindow *window = data;
 	if (surface != window->state.wayland.surface) return;
-	window->state.wayland.dnd_offer = offer;
-	window->state.wayland.dnd_offer_uri = offer == window->state.wayland.pending_offer && window->state.wayland.pending_offer_uri;
-	window->state.wayland.dnd_serial = serial;
-	window->state.wayland.dnd_x = wl_fixed_to_double(x);
-	window->state.wayland.dnd_y = wl_fixed_to_double(y);
-	if (offer != NULL) {
-		wl_data_offer_accept(offer, serial, window->state.wayland.dnd_offer_uri ? "text/uri-list" : NULL);
-		if (wl_proxy_get_version((struct wl_proxy *)offer) >= 3) {
-			uint32_t action = window->state.wayland.dnd_offer_uri ? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY : WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
-			wl_data_offer_set_actions(offer, action, action);
-		}
+	OnixWaylandState *state = &window->state.wayland;
+	state->dnd_offer = offer;
+	state->dnd_offer_uri = 0;
+	if (offer == NULL) return;
+	if (!state->dnd_supported) {
+		wl_data_offer_accept(offer, serial, NULL);
+		return;
 	}
+	state->dnd_offer_uri = state->receiving_offer == NULL && offer == state->pending_offer && state->pending_offer_uri;
+	state->dnd_x = wl_fixed_to_double(x);
+	state->dnd_y = wl_fixed_to_double(y);
+	wl_data_offer_accept(offer, serial, state->dnd_offer_uri ? "text/uri-list" : NULL);
+	uint32_t action = state->dnd_offer_uri ? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY : WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+	wl_data_offer_set_actions(offer, action, action);
 }
 static void onix_wayland_data_leave(void *data, struct wl_data_device *device) {
 	(void)device;
@@ -992,10 +996,12 @@ static void onix_wayland_data_drop(void *data, struct wl_data_device *device) {
 		return;
 	}
 	window->state.wayland.dnd_fd = fds[0];
-	window->state.wayland.dnd_length = 0;
-	window->state.wayland.dnd_capacity = 0;
-	free(window->state.wayland.dnd_buffer);
-	window->state.wayland.dnd_buffer = NULL;
+	// The compositor may send leave or another enter before the pipe reaches EOF.
+	window->state.wayland.receiving_offer = offer;
+	window->state.wayland.drop_x = window->state.wayland.dnd_x;
+	window->state.wayland.drop_y = window->state.wayland.dnd_y;
+	window->state.wayland.dnd_offer = NULL;
+	if (window->state.wayland.pending_offer == offer) window->state.wayland.pending_offer = NULL;
 	wl_data_offer_receive(offer, "text/uri-list", fds[1]);
 	close(fds[1]);
 	wl_display_flush(window->state.wayland.display);
@@ -1016,8 +1022,19 @@ static void onix_wayland_emit_drop_uris(OnixNativeWindow *window) {
 		if (line[0] == '#') continue;
 		size_t length = strlen(line);
 		while (length > 0 && line[length - 1] == '\r') line[--length] = '\0';
-		if (length > 0) onix_push_drop_event(window, window->state.wayland.dnd_x, window->state.wayland.dnd_y, line, (int)length);
+		if (length > 0) onix_push_drop_event(window, window->state.wayland.drop_x, window->state.wayland.drop_y, line, (int)length);
 	}
+}
+
+static void onix_wayland_end_drop(OnixWaylandState *state) {
+	if (state->dnd_fd >= 0) close(state->dnd_fd);
+	state->dnd_fd = -1;
+	if (state->receiving_offer != NULL) wl_data_offer_destroy(state->receiving_offer);
+	state->receiving_offer = NULL;
+	free(state->dnd_buffer);
+	state->dnd_buffer = NULL;
+	state->dnd_length = 0;
+	state->dnd_capacity = 0;
 }
 
 static void onix_wayland_poll_drop(OnixNativeWindow *window) {
@@ -1031,10 +1048,7 @@ static void onix_wayland_poll_drop(OnixNativeWindow *window) {
 		if (count > 0) {
 			size_t required = window->state.wayland.dnd_length + (size_t)count + 1;
 			if (required > 1 << 20) {
-				close(fd);
-				window->state.wayland.dnd_fd = -1;
-				free(window->state.wayland.dnd_buffer);
-				window->state.wayland.dnd_buffer = NULL;
+				onix_wayland_end_drop(&window->state.wayland);
 				return;
 			}
 			if (required > window->state.wayland.dnd_capacity) {
@@ -1042,10 +1056,7 @@ static void onix_wayland_poll_drop(OnixNativeWindow *window) {
 				while (capacity < required) capacity *= 2;
 				char *buffer = realloc(window->state.wayland.dnd_buffer, capacity);
 				if (buffer == NULL) {
-					close(fd);
-					window->state.wayland.dnd_fd = -1;
-					free(window->state.wayland.dnd_buffer);
-					window->state.wayland.dnd_buffer = NULL;
+					onix_wayland_end_drop(&window->state.wayland);
 					return;
 				}
 				window->state.wayland.dnd_buffer = buffer;
@@ -1057,25 +1068,14 @@ static void onix_wayland_poll_drop(OnixNativeWindow *window) {
 			continue;
 		}
 		if (count == 0) {
-			close(fd);
-			window->state.wayland.dnd_fd = -1;
 			if (window->state.wayland.dnd_buffer != NULL) onix_wayland_emit_drop_uris(window);
-			if (window->state.wayland.dnd_offer != NULL) {
-				struct wl_data_offer *offer = window->state.wayland.dnd_offer;
-				if (wl_proxy_get_version((struct wl_proxy *)offer) >= 3) wl_data_offer_finish(offer);
-				if (offer != window->state.wayland.selection_offer) wl_data_offer_destroy(offer);
-				if (window->state.wayland.pending_offer == offer) window->state.wayland.pending_offer = NULL;
-				window->state.wayland.dnd_offer = NULL;
-			}
-			free(window->state.wayland.dnd_buffer);
-			window->state.wayland.dnd_buffer = NULL;
-			window->state.wayland.dnd_length = 0;
-			window->state.wayland.dnd_capacity = 0;
+			wl_data_offer_finish(window->state.wayland.receiving_offer);
+		} else if (errno == EAGAIN || errno == EWOULDBLOCK) {
 			return;
+		} else if (errno == EINTR) {
+			continue;
 		}
-		if (errno == EAGAIN || errno == EWOULDBLOCK) return;
-		close(fd);
-		window->state.wayland.dnd_fd = -1;
+		onix_wayland_end_drop(&window->state.wayland);
 		return;
 	}
 }
@@ -1377,24 +1377,22 @@ static void onix_wayland_registry_global(void *data, struct wl_registry *registr
 		return;
 	}
 	if (strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+		window->state.wayland.dnd_supported = version >= WL_DATA_OFFER_SET_ACTIONS_SINCE_VERSION;
 		window->state.wayland.data_device_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, version < 3 ? version : 3);
 		onix_wayland_maybe_create_data_device(window);
 		return;
 	}
 	if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
-		uint32_t bind_version = version < 1 ? version : 1;
-		window->state.wayland.text_input_manager = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, bind_version);
+		window->state.wayland.text_input_manager = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, 1);
 		onix_wayland_maybe_create_text_input(window);
 		return;
 	}
 	if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
-		uint32_t bind_version = version < 1 ? version : 1;
-		window->state.wayland.wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, bind_version);
+		window->state.wayland.wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
 		return;
 	}
 	if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
-		uint32_t bind_version = version < 1 ? version : 1;
-		window->state.wayland.decoration_manager = wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, bind_version);
+		window->state.wayland.decoration_manager = wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1);
 	}
 }
 
@@ -2242,10 +2240,7 @@ void onix_window_destroy(OnixNativeWindow *window) {
 		if (window->state.wayland.pointer_constraints != NULL) zwp_pointer_constraints_v1_destroy(window->state.wayland.pointer_constraints);
 		if (window->state.wayland.relative_pointer_manager != NULL) zwp_relative_pointer_manager_v1_destroy(window->state.wayland.relative_pointer_manager);
 		onix_clear_wayland_text_pending(window);
-		if (window->state.wayland.dnd_fd >= 0) close(window->state.wayland.dnd_fd);
-		free(window->state.wayland.dnd_buffer);
-		window->state.wayland.dnd_buffer = NULL;
-		window->state.wayland.dnd_fd = -1;
+		onix_wayland_end_drop(&window->state.wayland);
 		if (window->state.wayland.dnd_offer != NULL && window->state.wayland.dnd_offer != window->state.wayland.selection_offer) wl_data_offer_destroy(window->state.wayland.dnd_offer);
 		window->state.wayland.dnd_offer = NULL;
 		if (window->state.wayland.data_source != NULL) wl_data_source_destroy(window->state.wayland.data_source);

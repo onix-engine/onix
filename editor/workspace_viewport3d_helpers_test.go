@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
@@ -36,11 +37,8 @@ func workspace3DHelpersFixture(t *testing.T, components project.ModComponents, e
 
 func TestWorkspace3DHelpersDrawPickAndMoveWithoutMeshes(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
 	camera, ambient, sun := project.NewCamera3DSpec(), project.NewAmbientLightSpec(), project.NewDirectionalLightSpec()
 	point, spot, area := project.NewPointLightSpec(), project.NewSpotLightSpec(), project.NewAreaLightSpec()
@@ -246,11 +244,8 @@ func TestPreview3DHelperClippingAndStrokePicking(t *testing.T) {
 
 func TestWorkspace3DHelperRenderingAndPickingDoNotAllocate(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
 	camera, ambient, sun := project.NewCamera3DSpec(), project.NewAmbientLightSpec(), project.NewDirectionalLightSpec()
 	point, spot, area := project.NewPointLightSpec(), project.NewSpotLightSpec(), project.NewAreaLightSpec()

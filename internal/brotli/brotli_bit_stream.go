@@ -1065,20 +1065,16 @@ func storeMetaBlock(input []byte, start_pos uint, length uint, mask uint, prev_b
 	var pos uint = start_pos
 	var i uint
 	var num_distance_symbols uint32 = params.dist.alphabet_size
-	var num_effective_distance_symbols uint32 = num_distance_symbols
 	var tree []huffmanTree
 	var literal_context_lut contextLUT = getContextLUT(literal_context_mode)
 	var dist *distanceParams = &params.dist
-	if params.large_window && num_effective_distance_symbols > numHistogramDistanceSymbols {
-		num_effective_distance_symbols = numHistogramDistanceSymbols
-	}
 
 	storeCompressedMetaBlockHeader(is_last, length, storage_ix, storage)
 
 	tree = make([]huffmanTree, maxHuffmanTreeSize)
 	literal_enc := getBlockEncoder(numLiteralSymbols, mb.literal_split.num_types, mb.literal_split.types, mb.literal_split.lengths, mb.literal_split.num_blocks)
 	command_enc := getBlockEncoder(numCommandSymbols, mb.command_split.num_types, mb.command_split.types, mb.command_split.lengths, mb.command_split.num_blocks)
-	distance_enc := getBlockEncoder(uint(num_effective_distance_symbols), mb.distance_split.num_types, mb.distance_split.types, mb.distance_split.lengths, mb.distance_split.num_blocks)
+	distance_enc := getBlockEncoder(uint(num_distance_symbols), mb.distance_split.num_types, mb.distance_split.types, mb.distance_split.lengths, mb.distance_split.num_blocks)
 
 	buildAndStoreBlockSwitchEntropyCodes(literal_enc, tree, storage_ix, storage)
 	buildAndStoreBlockSwitchEntropyCodes(command_enc, tree, storage_ix, storage)

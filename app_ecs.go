@@ -374,23 +374,19 @@ func (app *App) syncViewportState() {
 	}
 	canvas.SetRasterScale(rasterScale)
 	viewport := scene.ViewportSize{Width: float32(vw), Height: float32(vh), ScaleFactor: 1}
-	changed := false
 	if previous, ok := app.World.GetResource[scene.ViewportSize](); !ok || previous != viewport {
 		app.World.InsertResource(viewport)
-		changed = true
+	} else if version, _ := app.World.ComponentRevision[scene.Camera](); version == app.cameraVersion {
+		return
 	}
-	if changed || app.cameraVersion != app.World.ComponentVersion[scene.Camera]() {
-		for _, row := range app.World.Query[scene.Camera]().All {
-			access := row
-
-			camera := *access.Ref()
-			camera.UpdateViewport(vw, vh)
-			if camera != *access.Ref() {
-				*access.Mut() = camera
-			}
+	for _, access := range app.World.Query[scene.Camera]().All {
+		camera := *access.Ref()
+		camera.UpdateViewport(vw, vh)
+		if camera != *access.Ref() {
+			*access.Mut() = camera
 		}
-		app.cameraVersion = app.World.ComponentVersion[scene.Camera]()
 	}
+	app.cameraVersion, _ = app.World.ComponentRevision[scene.Camera]()
 }
 
 func (app *App) ecsInput() *input.State {

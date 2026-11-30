@@ -365,9 +365,6 @@ func (o SelectOption) dirtySelected() bool {
 	return dirty
 }
 
-// Option is kept as a concise name for callers that inspect select options.
-type Option = SelectOption
-
 // ControlText links a generated text visual to its form control.
 type ControlText struct {
 	Control ecs.Entity
@@ -660,19 +657,6 @@ func SetVisualHover(world *ecs.World, visual ecs.Entity, hovered bool) bool {
 		return false
 	}
 	return setHTMLInputTarget(world, owner, state, &state.Input.Hovered, node, hovered)
-}
-
-// SetControlFocus updates CSS :focus styles for a generated control in
-// place. Focus changes are routed through the UI runtime, so the retained DOM
-// and generated control entities remain stable while their styles update.
-func SetControlFocus(world *ecs.World, control ecs.Entity, focused bool) bool {
-	return SetFocusableFocusVisible(world, control, focused, false)
-}
-
-// SetControlFocusVisible updates :focus and records whether the current
-// input modality should also match :focus-visible.
-func SetControlFocusVisible(world *ecs.World, control ecs.Entity, focused, focusVisible bool) bool {
-	return SetFocusableFocusVisible(world, control, focused, focusVisible)
 }
 
 // SetFocusableFocusVisible updates :focus for a generated HTML focus target.
@@ -3393,7 +3377,6 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 			WheelStep:             48,
 			ScrollbarSize:         barSize,
 			ScrollbarMinThumbSize: htmlOverflowScrollbarMinThumbSize(box.Style),
-			ScrollbarThin:         box.Style.ScrollbarWidth.Kind == style.ValueKeyword && box.Style.ScrollbarWidth.Keyword == "thin",
 			ScrollbarOverlay:      overlay,
 			Horizontal:            showHorizontal,
 			Vertical:              showVertical,

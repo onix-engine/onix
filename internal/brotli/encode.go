@@ -1,9 +1,6 @@
 package brotli
 
-import (
-	"io"
-	"math"
-)
+import "io"
 
 /* Copyright 2016 Google Inc. All Rights Reserved.
 
@@ -11,103 +8,44 @@ import (
    See file LICENSE for detail or copy at https://opensource.org/licenses/MIT
 */
 
-/** Minimal value for ::BROTLI_PARAM_LGWIN parameter. */
-const minWindowBits = 10
-
-/**
- * Maximal value for ::BROTLI_PARAM_LGWIN parameter.
- *
- * @note equal to @c BROTLI_MAX_DISTANCE_BITS constant.
- */
-const maxWindowBits = 24
-
-/**
- * Maximal value for ::BROTLI_PARAM_LGWIN parameter
- * in "Large Window Brotli" (32-bit).
- */
-const largeMaxWindowBits = 30
-
 /** Minimal value for ::BROTLI_PARAM_LGBLOCK parameter. */
 const minInputBlockBits = 16
 
 /** Maximal value for ::BROTLI_PARAM_LGBLOCK parameter. */
 const maxInputBlockBits = 24
 
-/** Minimal value for ::BROTLI_PARAM_QUALITY parameter. */
-const minQuality = 0
-
-/** Maximal value for ::BROTLI_PARAM_QUALITY parameter. */
-const maxQuality = 11
-
-/** Options for ::BROTLI_PARAM_MODE parameter. */
-const (
-	modeGeneric = 0
-	modeText    = 1
-	modeFont    = 2
-)
-
-/** Default value for ::BROTLI_PARAM_QUALITY parameter. */
-const defaultQuality = 11
-
 /** Default value for ::BROTLI_PARAM_LGWIN parameter. */
 const defaultWindow = 22
 
-/** Default value for ::BROTLI_PARAM_MODE parameter. */
-const defaultMode = modeGeneric
-
-/** Operations that can be performed by streaming encoder. */
-const (
-	operationProcess      = 0
-	operationFlush        = 1
-	operationFinish       = 2
-	operationEmitMetadata = 3
-)
-
-const (
-	streamProcessing     = 0
-	streamFlushRequested = 1
-	streamFinished       = 2
-	streamMetadataHead   = 3
-	streamMetadataBody   = 4
-)
-
 type Writer struct {
-	hasher_      hasherHandle
-	dst          io.Writer
-	err          error
-	ringbuffer_  ringBuffer
-	storage      []byte
-	commands     []command
-	literal_buf_ []byte
-	large_table_ []int
-	command_buf_ []uint32
-	params       encoderParams
-	small_table_ [1 << 10]int
-	dist_cache_  [numDistanceShortCodes]int
-	tiny_buf_    struct {
-		u64 [2]uint64
-		u8  [16]byte
-	}
-	saved_dist_cache_         [4]int
-	options                   WriterOptions
-	last_flush_pos_           uint64
-	stream_state_             int
-	last_processed_pos_       uint64
-	input_pos_                uint64
-	large_table_size_         uint
-	last_insert_len_          uint
-	num_literals_             uint
-	cmd_code_numbits_         uint
-	remaining_metadata_bytes_ uint32
-	cmd_bits_                 [128]uint16
-	last_bytes_               uint16
-	cmd_code_                 [512]byte
-	cmd_depths_               [128]byte
-	prev_byte2_               byte
-	prev_byte_                byte
-	last_bytes_bits_          byte
-	is_last_block_emitted_    bool
-	is_initialized_           bool
+	hasher_             hasherHandle
+	dst                 io.Writer
+	err                 error
+	ringbuffer_         ringBuffer
+	storage             []byte
+	commands            []command
+	literal_buf_        []byte
+	large_table_        []int
+	command_buf_        []uint32
+	params              encoderParams
+	small_table_        [1 << 10]int
+	dist_cache_         [numDistanceShortCodes]int
+	saved_dist_cache_   [4]int
+	last_flush_pos_     uint64
+	last_processed_pos_ uint64
+	input_pos_          uint64
+	large_table_size_   uint
+	last_insert_len_    uint
+	num_literals_       uint
+	cmd_code_numbits_   uint
+	cmd_bits_           [128]uint16
+	last_bytes_         uint16
+	cmd_code_           [512]byte
+	cmd_depths_         [128]byte
+	prev_byte2_         byte
+	prev_byte_          byte
+	last_bytes_bits_    byte
+	is_initialized_     bool
 }
 
 func inputBlockSize(s *Writer) uint {
@@ -196,24 +134,19 @@ func getHashTable(s *Writer, quality int, input_size uint, table_size *uint) []i
 	return table
 }
 
-func encodeWindowBits(lgwin int, large_window bool, last_bytes *uint16, last_bytes_bits *byte) {
-	if large_window {
-		*last_bytes = uint16((lgwin&0x3F)<<8 | 0x11)
-		*last_bytes_bits = 14
+func encodeWindowBits(lgwin int, last_bytes *uint16, last_bytes_bits *byte) {
+	if lgwin == 16 {
+		*last_bytes = 0
+		*last_bytes_bits = 1
+	} else if lgwin == 17 {
+		*last_bytes = 1
+		*last_bytes_bits = 7
+	} else if lgwin > 17 {
+		*last_bytes = uint16((lgwin-17)<<1 | 0x01)
+		*last_bytes_bits = 4
 	} else {
-		if lgwin == 16 {
-			*last_bytes = 0
-			*last_bytes_bits = 1
-		} else if lgwin == 17 {
-			*last_bytes = 1
-			*last_bytes_bits = 7
-		} else if lgwin > 17 {
-			*last_bytes = uint16((lgwin-17)<<1 | 0x01)
-			*last_bytes_bits = 4
-		} else {
-			*last_bytes = uint16((lgwin-8)<<4 | 0x01)
-			*last_bytes_bits = 7
-		}
+		*last_bytes = uint16((lgwin-8)<<4 | 0x01)
+		*last_bytes_bits = 7
 	}
 }
 
@@ -470,9 +403,7 @@ func writeMetaBlockInternal(data []byte, mask uint, last_flush_pos uint64, bytes
 		if params.quality < minQualityForHqBlockSplitting {
 			var num_literal_contexts uint = 1
 			var literal_context_map []uint32 = nil
-			if !params.disable_literal_context_modeling {
-				decideOverLiteralContextModeling(data, uint(wrapped_last_flush_pos), bytes, mask, params.quality, params.size_hint, &num_literal_contexts, &literal_context_map)
-			}
+			decideOverLiteralContextModeling(data, uint(wrapped_last_flush_pos), bytes, mask, params.quality, params.size_hint, &num_literal_contexts, &literal_context_map)
 
 			buildMetaBlockGreedy(data, uint(wrapped_last_flush_pos), mask, prev_byte, prev_byte2, literal_context_lut, num_literal_contexts, literal_context_map, commands, mb)
 		} else {
@@ -480,15 +411,7 @@ func writeMetaBlockInternal(data []byte, mask uint, last_flush_pos uint64, bytes
 		}
 
 		if params.quality >= minQualityForOptimizeHistograms {
-			/* The number of distance symbols effectively used for distance
-			   histograms. It might be less than distance alphabet size
-			   for "Large Window Brotli" (32-bit). */
-			var num_effective_dist_codes uint32 = block_params.dist.alphabet_size
-			if num_effective_dist_codes > numHistogramDistanceSymbols {
-				num_effective_dist_codes = numHistogramDistanceSymbols
-			}
-
-			optimizeHistograms(num_effective_dist_codes, mb)
+			optimizeHistograms(block_params.dist.alphabet_size, mb)
 		}
 
 		storeMetaBlock(data, uint(wrapped_last_flush_pos), bytes, mask, prev_byte, prev_byte2, is_last, &block_params, literal_context_mode, commands, mb, storage_ix, storage)
@@ -506,42 +429,12 @@ func writeMetaBlockInternal(data []byte, mask uint, last_flush_pos uint64, bytes
 	}
 }
 
-func chooseDistanceParams(params *encoderParams) {
-	var distance_postfix_bits uint32 = 0
-	var num_direct_distance_codes uint32 = 0
-
-	if params.quality >= minQualityForNonzeroDistanceParams {
-		var ndirect_msb uint32
-		if params.mode == modeFont {
-			distance_postfix_bits = 1
-			num_direct_distance_codes = 12
-		} else {
-			distance_postfix_bits = params.dist.distance_postfix_bits
-			num_direct_distance_codes = params.dist.num_direct_distance_codes
-		}
-
-		ndirect_msb = (num_direct_distance_codes >> distance_postfix_bits) & 0x0F
-		if distance_postfix_bits > maxNpostfix || num_direct_distance_codes > maxNdirect || ndirect_msb<<distance_postfix_bits != num_direct_distance_codes {
-			distance_postfix_bits = 0
-			num_direct_distance_codes = 0
-		}
-	}
-
-	initDistanceParams(params, distance_postfix_bits, num_direct_distance_codes)
-}
-
-func ensureInitialized(s *Writer) bool {
+func ensureInitialized(s *Writer) {
 	if s.is_initialized_ {
-		return true
+		return
 	}
 
-	s.last_bytes_bits_ = 0
-	s.last_bytes_ = 0
-	s.remaining_metadata_bytes_ = math.MaxUint32
-
-	sanitizeParams(&s.params)
 	s.params.lgblock = computeLgBlock(&s.params)
-	chooseDistanceParams(&s.params)
 
 	ringBufferSetup(&s.params, &s.ringbuffer_)
 
@@ -552,7 +445,7 @@ func ensureInitialized(s *Writer) bool {
 			lgwin = brotli_max_int(lgwin, 18)
 		}
 
-		encodeWindowBits(lgwin, s.params.large_window, &s.last_bytes_, &s.last_bytes_bits_)
+		encodeWindowBits(lgwin, &s.last_bytes_, &s.last_bytes_bits_)
 	}
 
 	if s.params.quality == fastOnePassCompressionQuality {
@@ -591,54 +484,6 @@ func ensureInitialized(s *Writer) bool {
 	}
 
 	s.is_initialized_ = true
-	return true
-}
-
-func encoderInitParams(params *encoderParams) {
-	params.mode = defaultMode
-	params.large_window = false
-	params.quality = defaultQuality
-	params.lgwin = defaultWindow
-	params.lgblock = 0
-	params.size_hint = 0
-	params.disable_literal_context_modeling = false
-	initEncoderDictionary(&params.dictionary)
-	params.dist.distance_postfix_bits = 0
-	params.dist.num_direct_distance_codes = 0
-	params.dist.alphabet_size = uint32(distanceAlphabetSize(0, 0, maxDistanceBits))
-	params.dist.max_distance = maxDistance
-}
-
-func encoderInitState(s *Writer) {
-	encoderInitParams(&s.params)
-	s.input_pos_ = 0
-	s.commands = s.commands[:0]
-	s.num_literals_ = 0
-	s.last_insert_len_ = 0
-	s.last_flush_pos_ = 0
-	s.last_processed_pos_ = 0
-	s.prev_byte_ = 0
-	s.prev_byte2_ = 0
-	if s.hasher_ != nil {
-		s.hasher_.Common().is_prepared_ = false
-	}
-	s.cmd_code_numbits_ = 0
-	s.stream_state_ = streamProcessing
-	s.is_last_block_emitted_ = false
-	s.is_initialized_ = false
-
-	ringBufferInit(&s.ringbuffer_)
-
-	/* Initialize distance cache. */
-	s.dist_cache_[0] = 4
-
-	s.dist_cache_[1] = 11
-	s.dist_cache_[2] = 15
-	s.dist_cache_[3] = 16
-
-	/* Save the state of the distance cache in case we need to restore it for
-	   emitting an uncompressed block. */
-	copy(s.saved_dist_cache_[:], s.dist_cache_[:])
 }
 
 /*
@@ -742,18 +587,8 @@ func extendLastCommand(s *Writer, bytes *uint32, wrapped_last_processed_pos *uin
 	}
 }
 
-/*
-Processes the accumulated input data and writes
-the new output meta-block to s.dest, if one has been
-created (otherwise the processed input data is buffered internally).
-If |is_last| or |force_flush| is true, an output meta-block is
-always created. However, until |is_last| is true encoder may retain up
-to 7 bits of the last byte of output. To force encoder to dump the remaining
-bits use WriteMetadata() to append an empty meta-data block.
-Returns false if the size of the input data is larger than
-input_block_size().
-*/
-func encodeData(s *Writer, is_last bool, force_flush bool) bool {
+// encodeData writes a complete meta-block or buffers commands for the next block.
+func encodeData(s *Writer, is_last bool) bool {
 	var delta uint64 = unprocessedInputSize(s)
 	var bytes uint32 = uint32(delta)
 	var wrapped_last_processed_pos uint32 = wrapPosition(s.last_processed_pos_)
@@ -764,56 +599,10 @@ func encodeData(s *Writer, is_last bool, force_flush bool) bool {
 	data = s.ringbuffer_.buffer_
 	mask = s.ringbuffer_.mask_
 
-	/* Adding more blocks after "last" block is forbidden. */
-	if s.is_last_block_emitted_ {
-		return false
-	}
-	if is_last {
-		s.is_last_block_emitted_ = true
-	}
-
 	if delta > uint64(inputBlockSize(s)) {
 		return false
 	}
 
-	if s.params.quality == fastTwoPassCompressionQuality {
-		if s.command_buf_ == nil || cap(s.command_buf_) < int(kCompressFragmentTwoPassBlockSize) {
-			s.command_buf_ = make([]uint32, kCompressFragmentTwoPassBlockSize)
-			s.literal_buf_ = make([]byte, kCompressFragmentTwoPassBlockSize)
-		} else {
-			s.command_buf_ = s.command_buf_[:kCompressFragmentTwoPassBlockSize]
-			s.literal_buf_ = s.literal_buf_[:kCompressFragmentTwoPassBlockSize]
-		}
-	}
-
-	if s.params.quality == fastOnePassCompressionQuality || s.params.quality == fastTwoPassCompressionQuality {
-		var storage []byte
-		var storage_ix uint = uint(s.last_bytes_bits_)
-		var table_size uint
-		var table []int
-
-		if delta == 0 && !is_last {
-			/* We have no new input data and we don't have to finish the stream, so
-			   nothing to do. */
-			return true
-		}
-
-		storage = s.getStorage(int(2*bytes + 503))
-		storage[0] = byte(s.last_bytes_)
-		storage[1] = byte(s.last_bytes_ >> 8)
-		table = getHashTable(s, s.params.quality, uint(bytes), &table_size)
-		if s.params.quality == fastOnePassCompressionQuality {
-			compressFragmentFast(data[wrapped_last_processed_pos&mask:], uint(bytes), is_last, table, table_size, s.cmd_depths_[:], s.cmd_bits_[:], &s.cmd_code_numbits_, s.cmd_code_[:], &storage_ix, storage)
-		} else {
-			compressFragmentTwoPass(data[wrapped_last_processed_pos&mask:], uint(bytes), is_last, s.command_buf_, s.literal_buf_, table, table_size, &storage_ix, storage)
-		}
-
-		s.last_bytes_ = uint16(storage[storage_ix>>3])
-		s.last_bytes_bits_ = byte(storage_ix & 7)
-		updateLastProcessedPos(s)
-		s.writeOutput(storage[:storage_ix>>3])
-		return true
-	}
 	{
 		/* Theoretical max number of commands is 1 per 2 bytes. */
 		newsize := len(s.commands) + int(bytes)/2 + 1
@@ -860,7 +649,7 @@ func encodeData(s *Writer, is_last bool, force_flush bool) bool {
 
 		/* If block splitting is not used, then flush as soon as there is some
 		   amount of commands / literals produced. */
-		if !is_last && !force_flush && !should_flush && next_input_fits_metablock && s.num_literals_ < max_literals && len(s.commands) < max_commands {
+		if !is_last && !should_flush && next_input_fits_metablock && s.num_literals_ < max_literals && len(s.commands) < max_commands {
 			/* Merge with next input block. Everything will happen later. */
 			if updateLastProcessedPos(s) {
 				hasherReset(s.hasher_)
@@ -920,78 +709,11 @@ func encodeData(s *Writer, is_last bool, force_flush bool) bool {
 	}
 }
 
-/*
-Dumps remaining output bits and metadata header to |header|.
-
-	Returns number of produced bytes.
-	REQUIRED: |header| should be 8-byte aligned and at least 16 bytes long.
-	REQUIRED: |block_size| <= (1 << 24).
-*/
-func writeMetadataHeader(s *Writer, block_size uint, header []byte) uint {
-	storage_ix := uint(s.last_bytes_bits_)
-	header[0] = byte(s.last_bytes_)
-	header[1] = byte(s.last_bytes_ >> 8)
-	s.last_bytes_ = 0
-	s.last_bytes_bits_ = 0
-
-	writeBits(1, 0, &storage_ix, header)
-	writeBits(2, 3, &storage_ix, header)
-	writeBits(1, 0, &storage_ix, header)
-	if block_size == 0 {
-		writeBits(2, 0, &storage_ix, header)
-	} else {
-		var nbits uint32
-		if block_size == 1 {
-			nbits = 0
-		} else {
-			nbits = log2FloorNonZero(uint(uint32(block_size)-1)) + 1
-		}
-		var nbytes uint32 = (nbits + 7) / 8
-		writeBits(2, uint64(nbytes), &storage_ix, header)
-		writeBits(uint(8*nbytes), uint64(block_size)-1, &storage_ix, header)
-	}
-
-	return (storage_ix + 7) >> 3
-}
-
-func injectBytePaddingBlock(s *Writer) {
-	var seal uint32 = uint32(s.last_bytes_)
-	var seal_bits uint = uint(s.last_bytes_bits_)
-	s.last_bytes_ = 0
-	s.last_bytes_bits_ = 0
-
-	/* is_last = 0, data_nibbles = 11, reserved = 0, meta_nibbles = 00 */
-	seal |= 0x6 << seal_bits
-
-	seal_bits += 6
-
-	destination := s.tiny_buf_.u8[:]
-
-	destination[0] = byte(seal)
-	if seal_bits > 8 {
-		destination[1] = byte(seal >> 8)
-	}
-	if seal_bits > 16 {
-		destination[2] = byte(seal >> 16)
-	}
-	s.writeOutput(destination[:(seal_bits+7)>>3])
-}
-
-func checkFlushComplete(s *Writer) {
-	if s.stream_state_ == streamFlushRequested && s.err == nil {
-		s.stream_state_ = streamProcessing
-	}
-}
-
-func encoderCompressStreamFast(s *Writer, op int, available_in *uint, next_in *[]byte) bool {
+func encoderCompressStreamFast(s *Writer, input []byte, finish bool) {
 	var block_size_limit uint = uint(1) << s.params.lgwin
-	var buf_size uint = brotli_min_size_t(kCompressFragmentTwoPassBlockSize, brotli_min_size_t(*available_in, block_size_limit))
+	var buf_size uint = brotli_min_size_t(kCompressFragmentTwoPassBlockSize, brotli_min_size_t(uint(len(input)), block_size_limit))
 	var command_buf []uint32 = nil
 	var literal_buf []byte = nil
-	if s.params.quality != fastOnePassCompressionQuality && s.params.quality != fastTwoPassCompressionQuality {
-		return false
-	}
-
 	if s.params.quality == fastTwoPassCompressionQuality {
 		if s.command_buf_ == nil || cap(s.command_buf_) < int(buf_size) {
 			s.command_buf_ = make([]uint32, buf_size)
@@ -1005,122 +727,38 @@ func encoderCompressStreamFast(s *Writer, op int, available_in *uint, next_in *[
 		literal_buf = s.literal_buf_
 	}
 
-	for {
-		if s.stream_state_ == streamFlushRequested && s.last_bytes_bits_ != 0 {
-			injectBytePaddingBlock(s)
-			continue
-		}
+	for len(input) != 0 || finish {
+		var block_size uint = brotli_min_size_t(block_size_limit, uint(len(input)))
+		var is_last bool = finish && uint(len(input)) == block_size
+		var max_out_size uint = 2*block_size + 503
+		var storage []byte = nil
+		var storage_ix uint = uint(s.last_bytes_bits_)
+		var table_size uint
+		var table []int
 
-		/* Compress block only when stream is not
-		   finished, there is no pending flush request, and there is either
-		   additional input or pending operation. */
-		if s.stream_state_ == streamProcessing && (*available_in != 0 || op != int(operationProcess)) {
-			var block_size uint = brotli_min_size_t(block_size_limit, *available_in)
-			var is_last bool = (*available_in == block_size) && (op == int(operationFinish))
-			var force_flush bool = (*available_in == block_size) && (op == int(operationFlush))
-			var max_out_size uint = 2*block_size + 503
-			var storage []byte = nil
-			var storage_ix uint = uint(s.last_bytes_bits_)
-			var table_size uint
-			var table []int
+		storage = s.getStorage(int(max_out_size))
 
-			if force_flush && block_size == 0 {
-				s.stream_state_ = streamFlushRequested
-				continue
-			}
+		storage[0] = byte(s.last_bytes_)
+		storage[1] = byte(s.last_bytes_ >> 8)
+		table = getHashTable(s, s.params.quality, block_size, &table_size)
 
-			storage = s.getStorage(int(max_out_size))
-
-			storage[0] = byte(s.last_bytes_)
-			storage[1] = byte(s.last_bytes_ >> 8)
-			table = getHashTable(s, s.params.quality, block_size, &table_size)
-
-			if s.params.quality == fastOnePassCompressionQuality {
-				compressFragmentFast(*next_in, block_size, is_last, table, table_size, s.cmd_depths_[:], s.cmd_bits_[:], &s.cmd_code_numbits_, s.cmd_code_[:], &storage_ix, storage)
-			} else {
-				compressFragmentTwoPass(*next_in, block_size, is_last, command_buf, literal_buf, table, table_size, &storage_ix, storage)
-			}
-
-			*next_in = (*next_in)[block_size:]
-			*available_in -= block_size
-			var out_bytes uint = storage_ix >> 3
-			s.writeOutput(storage[:out_bytes])
-
-			s.last_bytes_ = uint16(storage[storage_ix>>3])
-			s.last_bytes_bits_ = byte(storage_ix & 7)
-
-			if force_flush {
-				s.stream_state_ = streamFlushRequested
-			}
-			if is_last {
-				s.stream_state_ = streamFinished
-			}
-			continue
-		}
-
-		break
-	}
-
-	checkFlushComplete(s)
-	return true
-}
-
-func processMetadata(s *Writer, available_in *uint, next_in *[]byte) bool {
-	if *available_in > 1<<24 {
-		return false
-	}
-
-	/* Switch to metadata block workflow, if required. */
-	if s.stream_state_ == streamProcessing {
-		s.remaining_metadata_bytes_ = uint32(*available_in)
-		s.stream_state_ = streamMetadataHead
-	}
-
-	if s.stream_state_ != streamMetadataHead && s.stream_state_ != streamMetadataBody {
-		return false
-	}
-
-	for {
-		if s.stream_state_ == streamFlushRequested && s.last_bytes_bits_ != 0 {
-			injectBytePaddingBlock(s)
-			continue
-		}
-
-		if s.input_pos_ != s.last_flush_pos_ {
-			var result bool = encodeData(s, false, true)
-			if !result {
-				return false
-			}
-			continue
-		}
-
-		if s.stream_state_ == streamMetadataHead {
-			n := writeMetadataHeader(s, uint(s.remaining_metadata_bytes_), s.tiny_buf_.u8[:])
-			s.writeOutput(s.tiny_buf_.u8[:n])
-			s.stream_state_ = streamMetadataBody
-			continue
+		if s.params.quality == fastOnePassCompressionQuality {
+			compressFragmentFast(input, block_size, is_last, table, table_size, s.cmd_depths_[:], s.cmd_bits_[:], &s.cmd_code_numbits_, s.cmd_code_[:], &storage_ix, storage)
 		} else {
-			/* Exit workflow only when there is no more input and no more output.
-			   Otherwise client may continue producing empty metadata blocks. */
-			if s.remaining_metadata_bytes_ == 0 {
-				s.remaining_metadata_bytes_ = math.MaxUint32
-				s.stream_state_ = streamProcessing
-				break
-			}
+			compressFragmentTwoPass(input, block_size, is_last, command_buf, literal_buf, table, table_size, &storage_ix, storage)
+		}
 
-			/* This guarantees progress in "TakeOutput" workflow. */
-			var c uint32 = brotli_min_uint32_t(s.remaining_metadata_bytes_, 16)
-			copy(s.tiny_buf_.u8[:], (*next_in)[:c])
-			*next_in = (*next_in)[c:]
-			*available_in -= uint(c)
-			s.remaining_metadata_bytes_ -= c
-			s.writeOutput(s.tiny_buf_.u8[:c])
+		input = input[block_size:]
+		var out_bytes uint = storage_ix >> 3
+		s.writeOutput(storage[:out_bytes])
 
-			continue
+		s.last_bytes_ = uint16(storage[storage_ix>>3])
+		s.last_bytes_bits_ = byte(storage_ix & 7)
+
+		if is_last {
+			break
 		}
 	}
-
-	return true
 }
 
 func updateSizeHint(s *Writer, available_in uint) {
@@ -1139,81 +777,36 @@ func updateSizeHint(s *Writer, available_in uint) {
 	}
 }
 
-func encoderCompressStream(s *Writer, op int, available_in *uint, next_in *[]byte) bool {
-	if !ensureInitialized(s) {
-		return false
-	}
-
-	/* Unfinished metadata block; check requirements. */
-	if s.remaining_metadata_bytes_ != math.MaxUint32 {
-		if uint32(*available_in) != s.remaining_metadata_bytes_ {
-			return false
-		}
-		if op != int(operationEmitMetadata) {
-			return false
-		}
-	}
-
-	if op == int(operationEmitMetadata) {
-		updateSizeHint(s, 0) /* First data metablock might be emitted here. */
-		return processMetadata(s, available_in, next_in)
-	}
-
-	if s.stream_state_ == streamMetadataHead || s.stream_state_ == streamMetadataBody {
-		return false
-	}
-
-	if s.stream_state_ != streamProcessing && *available_in != 0 {
-		return false
-	}
+func encoderCompressStream(s *Writer, finish bool, input *[]byte) bool {
+	ensureInitialized(s)
 
 	if s.params.quality == fastOnePassCompressionQuality || s.params.quality == fastTwoPassCompressionQuality {
-		return encoderCompressStreamFast(s, op, available_in, next_in)
+		encoderCompressStreamFast(s, *input, finish)
+		return true
 	}
 
 	for {
 		var remaining_block_size uint = remainingInputBlockSize(s)
 
-		if remaining_block_size != 0 && *available_in != 0 {
-			var copy_input_size uint = brotli_min_size_t(remaining_block_size, *available_in)
-			copyInputToRingBuffer(s, copy_input_size, *next_in)
-			*next_in = (*next_in)[copy_input_size:]
-			*available_in -= copy_input_size
+		if remaining_block_size != 0 && len(*input) != 0 {
+			var copy_input_size uint = min(remaining_block_size, uint(len(*input)))
+			copyInputToRingBuffer(s, copy_input_size, *input)
+			*input = (*input)[copy_input_size:]
 			continue
 		}
 
-		if s.stream_state_ == streamFlushRequested && s.last_bytes_bits_ != 0 {
-			injectBytePaddingBlock(s)
-			continue
+		if remaining_block_size != 0 && !finish {
+			return true
 		}
-
-		/* Compress data only when stream is not
-		   finished and there is no pending flush request. */
-		if s.stream_state_ == streamProcessing {
-			if remaining_block_size == 0 || op != int(operationProcess) {
-				var is_last bool = ((*available_in == 0) && op == int(operationFinish))
-				var force_flush bool = ((*available_in == 0) && op == int(operationFlush))
-				var result bool
-				updateSizeHint(s, *available_in)
-				result = encodeData(s, is_last, force_flush)
-				if !result {
-					return false
-				}
-				if force_flush {
-					s.stream_state_ = streamFlushRequested
-				}
-				if is_last {
-					s.stream_state_ = streamFinished
-				}
-				continue
-			}
+		isLast := finish && len(*input) == 0
+		updateSizeHint(s, uint(len(*input)))
+		if !encodeData(s, isLast) {
+			return false
 		}
-
-		break
+		if isLast {
+			return true
+		}
 	}
-
-	checkFlushComplete(s)
-	return true
 }
 
 func (w *Writer) writeOutput(data []byte) {
@@ -1222,7 +815,4 @@ func (w *Writer) writeOutput(data []byte) {
 	}
 
 	_, w.err = w.dst.Write(data)
-	if w.err == nil {
-		checkFlushComplete(w)
-	}
 }

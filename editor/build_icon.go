@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	_ "image/gif"
-	_ "image/jpeg"
 	"image/png"
 	"math"
 	"os"
@@ -19,7 +17,6 @@ import (
 
 	editorresources "github.com/onix-engine/onix/editor/resources"
 	onixsvg "github.com/onix-engine/onix/images/svg"
-	_ "github.com/onix-engine/onix/images/webp"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -29,38 +26,23 @@ type buildIcon struct {
 	svg    []byte
 }
 
-func loadBuildIcon(options BuildOptions) (buildIcon, error) {
-	var (
-		data []byte
-		err  error
-	)
-	name := ""
-	// The app icon is configured by the project manifest. Keep the explicit
-	// option as a fallback for callers that build a project without one.
-	if projectDir := strings.TrimSpace(options.ProjectDir); projectDir != "" {
-		manifest, manifestErr := readOptionalJSONFile[project.ProjectSpec](filepath.Join(projectDir, "resources", projectFileName))
-		if manifestErr != nil {
-			return buildIcon{}, fmt.Errorf("read project icon configuration: %w", manifestErr)
-		}
-		iconPath := strings.TrimSpace(manifest.Window.Icon)
-		if iconPath != "" {
-			iconPath, err = project.NormalizeLocalResourcePath(iconPath)
-			if err != nil {
-				return buildIcon{}, fmt.Errorf("project window icon: %w", err)
-			}
-			name = filepath.Join(projectDir, "resources", filepath.FromSlash(iconPath))
-		}
+func loadBuildIcon(projectDir string) (buildIcon, error) {
+	resourcesDir := filepath.Join(projectDir, "resources")
+	manifest, err := readOptionalJSONFile[project.ProjectSpec](filepath.Join(resourcesDir, projectFileName))
+	if err != nil {
+		return buildIcon{}, fmt.Errorf("read project icon configuration: %w", err)
 	}
+	var data []byte
+	name := strings.TrimSpace(manifest.Window.Icon)
 	if name == "" {
-		name = strings.TrimSpace(options.Icon)
-	}
-	if name == "" {
-		data, err = editorresources.LogoData()
 		name = "editor/resources/images/logo.svg"
+		data, err = editorresources.LogoData()
 	} else {
-		if !filepath.IsAbs(name) {
-			name = filepath.Join(options.ProjectDir, name)
+		name, err = project.NormalizeLocalResourcePath(name)
+		if err != nil {
+			return buildIcon{}, fmt.Errorf("project window icon: %w", err)
 		}
+		name = filepath.Join(resourcesDir, filepath.FromSlash(name))
 		data, err = os.ReadFile(name)
 	}
 	if err != nil {
@@ -73,7 +55,7 @@ func loadBuildIcon(options BuildOptions) (buildIcon, error) {
 		}
 		return buildIcon{vector: document, svg: data}, nil
 	}
-	decoded, _, err := image.Decode(bytes.NewReader(data))
+	decoded, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		return buildIcon{}, fmt.Errorf("decode build icon %s: %w", name, err)
 	}

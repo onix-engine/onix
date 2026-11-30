@@ -62,18 +62,13 @@ const (
 // Layout is a UI container layout component. Children are the entities that
 // carry Parent{Entity: owner}; authored SiblingOrder values preserve sibling
 // order and Entity values provide a deterministic runtime fallback.
-// PaddingLeft/Right/Top/Bottom are in logical pixels. Padding can be used when
-// percentage or viewport-relative padding is desired.
+// Padding accepts logical pixels, percentages and viewport-relative units.
 type Layout struct {
 	ConstraintNum       int                       `json:"constraintNum,omitempty"`
 	Padding             scene.UIRect              `json:"padding,omitzero"`
 	CellSize            mgl32.Vec2                `json:"cellSize,omitzero"`
 	SpacingY            float32                   `json:"spacingY,omitempty"`
-	PaddingTop          float32                   `json:"paddingTop,omitempty"`
-	PaddingBottom       float32                   `json:"paddingBottom,omitempty"`
-	PaddingRight        float32                   `json:"paddingRight,omitempty"`
 	SpacingX            float32                   `json:"spacingX,omitempty"`
-	PaddingLeft         float32                   `json:"paddingLeft,omitempty"`
 	VerticalDirection   LayoutVerticalDirection   `json:"verticalDirection,omitempty"`
 	HorizontalDirection LayoutHorizontalDirection `json:"horizontalDirection,omitempty"`
 	Type                LayoutType                `json:"type,omitempty"`
@@ -99,10 +94,8 @@ const (
 
 // Widget pins a UI node to its parent's constraint box. A zero Target uses the
 // entity's Parent; an explicit Target supports pinning to another UI node.
-// TargetID is the stable scene-facing form of Target. Margins use Val, so Px,
-// Percent and viewport units can be mixed.
+// Margins use Val, so Px, Percent and viewport units can be mixed.
 type Widget struct {
-	TargetID    string          `json:"target,omitempty"`
 	Target      ecs.Entity      `json:"-"`
 	Left        scene.Val       `json:"left,omitzero"`
 	Right       scene.Val       `json:"right,omitzero"`
@@ -167,9 +160,18 @@ type uiLayoutRuntimeState struct {
 	initialized bool
 }
 
-func uiLayoutVersions(world *ecs.World) [10]uint64 {
-	return [10]uint64{world.ComponentVersion[Layout](), world.ComponentVersion[Widget](), world.ComponentVersion[scene.Parent](), world.ComponentVersion[scene.SiblingOrder](),
-		world.ComponentVersion[scene.Size2D](), world.ComponentVersion[scene.UITransform](), world.ComponentVersion[scene.Anchor](), world.ComponentVersion[scene.Sprite2D](), world.ComponentVersion[scene.Text2D](), world.ComponentVersion[scene.ClipRect2D]()}
+func uiLayoutVersions(world *ecs.World) (versions [10]uint64) {
+	versions[0], _ = world.ComponentRevision[Layout]()
+	versions[1], _ = world.ComponentRevision[Widget]()
+	versions[2], _ = world.ComponentRevision[scene.Parent]()
+	versions[3], _ = world.ComponentRevision[scene.SiblingOrder]()
+	versions[4], _ = world.ComponentRevision[scene.Size2D]()
+	versions[5], _ = world.ComponentRevision[scene.UITransform]()
+	versions[6], _ = world.ComponentRevision[scene.Anchor]()
+	versions[7], _ = world.ComponentRevision[scene.Sprite2D]()
+	versions[8], _ = world.ComponentRevision[scene.Text2D]()
+	versions[9], _ = world.ComponentRevision[scene.ClipRect2D]()
+	return versions
 }
 
 func uiLayoutInput(world *ecs.World, entity ecs.Entity, scaled bool) uiLayoutSizeInput {
@@ -349,7 +351,7 @@ func applyUILayout(world *ecs.World, entity ecs.Entity, layout Layout, children 
 	if !ok {
 		return
 	}
-	padding := layoutPadding(world, entity, layout, parentWidth, parentHeight)
+	padding := layoutPadding(world, layout.Padding, parentWidth, parentHeight)
 	cellSize := layout.CellSize
 	if layout.Type == LayoutGrid {
 		cellSize = uiGridCellSize(world, layout, children)
@@ -366,7 +368,7 @@ func applyUILayout(world *ecs.World, entity ecs.Entity, layout Layout, children 
 			_ = world.Insert(entity, scene.Size2D{Width: width, Height: height})
 			parentWidth, parentHeight = width, height
 		}
-		padding = layoutPadding(world, entity, layout, parentWidth, parentHeight)
+		padding = layoutPadding(world, layout.Padding, parentWidth, parentHeight)
 	}
 	originX, originY := uiNodeOrigin(world, entity, parentWidth, parentHeight)
 
@@ -383,29 +385,19 @@ func applyUILayout(world *ecs.World, entity ecs.Entity, layout Layout, children 
 	}
 }
 
-func layoutPadding(world *ecs.World, entity ecs.Entity, layout Layout, width, height float32) scene.ResolvedUIRect {
+func layoutPadding(world *ecs.World, padding scene.UIRect, width, height float32) scene.ResolvedUIRect {
 	viewport := mgl32.Vec2{width, height}
 	scaleFactor := float32(1)
 	if value, ok := world.GetResource[scene.ViewportSize](); ok {
 		viewport = mgl32.Vec2{value.Width, value.Height}
 		scaleFactor = value.ScaleFactor
 	}
-	return scene.ResolvedUIRect{
-		Left:   layoutPaddingValue(layout.Padding.Left, layout.PaddingLeft, width, scaleFactor, viewport),
-		Right:  layoutPaddingValue(layout.Padding.Right, layout.PaddingRight, width, scaleFactor, viewport),
-		Top:    layoutPaddingValue(layout.Padding.Top, layout.PaddingTop, height, scaleFactor, viewport),
-		Bottom: layoutPaddingValue(layout.Padding.Bottom, layout.PaddingBottom, height, scaleFactor, viewport),
-	}
-}
-
-func layoutPaddingValue(value scene.Val, pixels, base, scaleFactor float32, viewport mgl32.Vec2) float32 {
-	if !value.IsZero() {
-		resolved, ok := value.Resolve(scaleFactor, base, viewport)
-		if ok {
-			return resolved
-		}
-	}
-	return pixels
+	var resolved scene.ResolvedUIRect
+	resolved.Left, _ = padding.Left.Resolve(scaleFactor, width, viewport)
+	resolved.Right, _ = padding.Right.Resolve(scaleFactor, width, viewport)
+	resolved.Top, _ = padding.Top.Resolve(scaleFactor, height, viewport)
+	resolved.Bottom, _ = padding.Bottom.Resolve(scaleFactor, height, viewport)
+	return resolved
 }
 
 func uiLayoutContainerSize(world *ecs.World, layout Layout, children []ecs.Entity, padding scene.ResolvedUIRect, parentWidth, parentHeight float32, cellSize mgl32.Vec2) (float32, float32) {

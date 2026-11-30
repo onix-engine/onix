@@ -85,13 +85,6 @@ func SpawnVirtualJoystick(world *ecs.World, opts VirtualJoystickOptions) ecs.Ent
 	return entity
 }
 
-// BindVirtualJoystick adds joystick behavior to an authored UI control root.
-// It intentionally does not generate visual parts, letting a scene provide
-// its own art while preserving the same value and event behavior.
-func BindVirtualJoystick(world *ecs.World, entity ecs.Entity, opts ControlOptions, joystick VirtualJoystick) error {
-	return BindControl(world, entity, opts, joystick)
-}
-
 func (joystick VirtualJoystick) bindControl(world *ecs.World, entity ecs.Entity, _ ControlOptions) error {
 	joystick.DeadZone = normalizedVirtualJoystickDeadZone(joystick.DeadZone)
 	joystick.Axis = normalizedVirtualJoystickAxis(joystick.Axis)

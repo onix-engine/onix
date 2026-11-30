@@ -27,11 +27,6 @@ const projectWindowIconField = "project.window.icon"
 // editorDialogBrowseButtonWidth is the picker button appended to a path field.
 const editorDialogBrowseButtonWidth = float32(34)
 
-var (
-	buildIconFilter  = window.FileDialogFilter{Name: "Icon", Extensions: []string{"png", "svg", "jpg", "jpeg", "gif", "webp"}}
-	windowIconFilter = window.FileDialogFilter{Name: "Icon", Extensions: []string{"png", "svg"}}
-)
-
 // dialogPathPicker describes a dialog field that holds a file or folder path.
 type dialogPathPicker struct {
 	title   string
@@ -43,10 +38,9 @@ type dialogPathPicker struct {
 }
 
 var dialogPathPickers = map[string]dialogPathPicker{
-	buildIconField:         {title: "App Icon", filters: []window.FileDialogFilter{buildIconFilter}},
 	buildAndroidSDKField:   {title: "Android SDK", folder: true},
 	buildAndroidNDKField:   {title: "Android NDK", folder: true},
-	projectWindowIconField: {title: "App Icon", filters: []window.FileDialogFilter{windowIconFilter}, underResources: true},
+	projectWindowIconField: {title: "App Icon", filters: []window.FileDialogFilter{{Name: "Icon", Extensions: []string{"png", "svg"}}}, underResources: true},
 }
 
 var workspaceDialogIDs = regexp.MustCompile(`\bid="([^"]+)"`)

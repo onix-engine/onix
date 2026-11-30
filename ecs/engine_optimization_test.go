@@ -35,8 +35,12 @@ func TestTickRangeNeverSkipsMatchingRows(t *testing.T) {
 	for _, a := range ticks {
 		for _, b := range ticks {
 			bounds := tickRange{}
-			bounds.include(a)
-			bounds.include(b)
+			if a != 0 {
+				bounds.includeNonzero(a)
+			}
+			if b != 0 {
+				bounds.includeNonzero(b)
+			}
 			for _, last := range ticks {
 				for _, current := range ticks {
 					window := newTickWindow(last, current)

@@ -269,7 +269,7 @@ func editReadOnlyField(field *TextField, state *input.State) {
 	if textClipboardShortcut(state, input.KeyC) || textClipboardShortcut(state, input.KeyX) {
 		start, end := orderedSelection(field.Anchor, field.Caret)
 		if start != end {
-			state.SetClipboardText(field.Text().Slice(field.Text().ByteOffset(start), field.Text().ByteOffset(end)))
+			state.SetClipboardText(field.Text().Slice(field.Text().ByteOffset(start), field.Text().ByteOffset(end)), nil)
 		}
 		return
 	}
@@ -373,14 +373,9 @@ func editTextSnapshot(source piecetree.Snapshot, caret, anchor, maxRunes int, mu
 	}
 	if textClipboardShortcut(state, input.KeyC) {
 		if start != end {
-			state.SetClipboardText(source.Slice(source.ByteOffset(start), source.ByteOffset(end)))
+			state.SetClipboardText(source.Slice(source.ByteOffset(start), source.ByteOffset(end)), nil)
 		}
 		return source, caret, anchor, 0
-	}
-	if textClipboardShortcut(state, input.KeyX) {
-		if start != end && state.SetClipboardText(source.Slice(source.ByteOffset(start), source.ByteOffset(end))) {
-			edits = prependTextEdit(edits, input.TextEdit{Command: input.TextCommandBackspace})
-		}
 	}
 	if textClipboardShortcut(state, input.KeyV) {
 		if pasted, ok := state.ClipboardText(); ok {
@@ -406,6 +401,9 @@ func editTextSnapshot(source piecetree.Snapshot, caret, anchor, maxRunes int, mu
 	}
 	caret, anchor = moveTextCaret(source, caret, anchor, state)
 	start, end = orderedSelection(anchor, caret)
+	if state.CutSelection(source, start, end, textClipboardShortcut(state, input.KeyX)) {
+		edits = prependTextEdit(edits, input.TextEdit{Command: input.TextCommandBackspace})
+	}
 	if state.KeyPressed(input.KeyDelete) {
 		if start == end {
 			end = min(start+1, length)
@@ -489,7 +487,7 @@ func textIndexFromInput(world *ecs.World, owner ecs.Entity, screenX, screenY flo
 			value = piecetree.FromString(maskedTextFieldValue(world, owner, field))
 		}
 		text := textAccess.Mut()
-		caret := TextCaretIndex(text, value, local.X(), local.Y())
+		caret := scene.TextCaretIndex2D(text, value, local.X(), local.Y())
 		if character && caret > 0 {
 			cx, cy, _, height, ok := scene.TextCaretRect2D(text, value, caret)
 			if ok && (local.Y() < cy || local.Y() < cy+height && local.X() < cx) {
@@ -863,10 +861,6 @@ func textareaScrollAtPointer(trackSize, viewportSize, contentSize, pointer float
 		return 0
 	}
 	return min(max((pointer-thumbSize*.5)*maximum/available, 0), maximum)
-}
-
-func TextCaretIndex[V piecetree.Value](text *scene.Text2D, value V, x, y float32) int {
-	return scene.TextCaretIndex2D(text, value, x, y)
 }
 
 func stepNumberInputValue(value string, input NumberInput, direction int) (string, bool) {

@@ -62,17 +62,17 @@ func TestResolveResourcePath(t *testing.T) {
 	}
 }
 
-func TestResolveLocalResourcePath(t *testing.T) {
-	resolved, err := ResolveLocalResourcePath("apps/game/resources", "icons/app.png")
+func TestNormalizeLocalResourcePath(t *testing.T) {
+	resolved, err := NormalizeLocalResourcePath("icons/app.png")
 	if err != nil {
-		t.Fatalf("resolve local resource: %v", err)
+		t.Fatalf("normalize local resource: %v", err)
 	}
-	if resolved != "apps/game/resources/icons/app.png" {
-		t.Fatalf("resolved local resource = %q", resolved)
+	if resolved != "icons/app.png" {
+		t.Fatalf("normalized local resource = %q", resolved)
 	}
 	for _, value := range []string{"../app.png", "/tmp/app.png", "C:/game/app.png", "icons\\app.png"} {
-		if _, err := ResolveLocalResourcePath("apps/game/resources", value); err == nil {
-			t.Errorf("ResolveLocalResourcePath accepted %q", value)
+		if _, err := NormalizeLocalResourcePath(value); err == nil {
+			t.Errorf("NormalizeLocalResourcePath accepted %q", value)
 		}
 	}
 }

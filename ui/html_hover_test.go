@@ -27,7 +27,7 @@ func TestHTMLHoverKeepsSiblingInputEntityAndValue(t *testing.T) {
 	}
 	field := htmlControlByID(t, world, owner, "name")
 	button := htmlControlByID(t, world, owner, "send")
-	SetHTMLControlValue(world, field, "edited")
+	htmlui.SetControlValue(world, field, "edited")
 
 	world.WriteMessage(scene.InputEvent{Entity: button, Kind: scene.InputEventEnter})
 	if err := UpdateSystem("").Run(world); err != nil {

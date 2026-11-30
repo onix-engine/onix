@@ -3,11 +3,12 @@ package render3d
 import (
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestGeometryCacheSharesJointStorageAndDeduplicatesCPUAndGPU(t *testing.T) {
@@ -70,11 +71,8 @@ func TestRenderSubmeshesShareGeometryAndPreserveMaterialsAndRigidMotion(t *testi
 			if gpu {
 				driver = &gpuMeshTestDriver{meshTestDriver: base}
 			}
-			render.Uninstall()
-			if err := render.Install(driver); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(render.Uninstall)
+
+			rendertest.Activate(t, driver)
 			canvas := graphics.Canvas2DContext(320, 180)
 			t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 			world := ecs.NewWorld()
@@ -117,7 +115,7 @@ func TestRenderSubmeshesShareGeometryAndPreserveMaterialsAndRigidMotion(t *testi
 			}); err != nil {
 				t.Fatal(err)
 			}
-			for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), DrawSystem("")} {
+			for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), scene.RenderCamerasSystem("")} {
 				if err := system.Run(world); err != nil {
 					t.Fatalf("%s: %v", system.Name, err)
 				}

@@ -47,7 +47,7 @@ func setupViewFXAA3D(view *renderView3D, enabled bool) error {
 }
 
 func renderCamera3D(canvas *graphics.Canvas2D, state *World, view *renderView3D) error {
-	if !view.fxaaActive {
+	if view == nil || !view.fxaaActive {
 		return render3DView(canvas, state, view)
 	}
 	if state.fxaaMesh == nil {

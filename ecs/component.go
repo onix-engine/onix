@@ -120,13 +120,6 @@ func tickGroupRange(ranges []tickRange, group, rows int) tickRange {
 // conservatively and may cause extra scans.
 type tickRange struct{ invertedMin, max Tick }
 
-func (bounds *tickRange) include(tick Tick) {
-	if tick == 0 {
-		return
-	}
-	bounds.includeNonzero(tick)
-}
-
 func (bounds *tickRange) includeNonzero(tick Tick) {
 	bounds.invertedMin = max(bounds.invertedMin, ^tick)
 	bounds.max = max(bounds.max, tick)
@@ -360,12 +353,6 @@ func (world *World) ComponentDetachRevision[T any]() uint64 {
 		return world.componentInfos[id].detached
 	}
 	return 0
-}
-
-// ComponentVersion changes for writes, insertion, removal and row migration.
-func (world *World) ComponentVersion[T any]() uint64 {
-	version, _ := world.ComponentRevision[T]()
-	return version
 }
 
 // ComponentStructureVersion changes when rows are inserted or removed.

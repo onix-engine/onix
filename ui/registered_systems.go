@@ -202,10 +202,6 @@ func runRuntimeSystems[S runtimeStage](context *ecs.SystemContext) error {
 	if !ok || systems == nil {
 		return nil
 	}
-	return systems.runRuntimeSystemSet[S](context)
-}
-
-func (systems *runtimeSystems) runRuntimeSystemSet[S runtimeStage](context *ecs.SystemContext) error {
 	var stage S
 	for _, system := range stage.systems(systems) {
 		if system.run == nil {
@@ -216,41 +212,6 @@ func (systems *runtimeSystems) runRuntimeSystemSet[S runtimeStage](context *ecs.
 		}
 	}
 	return nil
-}
-
-// SyncWith synchronizes a statically selected tool profile without changing
-// the features installed in the world's scheduled UI runtime.
-func SyncWith[F RuntimeFeature](world *ecs.World) error {
-	return runRuntimeStageWith[F, runtimeSyncStage](world)
-}
-
-// SyncAfterLayoutWith runs the selected tool profile after UI layout.
-func SyncAfterLayoutWith[F RuntimeFeature](world *ecs.World) error {
-	return runRuntimeStageWith[F, runtimeAfterLayoutStage](world)
-}
-
-func runRuntimeStageWith[F RuntimeFeature, S runtimeStage](world *ecs.World) error {
-	if world == nil {
-		return nil
-	}
-	profile := runtimeProfileFor[F](world)
-	return (&profile.systems).runRuntimeSystemSet[S](&profile.context)
-}
-
-type runtimeProfile[F RuntimeFeature] struct {
-	context ecs.SystemContext
-	systems runtimeSystems
-}
-
-func runtimeProfileFor[F RuntimeFeature](world *ecs.World) *runtimeProfile[F] {
-	if profile, ok := world.GetResource[*runtimeProfile[F]](); ok && profile != nil {
-		return profile
-	}
-	profile := &runtimeProfile[F]{context: ecs.SystemContext{World: world}}
-	var feature F
-	feature.registerRuntime(&profile.systems)
-	world.InsertResource(profile)
-	return profile
 }
 
 func syncAuthoredControls(context *ecs.SystemContext) error {

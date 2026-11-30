@@ -12,32 +12,6 @@ import (
 	html "github.com/onix-engine/onix/ui/html"
 )
 
-// ContentMessages filters engine control messages to their owning module.
-type ContentMessages[T any] struct{ reader ecs.MessageReader[T] }
-
-func (r *ContentMessages[T]) All(c *Content) iter.Seq[*T] {
-	return func(yield func(*T) bool) {
-		for value := range r.reader.All(c.context.runtime.world) {
-			var e ecs.Entity
-			switch v := any(*value).(type) {
-			case scene.InputEvent:
-				e = v.Entity
-			case html.Event:
-				e = v.Entity
-			case ui.InputEvent[string]:
-				e = v.Entity
-			case ui.WindowTitleBarEvent:
-				e = v.Bar
-			}
-			if c.owns(e) && !yield(value) {
-				return
-			}
-		}
-	}
-}
-
-type ContentSystemContext struct{ World *Content }
-
 func (c *Content) Has[T any](e ecs.Entity) bool { _, ok := c.Get[T](e); return ok }
 func (c *Content) Ref[T any](e ecs.Entity) *T {
 	if !c.owns(e) {
@@ -135,7 +109,7 @@ func (c *Content) FocusedControl() ecs.Entity {
 }
 
 func (c *Content) SetControlValue(e ecs.Entity, v string) bool {
-	return c.owns(e) && ui.SetHTMLControlValue(c.context.runtime.world, e, v)
+	return c.owns(e) && html.SetControlValue(c.context.runtime.world, e, v)
 }
 func (c *Content) SetDisabled(e ecs.Entity, v bool) {
 	if c.owns(e) {

@@ -24,10 +24,6 @@ import (
 // single manifest ships to every store.
 type TextureTarget uint8
 
-var encodeASTCTexture = func(pixels []byte, width, height int, mode BuildMode, srgb bool) ([]byte, int, error) {
-	return encodeASTCChain(pixels, width, height, mode, srgb)
-}
-
 const (
 	// TextureTargetSource keeps source images uncompressed.
 	TextureTargetSource TextureTarget = iota
@@ -93,7 +89,7 @@ func compressibleTextureSource(name string) bool {
 // flag selects the encoder profile and mipmap transfer function used by colour
 // textures; the runtime can still select the matching sampling variant without
 // changing the block payload.
-func packTextureSource(data []byte, name string, target TextureTarget, mode BuildMode, srgb bool) ([]byte, error) {
+func packTextureSource(data []byte, name string, target TextureTarget, srgb bool) ([]byte, error) {
 	if !target.Encodable() {
 		return nil, nil
 	}
@@ -105,11 +101,12 @@ func packTextureSource(data []byte, name string, target TextureTarget, mode Buil
 	if target == TextureTargetBC {
 		return ontex.Encode(source.Pix, width, height, ontex.EncodeOptions{Mipmaps: true, SRGB: srgb})
 	}
-	astc, levels, err := encodeASTCTexture(source.Pix, width, height, mode, srgb)
+	format := render.TextureFormatASTC4x4.SRGBVariant(srgb)
+	astc, levels, err := texcompress.EncodeChain(format, source.Pix, width, height)
 	if err != nil {
 		return nil, err
 	}
-	image := ontex.Image{Format: render.TextureFormatASTC4x4.SRGBVariant(srgb), Width: width, Height: height, Levels: levels, Data: astc}
+	image := ontex.Image{Format: format, Width: width, Height: height, Levels: levels, Data: astc}
 	if target == TextureTargetWeb {
 		image.Format = ontex.SelectFormat(source.Pix, srgb)
 		bc, bcLevels, err := texcompress.EncodeChain(image.Format, source.Pix, width, height)
@@ -125,7 +122,7 @@ func packTextureSource(data []byte, name string, target TextureTarget, mode Buil
 	return ontex.Marshal(image)
 }
 
-func packEmbeddedTextureSource(data []byte, mime string, target TextureTarget, mode BuildMode, options graphics.TextureOptions) ([]byte, error) {
+func packEmbeddedTextureSource(data []byte, mime string, target TextureTarget, options graphics.TextureOptions) ([]byte, error) {
 	if _, err := ontex.Unmarshal(data); err == nil {
 		return data, nil
 	}
@@ -160,7 +157,7 @@ func packEmbeddedTextureSource(data []byte, mime string, target TextureTarget, m
 			return nil, fmt.Errorf("unsupported embedded texture MIME %q", mime)
 		}
 	}
-	return packTextureSource(data, "embedded"+extension, target, mode, options.SRGB)
+	return packTextureSource(data, "embedded"+extension, target, options.SRGB)
 }
 
 // decodeTextureSource decodes a source image into straight-alpha RGBA8 for the

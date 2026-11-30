@@ -242,9 +242,14 @@ func TestFlappyBirdAnimationAndStableHUD(t *testing.T) {
 	if !ok || !animator.Playing || animator.Clip == nil {
 		t.Fatal("bird animation was not installed")
 	}
-	versions := [2]uint64{f.app.World.ComponentVersion[scene.Text2D](), f.app.World.ComponentVersion[scene.Visibility]()}
+	componentVersions := func() (versions [2]uint64) {
+		versions[0], _ = f.app.World.ComponentRevision[scene.Text2D]()
+		versions[1], _ = f.app.World.ComponentRevision[scene.Visibility]()
+		return versions
+	}
+	before := componentVersions()
 	f.update(t, 5)
-	if versions != [2]uint64{f.app.World.ComponentVersion[scene.Text2D](), f.app.World.ComponentVersion[scene.Visibility]()} {
+	if before != componentVersions() {
 		t.Fatal("unchanged HUD marked components changed")
 	}
 	for _, name := range []string{"title", "status", "scoreLabel"} {

@@ -25,9 +25,6 @@ func validateWebAudioContext() error {
 func webAudioContextClass() (js.Value, error) {
 	class := js.Global().Get("AudioContext")
 	if !class.Truthy() {
-		class = js.Global().Get("webkitAudioContext")
-	}
-	if !class.Truthy() {
 		return js.Undefined(), errors.New("audio: WebAudio is unavailable")
 	}
 	return class, nil

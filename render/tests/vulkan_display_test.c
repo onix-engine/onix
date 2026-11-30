@@ -9,11 +9,13 @@
 
 static int missing_extension, wrong_device, deny_acquire, no_modes, no_present, fail_surface;
 static int reject_routed_plane, reject_all_planes;
+static uint32_t api_version = VK_API_VERSION_1_1;
 static int acquired, released, destroyed_surface, destroyed_instance;
 static VkDisplaySurfaceCreateInfoKHR created_surface;
 
 static VkResult test_create_instance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *allocator, VkInstance *instance) {
     (void)allocator;
+    assert(info->pApplicationInfo->apiVersion == VK_API_VERSION_1_1);
     assert(info->enabledExtensionCount == 4);
     assert(strcmp(info->ppEnabledExtensionNames[1], VK_KHR_DISPLAY_EXTENSION_NAME) == 0);
     assert(strcmp(info->ppEnabledExtensionNames[2], VK_EXT_DIRECT_MODE_DISPLAY_EXTENSION_NAME) == 0);
@@ -73,6 +75,7 @@ static VkResult test_displays(VkPhysicalDevice device, uint32_t *count, VkDispla
 
 static void test_properties(VkPhysicalDevice device, VkPhysicalDeviceProperties *properties) {
     memset(properties, 0, sizeof(*properties));
+    properties->apiVersion = api_version;
     properties->deviceType = device == GPU ? VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     properties->limits.maxImageDimension2D = 8192;
 }
@@ -225,6 +228,9 @@ int main(void) {
     }
     driver = new_driver();
     assert(onix_vk_create_surface(driver));
+    api_version = VK_API_VERSION_1_0;
+    assert(!onix_vk_select_device(driver));
+    api_version = VK_API_VERSION_1_1;
     no_present = 1;
     assert(!onix_vk_select_device(driver));
     onix_gpu_destroy(driver);

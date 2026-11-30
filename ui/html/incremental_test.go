@@ -383,7 +383,7 @@ func TestHTMLMutationSharesLayoutInvalidationWithFocus(t *testing.T) {
 	node := incrementalHTMLNode(t, world, owner, "target")
 	state, _ := world.Get[htmlRenderState](owner)
 	control := state.EntityGroups[htmlRenderIdentity{Node: node.node, Role: htmlRoleControl}].Bindings[0].Entity
-	SetControlFocus(world, control, true)
+	SetFocusableFocusVisible(world, control, true, false)
 	node.SetAttribute("class", "hot")
 	incrementalSync(t, world)
 	size, _ := world.Get[scene.Size2D](control)

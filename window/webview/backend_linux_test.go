@@ -4,7 +4,6 @@ package webview
 
 import (
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -13,12 +12,8 @@ import (
 )
 
 func TestLinuxWebViewLoadsInstalledRuntime(t *testing.T) {
-	library, err := linuxWebViewLibrary()
-	if err != nil {
+	if err := linuxWebViewLoad(); err != nil {
 		t.Skip(err)
-	}
-	if !strings.HasPrefix(library, "libwebkit2gtk-") {
-		t.Fatalf("unexpected WebKitGTK library %q", library)
 	}
 }
 

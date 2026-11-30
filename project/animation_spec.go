@@ -57,13 +57,6 @@ type AnimationClipSpec struct {
 	Loop          bool                              `json:"loop"`
 }
 
-// HasContent reports whether the clip contains authored animation data.
-func (s AnimationClipSpec) HasContent() bool {
-	return s.Duration != 0 || s.SampleRate != 0 || s.Loop ||
-		len(s.FloatTracks) != 0 || len(s.TextureTracks) != 0 ||
-		len(s.BoolTracks) != 0 || len(s.Events) != 0
-}
-
 // Clone returns an independent authoring copy, including texture slice data.
 func (s AnimationClipSpec) Clone() AnimationClipSpec {
 	clone := s

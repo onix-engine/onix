@@ -13,6 +13,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
 	onixtext "github.com/onix-engine/onix/text"
@@ -671,12 +672,8 @@ func TestCollectRenderItems2DCullsBeforeSorting(t *testing.T) {
 }
 
 func TestRender2DCullsQuadsAtDrawTime(t *testing.T) {
-	render.Uninstall()
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 103, Height: 83}}
-	if err := render.Install(driver); err != nil {
-		t.Fatalf("install render driver: %v", err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	ctx := graphics.Canvas2DContext(103, 83)
 	restore := graphics.SetCurrentContextForTesting(ctx)
 	t.Cleanup(restore)
@@ -898,7 +895,6 @@ func (m customMaterial2DTest) Material2D() graphics.Material2DData {
 }
 
 func TestRegisteredMaterial2DIsExtractedWithSprite(t *testing.T) {
-	render.Uninstall()
 	shader, err := graphics.NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
 	if err != nil {
 		t.Fatalf("create deferred Material2D shader: %v", err)

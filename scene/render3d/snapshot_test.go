@@ -4,12 +4,13 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestSharedSnapshotsKeepPerViewCPUAndGPUChoices(t *testing.T) {
@@ -20,11 +21,8 @@ func TestSharedSnapshotsKeepPerViewCPUAndGPUChoices(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			base := &meshTestDriver{}
-			render.Uninstall()
-			if err := render.Install(&gpuMeshTestDriver{meshTestDriver: base}); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(render.Uninstall)
+
+			rendertest.Activate(t, &gpuMeshTestDriver{meshTestDriver: base})
 			canvas := graphics.Canvas2DContext(800, 600)
 			t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 			w := ecs.NewWorld()

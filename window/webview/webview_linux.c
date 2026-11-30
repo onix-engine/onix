@@ -116,7 +116,6 @@ static OnixLinuxWebViewAPI onix_webview_api;
 static void *onix_webkit_library;
 static void *onix_gtk_library;
 static void *onix_main_loop;
-static const char *onix_webkit_library_name;
 static _Thread_local char onix_webview_error[512];
 static int onix_webview_loaded;
 
@@ -128,17 +127,6 @@ static const char *onix_set_error(const char *message) {
 static const char *onix_set_symbol_error(const char *symbol) {
     snprintf(onix_webview_error, sizeof(onix_webview_error), "window: WebKitGTK runtime is missing symbol %s", symbol);
     return onix_webview_error;
-}
-
-static void *onix_open_first(const char *const *names, const char **selected) {
-    for (size_t index = 0; names[index] != NULL; index++) {
-        void *library = dlopen(names[index], RTLD_NOW | RTLD_GLOBAL);
-        if (library != NULL) {
-            if (selected != NULL) *selected = names[index];
-            return library;
-        }
-    }
-    return NULL;
 }
 
 static void *onix_symbol(void *library, const char *name) {
@@ -158,21 +146,11 @@ const char *onix_linux_webview_load(void) {
     // Shared-memory transport avoids DMA-BUF stalls on drivers such as
     // vmwgfx while preserving WebKit's accelerated backing store.
     setenv("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1", 0);
-    static const char *const webkit_names[] = {
-        "libwebkit2gtk-4.1.so.0",
-        "libwebkit2gtk-4.1.so",
-        NULL,
-    };
-    static const char *const gtk_names[] = {
-        "libgtk-3.so.0",
-        "libgtk-3.so",
-        NULL,
-    };
-    onix_webkit_library = onix_open_first(webkit_names, &onix_webkit_library_name);
+    onix_webkit_library = dlopen("libwebkit2gtk-4.1.so.0", RTLD_NOW | RTLD_GLOBAL);
     if (onix_webkit_library == NULL) {
         return onix_set_error("no compatible WebKitGTK runtime found (requires ABI 4.1)");
     }
-    onix_gtk_library = onix_open_first(gtk_names, NULL);
+    onix_gtk_library = dlopen("libgtk-3.so.0", RTLD_NOW | RTLD_GLOBAL);
     if (onix_gtk_library == NULL) return onix_set_error("WebKitGTK requires the GTK 3 runtime");
 
     ONIX_LOAD_REQUIRED(onix_gtk_library, gtk_init_check, "gtk_init_check");
@@ -227,10 +205,6 @@ const char *onix_linux_webview_load(void) {
     ONIX_LOAD_REQUIRED(RTLD_DEFAULT, g_main_context_invoke, "g_main_context_invoke");
     onix_webview_loaded = 1;
     return NULL;
-}
-
-const char *onix_linux_webview_library(void) {
-    return onix_webkit_library_name == NULL ? "" : onix_webkit_library_name;
 }
 
 const char *onix_linux_webview_init(void) {

@@ -42,7 +42,8 @@ type State struct {
 	keys            buttonStates[KeyCode]
 	mouse           buttonStates[MouseButton]
 	clipboardRead   func() (string, bool)
-	clipboardWrite  func(string) bool
+	clipboardWrite  func(string, func(bool))
+	pendingCut      *clipboardCut
 	composition     string
 	events          []Event
 	textEdits       []TextEdit
@@ -59,15 +60,20 @@ type State struct {
 	composing       bool
 }
 
-func (s *State) SetClipboard(write func(string) bool, read func() (string, bool)) {
+func (s *State) SetClipboard(write func(string, func(bool)), read func() (string, bool)) {
 	if s == nil {
 		return
 	}
+	s.pendingCut = nil
 	s.clipboardWrite, s.clipboardRead = write, read
 }
 
-func (s *State) SetClipboardText(text string) bool {
-	return s != nil && s.clipboardWrite != nil && s.clipboardWrite(text)
+func (s *State) SetClipboardText(text string, complete func(bool)) {
+	if s != nil && s.clipboardWrite != nil {
+		s.clipboardWrite(text, complete)
+	} else if complete != nil {
+		complete(false)
+	}
 }
 
 func (s *State) ClipboardText() (string, bool) {
@@ -429,6 +435,7 @@ func (s *State) ApplyTextComposition(event TextComposition) {
 	}
 	s.composing = event.Active
 	if event.Active {
+		s.pendingCut = nil
 		s.composition = sanitizeText(event.Text, s.textConfig.Multiline)
 		return
 	}
@@ -458,6 +465,7 @@ func (s *State) FocusTextInput(kind TextInputKind, multiline bool, initialValue 
 		return
 	}
 	s.clearTextInputEvents()
+	s.pendingCut = nil
 	s.textRevision++
 	s.textConfig = TextInputConfig{
 		Revision:     s.textRevision,
@@ -489,6 +497,7 @@ func (s *State) BlurTextInput() {
 		return
 	}
 	s.clearTextInputEvents()
+	s.pendingCut = nil
 	if s.textConfig.Active {
 		s.textRevision++
 	}

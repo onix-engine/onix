@@ -2,9 +2,6 @@ package brotli
 
 import "math"
 
-/* The distance symbols effectively used by "Large Window Brotli" (32-bit). */
-const numHistogramDistanceSymbols = 544
-
 type histogramLiteral struct {
 	data_        [numLiteralSymbols]uint32
 	total_count_ uint
@@ -180,7 +177,7 @@ func blockSplitIteratorNext(self *blockSplitIterator) {
 	self.length_--
 }
 
-func buildHistogramsWithContext(cmds []command, literal_split *blockSplit, insert_and_copy_split *blockSplit, dist_split *blockSplit, ringbuffer []byte, start_pos uint, mask uint, prev_byte byte, prev_byte2 byte, context_modes []int, literal_histograms []histogramLiteral, insert_and_copy_histograms []histogramCommand, copy_dist_histograms []histogramDistance) {
+func buildHistogramsWithContext(cmds []command, literal_split *blockSplit, insert_and_copy_split *blockSplit, dist_split *blockSplit, ringbuffer []byte, start_pos uint, mask uint, prev_byte byte, prev_byte2 byte, lut contextLUT, literal_histograms []histogramLiteral, insert_and_copy_histograms []histogramCommand, copy_dist_histograms []histogramDistance) {
 	var pos uint = start_pos
 	var literal_it blockSplitIterator
 	var insert_and_copy_it blockSplitIterator
@@ -204,17 +201,9 @@ func buildHistogramsWithContext(cmds []command, literal_split *blockSplit, inser
 			if blockLength > literal_it.length_ {
 				blockLength = literal_it.length_
 			}
-			context := literal_it.type_
-			var lut contextLUT
-			if context_modes != nil {
-				lut = getContextLUT(context_modes[context])
-			}
+			context := literal_it.type_ << literalContextBits
 			for count := blockLength; count > 0; count-- {
-				literalContext := context
-				if context_modes != nil {
-					literalContext = (context << literalContextBits) + uint(getContext(prev_byte, prev_byte2, lut))
-				}
-
+				literalContext := context + uint(getContext(prev_byte, prev_byte2, lut))
 				literal := ringbuffer[pos&mask]
 				histogramAddLiteral(&literal_histograms[literalContext], uint(literal))
 				prev_byte2 = prev_byte

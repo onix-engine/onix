@@ -628,10 +628,6 @@ type Device struct {
 }
 
 var activeDevice atomic.Pointer[Device]
-var defaultDevice struct {
-	device *Device
-	sync.Mutex
-}
 
 func NewDevice(driver Driver) (*Device, error) {
 	if driver == nil {
@@ -704,62 +700,6 @@ func (device *Device) SetSurfaceCornerRadius(radius int) {
 	}
 }
 
-// Install replaces the standalone default device. Window-owned devices have
-// independent lifetimes and are never destroyed by this operation.
-func Install(driver Driver) error {
-	defaultDevice.Lock()
-	previous := defaultDevice.device
-	if driver != nil && previous != nil && previous.Driver() == driver {
-		previous.Activate()
-		defaultDevice.Unlock()
-		return nil
-	}
-	device, err := NewDevice(driver)
-	if err != nil {
-		defaultDevice.Unlock()
-		return err
-	}
-	defaultDevice.device = device
-	device.Activate()
-	defaultDevice.Unlock()
-	previous.Destroy()
-	return nil
-}
-
 func Current() Driver {
 	return ActiveDevice().Driver()
-}
-
-func Uninstall() {
-	defaultDevice.Lock()
-	device := defaultDevice.device
-	defaultDevice.device = nil
-	defaultDevice.Unlock()
-	device.Destroy()
-}
-
-func Present() error {
-	if driver := Current(); driver != nil {
-		return driver.Present()
-	}
-	return nil
-}
-
-func ResizeSurface(width, height int) error {
-	if driver := Current(); driver != nil {
-		return driver.ResizeSurface(width, height)
-	}
-	return nil
-}
-
-func SetVSync(enabled bool) {
-	if driver := Current(); driver != nil {
-		driver.SetVSync(enabled)
-	}
-}
-
-func SetSurfaceCornerRadius(radius int) {
-	if driver, ok := Current().(interface{ SetSurfaceCornerRadius(int) }); ok {
-		driver.SetSurfaceCornerRadius(max(radius, 0))
-	}
 }

@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/rendertest"
+	"github.com/onix-engine/onix/render"
 )
 
 func TestPrimitiveMeshesHaveValidBoundsAndIndices(t *testing.T) {
@@ -106,13 +107,9 @@ func TestNewMeshOwnedTakesSliceOwnership(t *testing.T) {
 }
 
 func TestMeshUploadsLazilyOncePerDeviceAndDisposes(t *testing.T) {
-	render.Uninstall()
-	t.Cleanup(render.Uninstall)
 	mesh := CubeMesh(1)
 	first := &meshLifecycleDriver{}
-	if err := render.Install(first); err != nil {
-		t.Fatal(err)
-	}
+	rendertest.Activate(t, first)
 	firstHandle := mesh.RenderHandle()
 	if !firstHandle.Valid() || mesh.UploadError() != nil || first.created != 1 {
 		t.Fatalf("first upload = handle %s, error %v, creates %d", firstHandle, mesh.UploadError(), first.created)
@@ -122,9 +119,7 @@ func TestMeshUploadsLazilyOncePerDeviceAndDisposes(t *testing.T) {
 	}
 
 	second := &meshLifecycleDriver{}
-	if err := render.Install(second); err != nil {
-		t.Fatal(err)
-	}
+	rendertest.Activate(t, second)
 	secondHandle := mesh.RenderHandle()
 	if !secondHandle.Valid() || mesh.UploadError() != nil || second.created != 1 {
 		t.Fatalf("replacement-device upload = handle %s, error %v, creates %d", secondHandle, mesh.UploadError(), second.created)

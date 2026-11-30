@@ -19,7 +19,6 @@ func QueueEntityUploads(queue *graphics.UploadQueue, world *ecs.World, entity ec
 
 func QueueParticlesEntityUploads(queue *graphics.UploadQueue, world *ecs.World, entity ecs.Entity) {
 	if p := world.GetRef[scene.ParticleEmitter2D](entity); p != nil {
-		queue.AddTexture(p.Texture)
 		for _, appearance := range p.Appearances {
 			queue.AddTexture(appearance.Texture)
 		}

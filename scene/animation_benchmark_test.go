@@ -39,7 +39,7 @@ func animationBenchmarkWorld(count int, playing bool) *ecs.World {
 	world.InsertResource(clock)
 	spawner := world.NewSpawner4[Animator, Transform, Sprite2D, Visibility]()
 	for range count {
-		animator := NewBoundAnimator(clip, true, ecs.Entity(0), nil, nil, nil)
+		animator := NewAnimator(clip, true)
 		if !playing {
 			animator.Pause()
 		}

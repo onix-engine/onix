@@ -1,11 +1,6 @@
 package markdown
 
-import (
-	"github.com/onix-engine/onix/ecs"
-	engineui "github.com/onix-engine/onix/ui"
-)
-
-func SyncSystem(name string) ecs.SystemConfig { return engineui.SyncSystem(name) }
+import "github.com/onix-engine/onix/ecs"
 
 // MarkdownSystem runs the Markdown-to-HTML conversion stage without invoking
 // the complete UI synchronization pipeline. Feature integrations use it when

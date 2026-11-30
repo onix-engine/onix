@@ -141,7 +141,7 @@ func TestComponentTypeMaskKeepsRegistrationOrder(t *testing.T) {
 	first, second := traversalComponentType(300), traversalComponentType(270)
 	types := []ComponentType{first, traversalComponentType(63), traversalComponentType(64), first, second, traversalComponentType(0)}
 	mask := componentTypeMask(world, types)
-	if !slices.Equal(mask, maskFor([]componentID{0, 63, 64, 255, 256})) ||
+	if !slices.Equal(mask, maskForInto(nil, []componentID{0, 63, 64, 255, 256})) ||
 		world.componentTypes[first.typ] != 255 || world.componentTypes[second.typ] != 256 {
 		t.Fatal("descriptors lost registration order or mask bits")
 	}

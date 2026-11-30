@@ -83,14 +83,8 @@ type MessageReader[T any] struct {
 	cursor uint64
 }
 
-// Read copies unread messages to a new slice and consumes them. Use All for
-// direct iteration or ReadInto when a retained copy needs reusable storage.
-func (r *MessageReader[T]) Read(world *World) []T {
-	return r.ReadInto(world, nil)
-}
-
-// ReadInto writes unread messages into a caller-owned buffer and advances the
-// reader. Reusing the returned slice avoids the allocation performed by Read.
+// ReadInto copies unread messages into dst and advances the reader.
+// Pass nil for a fresh slice or reuse the returned slice on subsequent reads.
 func (r *MessageReader[T]) ReadInto(world *World, dst []T) []T {
 	if r == nil {
 		panic("ecs: message reader is nil")

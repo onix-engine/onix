@@ -19,10 +19,10 @@ func TestWidgetStretchCommitsFinalDimensionsOnce(t *testing.T) {
 		scene.Size2D{Width: 20, Height: 10},
 		scene.InputTarget2D{Width: 20, Height: 10, Receiver: parent, PassThrough: true},
 		scene.InputBlocker2D{Width: 20, Height: 10, Receiver: parent, PassThrough: true}, scene.AnchorTopLeft)
-	sizeVersion := world.ComponentVersion[scene.Size2D]()
-	targetVersion := world.ComponentVersion[scene.InputTarget2D]()
-	blockerVersion := world.ComponentVersion[scene.InputBlocker2D]()
-	widgetVersion := world.ComponentVersion[Widget]()
+	sizeVersion, _ := world.ComponentRevision[scene.Size2D]()
+	targetVersion, _ := world.ComponentRevision[scene.InputTarget2D]()
+	blockerVersion, _ := world.ComponentRevision[scene.InputBlocker2D]()
+	widgetVersion, _ := world.ComponentRevision[Widget]()
 	syncUIWidgets(world)
 	size := world.GetRef[scene.Size2D](child)
 	target := world.GetRef[scene.InputTarget2D](child)
@@ -33,10 +33,13 @@ func TestWidgetStretchCommitsFinalDimensionsOnce(t *testing.T) {
 	if target.Receiver != parent || !target.PassThrough || blocker.Receiver != parent || !blocker.PassThrough {
 		t.Fatal("resizing changed input behavior")
 	}
-	if world.ComponentVersion[scene.Size2D]() != sizeVersion+1 || world.ComponentVersion[scene.InputTarget2D]() != targetVersion+1 || world.ComponentVersion[scene.InputBlocker2D]() != blockerVersion+1 {
+	currentSize, _ := world.ComponentRevision[scene.Size2D]()
+	currentTarget, _ := world.ComponentRevision[scene.InputTarget2D]()
+	currentBlocker, _ := world.ComponentRevision[scene.InputBlocker2D]()
+	if currentSize != sizeVersion+1 || currentTarget != targetVersion+1 || currentBlocker != blockerVersion+1 {
 		t.Fatal("dual-axis stretch wrote intermediate dimensions")
 	}
-	if world.ComponentVersion[Widget]() != widgetVersion {
+	if current, _ := world.ComponentRevision[Widget](); current != widgetVersion {
 		t.Fatal("layout marked its configuration as changed")
 	}
 	version := world.MutationVersion()

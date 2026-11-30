@@ -33,6 +33,7 @@ const (
 )
 
 const (
+	minimumMacOSVersion             = "13.3"
 	defaultAndroidAPI               = 24
 	defaultAndroidCompileSDK        = 35
 	defaultAndroidBuildToolsVersion = "35.0.0"
@@ -99,8 +100,6 @@ type BuildOptions struct {
 	PackageFormat BuildPackageFormat
 	Architecture  BuildArchitecture
 	Backend       render.Backend
-	// Icon is only used when a project does not declare window.icon.
-	Icon          string
 	Platform      BuildPlatform
 	ProjectDir    string
 	AndroidSDK    string
@@ -477,7 +476,7 @@ func macOSBuildEnvironment(hostOS string, architecture BuildArchitecture, lookPa
 		return nil, macOSCompilerNotFoundError(hostOS, architecture, cxxName)
 	}
 	archFlag := "-arch " + config.ClangName
-	env := append([]string{}, os.Environ()...)
+	env := setEnvironmentValue(os.Environ(), "MACOSX_DEPLOYMENT_TARGET", minimumMacOSVersion)
 	if hostOS == "linux" {
 		libraryDir := filepath.Join(filepath.Dir(filepath.Dir(cc)), "lib")
 		if info, err := os.Stat(libraryDir); err == nil && info.IsDir() {
@@ -543,7 +542,7 @@ func buildWASM(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing WebAssembly...", Value: 0.08, Indeterminate: true})
 	}
-	icon, err := loadBuildIcon(options)
+	icon, err := loadBuildIcon(options.ProjectDir)
 	if err != nil {
 		return "", err
 	}
@@ -672,10 +671,10 @@ func buildAndroid(root string, options BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := generateAndroidProject(config, true); err != nil {
+	if err := generateAndroidProject(config, layout.Backend); err != nil {
 		return "", err
 	}
-	icon, err := loadBuildIcon(options)
+	icon, err := loadBuildIcon(options.ProjectDir)
 	if err != nil {
 		return "", err
 	}
@@ -740,7 +739,7 @@ func buildIOS(root string, options BuildOptions) (string, error) {
 	if err := generateIOSProject(config, true); err != nil {
 		return "", err
 	}
-	icon, err := loadBuildIcon(options)
+	icon, err := loadBuildIcon(options.ProjectDir)
 	if err != nil {
 		return "", err
 	}
@@ -869,9 +868,14 @@ func newIOSProjectConfig(root, hostDir, appName, appPkg, nativePkg string) (iosP
 	}, nil
 }
 
-func generateAndroidProject(config androidProjectConfig, force bool) error {
+func generateAndroidProject(config androidProjectConfig, backend render.Backend) error {
 	vars := androidTemplateVars(config)
-	if err := copyTemplateDirSkipping("templates/android", config.HostDir, vars, force, map[string]struct{}{
+	feature := ""
+	if backend == render.BackendVulkan {
+		feature = `<uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />`
+	}
+	vars["__ANDROID_VULKAN_FEATURE__"] = feature
+	if err := copyTemplateDirSkipping("templates/android", config.HostDir, vars, true, map[string]struct{}{
 		"native": {},
 	}); err != nil {
 		return err

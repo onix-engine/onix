@@ -87,14 +87,12 @@ func saveErrorCode(s *Reader, e int) int {
 }
 
 /*
-Decodes WBITS by reading 1 - 7 bits, or 0x11 for "Large Window Brotli".
+Decodes the 1 to 7 bit WBITS field.
 
 	Precondition: bit-reader accumulator has at least 8 bits.
 */
 func decodeWindowBits(s *Reader, br *bitReader) int {
 	var n uint32
-	var large_window bool = s.large_window
-	s.large_window = false
 	takeBits(br, 1, &n)
 	if n == 0 {
 		s.window_bits = 16
@@ -109,17 +107,7 @@ func decodeWindowBits(s *Reader, br *bitReader) int {
 
 	takeBits(br, 3, &n)
 	if n == 1 {
-		if large_window {
-			takeBits(br, 1, &n)
-			if n == 1 {
-				return decoderErrorFormatWindowBits
-			}
-
-			s.large_window = true
-			return decoderSuccess
-		} else {
-			return decoderErrorFormatWindowBits
-		}
+		return decoderErrorFormatWindowBits
 	}
 
 	if n != 0 {
@@ -465,7 +453,7 @@ Reads (s->symbol + 1) symbols.
 	Totally 1..4 symbols are read, 1..11 bits each.
 	The list of symbols MUST NOT contain duplicates.
 */
-func readSimpleHuffmanSymbols(alphabet_size uint32, max_symbol uint32, s *Reader) int {
+func readSimpleHuffmanSymbols(alphabet_size uint32, s *Reader) int {
 	var br *bitReader = &s.br
 	var max_bits uint32 = log2Floor(alphabet_size - 1)
 	var i uint32 = s.sub_loop_counter
@@ -480,7 +468,7 @@ func readSimpleHuffmanSymbols(alphabet_size uint32, max_symbol uint32, s *Reader
 			return decoderNeedsMoreInput
 		}
 
-		if v >= max_symbol {
+		if v >= alphabet_size {
 			return decoderErrorFormatSimpleHuffmanAlphabet
 		}
 
@@ -743,7 +731,7 @@ Decodes the Huffman tables.
 	 B.2) Decoded table is used to decode code lengths of symbols in resulting
 	      Huffman table. In worst case 3520 bits are read.
 */
-func readHuffmanCode(alphabet_size uint32, max_symbol uint32, table []huffmanCode, opt_table_size *uint32, s *Reader) int {
+func readHuffmanCode(alphabet_size uint32, table []huffmanCode, opt_table_size *uint32, s *Reader) int {
 	var br *bitReader = &s.br
 
 	/* Unnecessary masking, but might be good for safety. */
@@ -789,7 +777,7 @@ func readHuffmanCode(alphabet_size uint32, max_symbol uint32, table []huffmanCod
 
 		case stateHuffmanSimpleRead:
 			{
-				var result int = readSimpleHuffmanSymbols(alphabet_size, max_symbol, s)
+				var result int = readSimpleHuffmanSymbols(alphabet_size, s)
 				if result != decoderSuccess {
 					return result
 				}
@@ -846,9 +834,9 @@ func readHuffmanCode(alphabet_size uint32, max_symbol uint32, table []huffmanCod
 
 		case stateHuffmanLengthSymbols:
 			var table_size uint32
-			var result int = readSymbolCodeLengths(max_symbol, s)
+			var result int = readSymbolCodeLengths(alphabet_size, s)
 			if result == decoderNeedsMoreInput {
-				result = safeReadSymbolCodeLengths(max_symbol, s)
+				result = safeReadSymbolCodeLengths(alphabet_size, s)
 			}
 
 			if result != decoderSuccess {
@@ -962,7 +950,7 @@ func huffmanTreeGroupDecode(group *huffmanTreeGroup, s *Reader) int {
 
 	for s.htree_index < int(group.num_htrees) {
 		var table_size uint32
-		var result int = readHuffmanCode(uint32(group.alphabet_size), uint32(group.max_symbol), s.next, &table_size, s)
+		var result int = readHuffmanCode(uint32(group.alphabet_size), s.next, &table_size, s)
 		if result != decoderSuccess {
 			return result
 		}
@@ -1040,7 +1028,7 @@ func decodeContextMap(context_map_size uint32, num_htrees *uint32, context_map_a
 	case stateContextMapHuffman:
 		{
 			var alphabet_size uint32 = *num_htrees + s.max_run_length_prefix
-			result = readHuffmanCode(alphabet_size, alphabet_size, s.context_map_table[:], nil, s)
+			result = readHuffmanCode(alphabet_size, s.context_map_table[:], nil, s)
 			if result != decoderSuccess {
 				return result
 			}
@@ -1297,7 +1285,7 @@ Dumps output.
 	Returns BROTLI_DECODER_NEEDS_MORE_OUTPUT only if there is more output to push
 	and either ring-buffer is as big as window size, or |force| is true.
 */
-func writeRingBuffer(s *Reader, available_out *uint, next_out *[]byte, total_out *uint, force bool) int {
+func writeRingBuffer(s *Reader, available_out *uint, next_out *[]byte, force bool) int {
 	start := s.ringbuffer[s.partial_pos_out&uint(s.ringbuffer_mask):]
 	var to_write uint = unwrittenBytes(s, true)
 	var num_written uint = *available_out
@@ -1320,9 +1308,6 @@ func writeRingBuffer(s *Reader, available_out *uint, next_out *[]byte, total_out
 
 	*available_out -= num_written
 	s.partial_pos_out += num_written
-	if total_out != nil {
-		*total_out = s.partial_pos_out
-	}
 
 	if num_written < to_write {
 		if s.ringbuffer_size == 1<<s.window_bits || force {
@@ -1387,7 +1372,7 @@ func ensureRingBuffer(s *Reader) bool {
 	return true
 }
 
-func copyUncompressedBlockToOutput(available_out *uint, next_out *[]byte, total_out *uint, s *Reader) int {
+func copyUncompressedBlockToOutput(available_out *uint, next_out *[]byte, s *Reader) int {
 	if s.ringbuffer == nil && s.pos == 0 && s.is_last_metablock != 0 && s.buffer_length == 0 && s.substate_uncompressed == stateUncompressedNone {
 		if *available_out == 0 {
 			return decoderNeedsMoreOutput
@@ -1406,9 +1391,6 @@ func copyUncompressedBlockToOutput(available_out *uint, next_out *[]byte, total_
 		*next_out = (*next_out)[nbytes:]
 		*available_out -= nbytes
 		s.partial_pos_out += nbytes
-		if total_out != nil {
-			*total_out = s.partial_pos_out
-		}
 		s.meta_block_remaining_len -= int(nbytes)
 		if s.meta_block_remaining_len == 0 {
 			return decoderSuccess
@@ -1456,7 +1438,7 @@ func copyUncompressedBlockToOutput(available_out *uint, next_out *[]byte, total_
 
 		case stateUncompressedWrite:
 			{
-				result := writeRingBuffer(s, available_out, next_out, total_out, false)
+				result := writeRingBuffer(s, available_out, next_out, false)
 				if result != decoderSuccess {
 					return result
 				}
@@ -2085,23 +2067,6 @@ func safeProcessCommands(s *Reader) int {
 	return processCommandsInternal(1, s)
 }
 
-/* Returns the maximum number of distance symbols which can only represent
-   distances not exceeding BROTLI_MAX_ALLOWED_DISTANCE. */
-
-var maxDistanceSymbol_bound = [maxNpostfix + 1]uint32{0, 4, 12, 28}
-var maxDistanceSymbol_diff = [maxNpostfix + 1]uint32{73, 126, 228, 424}
-
-func maxDistanceSymbol(ndirect uint32, npostfix uint32) uint32 {
-	var postfix uint32 = 1 << npostfix
-	if ndirect < maxDistanceSymbol_bound[npostfix] {
-		return ndirect + maxDistanceSymbol_diff[npostfix] + postfix
-	} else if ndirect > maxDistanceSymbol_bound[npostfix]+postfix {
-		return ndirect + maxDistanceSymbol_diff[npostfix]
-	} else {
-		return maxDistanceSymbol_bound[npostfix] + maxDistanceSymbol_diff[npostfix] + postfix
-	}
-}
-
 /*
 Invariant: input stream is never overconsumed:
   - invalid input implies that the whole stream is invalid -> any amount of
@@ -2151,7 +2116,7 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 			/* Error, needs more input/output. */
 			if result == decoderNeedsMoreInput {
 				if s.ringbuffer != nil { /* Pro-actively push output. */
-					var intermediate_result int = writeRingBuffer(s, available_out, next_out, nil, true)
+					var intermediate_result int = writeRingBuffer(s, available_out, next_out, true)
 
 					/* WriteRingBuffer checks s->meta_block_remaining_len validity. */
 					if int(intermediate_result) < 0 {
@@ -2237,35 +2202,12 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 			}
 
 			/* Decode window size. */
-			result = decodeWindowBits(s, br) /* Reads 1..8 bits. */
+			result = decodeWindowBits(s, br) /* Reads 1..7 bits. */
 			if result != decoderSuccess {
 				break
 			}
 
-			if s.large_window {
-				s.state = stateLargeWindowBits
-				break
-			}
-
-			s.state = stateInitialize
-
-		case stateLargeWindowBits:
-			if !safeReadBits(br, 6, &s.window_bits) {
-				result = decoderNeedsMoreInput
-				break
-			}
-
-			if s.window_bits < largeMinWbits || s.window_bits > largeMaxWbits {
-				result = decoderErrorFormatWindowBits
-				break
-			}
-
-			s.state = stateInitialize
-			fallthrough
-
 			/* Maximum distance, see section 9.1. of the spec. */
-		/* Fall through. */
-		case stateInitialize:
 			s.max_backward_distance = (1 << s.window_bits) - windowGap
 
 			/* Allocate memory for both block_type_trees and block_len_trees. */
@@ -2323,7 +2265,7 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 			s.state = stateHuffmanCode0
 
 		case stateUncompressed:
-			result = copyUncompressedBlockToOutput(available_out, next_out, nil, s)
+			result = copyUncompressedBlockToOutput(available_out, next_out, s)
 			if result == decoderSuccess {
 				s.state = stateMetablockDone
 			}
@@ -2369,7 +2311,7 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 			{
 				var alphabet_size uint32 = s.num_block_types[s.loop_counter] + 2
 				var tree_offset int = s.loop_counter * huffmanMaxSize258
-				result = readHuffmanCode(alphabet_size, alphabet_size, s.block_type_trees[tree_offset:], nil, s)
+				result = readHuffmanCode(alphabet_size, s.block_type_trees[tree_offset:], nil, s)
 				if result != decoderSuccess {
 					break
 				}
@@ -2381,7 +2323,7 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 			{
 				var alphabet_size uint32 = numBlockLenSymbols
 				var tree_offset int = s.loop_counter * huffmanMaxSize26
-				result = readHuffmanCode(alphabet_size, alphabet_size, s.block_len_trees[tree_offset:], nil, s)
+				result = readHuffmanCode(alphabet_size, s.block_len_trees[tree_offset:], nil, s)
 				if result != decoderSuccess {
 					break
 				}
@@ -2446,30 +2388,22 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 		case stateContextMap2:
 			{
 				var num_direct_codes uint32 = s.num_direct_distance_codes - numDistanceShortCodes
-				var num_distance_codes uint32
-				var max_distance_symbol uint32
-				if s.large_window {
-					num_distance_codes = uint32(distanceAlphabetSize(uint(s.distance_postfix_bits), uint(num_direct_codes), largeMaxDistanceBits))
-					max_distance_symbol = maxDistanceSymbol(num_direct_codes, s.distance_postfix_bits)
-				} else {
-					num_distance_codes = uint32(distanceAlphabetSize(uint(s.distance_postfix_bits), uint(num_direct_codes), maxDistanceBits))
-					max_distance_symbol = num_distance_codes
-				}
+				num_distance_codes := distanceAlphabetSize(s.distance_postfix_bits, num_direct_codes)
 				var allocation_success bool = true
 				result = decodeContextMap(s.num_block_types[2]<<distanceContextBits, &s.num_dist_htrees, &s.dist_context_map, s)
 				if result != decoderSuccess {
 					break
 				}
 
-				if !decoderHuffmanTreeGroupInit(s, &s.literal_hgroup, numLiteralSymbols, numLiteralSymbols, s.num_literal_htrees) {
+				if !decoderHuffmanTreeGroupInit(s, &s.literal_hgroup, numLiteralSymbols, s.num_literal_htrees) {
 					allocation_success = false
 				}
 
-				if !decoderHuffmanTreeGroupInit(s, &s.insert_copy_hgroup, numCommandSymbols, numCommandSymbols, s.num_block_types[1]) {
+				if !decoderHuffmanTreeGroupInit(s, &s.insert_copy_hgroup, numCommandSymbols, s.num_block_types[1]) {
 					allocation_success = false
 				}
 
-				if !decoderHuffmanTreeGroupInit(s, &s.distance_hgroup, num_distance_codes, max_distance_symbol, s.num_dist_htrees) {
+				if !decoderHuffmanTreeGroupInit(s, &s.distance_hgroup, num_distance_codes, s.num_dist_htrees) {
 					allocation_success = false
 				}
 
@@ -2520,7 +2454,7 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 			}
 
 		case stateCommandInnerWrite, stateCommandPostWrite1, stateCommandPostWrite2:
-			result = writeRingBuffer(s, available_out, next_out, nil, false)
+			result = writeRingBuffer(s, available_out, next_out, false)
 
 			if result != decoderSuccess {
 				break
@@ -2582,7 +2516,7 @@ func decoderDecompressStream(s *Reader, available_in *uint, next_in *[]byte, ava
 
 		case stateDone:
 			if s.ringbuffer != nil {
-				result = writeRingBuffer(s, available_out, next_out, nil, true)
+				result = writeRingBuffer(s, available_out, next_out, true)
 				if result != decoderSuccess {
 					break
 				}

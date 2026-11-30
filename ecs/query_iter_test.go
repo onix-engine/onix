@@ -11,12 +11,15 @@ func TestQueryIterationMarksOnlyExplicitWrites(t *testing.T) {
 	world := NewWorld()
 	spawner := world.NewSpawner2[testPosition, testVelocity]()
 	entity := spawner.Spawn(testPosition{X: 1}, testVelocity{})
-	positionVersion, velocityVersion := world.ComponentVersion[testPosition](), world.ComponentVersion[testVelocity]()
+	positionVersion, _ := world.ComponentRevision[testPosition]()
+	velocityVersion, _ := world.ComponentRevision[testVelocity]()
 	for _, row := range world.Query2[testPosition, testVelocity]().All {
 		_ = row.A.Get()
 		_ = row.B.Ref()
 	}
-	if world.ComponentVersion[testPosition]() != positionVersion || world.ComponentVersion[testVelocity]() != velocityVersion {
+	position, _ := world.ComponentRevision[testPosition]()
+	velocity, _ := world.ComponentRevision[testVelocity]()
+	if position != positionVersion || velocity != velocityVersion {
 		t.Fatal("reading query components marked them changed")
 	}
 	for _, row := range world.Query2[testPosition, testVelocity]().All {
@@ -25,7 +28,9 @@ func TestQueryIterationMarksOnlyExplicitWrites(t *testing.T) {
 			t.Fatal("equal commit marked a change")
 		}
 	}
-	if world.ComponentVersion[testPosition]() != positionVersion || world.ComponentVersion[testVelocity]() == velocityVersion {
+	position, _ = world.ComponentRevision[testPosition]()
+	velocity, _ = world.ComponentRevision[testVelocity]()
+	if position != positionVersion || velocity == velocityVersion {
 		t.Fatal("write marked the wrong component columns")
 	}
 	if world.GetRef[testPosition](entity).X != 1 {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -97,10 +98,7 @@ func TestUploadQueuePreservesFailureAndCanRetry(t *testing.T) {
 
 func TestCPUPreparationDoesNotInvokeActiveDriver(t *testing.T) {
 	driver := &uploadTestDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	defer render.Uninstall()
+	rendertest.Activate(t, driver)
 	texture := CreateEmptyTexture(2, 2, render.TextureFormatR8, ResourceUsageCPU|ResourceUsageGPU)
 	defer texture.Dispose()
 	texture.UpdateRegions([]TextureRegionUpdate{{Width: 1, Height: 1, Pixels: []byte{17}}})

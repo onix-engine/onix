@@ -260,7 +260,9 @@ func (index *partIndex[P, T]) MaintainCache() {
 func partEntities[P, T any](world *ecs.World) map[ecs.Entity]ecs.Entity {
 	index := world.FrameValue[partIndex[P, T], partIndex[P, T]]()
 	index.used = true
-	versions := [2]uint64{world.ComponentVersion[Relation[T]](), world.ComponentVersion[Part[P]]()}
+	var versions [2]uint64
+	versions[0], _ = world.ComponentRevision[Relation[T]]()
+	versions[1], _ = world.ComponentRevision[Part[P]]()
 	if index.initialized && index.versions == versions {
 		return index.entities
 	}

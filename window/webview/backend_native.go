@@ -3,7 +3,7 @@
 package webview
 
 /*
-#cgo CFLAGS: -fblocks
+#cgo CFLAGS: -fblocks -mmacosx-version-min=13.3
 #cgo LDFLAGS: -framework AppKit -framework Foundation -framework WebKit
 #include <stdlib.h>
 #include "webview_macos.h"

@@ -4,10 +4,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestUpdateParticleEmitter2DSystemSpawnsLoopingParticles(t *testing.T) {
@@ -44,8 +45,8 @@ func TestParticleEmitter2DNormalizeProvidesDefaults(t *testing.T) {
 	if emitter.Count != 12 {
 		t.Fatalf("unexpected defaults: %+v", emitter)
 	}
-	if len(emitter.Colors) != 1 {
-		t.Fatalf("expected default color palette, got %+v", emitter.Colors)
+	if particle := emitter.makeParticle(); particle.clr != graphics.White || particle.texture != nil {
+		t.Fatalf("expected a solid white particle, got %+v", particle)
 	}
 }
 
@@ -175,10 +176,7 @@ func (d *particleDrawDriver) DrawSprites(batch render.SpriteBatch) error {
 
 func TestParticleRendererBindsEachTextureAndRestoresFollowingSprite(t *testing.T) {
 	driver := &particleDrawDriver{canvasTestDriver: canvasTestDriver{viewport: render.Rect{Width: 100, Height: 100}}}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	canvas := graphics.Canvas2DContext(100, 100)
 	restore := graphics.SetCurrentContextForTesting(canvas)
 	t.Cleanup(restore)
@@ -196,10 +194,12 @@ func TestParticleRendererBindsEachTextureAndRestoresFollowingSprite(t *testing.T
 	graphics.BindFrame(world, graphics.CurrentContext())
 	RegisterParticleRenderer2D(world)
 	RegisterSpriteRenderer2D(world)
-	item := newParticleRenderItem2D(0, 1, &emitter, mgl32.Ident4(), clipRect2D{}, false, 0, white)
-	sprite := Sprite2DFromTexture(white)
-	following := renderItem2D{kind: renderItemSprite2D, material: item.material, texture: white, content: &sprite, transform: mgl32.Translate3D(50, 10, 0), width: 1, height: 1}
-	drawRenderItems2D(canvas, world, []renderItem2D{item, following}, DrawViews2D{World: mgl32.Ident4(), UI: mgl32.Ident4()}, false)
+	emitters := world.NewSpawner3[ParticleEmitter2D, GlobalTransform, Visibility]()
+	emitters.Spawn(emitter, GlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true})
+	sprites := world.NewSpawner4[Sprite2D, GlobalTransform, Visibility, RenderOrder2D]()
+	sprites.Spawn(
+		Sprite2DFromTexture(white), GlobalTransform{Matrix: mgl32.Translate3D(50, 10, 0)}, Visibility{Visible: true}, DefaultParticleRenderOrder)
+	Draw2D(canvas, world, DrawViews2D{World: mgl32.Ident4(), UI: mgl32.Ident4()})
 	if err := canvas.FinishFrame(); err != nil {
 		t.Fatal(err)
 	}
@@ -235,23 +235,6 @@ func TestParticleEmitter2DUpdateCompactsOnlyExpiredParticles(t *testing.T) {
 	}
 	if emitter.particles[0].x != 4 || emitter.particles[1].x != 8 {
 		t.Fatalf("unexpected compacted particle updates: %+v", emitter.particles)
-	}
-}
-
-func TestParticleEmitter2DTextureFallsBackToWhite(t *testing.T) {
-	emitter := NewParticleEmitter2D()
-	texture := emitter.texture()
-	if texture == nil {
-		t.Fatalf("expected fallback particle texture")
-	}
-	if texture.Width != 1 || texture.Height != 1 {
-		t.Fatalf("expected 1x1 fallback texture, got %dx%d", texture.Width, texture.Height)
-	}
-
-	custom := graphics.CreateTextureByColor(graphics.Black)
-	emitter.Texture = custom
-	if emitter.texture() != custom {
-		t.Fatalf("expected custom particle texture to be preserved")
 	}
 }
 

@@ -43,11 +43,6 @@ func TestBindControlCompositionAssignsStaticButtonParts(t *testing.T) {
 	if !ok || len(variants.Items) != 2 {
 		t.Fatalf("button variants = %#v", variants)
 	}
-
-	UnbindControlCompositionPart(world, label)
-	if world.Has[Part[LabelPart]](label) || world.Has[Relation[scene.Text2D]](label) {
-		t.Fatal("static label composition was not removed")
-	}
 }
 
 func TestBindControlCompositionUsesSelectorBodyBoundsForInput(t *testing.T) {

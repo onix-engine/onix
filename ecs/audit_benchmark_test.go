@@ -70,7 +70,7 @@ func BenchmarkAuditTransitionBinding(b *testing.B) {
 			world := NewWorld()
 			ids := auditRegisterColumns(world, count)
 			source := world.archetypeFor(ids)
-			removed := maskFor(ids[len(ids)-1:])
+			removed := maskForInto(nil, ids[len(ids)-1:])
 			b.Run("Removal", func(b *testing.B) {
 				plan := &removalPlan{world: world, mask: removed}
 				plan.transition(source)

@@ -23,7 +23,7 @@ type Host struct {
 	OpenFolder           func(window.FileDialogOptions) (string, error)
 	OpenFile             func(window.FileDialogOptions) (string, error)
 	OpenFiles            func(window.FileDialogOptions) ([]string, error)
-	SetClipboardText     func(string) bool
+	SetClipboardText     func(string, func(bool))
 	SetMouseCaptured     func(bool) bool
 	MouseCaptured        func() bool
 	TakeMouseDelta       func() (float64, float64)

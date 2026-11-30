@@ -5,9 +5,6 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-// Rect is an element's border box in its HTML surface's coordinates.
-type Rect struct{ X, Y, Width, Height float32 }
-
 // HandleHTMLEvent gives semantic form/control input to the owning scene.
 // Surface and generated target identities never enter the behavior callback.
 func (r *Runtime) HandleHTMLEvent(event htmlui.Event) error {
@@ -82,12 +79,11 @@ func (n HTMLNode) Remove() bool { return n.valid() && n.node.Remove() }
 // Bounds returns the node's last synchronized layout border box in the HTML
 // surface's coordinates. Hidden or detached nodes have no box; runtime scroll
 // and animation offsets are not included.
-func (n HTMLNode) Bounds() (Rect, bool) {
+func (n HTMLNode) Bounds() (htmlui.Rect, bool) {
 	if !n.valid() {
-		return Rect{}, false
+		return htmlui.Rect{}, false
 	}
-	rect, ok := n.node.Bounds()
-	return Rect{X: rect.X, Y: rect.Y, Width: rect.Width, Height: rect.Height}, ok
+	return n.node.Bounds()
 }
 func (n HTMLNode) Clone() HTMLNode {
 	if !n.valid() {

@@ -54,7 +54,7 @@ func TestRetainedNestedStorageShrinksWhileEntitySurvives(t *testing.T) {
 	for i := range layers {
 		layers[i] = SpriteLayer2D{Visible: true, Sprite: Sprite2D{Texture: texture, Width: 4, Height: 4, Alpha: 1, Tint: graphics.White}}
 	}
-	emitter := ParticleEmitter2D{Texture: texture, particles: make([]particleState2D, 4096), Colors: make([]graphics.ColorRGBA, 4096), Appearances: make([]ParticleAppearance2D, 4096)}
+	emitter := ParticleEmitter2D{particles: make([]particleState2D, 4096), Appearances: make([]ParticleAppearance2D, 4096)}
 	emitter.particles[0].x = 17
 	tilemap := Tilemap2D{Texture: texture, Tiles: make([]int, 4096), Width: 4096, Height: 1, TileWidth: 1, TileHeight: 1, Columns: 4, Alpha: 1, Revision: 1}
 	for _, err := range []error{world.Insert(entities[0], SpriteLayers2D{Layers: layers}), world.Insert(entities[0], emitter), world.Insert(entities[0], tilemap)} {
@@ -68,13 +68,13 @@ func TestRetainedNestedStorageShrinksWhileEntitySurvives(t *testing.T) {
 	_, peak := node.storage()
 	world.GetMut[SpriteLayers2D](entities[0]).Layers = layers[:2]
 	e := world.GetMut[ParticleEmitter2D](entities[0])
-	e.particles, e.Colors, e.Appearances = e.particles[:2], e.Colors[:2], e.Appearances[:2]
+	e.particles, e.Appearances = e.particles[:2], e.Appearances[:2]
 	tiles := world.GetMut[Tilemap2D](entities[0])
 	tiles.Tiles, tiles.Width, tiles.Revision = tiles.Tiles[:2], 2, 2
 	for range reuse.RetentionFrames*2 + 4 {
 		incrementalFrame(t, world, canvas)
 	}
-	if cap(node.sprites) > 6 || cap(node.extra) > 12 || cap(node.snapshots.particles) > 4 || cap(node.snapshots.particleColors) > 4 || cap(node.snapshots.particleAppearances) > 4 || cap(node.snapshots.tilemaps[0].value.Tiles) > 4 {
+	if cap(node.sprites) > 6 || cap(node.extra) > 12 || cap(node.snapshots.particles) > 4 || cap(node.snapshots.particleAppearances) > 4 || cap(node.snapshots.tilemaps[0].value.Tiles) > 4 {
 		t.Fatal("surviving entity retained nested peak capacity")
 	}
 	for position := range node.positions {

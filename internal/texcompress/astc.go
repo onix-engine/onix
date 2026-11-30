@@ -1,25 +1,8 @@
 package texcompress
 
-import "github.com/onix-engine/onix/render"
-
 const astcBlockBytes = 16
 
 var astcVoidExtentHeader = [8]byte{0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
-
-// EncodeASTCChain encodes an RGBA8 mip chain as standard ASTC 4x4 blocks.
-//
-// The encoder uses ASTC's constant-color (void-extent) block form. Every block
-// stores the average RGBA value of its 4x4 texel footprint, including edge
-// texels replicated to fill a partial block. This form is intentionally small,
-// deterministic, and can be decoded by all ASTC 4x4 implementations. Encoding
-// allocates the returned payload and borrows an RGBA mip buffer from the pool.
-func EncodeASTCChain(pixels []byte, width, height int, srgb bool) ([]byte, int, error) {
-	format := render.TextureFormatASTC4x4
-	if srgb {
-		format = render.TextureFormatASTC4x4SRGB
-	}
-	return EncodeChain(format, pixels, width, height)
-}
 
 func encodeASTCLevel(dst, pixels []byte, width, height int) {
 	blocksX, blocksY := (width+3)/4, (height+3)/4

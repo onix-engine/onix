@@ -12,8 +12,6 @@ const maxQualityForStaticEntropyCodes = 2
 
 const minQualityForBlockSplit = 4
 
-const minQualityForNonzeroDistanceParams = 4
-
 const minQualityForOptimizeHistograms = 4
 
 const minQualityForExtensiveReferenceSearch = 5
@@ -62,27 +60,6 @@ func maxZopfliCandidates(params *encoderParams) uint {
 		return 1
 	} else {
 		return 5
-	}
-}
-
-func sanitizeParams(params *encoderParams) {
-	params.quality = brotli_min_int(maxQuality, brotli_max_int(minQuality, params.quality))
-	if params.quality <= maxQualityForStaticEntropyCodes {
-		params.large_window = false
-	}
-
-	if params.lgwin < minWindowBits {
-		params.lgwin = minWindowBits
-	} else {
-		var max_lgwin int
-		if params.large_window {
-			max_lgwin = largeMaxWindowBits
-		} else {
-			max_lgwin = maxWindowBits
-		}
-		if params.lgwin > uint(max_lgwin) {
-			params.lgwin = uint(max_lgwin)
-		}
 	}
 }
 
@@ -180,26 +157,6 @@ func chooseHasher(params *encoderParams, hparams *hasherParams) {
 			hparams.num_last_distances_to_check = 10
 		} else {
 			hparams.num_last_distances_to_check = 16
-		}
-	}
-
-	if params.lgwin > 24 {
-		/* Different hashers for large window brotli: not for qualities <= 2,
-		   these are too fast for large window. Not for qualities >= 10: their
-		   hasher already works well with large window. So the changes are:
-		   H3 --> H35: for quality 3.
-		   H54 --> H55: for quality 4 with size hint > 1MB
-		   H6 --> H65: for qualities 5, 6, 7, 8, 9. */
-		if hparams.type_ == 3 {
-			hparams.type_ = 35
-		}
-
-		if hparams.type_ == 54 {
-			hparams.type_ = 55
-		}
-
-		if hparams.type_ == 6 {
-			hparams.type_ = 65
 		}
 	}
 }

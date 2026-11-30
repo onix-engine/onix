@@ -3,12 +3,10 @@
 package window
 
 import (
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"syscall"
-	"unicode/utf16"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -16,26 +14,25 @@ import (
 )
 
 const (
-	ofNFileMustExist    = 0x00001000
-	ofNPathMustExist    = 0x00000800
-	ofNAllowMultiSelect = 0x00000200
-	ofNExplorer         = 0x00080000
-	ofNNoChangeDir      = 0x00000008
-	fnErrBufferTooSmall = 0x00003003
-
 	// IFileOpenDialog / IShellItem vtable slots (see the IFileDialog layout).
 	vtblRelease        = 2
 	vtblShow           = 3
 	vtblSetOptions     = 9
 	vtblSetFolder      = 12
 	vtblSetTitle       = 17
-	vtblGetResult      = 20
+	vtblSetFileTypes   = 4
+	vtblGetResults     = 27
+	vtblGetCount       = 7 // IShellItemArray
+	vtblGetItemAt      = 8
 	vtblGetDisplayName = 5
 
 	// FOS_* dialog options.
-	fosNoChangeDir     = 0x00000008
-	fosPickFolders     = 0x00000020
-	fosForceFileSystem = 0x00000040
+	fosAllowMultiSelect = 0x00000200
+	fosPathMustExist    = 0x00000800
+	fosFileMustExist    = 0x00001000
+	fosNoChangeDir      = 0x00000008
+	fosPickFolders      = 0x00000020
+	fosForceFileSystem  = 0x00000040
 
 	sigdnFileSystemPath = 0x80058000
 
@@ -59,34 +56,7 @@ var (
 	iidIShellItem       = guid{0x43826D1E, 0xE718, 0x42EE, [8]uint8{0xBC, 0x55, 0xA2, 0xE2, 0x61, 0xC3, 0x7B, 0xFE}}
 )
 
-type openFileName struct {
-	StructSize      uint32
-	Owner           hwnd
-	Instance        hinst
-	Filter          *uint16
-	CustomFilter    *uint16
-	MaxCustomFilter uint32
-	FilterIndex     uint32
-	File            *uint16
-	MaxFile         uint32
-	FileTitle       *uint16
-	MaxFileTitle    uint32
-	InitialDir      *uint16
-	Title           *uint16
-	Flags           uint32
-	FileOffset      uint16
-	FileExtension   uint16
-	DefExtension    *uint16
-	CustData        uintptr
-	Hook            uintptr
-	TemplateName    *uint16
-	Reserved        uintptr
-	FlagsEx         uint32
-}
-
 var (
-	getOpenFileName             func(*openFileName) bool
-	commDlgExtendedError        func() uint32
 	coTaskMemFree               func(unsafe.Pointer)
 	coInitializeEx              func(uintptr, uint32) int32
 	coUninitialize              func()
@@ -95,12 +65,6 @@ var (
 )
 
 var loadWindowsFileDialog = sync.OnceFunc(func() {
-	comdlg32 := xwindows.NewLazySystemDLL("comdlg32.dll").Handle()
-	purego.RegisterLibFunc(&getOpenFileName, comdlg32, "GetOpenFileNameW")
-	purego.RegisterLibFunc(&commDlgExtendedError, comdlg32, "CommDlgExtendedError")
-})
-
-var loadWindowsFolderDialog = sync.OnceFunc(func() {
 	ole32 := xwindows.NewLazySystemDLL("ole32.dll").Handle()
 	purego.RegisterLibFunc(&coTaskMemFree, ole32, "CoTaskMemFree")
 	purego.RegisterLibFunc(&coInitializeEx, ole32, "CoInitializeEx")
@@ -114,51 +78,7 @@ func openNativeFileDialog(context *Context, options FileDialogOptions) ([]string
 	if context != nil {
 		owner = context.window
 	}
-	if options.Mode == FileDialogFolder {
-		return openWindowsFolderDialog(owner, options)
-	}
-	return openWindowsFileDialog(owner, options)
-}
-
-func openWindowsFileDialog(owner hwnd, options FileDialogOptions) ([]string, error) {
 	loadWindowsFileDialog()
-	filter := windowsDialogFilter(options.Filters)
-	filterPtr := &filter[0]
-	initialDir := utf16PtrOrNil(options.DefaultPath)
-	title := mustUTF16Ptr(options.Title)
-	flags := uint32(ofNExplorer | ofNPathMustExist | ofNFileMustExist | ofNNoChangeDir)
-	if options.Mode == FileDialogMultipleFiles {
-		flags |= ofNAllowMultiSelect
-	}
-	for capacity := 32768; capacity <= 1<<20; capacity *= 2 {
-		pathBuffer := make([]uint16, capacity)
-		name := openFileName{
-			StructSize: uint32(unsafe.Sizeof(openFileName{})),
-			Owner:      owner,
-			Filter:     filterPtr,
-			File:       &pathBuffer[0],
-			MaxFile:    uint32(len(pathBuffer)),
-			InitialDir: initialDir,
-			Title:      title,
-			Flags:      flags,
-		}
-		if getOpenFileName(&name) {
-			return parseWindowsFileDialogPaths(pathBuffer), nil
-		}
-		errorCode := commDlgExtendedError()
-		// A zero extended error is the documented cancellation result.
-		if errorCode == 0 {
-			return nil, nil
-		}
-		if errorCode != fnErrBufferTooSmall {
-			return nil, ErrFileDialogUnavailable
-		}
-	}
-	return nil, ErrFileDialogUnavailable
-}
-
-func openWindowsFolderDialog(owner hwnd, options FileDialogOptions) ([]string, error) {
-	loadWindowsFolderDialog()
 	// COM apartments are thread-local. Keep the dialog and its COM objects on
 	// the same OS thread, including when callers invoke this from a worker.
 	runtime.LockOSThread()
@@ -175,7 +95,21 @@ func openWindowsFolderDialog(owner hwnd, options FileDialogOptions) ([]string, e
 	}
 	defer comCall(comSlot(dialog, vtblRelease), uintptr(dialog))
 
-	if comCall(comSlot(dialog, vtblSetOptions), uintptr(dialog), uintptr(fosPickFolders|fosForceFileSystem|fosNoChangeDir)) != sOK {
+	flags := uintptr(fosForceFileSystem | fosNoChangeDir | fosPathMustExist | fosFileMustExist)
+	if options.Mode == FileDialogFolder {
+		flags |= fosPickFolders
+	} else {
+		if options.Mode == FileDialogMultipleFiles {
+			flags |= fosAllowMultiSelect
+		}
+		formats := windowsDialogFilters(options.Filters)
+		result := comCall(comSlot(dialog, vtblSetFileTypes), uintptr(dialog), uintptr(len(formats)), uintptr(unsafe.Pointer(&formats[0])))
+		runtime.KeepAlive(formats)
+		if result != sOK {
+			return nil, ErrFileDialogUnavailable
+		}
+	}
+	if comCall(comSlot(dialog, vtblSetOptions), uintptr(dialog), flags) != sOK {
 		return nil, ErrFileDialogUnavailable
 	}
 	if options.Title != "" {
@@ -206,17 +140,38 @@ func openWindowsFolderDialog(owner hwnd, options FileDialogOptions) ([]string, e
 		}
 		return nil, ErrFileDialogUnavailable
 	}
-	var item unsafe.Pointer
-	if comCall(comSlot(dialog, vtblGetResult), uintptr(dialog), uintptr(unsafe.Pointer(&item))) != sOK || item == nil {
-		return nil, nil
-	}
-	defer comCall(comSlot(item, vtblRelease), uintptr(item))
-	var name *uint16
-	if comCall(comSlot(item, vtblGetDisplayName), uintptr(item), uintptr(sigdnFileSystemPath), uintptr(unsafe.Pointer(&name))) != sOK || name == nil {
+	var items unsafe.Pointer
+	if comCall(comSlot(dialog, vtblGetResults), uintptr(dialog), uintptr(unsafe.Pointer(&items))) != sOK || items == nil {
 		return nil, ErrFileDialogUnavailable
 	}
+	defer comCall(comSlot(items, vtblRelease), uintptr(items))
+	var count uint32
+	if comCall(comSlot(items, vtblGetCount), uintptr(items), uintptr(unsafe.Pointer(&count))) != sOK {
+		return nil, ErrFileDialogUnavailable
+	}
+	paths := make([]string, count)
+	for i := range count {
+		var item unsafe.Pointer
+		if comCall(comSlot(items, vtblGetItemAt), uintptr(items), uintptr(i), uintptr(unsafe.Pointer(&item))) != sOK || item == nil {
+			return nil, ErrFileDialogUnavailable
+		}
+		path, err := shellItemPath(item)
+		comCall(comSlot(item, vtblRelease), uintptr(item))
+		if err != nil {
+			return nil, err
+		}
+		paths[i] = path
+	}
+	return paths, nil
+}
+
+func shellItemPath(item unsafe.Pointer) (string, error) {
+	var name *uint16
+	if comCall(comSlot(item, vtblGetDisplayName), uintptr(item), uintptr(sigdnFileSystemPath), uintptr(unsafe.Pointer(&name))) != sOK || name == nil {
+		return "", ErrFileDialogUnavailable
+	}
 	defer coTaskMemFree(unsafe.Pointer(name))
-	return []string{xwindows.UTF16PtrToString(name)}, nil
+	return xwindows.UTF16PtrToString(name), nil
 }
 
 func comSlot(object unsafe.Pointer, slot int) uintptr {
@@ -230,65 +185,19 @@ func comCall(procedure uintptr, arguments ...uintptr) uintptr {
 	return result
 }
 
-func windowsDialogFilter(filters []FileDialogFilter) []uint16 {
-	result := make([]uint16, 0, 16)
+// filterSpec is the COMDLG_FILTERSPEC ABI used by IFileDialog.SetFileTypes.
+type filterSpec struct {
+	name, pattern *uint16
+}
+
+func windowsDialogFilters(filters []FileDialogFilter) []filterSpec {
+	specs := make([]filterSpec, 0, len(filters)+1)
 	for _, filter := range filters {
-		result = appendWindowsUTF16(result, filter.Name)
-		patterns := make([]string, 0, len(filter.Extensions))
-		for _, extension := range filter.Extensions {
-			patterns = append(patterns, fileDialogGlob(extension))
+		patterns := make([]string, len(filter.Extensions))
+		for i, extension := range filter.Extensions {
+			patterns[i] = fileDialogGlob(extension)
 		}
-		result = appendWindowsUTF16(result, strings.Join(patterns, ";"))
+		specs = append(specs, filterSpec{mustUTF16Ptr(filter.Name), mustUTF16Ptr(strings.Join(patterns, ";"))})
 	}
-	result = appendWindowsUTF16(result, "All files")
-	result = appendWindowsUTF16(result, "*.*")
-	result = append(result, 0)
-	return result
-}
-
-func appendWindowsUTF16(dst []uint16, value string) []uint16 {
-	dst = append(dst, utf16.Encode([]rune(value))...)
-	return append(dst, 0)
-}
-
-func parseWindowsFileDialogPaths(buffer []uint16) []string {
-	parts := make([]string, 0, 2)
-	start := 0
-	for index, value := range buffer {
-		if value != 0 {
-			continue
-		}
-		if index == start {
-			break
-		}
-		parts = append(parts, string(utf16.Decode(buffer[start:index])))
-		start = index + 1
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-	if len(parts) == 1 {
-		return parts
-	}
-	paths := make([]string, 0, len(parts)-1)
-	for _, name := range parts[1:] {
-		paths = append(paths, filepath.Join(parts[0], name))
-	}
-	return paths
-}
-
-func windowsUTF16String(buffer []uint16) string {
-	for index, value := range buffer {
-		if value == 0 {
-			return string(utf16.Decode(buffer[:index]))
-		}
-	}
-	return string(utf16.Decode(buffer))
-}
-
-func utf16PtrOrNil(value string) *uint16 {
-	if value == "" {
-		return nil
-	}
-	return mustUTF16Ptr(value)
+	return append(specs, filterSpec{mustUTF16Ptr("All files"), mustUTF16Ptr("*.*")})
 }

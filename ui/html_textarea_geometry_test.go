@@ -188,7 +188,7 @@ func TestHTMLTextareaFollowTailOnContentAndViewportChanges(t *testing.T) {
 	}
 	field := world.GetMut[TextField](control)
 	field.Focused, field.Caret, field.Anchor = true, 0, 0
-	SetHTMLControlValue(world, control, field.Value+strings.Repeat("latest line wraps across the viewport ", 10))
+	htmlui.SetControlValue(world, control, field.Value+strings.Repeat("latest line wraps across the viewport ", 10))
 	if err := SyncSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}

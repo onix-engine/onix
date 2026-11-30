@@ -66,7 +66,7 @@ func TestHTMLControlLocalPreservesLiveStateAndSkipsSiblings(t *testing.T) {
 	entity := incrementalControl(t, world, owner, "target")
 	other := incrementalControl(t, world, owner, "other")
 	SetControlValue(world, entity, "typed")
-	SetControlFocus(world, entity, true)
+	SetFocusableFocusVisible(world, entity, true, false)
 	incrementalSync(t, world) // Establish focus before testing an ordinary DOM update.
 	live := world.GetMut[textfield.Field](entity)
 	live.Anchor, live.Caret = 1, 3

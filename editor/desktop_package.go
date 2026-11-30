@@ -44,7 +44,7 @@ func buildLinuxPackage(root string, options BuildOptions) (string, error) {
 	return withTemporaryBuildDir(layout.BaseDir, stageDir, func() (string, error) {
 		layout.ResourceDir = filepath.Join(bundleDir, "resources")
 		layout.NativeResourceDir = "resources"
-		icon, err := loadBuildIcon(options)
+		icon, err := loadBuildIcon(options.ProjectDir)
 		if err != nil {
 			return "", err
 		}
@@ -106,7 +106,7 @@ func buildWindowsPackage(root string, options BuildOptions) (string, error) {
 	return withTemporaryBuildDir(layout.BaseDir, stageDir, func() (string, error) {
 		layout.ResourceDir = filepath.Join(bundleDir, "resources")
 		layout.NativeResourceDir = "resources"
-		icon, err := loadBuildIcon(options)
+		icon, err := loadBuildIcon(options.ProjectDir)
 		if err != nil {
 			return "", err
 		}
@@ -211,7 +211,7 @@ func buildMacOSPackage(root string, options BuildOptions) (string, error) {
 	if err := copyProjectThirdPartyNotices(layout.ProjectDir, layout.ResourceDir); err != nil {
 		return "", errors.Join(err, cleanupResourceOverlay(layout), removeTemporaryArtifact(appBundle))
 	}
-	icon, err := loadBuildIcon(options)
+	icon, err := loadBuildIcon(options.ProjectDir)
 	if err != nil {
 		return "", errors.Join(err, cleanupResourceOverlay(layout), removeTemporaryArtifact(appBundle))
 	}
@@ -664,7 +664,7 @@ func writeMacOSInfoPlist(output, executable string) error {
 		{key: "CFBundlePackageType", value: "APPL"},
 		{key: "CFBundleShortVersionString", value: "1.0.0"},
 		{key: "CFBundleVersion", value: "1"},
-		{key: "LSMinimumSystemVersion", value: "11.0"},
+		{key: "LSMinimumSystemVersion", value: minimumMacOSVersion},
 	}
 	for _, value := range values {
 		if err := encoder.EncodeElement(value.key, xml.StartElement{Name: xml.Name{Local: "key"}}); err != nil {

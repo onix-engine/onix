@@ -91,13 +91,10 @@ func constructHuffmanCode(bits byte, value uint16) huffmanCode {
    4 means 4 symbols with lengths [1, 2, 3, 3]. */
 
 /* Contains a collection of Huffman trees with the same alphabet size. */
-/* max_symbol is needed due to simple codes since log2(alphabet_size) could be
-   greater than log2(max_symbol). */
 type huffmanTreeGroup struct {
 	htrees        [][]huffmanCode
 	codes         []huffmanCode
 	alphabet_size uint16
-	max_symbol    uint16
 	num_htrees    uint16
 }
 

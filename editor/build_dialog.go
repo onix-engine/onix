@@ -8,7 +8,6 @@ import (
 
 const (
 	buildAppNameField       = "build.app-name"
-	buildIconField          = "build.icon"
 	buildJavaPackageField   = "build.java-package"
 	buildAndroidMinSDKField = "build.android-min-sdk"
 	buildAndroidSDKField    = "build.android-sdk"

@@ -121,8 +121,6 @@ type Signal struct{}
 
 func (r *Registry) decoder(name project.ValueType) any {
 	switch name {
-	case "":
-		return func(project.SlotValue) (Signal, error) { return Signal{}, nil }
 	case project.StringValue:
 		return func(v project.SlotValue) (string, error) { return v.String, nil }
 	case project.BoolValue:
@@ -137,13 +135,6 @@ func (r *Registry) decoder(name project.ValueType) any {
 		return func(v project.SlotValue) ([3]float32, error) { return [3]float32(v.Vector[:3]), nil }
 	case project.ColorValue:
 		return func(v project.SlotValue) ([4]float32, error) { return v.Vector, nil }
-	case "SceneSwitchRequest":
-		return func(v project.SlotValue) (SceneSwitchRequest, error) {
-			if len(v.Fields) != 4 || v.Fields[0].Name != "overlay" || v.Fields[1].Name != "retain" || v.Fields[2].Name != "scene" || v.Fields[3].Name != "startup" {
-				return SceneSwitchRequest{}, ErrType
-			}
-			return SceneSwitchRequest{Scene: project.SceneID(v.Fields[2].Value.String), Retain: v.Fields[1].Value.Bool, Overlay: v.Fields[0].Value.Bool, Startup: v.Fields[3].Value}, nil
-		}
 	}
 	return r.values[name]
 }

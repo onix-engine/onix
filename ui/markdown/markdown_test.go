@@ -45,7 +45,7 @@ func TestMarkdownConvertsAndRendersThroughHTML(t *testing.T) {
 		t.Fatalf("HTML configuration = %#v", html)
 	}
 
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	layout, ok := htmlui.Bounds(world, entity)
@@ -57,7 +57,7 @@ func TestMarkdownConvertsAndRendersThroughHTML(t *testing.T) {
 		t.Fatal("Markdown HTML did not create visual children")
 	}
 
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	if children := markdownHTMLChildren(world, entity); !slices.Equal(firstChildren, children) {
@@ -65,7 +65,7 @@ func TestMarkdownConvertsAndRendersThroughHTML(t *testing.T) {
 	}
 
 	UpdateMarkdown(world, entity, MarkdownOptions{Width: 320, Value: "## Replacement"})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	for _, child := range firstChildren {
@@ -135,7 +135,7 @@ func TestMarkdownCodeBlockRendersHighlightedText(t *testing.T) {
 	value := "```go\nentity := world.Spawn()\n```"
 	owner := SpawnMarkdown(world, MarkdownOptions{Width: 320, Value: value, PassThrough: true})
 
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	html, ok := world.Get[htmlui.Surface](owner)
@@ -181,7 +181,7 @@ func TestMarkdownCodeBlockKeepsIndentedLinesTogether(t *testing.T) {
 		Width: 904,
 		Value: "```go\nentity := ui.SpawnMarkdown(world, ui.MarkdownOptions{\n    Width: 720,\n    Value: \"# Hello, HTML\",\n}\n```",
 	})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 
@@ -247,7 +247,7 @@ func TestMarkdownCodeBlockRendersUnhighlightedText(t *testing.T) {
 	value := "```unknown-language\n    raw <code>\n```"
 	owner := SpawnMarkdown(world, MarkdownOptions{Width: 320, Value: value})
 
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	var rendered strings.Builder
@@ -271,12 +271,12 @@ func TestMarkdownSyncConvertsDirectComponentChangesBeforeHTML(t *testing.T) {
 	theme := engineui.DefaultTheme()
 	theme.Font = notosanssc.NotoSansSCRegular
 	entity := SpawnMarkdown(world, MarkdownOptions{Width: 240, Value: "before", Theme: theme})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	value := world.GetMut[Markdown](entity)
 	value.Value = "# After"
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	html, ok := world.Get[htmlui.Surface](entity)
@@ -320,7 +320,7 @@ func TestMarkdownRendersBoldAndDeletedTextStyles(t *testing.T) {
 	if html.BoldFont != style.BoldFont || !strings.Contains(html.CSS, "text-decoration-line:line-through") {
 		t.Fatalf("Markdown emphasis styles were not forwarded to HTML: %#v", html)
 	}
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 
@@ -398,7 +398,7 @@ f'(x) &= 2x + 2 \\
 \end{aligned}
 $$`
 	owner := SpawnMarkdown(world, MarkdownOptions{Width: 904, Value: value})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 
@@ -461,7 +461,7 @@ func TestMarkdownRadicandMovesInsideRootWithoutMovingRadical(t *testing.T) {
 	if markdownDOMFirst(html.Document, "span", "math-radicand-body") == nil || !strings.Contains(html.CSS, `.math-radicand-body{position:relative;left:-0.32em}`) {
 		t.Fatalf("radicand inner offset is missing: css=%s", html.CSS)
 	}
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 
@@ -499,7 +499,7 @@ func TestMarkdownRadicandMovesInsideRootWithoutMovingRadical(t *testing.T) {
 func TestMarkdownFractionRendersHorizontalBar(t *testing.T) {
 	world := newUIWorld(t)
 	owner := SpawnMarkdown(world, MarkdownOptions{Width: 240, Value: `$\frac{1}{3}$`})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 
@@ -529,12 +529,12 @@ func TestMarkdownFractionRendersHorizontalBar(t *testing.T) {
 func TestMarkdownVisibilityAndOrphanCleanupUseHTMLChildren(t *testing.T) {
 	world := newUIWorld(t)
 	entity := SpawnMarkdown(world, MarkdownOptions{Width: 200, Value: "**visible**"})
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	children := markdownHTMLChildren(world, entity)
 	SetMarkdownVisible(world, entity, false)
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	for _, child := range children {
@@ -545,7 +545,7 @@ func TestMarkdownVisibilityAndOrphanCleanupUseHTMLChildren(t *testing.T) {
 	}
 
 	world.Despawn(entity)
-	if err := SyncSystem("").Run(world); err != nil {
+	if err := engineui.Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	for _, child := range children {
@@ -558,7 +558,7 @@ func TestMarkdownVisibilityAndOrphanCleanupUseHTMLChildren(t *testing.T) {
 func TestMarkdownSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 	world := newUIWorld(t)
 	SpawnMarkdown(world, MarkdownOptions{Width: 240, Value: "**stable** markdown"})
-	syncSystem := SyncSystem("markdown_sync")
+	syncSystem := engineui.SyncSystem("markdown_sync")
 	if err := syncSystem.Run(world); err != nil {
 		t.Fatal(err)
 	}

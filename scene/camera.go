@@ -1,7 +1,6 @@
 package scene
 
 import (
-	"cmp"
 	"slices"
 
 	"github.com/onix-engine/onix/ecs"
@@ -199,54 +198,6 @@ func LayersForEntity(world *ecs.World, entity ecs.Entity) RenderLayers {
 		return layers
 	}
 	return RenderLayers{}
-}
-
-func SortedCameraEntities(world *ecs.World) []ecs.Entity {
-	requireWorld(world)
-	entities := make([]ecs.Entity, 0, 4)
-	var fallback ecs.Entity
-	has2D := false
-	for entity, access := range world.Query[Camera]().All {
-		if !IsActive(world, entity) {
-			continue
-		}
-		camera := access.Get()
-
-		if camera.Active {
-			if camera.Fallback {
-				fallback = entity
-				continue
-			}
-			has2D = has2D || world.Has[Camera2D](entity)
-			entities = append(entities, entity)
-		}
-	}
-	if !has2D && fallback != 0 {
-		entities = append(entities, fallback)
-	}
-	sortCameraEntities(world, entities)
-	return entities
-}
-
-func sortCameraEntities(world *ecs.World, entities []ecs.Entity) {
-	for index := 1; index < len(entities); index++ {
-		entity := entities[index]
-		position := index
-		for position > 0 && compareCameraEntities(world, entity, entities[position-1]) < 0 {
-			entities[position] = entities[position-1]
-			position--
-		}
-		entities[position] = entity
-	}
-}
-
-func compareCameraEntities(world *ecs.World, a, b ecs.Entity) int {
-	cameraA, _ := world.Get[Camera](a)
-	cameraB, _ := world.Get[Camera](b)
-	if order := cmp.Compare(cameraA.Order, cameraB.Order); order != 0 {
-		return order
-	}
-	return cmp.Compare(a, b)
 }
 
 func PrimaryCamera2D(world *ecs.World) (ecs.Entity, bool) {

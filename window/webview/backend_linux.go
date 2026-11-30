@@ -71,13 +71,6 @@ func linuxWebViewLoad() error {
 	return linuxWebViewLoadErr
 }
 
-func linuxWebViewLibrary() (string, error) {
-	if err := linuxWebViewLoad(); err != nil {
-		return "", err
-	}
-	return C.GoString(C.onix_linux_webview_library()), nil
-}
-
 func linuxWebViewError(message *C.char) error {
 	if message == nil {
 		return nil

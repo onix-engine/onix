@@ -46,19 +46,6 @@ func ResolveResourcePath(baseDir, value string) (string, error) {
 	return resolved, nil
 }
 
-// ResolveLocalResourcePath resolves a file that must remain below baseDir.
-func ResolveLocalResourcePath(baseDir, value string) (string, error) {
-	normalized, err := NormalizeLocalResourcePath(value)
-	if err != nil {
-		return "", err
-	}
-	resolved := pathpkg.Clean(pathpkg.Join(baseDir, normalized))
-	if resolved == "." || !iofs.ValidPath(resolved) {
-		return "", fmt.Errorf("resource path %q is invalid", value)
-	}
-	return resolved, nil
-}
-
 func normalizeResourcePath[T resourcePathScope](value string) (string, error) {
 	original := value
 	value = strings.TrimSpace(value)

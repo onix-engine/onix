@@ -4,9 +4,9 @@ import (
 	"math"
 	"math/rand/v2"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // ParticleAppearance2D pairs a particle element's texture with its colour.
@@ -16,9 +16,8 @@ type ParticleAppearance2D struct {
 }
 
 type ParticleEmitter2D struct {
-	Texture     *graphics.Texture
-	particles   []particleState2D
-	Colors      []graphics.ColorRGBA
+	particles []particleState2D
+	// An empty appearance list emits solid white particles.
 	Appearances []ParticleAppearance2D
 	Count       int
 	SizeMin     float32
@@ -63,9 +62,6 @@ func NewParticleEmitter2D() ParticleEmitter2D {
 		SizeMax:    7,
 		AlphaStart: 0.9,
 		AlphaEnd:   0,
-		Colors: []graphics.ColorRGBA{
-			graphics.White,
-		},
 	}
 }
 
@@ -201,13 +197,9 @@ func (e *ParticleEmitter2D) makeParticle() particleState2D {
 	speed := e.SpeedMin + rand.Float32()*(e.SpeedMax-e.SpeedMin)
 	angle := mgl32.DegToRad(e.Direction + (rand.Float32()-0.5)*e.Spread)
 	size := e.SizeMin + rand.Float32()*(e.SizeMax-e.SizeMin)
-	var clr graphics.ColorRGBA
-	texture := e.Texture
+	appearance := ParticleAppearance2D{Color: graphics.White}
 	if len(e.Appearances) != 0 {
-		appearance := e.Appearances[rand.IntN(len(e.Appearances))]
-		clr, texture = appearance.Color, appearance.Texture
-	} else {
-		clr = e.Colors[rand.IntN(len(e.Colors))]
+		appearance = e.Appearances[rand.IntN(len(e.Appearances))]
 	}
 	return particleState2D{
 		x:        (rand.Float32() - 0.5) * e.Width,
@@ -217,8 +209,8 @@ func (e *ParticleEmitter2D) makeParticle() particleState2D {
 		size:     size,
 		lifetime: e.Lifetime,
 		spin:     (rand.Float32() - 0.5) * 180,
-		clr:      clr,
-		texture:  texture,
+		clr:      appearance.Color,
+		texture:  appearance.Texture,
 	}
 }
 
@@ -228,16 +220,6 @@ func (e *ParticleEmitter2D) alphaFor(item particleState2D) float32 {
 	}
 	progress := item.life / item.lifetime
 	return e.AlphaStart + (e.AlphaEnd-e.AlphaStart)*progress
-}
-
-func (e *ParticleEmitter2D) texture() *graphics.Texture {
-	if e == nil {
-		return nil
-	}
-	if e.Texture != nil {
-		return e.Texture
-	}
-	return graphics.CreateTextureByColor(graphics.White)
 }
 
 func ParticleEmitterBounds2D(emitter *ParticleEmitter2D, transform mgl32.Mat4, ui bool) (float32, float32, float32, float32, bool) {
@@ -326,9 +308,6 @@ func (e *ParticleEmitter2D) Normalize() {
 	}
 	if e.Height < 0 {
 		e.Height = 0
-	}
-	if len(e.Colors) == 0 {
-		e.Colors = []graphics.ColorRGBA{graphics.White}
 	}
 }
 

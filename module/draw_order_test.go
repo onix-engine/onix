@@ -75,20 +75,21 @@ func TestDrawOrderOnlyWritesChangedModule(t *testing.T) {
 	c := &s.modules[0]
 	last := &s.modules[len(s.modules)-1]
 	otherOrder, _ := r.world.Get[scene.UIStackIndex](last.entities[len(last.entities)-1])
-	version := r.world.ComponentVersion[scene.UIStackIndex]()
+	version, _ := r.world.ComponentRevision[scene.UIStackIndex]()
 	_, err := c.Spawn(Entity{})
 	must(t, err)
 	must(t, r.flushStructural())
-	if delta := r.world.ComponentVersion[scene.UIStackIndex]() - version; delta != 1 {
+	current, _ := r.world.ComponentRevision[scene.UIStackIndex]()
+	if delta := current - version; delta != 1 {
 		t.Fatalf("appending one node wrote %d stack records", delta)
 	}
 	if now, _ := r.world.Get[scene.UIStackIndex](last.entities[len(last.entities)-1]); now != otherOrder {
 		t.Fatal("appending content changed another module")
 	}
-	version = r.world.ComponentVersion[scene.UIStackIndex]()
+	version, _ = r.world.ComponentRevision[scene.UIStackIndex]()
 	c.dirtyDrawOrder()
 	must(t, r.syncDrawOrder())
-	if r.world.ComponentVersion[scene.UIStackIndex]() != version {
+	if current, _ := r.world.ComponentRevision[scene.UIStackIndex](); current != version {
 		t.Fatal("unchanged local order advanced component versions")
 	}
 }

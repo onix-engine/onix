@@ -22,7 +22,7 @@ func TestAllBoxUIComponentsSupportCornerRadius(t *testing.T) {
 	radius := CornerRadius(6)
 
 	SpawnPanel(world, PanelOptions{Width: 120, Height: 80, Radius: radius})
-	SpawnDialog(world, DialogOptions{Width: 120, Height: 80, Radius: radius})
+	SpawnDialog(world, PanelOptions{Width: 120, Height: 80, Radius: radius})
 	SpawnButton(world, ButtonOptions{Width: 80, Height: 32, Label: "Run", Radius: radius})
 	SpawnInput(world, TextOptions{Width: 120, Height: 32, Radius: radius})
 	SpawnNumberInput(world, NumberInputOptions{Width: 120, Height: 32, Radius: radius})
@@ -116,7 +116,7 @@ func TestWindowTitleBarLaysOutControlsAndEmitsAction(t *testing.T) {
 	if err := runUIUpdate(world); err != nil {
 		t.Fatalf("release title bar button: %v", err)
 	}
-	events := (&ecs.MessageReader[WindowTitleBarEvent]{}).Read(world)
+	events := (&ecs.MessageReader[WindowTitleBarEvent]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Bar != bar || events[0].Action != WindowTitleBarClose {
 		t.Fatalf("title bar events = %#v", events)
 	}
@@ -126,7 +126,7 @@ func TestDialogIsRoundedOutlinedPanel(t *testing.T) {
 	world := ecs.NewWorld()
 	radius := CornerRadius(8)
 	border := graphics.ColorRGBA{R: 1, G: 0.5, B: 0.25, A: 1}
-	entity := SpawnDialog(world, DialogOptions{
+	entity := SpawnDialog(world, PanelOptions{
 		Width: 160, Height: 90, Radius: radius, Border: border, BorderWidth: 2,
 		Theme: Theme{Background: graphics.ColorRGBA{R: 0.1, G: 0.2, B: 0.3, A: 1}},
 	})
@@ -412,7 +412,7 @@ func TestButtonGroupJoinsButtonsAndSupportsOptionalDividers(t *testing.T) {
 	if err := runUIUpdate(world); err != nil {
 		t.Fatalf("release grouped button: %v", err)
 	}
-	events := (&ecs.MessageReader[scene.InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[scene.InputEvent]{}).ReadInto(world, nil)
 	if !hasInputEvent(events, group.Buttons[1], scene.InputEventTap) {
 		t.Fatalf("grouped button did not receive a input tap: %#v", events)
 	}
@@ -450,7 +450,7 @@ func TestButtonReceivesInputTapOnRelease(t *testing.T) {
 		t.Fatalf("release: %v", err)
 	}
 
-	events := (&ecs.MessageReader[scene.InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[scene.InputEvent]{}).ReadInto(world, nil)
 	if !hasInputEvent(events, button, scene.InputEventTap) {
 		t.Fatalf("unexpected events: %#v", events)
 	}
@@ -478,7 +478,7 @@ func TestFocusedInputSystemRoutesAndConsumesTextFieldInput(t *testing.T) {
 	if err := FocusedInputSystem("").Run(world); err != nil {
 		t.Fatalf("dispatch focused input: %v", err)
 	}
-	events := (&ecs.MessageReader[scene.FocusedInputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[scene.FocusedInputEvent]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != field || events[0].Event != event || !events[0].Handled {
 		t.Fatalf("unexpected focused input events: %#v", events)
 	}
@@ -548,7 +548,7 @@ func TestClickingDifferentButtonsEmitsEachTapOnFirstClick(t *testing.T) {
 			t.Fatal(err)
 		}
 		state.EndFrame()
-		if events := reader.Read(world); !hasInputEvent(events, entity, scene.InputEventTap) {
+		if events := reader.ReadInto(world, nil); !hasInputEvent(events, entity, scene.InputEventTap) {
 			t.Fatalf("entity %d did not receive tap: %#v", entity, events)
 		}
 	}
@@ -600,7 +600,7 @@ func TestButtonEmitsTapForPressAndReleaseInOneFrame(t *testing.T) {
 	if err := runUIUpdate(world); err != nil {
 		t.Fatalf("same-frame click: %v", err)
 	}
-	events := (&ecs.MessageReader[scene.InputEvent]{}).Read(world)
+	events := (&ecs.MessageReader[scene.InputEvent]{}).ReadInto(world, nil)
 	if !hasInputEvent(events, button, scene.InputEventTap) {
 		t.Fatalf("expected the first complete click to emit a input tap: %#v", events)
 	}
@@ -982,7 +982,12 @@ func TestDoubleClickingNumberInputSelectsCopiesAndDeletesText(t *testing.T) {
 
 	state, _ := world.GetResource[*input.State]()
 	copied := ""
-	state.SetClipboard(func(value string) bool { copied = value; return true }, func() (string, bool) { return "", false })
+	state.SetClipboard(func(value string, complete func(bool)) {
+		copied = value
+		if complete != nil {
+			complete(true)
+		}
+	}, func() (string, bool) { return "", false })
 	click := func() {
 		t.Helper()
 		state.PressMouse(input.MouseLeft, 24, 12)
@@ -1279,7 +1284,12 @@ func TestAllTextInputsPlaceCaretFromMouseOrTouch(t *testing.T) {
 func TestTextInputSelectionCopiesAndPastesOverRange(t *testing.T) {
 	state := input.NewState()
 	copied := ""
-	state.SetClipboard(func(value string) bool { copied = value; return true }, func() (string, bool) { return "X", true })
+	state.SetClipboard(func(value string, complete func(bool)) {
+		copied = value
+		if complete != nil {
+			complete(true)
+		}
+	}, func() (string, bool) { return "X", true })
 	state.PressKey(input.KeyLeftControl)
 	state.PressKey(input.KeyC)
 	value, caret, anchor, _ := editTextValue("hello", 4, 1, 0, false, nil, state, false, nil)
@@ -1541,7 +1551,7 @@ func TestTextareaEnterSubmitsWithoutAddingNewline(t *testing.T) {
 	if component.Value != "x" || !component.Submitted {
 		t.Fatalf("unexpected textarea value: %q", component.Value)
 	}
-	events := (&ecs.MessageReader[SubmittedEvent[string]]{}).Read(world)
+	events := (&ecs.MessageReader[SubmittedEvent[string]]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != field || events[0].Value != "x" {
 		t.Fatalf("unexpected textarea submit events: %#v", events)
 	}
@@ -1568,7 +1578,7 @@ func TestTextareaShiftEnterAddsNewlineWithoutSubmitting(t *testing.T) {
 	if component.Value != "\nfirst" || component.Submitted {
 		t.Fatalf("unexpected textarea state: %#v", component)
 	}
-	if events := (&ecs.MessageReader[SubmittedEvent[string]]{}).Read(world); len(events) != 0 {
+	if events := (&ecs.MessageReader[SubmittedEvent[string]]{}).ReadInto(world, nil); len(events) != 0 {
 		t.Fatalf("unexpected textarea submit events: %#v", events)
 	}
 }
@@ -2010,7 +2020,7 @@ func TestNumberInputStepButtonChangesValue(t *testing.T) {
 	if component.Value != "1.75" || number == nil || !number.Changed {
 		t.Fatalf("unexpected number input state: field=%#v number=%#v", component, number)
 	}
-	events := (&ecs.MessageReader[ChangedEvent[string]]{}).Read(world)
+	events := (&ecs.MessageReader[ChangedEvent[string]]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Value != "1.75" {
 		t.Fatalf("unexpected events: %#v", events)
 	}
@@ -2027,14 +2037,14 @@ func TestNumberInputEditingEmitsInputEvent(t *testing.T) {
 	if err := runUIUpdate(world); err != nil {
 		t.Fatalf("focus: %v", err)
 	}
-	reader.Read(world)
+	reader.Discard(world)
 	state.EndFrame()
 	state.CommitText("7")
 	if err := runUIUpdate(world); err != nil {
 		t.Fatalf("edit: %v", err)
 	}
 
-	events := reader.Read(world)
+	events := reader.ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != field || events[0].Value != "7" {
 		t.Fatalf("unexpected input events: %#v", events)
 	}
@@ -2852,7 +2862,7 @@ func TestTabSwitchesPanelVisibility(t *testing.T) {
 	if infoVisibility.Visible || !logVisibility.Visible {
 		t.Fatalf("unexpected tab visibility: info=%#v log=%#v", infoVisibility, logVisibility)
 	}
-	events := (&ecs.MessageReader[SelectedEvent[string]]{}).Read(world)
+	events := (&ecs.MessageReader[SelectedEvent[string]]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != tabs || events[0].Value != "Logs" {
 		t.Fatalf("unexpected events: %#v", events)
 	}
@@ -3006,7 +3016,7 @@ func TestCheckboxTogglesAsStandardBox(t *testing.T) {
 	if mark.Texture != nil || mark.Shape.Kind != render.ShapeCheckmark {
 		t.Fatalf("checkbox mark did not use the GPU shape pipeline: %#v", mark)
 	}
-	events := (&ecs.MessageReader[ChangedEvent[bool]]{}).Read(world)
+	events := (&ecs.MessageReader[ChangedEvent[bool]]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != checkbox || !events[0].Value {
 		t.Fatalf("unexpected events: %#v", events)
 	}
@@ -3048,7 +3058,7 @@ func TestContextMenuSelectsItemAndCloses(t *testing.T) {
 	if component.Open || component.Selected != 1 {
 		t.Fatalf("unexpected context menu state: %#v", component)
 	}
-	events := (&ecs.MessageReader[SelectedEvent[string]]{}).Read(world)
+	events := (&ecs.MessageReader[SelectedEvent[string]]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != menu || events[0].Value != "Delete" {
 		t.Fatalf("unexpected events: %#v", events)
 	}
@@ -3247,7 +3257,7 @@ func TestProgressSliderIsOptionalAndDraggable(t *testing.T) {
 	if progress.Thumb == 0 || !progress.Changed || math.Abs(float64(progress.Value-50)) > .001 {
 		t.Fatalf("unexpected slider state: %#v", progress)
 	}
-	events := (&ecs.MessageReader[ChangedEvent[float32]]{}).Read(world)
+	events := (&ecs.MessageReader[ChangedEvent[float32]]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != slider || events[0].Value != 50 {
 		t.Fatalf("unexpected slider events: %#v", events)
 	}

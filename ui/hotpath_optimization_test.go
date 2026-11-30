@@ -13,9 +13,12 @@ func TestStableControlSyncPreservesVersionsAndUpdatesBounds(t *testing.T) {
 	spawner := world.NewSpawner3[Control, scene.InputTarget2D, scene.Size2D]()
 	entity := spawner.Spawn(Control{}, scene.InputTarget2D{Width: 20, Height: 10}, scene.Size2D{Width: 20, Height: 10})
 	syncControls(world)
-	targetVersion, sizeVersion := world.ComponentVersion[scene.InputTarget2D](), world.ComponentVersion[scene.Size2D]()
+	targetVersion, _ := world.ComponentRevision[scene.InputTarget2D]()
+	sizeVersion, _ := world.ComponentRevision[scene.Size2D]()
 	syncControls(world)
-	if targetVersion != world.ComponentVersion[scene.InputTarget2D]() || sizeVersion != world.ComponentVersion[scene.Size2D]() {
+	currentTarget, _ := world.ComponentRevision[scene.InputTarget2D]()
+	currentSize, _ := world.ComponentRevision[scene.Size2D]()
+	if targetVersion != currentTarget || sizeVersion != currentSize {
 		t.Fatal("unchanged control marked components changed")
 	}
 	SetControlBounds(world, entity, 30, 15)
@@ -104,13 +107,16 @@ func TestStableWidgetSyncDoesNotInvalidateDerivedCaches(t *testing.T) {
 				}
 			}
 			version := world.MutationVersion()
-			componentVersions := func() [8]uint64 {
-				return [8]uint64{
-					world.ComponentVersion[scene.UITransform](), world.ComponentVersion[scene.Size2D](),
-					world.ComponentVersion[scene.Text2D](), world.ComponentVersion[scene.Visibility](),
-					world.ComponentVersion[scene.UIStackIndex](), world.ComponentVersion[scene.UIBackground2D](),
-					world.ComponentVersion[scene.UIImage2D](), world.ComponentVersion[scene.UIBorder2D](),
-				}
+			componentVersions := func() (versions [8]uint64) {
+				versions[0], _ = world.ComponentRevision[scene.UITransform]()
+				versions[1], _ = world.ComponentRevision[scene.Size2D]()
+				versions[2], _ = world.ComponentRevision[scene.Text2D]()
+				versions[3], _ = world.ComponentRevision[scene.Visibility]()
+				versions[4], _ = world.ComponentRevision[scene.UIStackIndex]()
+				versions[5], _ = world.ComponentRevision[scene.UIBackground2D]()
+				versions[6], _ = world.ComponentRevision[scene.UIImage2D]()
+				versions[7], _ = world.ComponentRevision[scene.UIBorder2D]()
+				return versions
 			}
 			before := componentVersions()
 			if err := Sync(world); err != nil {

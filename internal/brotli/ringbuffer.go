@@ -29,10 +29,6 @@ type ringBuffer struct {
 	pos_        uint32
 }
 
-func ringBufferInit(rb *ringBuffer) {
-	rb.pos_ = 0
-}
-
 func ringBufferSetup(params *encoderParams, rb *ringBuffer) {
 	var window_bits int = computeRbBits(params)
 	var tail_bits int = params.lgblock

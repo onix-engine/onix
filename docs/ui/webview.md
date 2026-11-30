@@ -23,7 +23,7 @@ page := scene.NewWebViewHTML(`<!doctype html>
 <button onclick="onix.invoke('greet', JSON.stringify({name: 'Onix'}))">
   Greet
 </button>`)
-page.X, page.Y, page.Width, page.Height = 20, 20, 640, 360
+page.Bounds = scene.WebViewBounds{X: 20, Y: 20, Width: 640, Height: 360}
 page.Bind("greet", func(payload string) (string, error) {
 	return `{"ok":true,"payload":` + payload + `}`, nil
 })
@@ -93,7 +93,7 @@ The Windows backend discovers the installed WebView2 Runtime through
 `WebView2Loader.dll`.
 
 The Linux backend loads the WebKitGTK runtime dynamically and requires
-WebKitGTK 2.40 or newer with the 4.1 ABI. The build does not require WebKitGTK development headers or pkg-config
+WebKitGTK 2.40 or newer with the 4.1 ABI. It opens the runtime libraries `libwebkit2gtk-4.1.so.0` and `libgtk-3.so.0`. The build does not require WebKitGTK development headers or pkg-config
 metadata to build. Embedded WebViews use a GTK plug mapped directly into the
 Onix X11 window, never a separately managed application window. WebKit uses its
 shared-memory surface transport to avoid DMA-BUF stalls on drivers such as

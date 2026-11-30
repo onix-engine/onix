@@ -5,11 +5,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestCompareOpaque3DSortsNormalTexturesForBatching(t *testing.T) {
@@ -62,11 +63,8 @@ func TestCamera3DViewportMapsProjectionIntoCanvasRegion(t *testing.T) {
 
 func TestCamera3DRenderTargetUsesTargetSurfaceAndRestoresViewport(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	context := graphics.Canvas2DContext(800, 600)
 	restore := graphics.SetCurrentContextForTesting(context)
 	t.Cleanup(restore)
@@ -90,7 +88,7 @@ func TestCamera3DRenderTargetUsesTargetSurfaceAndRestoresViewport(t *testing.T) 
 	spawnMesh3DForTest(world, graphics.CubeMesh(1), graphics.NewStandardMaterial(graphics.White), mgl32.Vec3{0, 0, -4})
 
 	for _, system := range []ecs.SystemConfig{
-		scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), DrawSystem(""),
+		scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), scene.RenderCamerasSystem(""),
 	} {
 		if err := system.Run(world); err != nil {
 			t.Fatal(err)
@@ -115,11 +113,8 @@ func TestCamera3DRenderTargetUsesTargetSurfaceAndRestoresViewport(t *testing.T) 
 
 func TestCamera3DRenderTargetClearsEmptyView(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	context := graphics.Canvas2DContext(800, 600)
 	restore := graphics.SetCurrentContextForTesting(context)
 	t.Cleanup(restore)
@@ -142,7 +137,7 @@ func TestCamera3DRenderTargetClearsEmptyView(t *testing.T) {
 
 	for _, system := range []ecs.SystemConfig{
 		scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""),
-		SortSystem(""), DrawSystem(""),
+		SortSystem(""), scene.RenderCamerasSystem(""),
 	} {
 		if err := system.Run(world); err != nil {
 			t.Fatal(err)
@@ -158,11 +153,8 @@ func TestCamera3DRenderTargetClearsEmptyView(t *testing.T) {
 
 func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatalf("install driver: %v", err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	ctx := graphics.Canvas2DContext(320, 180)
 	restore := graphics.SetCurrentContextForTesting(ctx)
 	t.Cleanup(restore)
@@ -194,7 +186,7 @@ func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 
 	for _, system := range []ecs.SystemConfig{
 		scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""),
-		SortSystem(""), DrawSystem(""),
+		SortSystem(""), scene.RenderCamerasSystem(""),
 	} {
 		if err := system.Run(world); err != nil {
 			t.Fatalf("run %s: %v", system.Name, err)
@@ -239,7 +231,7 @@ func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 	driver.batches = driver.batches[:0]
 	for _, system := range []ecs.SystemConfig{
 		scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""),
-		SortSystem(""), DrawSystem(""),
+		SortSystem(""), scene.RenderCamerasSystem(""),
 	} {
 		if err := system.Run(world); err != nil {
 			t.Fatalf("run second frame %s: %v", system.Name, err)
@@ -387,11 +379,8 @@ func (m customMaterial3DTest) Material3D() graphics.Material3DData {
 
 func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatalf("install driver: %v", err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	ctx := graphics.Canvas2DContext(320, 180)
 	restore := graphics.SetCurrentContextForTesting(ctx)
 	t.Cleanup(restore)
@@ -422,7 +411,7 @@ func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T)
 
 	for _, system := range []ecs.SystemConfig{
 		scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""),
-		SortSystem(""), DrawSystem(""),
+		SortSystem(""), scene.RenderCamerasSystem(""),
 	} {
 		if err := system.Run(world); err != nil {
 			t.Fatalf("run %s: %v", system.Name, err)
@@ -453,11 +442,8 @@ func spawnMesh3DForTest(world *ecs.World, mesh *graphics.Mesh, material *graphic
 
 func TestRender3DSubmitsDeformedMeshAsReusableDynamicGeometry(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	ctx := graphics.Canvas2DContext(320, 180)
 	restore := graphics.SetCurrentContextForTesting(ctx)
 	t.Cleanup(restore)
@@ -489,7 +475,7 @@ func TestRender3DSubmitsDeformedMeshAsReusableDynamicGeometry(t *testing.T) {
 	entity.Put(scene.GlobalTransform{Matrix: mgl32.Translate3D(0, 0, -4)})
 	world.Spawn(entity)
 
-	for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), DrawSystem("")} {
+	for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), scene.RenderCamerasSystem("")} {
 		if err := system.Run(world); err != nil {
 			t.Fatalf("run %s: %v", system.Name, err)
 		}
@@ -505,11 +491,8 @@ func TestRender3DSubmitsDeformedMeshAsReusableDynamicGeometry(t *testing.T) {
 func TestRender3DSubmitsGPUDeformationBuffersWhenDriverSupportsThem(t *testing.T) {
 	base := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
 	driver := &gpuMeshTestDriver{meshTestDriver: base}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	ctx := graphics.Canvas2DContext(320, 180)
 	restore := graphics.SetCurrentContextForTesting(ctx)
 	t.Cleanup(restore)
@@ -542,7 +525,7 @@ func TestRender3DSubmitsGPUDeformationBuffersWhenDriverSupportsThem(t *testing.T
 	entity.Put(scene.GlobalTransform{Matrix: mgl32.Translate3D(100, 0, -4)})
 	world.Spawn(entity)
 
-	for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), DrawSystem("")} {
+	for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), scene.RenderCamerasSystem("")} {
 		if err := system.Run(world); err != nil {
 			t.Fatalf("run %s: %v", system.Name, err)
 		}

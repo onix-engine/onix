@@ -26,7 +26,6 @@ func (node *retainedEntity2D) storage() (used, capacity int) {
 		add(sliceStorage2D(s.tilemaps))
 		add(sliceStorage2D(s.spines))
 		add(sliceStorage2D(s.particles))
-		add(sliceStorage2D(s.particleColors))
 		add(sliceStorage2D(s.particleAppearances))
 		for _, tilemap := range s.tilemaps {
 			add(sliceStorage2D(tilemap.value.Tiles))
@@ -67,16 +66,13 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 		s.tilemaps = reuse.Compact(s.tilemaps, 1)
 		s.spines = reuse.Compact(s.spines, 1)
 		s.particles = reuse.Compact(s.particles, 4)
-		s.particleColors = reuse.Compact(s.particleColors, 4)
 		s.particleAppearances = reuse.Compact(s.particleAppearances, 4)
-		particle, color, appearance := 0, 0, 0
+		particle, appearance := 0, 0
 		for i := range s.emitters {
 			e := &s.emitters[i]
 			e.particles = s.particles[particle : particle+len(e.particles)]
-			e.Colors = s.particleColors[color : color+len(e.Colors)]
 			e.Appearances = s.particleAppearances[appearance : appearance+len(e.Appearances)]
 			particle += len(e.particles)
-			color += len(e.Colors)
 			appearance += len(e.Appearances)
 		}
 		for i := range s.tilemaps {

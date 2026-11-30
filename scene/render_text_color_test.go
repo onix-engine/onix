@@ -3,10 +3,11 @@ package scene
 import (
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type colorTextDriver struct {
@@ -33,12 +34,9 @@ func TestColorEmojiRetainsColorAndAlphaAcrossTextRendering(t *testing.T) {
 	if !glyph.RGBA() {
 		t.Skip("no color emoji fallback installed")
 	}
-	render.Uninstall()
+
 	driver := &colorTextDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	canvas := graphics.Canvas2DContext(200, 100)
 	text := NewText2D("🙂\ufe0f")
 	text.Font, text.LCD, text.FontSize = font, true, 18

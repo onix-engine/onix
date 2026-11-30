@@ -10,11 +10,12 @@ import (
 
 func TestHTMLNodeSelectionRefreshesSelectorAndLabel(t *testing.T) {
 	world := ecs.NewWorld()
+	RegisterRuntimeFeature[FullRuntime](world)
 	surface := htmlui.New(`<select id="mode"><option>A</option><option>B</option></select>`)
 	surface.Width, surface.Height = 200, 100
 	spawner := world.NewSpawner1[htmlui.Surface]()
 	owner := spawner.Spawn(surface)
-	if err := SyncHTML(world); err != nil {
+	if err := Sync(world); err != nil {
 		t.Fatal(err)
 	}
 	root, err := htmlui.Root(world, owner)
@@ -30,10 +31,7 @@ func TestHTMLNodeSelectionRefreshesSelectorAndLabel(t *testing.T) {
 		if !node.SetSelectedIndex(index) {
 			t.Fatal("selection failed")
 		}
-		if err := SyncHTML(world); err != nil {
-			t.Fatal(err)
-		}
-		if err := SyncWith[Widgets](world); err != nil {
+		if err := Sync(world); err != nil {
 			t.Fatal(err)
 		}
 		value, _ := world.Get[htmlui.Control](control)

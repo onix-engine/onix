@@ -21,7 +21,13 @@ func TestVisualSettersPreserveFieldsAndSkipEqualWrites(t *testing.T) {
 	if text.FontSize != 18 || len(text.Spans) != 1 || next.Scale != transform.Scale || next.Rotation != transform.Rotation {
 		t.Fatal("setters overwrote unrelated fields")
 	}
-	versions := [3]uint64{world.ComponentVersion[scene.Text2D](), world.ComponentVersion[scene.UITransform](), world.ComponentVersion[scene.Size2D]()}
+	componentVersions := func() (versions [3]uint64) {
+		versions[0], _ = world.ComponentRevision[scene.Text2D]()
+		versions[1], _ = world.ComponentRevision[scene.UITransform]()
+		versions[2], _ = world.ComponentRevision[scene.Size2D]()
+		return versions
+	}
+	before := componentVersions()
 	run := func() {
 		if SetText(world, entity, "new") || SetPosition(world, entity, scene.Px2(30, 40)) || SetSize(world, entity, 50, 60) {
 			panic("equal update submitted")
@@ -30,7 +36,7 @@ func TestVisualSettersPreserveFieldsAndSkipEqualWrites(t *testing.T) {
 	if allocs := testing.AllocsPerRun(100, run); allocs != 0 {
 		t.Fatalf("stable visual allocations = %v", allocs)
 	}
-	if versions != [3]uint64{world.ComponentVersion[scene.Text2D](), world.ComponentVersion[scene.UITransform](), world.ComponentVersion[scene.Size2D]()} {
+	if before != componentVersions() {
 		t.Fatal("equal setter marked Changed")
 	}
 	world.Despawn(entity)

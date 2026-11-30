@@ -3,44 +3,49 @@ package brotli
 import (
 	"bytes"
 	"io"
+	"slices"
+	"strconv"
 	"testing"
 )
 
 func TestRoundTrip(t *testing.T) {
-	source := bytes.Repeat([]byte("Onix Brotli codec round trip. "), 256)
-	var compressed bytes.Buffer
-	writer := NewWriterLevel(&compressed, 6)
-	if _, err := writer.Write(source); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	decoded, err := io.ReadAll(NewReader(bytes.NewReader(compressed.Bytes())))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if !bytes.Equal(decoded, source) {
-		t.Fatalf("decoded %d bytes, want %d", len(decoded), len(source))
+	source := bytes.Repeat([]byte("Onix Brotli codec round trip. "), 3000)
+	for _, level := range []int{0, 1, 6, BestCompression} {
+		t.Run(strconv.Itoa(level), func(t *testing.T) {
+			var compressed bytes.Buffer
+			writer := NewWriterLevel(&compressed, level)
+			for chunk := range slices.Chunk(source, 4093) {
+				if n, err := writer.Write(chunk); err != nil || n != len(chunk) {
+					t.Fatalf("Write returned %d, %v for %d bytes", n, err, len(chunk))
+				}
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := io.ReadAll(NewReader(&compressed))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(decoded, source) {
+				t.Fatalf("decoded %d bytes, want original %d bytes", len(decoded), len(source))
+			}
+		})
 	}
 }
 
-func TestRoundTripQuality11(t *testing.T) {
-	source := bytes.Repeat([]byte("Onix Brotli high quality round trip. "), 64)
-	var compressed bytes.Buffer
-	writer := NewWriterLevel(&compressed, 11)
-	if _, err := writer.Write(source); err != nil {
-		t.Fatalf("write: %v", err)
+func TestReaderMetadataBlock(t *testing.T) {
+	// A metadata block containing M, an uncompressed block containing X, and the stream terminator.
+	stream := []byte{0x2c, 0x00, 'M', 0x00, 0x00, 0x08, 'X', 0x03}
+	got, err := io.ReadAll(NewReader(bytes.NewReader(stream)))
+	if err != nil || string(got) != "X" {
+		t.Fatalf("ReadAll = %q, %v", got, err)
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	decoded, err := io.ReadAll(NewReader(bytes.NewReader(compressed.Bytes())))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	if !bytes.Equal(decoded, source) {
-		t.Fatalf("decoded %d bytes, want %d", len(decoded), len(source))
+}
+
+func TestReaderRejectsLargeWindowMarker(t *testing.T) {
+	_, err := io.ReadAll(NewReader(bytes.NewReader([]byte{0x11})))
+	if err != decodeError(decoderErrorFormatWindowBits) {
+		t.Fatalf("unexpected window error: %v", err)
 	}
 }
 
@@ -58,7 +63,7 @@ func TestFinalUncompressedBlockDirectCopy(t *testing.T) {
 	output := make([]byte, len(source))
 	availableOut := uint(len(output))
 	nextOut := output
-	if result := copyUncompressedBlockToOutput(&availableOut, &nextOut, nil, reader); result != decoderSuccess {
+	if result := copyUncompressedBlockToOutput(&availableOut, &nextOut, reader); result != decoderSuccess {
 		t.Fatalf("copy result = %d, want success", result)
 	}
 	if !bytes.Equal(output, source) {

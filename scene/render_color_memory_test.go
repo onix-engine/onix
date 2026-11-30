@@ -3,19 +3,16 @@ package scene
 import (
 	"testing"
 
-	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 )
 
 var roundTwoClipColor uint32
 
 func BenchmarkRoundedClipChangingColor(b *testing.B) {
 	driver := &canvasTestDriver{}
-	if err := render.Install(driver); err != nil {
-		b.Fatal(err)
-	}
-	defer render.Uninstall()
+	rendertest.Activate(b, driver)
 	canvas := graphics.Canvas2DContext(100, 80)
 	rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Width: 98, Height: 78, Alpha: .7}

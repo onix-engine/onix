@@ -24,18 +24,11 @@ type WebViewMessageHandler func(name, payload string) (result string, err error)
 // The component is deliberately independent of any platform UI type. Install
 // a WebViewRuntime resource and WebViewSystem to materialize it.
 type WebView struct {
-	OnMessage WebViewHandler
-	OnInvoke  WebViewMessageHandler
-	Bindings  map[string]WebViewHandler
-	HTML      string
-	URL       string
-	// Bounds is an alternate grouped form of X/Y/Width/Height. When it is
-	// non-zero it takes precedence over the scalar fields.
+	OnInvoke    WebViewMessageHandler
+	Bindings    map[string]WebViewHandler
+	HTML        string
+	URL         string
 	Bounds      WebViewBounds
-	Y           float32
-	Height      float32
-	Width       float32
-	X           float32
 	Visible     bool
 	DevTools    bool
 	Transparent bool
@@ -107,12 +100,11 @@ const (
 )
 
 // WebViewEvent is emitted through the ECS message queue by WebViewRuntime.
-// Message contains the raw JSON payload for WebViewEventMessage. Error is a
+// Payload contains the raw JSON payload for WebViewEventMessage. Error is a
 // stable text copy so events remain safe after a backend callback returns.
 type WebViewEvent struct {
 	Name    string
 	Payload string
-	Message string
 	URL     string
 	Error   string
 	Entity  ecs.Entity
@@ -167,9 +159,8 @@ type webViewEntry struct {
 }
 
 type webViewInvocation struct {
-	bindings  map[string]WebViewHandler
-	onInvoke  WebViewMessageHandler
-	onMessage WebViewHandler
+	bindings map[string]WebViewHandler
+	onInvoke WebViewMessageHandler
 }
 
 // NewWebViewRuntime creates a runtime using backend. A nil backend is valid
@@ -370,16 +361,13 @@ func syncWebViews(context *ecs.SystemContext) error {
 
 func (r *WebViewRuntime) syncEntity(world *ecs.World, entity ecs.Entity, value WebView) {
 	r.mu.Lock()
-	r.invokes[entity] = webViewInvocation{bindings: value.Bindings, onInvoke: value.OnInvoke, onMessage: value.OnMessage}
+	r.invokes[entity] = webViewInvocation{bindings: value.Bindings, onInvoke: value.OnInvoke}
 	r.mu.Unlock()
 	url, html := value.URL, value.HTML
 	if url != "" {
 		html = ""
 	}
 	bounds := value.Bounds
-	if bounds == (WebViewBounds{}) {
-		bounds = WebViewBounds{X: value.X, Y: value.Y, Width: value.Width, Height: value.Height}
-	}
 	bounds.X, bounds.Y = webViewCoordinate(bounds.X), webViewCoordinate(bounds.Y)
 	bounds.Width, bounds.Height = webViewDimension(bounds.Width), webViewDimension(bounds.Height)
 	entry, exists := r.entries[entity]
@@ -390,7 +378,7 @@ func (r *WebViewRuntime) syncEntity(world *ecs.World, entity ecs.Entity, value W
 			return
 		}
 		invoke := func(name, payload string) (string, error) {
-			r.enqueue(entity, WebViewEvent{Kind: WebViewEventMessage, Name: name, Payload: payload, Message: payload})
+			r.enqueue(entity, WebViewEvent{Kind: WebViewEventMessage, Name: name, Payload: payload})
 			return r.invoke(entity, name, payload)
 		}
 		events := func(event WebViewEvent) { r.enqueue(entity, event) }
@@ -476,9 +464,6 @@ func (r *WebViewRuntime) invoke(entity ecs.Entity, name, payload string) (string
 	}
 	if value.onInvoke != nil {
 		return value.onInvoke(name, payload)
-	}
-	if value.onMessage != nil {
-		return value.onMessage(payload)
 	}
 	return "", fmt.Errorf("ecs: webview binding %q is not registered", name)
 }

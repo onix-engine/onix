@@ -7,7 +7,7 @@ import (
 
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
-	"github.com/onix-engine/onix/render"
+	"github.com/onix-engine/onix/internal/rendertest"
 )
 
 func TestHTMLFormerOpacityGroupRetiresRasterDependencies(t *testing.T) {
@@ -97,10 +97,7 @@ func TestHTMLOpacityDescendantWarmAllocations(t *testing.T) {
 
 func TestHTMLFormerCompositeRootReleasesImageWithoutOverwritingTexture(t *testing.T) {
 	driver := &sharedRasterDriver{}
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+	rendertest.Activate(t, driver)
 	state := htmlRenderState{}
 	defer state.Textures.dispose()
 	root := roundTwoOpacityTree(8)

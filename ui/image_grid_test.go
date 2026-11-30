@@ -68,7 +68,7 @@ func TestImageGridLaysOutCardsAndReportsRemoval(t *testing.T) {
 	}
 
 	activate(world, remove)
-	events := (&ecs.MessageReader[ImageGridEvent]{}).Read(world)
+	events := (&ecs.MessageReader[ImageGridEvent]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0] != (ImageGridEvent{Grid: grid, Index: 1}) {
 		t.Fatalf("image grid events = %#v", events)
 	}

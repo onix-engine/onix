@@ -909,7 +909,7 @@ static int onix_vk_create_instance(OnixGPUDriver *driver) {
         .applicationVersion = VK_MAKE_VERSION(1, 0, 0),
         .pEngineName = "Onix",
         .engineVersion = VK_MAKE_VERSION(1, 0, 0),
-        .apiVersion = VK_API_VERSION_1_0,
+        .apiVersion = VK_API_VERSION_1_1,
     };
     VkInstanceCreateInfo create_info = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -951,6 +951,7 @@ static int onix_vk_select_device(OnixGPUDriver *driver) {
 #endif
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(devices[device_index], &properties);
+        if (properties.apiVersion < VK_API_VERSION_1_1) continue;
         int score;
         switch (properties.deviceType) {
             case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: score = 500; break;
@@ -982,7 +983,7 @@ static int onix_vk_select_device(OnixGPUDriver *driver) {
     }
     free(devices);
     if (best_score < 0) {
-        onix_vk_set_error("no Vulkan graphics queue can present to this surface");
+        onix_vk_set_error("no Vulkan 1.1 graphics queue can present to this surface");
         return 0;
     }
     return 1;
@@ -992,7 +993,7 @@ const char *onix_gpu_device_name(OnixGPUDriver *driver) {
     return driver == NULL ? "" : driver->physical_device_properties.deviceName;
 }
 
-static int onix_vk_has_device_extension(OnixGPUDriver *driver, const char *name) {
+static int onix_vk_has_device_extensions(OnixGPUDriver *driver, const char *const *names, uint32_t required) {
     uint32_t count = 0;
     if (vkEnumerateDeviceExtensionProperties(driver->physical_device, NULL, &count, NULL) != VK_SUCCESS || count == 0) {
         return 0;
@@ -1000,17 +1001,19 @@ static int onix_vk_has_device_extension(OnixGPUDriver *driver, const char *name)
     VkExtensionProperties *properties = calloc(count, sizeof(VkExtensionProperties));
     if (properties == NULL) return 0;
     VkResult result = vkEnumerateDeviceExtensionProperties(driver->physical_device, NULL, &count, properties);
-    int found = 0;
+    uint32_t found = 0;
     if (result == VK_SUCCESS) {
-        for (uint32_t index = 0; index < count; index++) {
-            if (strcmp(properties[index].extensionName, name) == 0) {
-                found = 1;
-                break;
+        for (uint32_t i = 0; i < count && found < required; i++) {
+            for (uint32_t j = 0; j < required; j++) {
+                if (strcmp(properties[i].extensionName, names[j]) == 0) {
+                    found++;
+                    break;
+                }
             }
         }
     }
     free(properties);
-    return found;
+    return found == required;
 }
 
 static int onix_vk_create_device(OnixGPUDriver *driver) {
@@ -1021,50 +1024,28 @@ static int onix_vk_create_device(OnixGPUDriver *driver) {
         .queueCount = 1,
         .pQueuePriorities = &priority,
     };
-	const char *extensions[6] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-	uint32_t extension_count = 1;
+    const char *extensions[] = {
+        VK_KHR_SWAPCHAIN_EXTENSION_NAME,
 #if defined(__APPLE__)
-    if (onix_vk_has_device_extension(driver,"VK_KHR_portability_subset")) extensions[extension_count++]="VK_KHR_portability_subset";
-#endif
-#if defined(_WIN32)
-	const char *external_extensions[] = {
-		VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
-		VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,
-		VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME,
-		VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
-		VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
-	};
-	driver->external_d3d11_supported = 1;
-	for (uint32_t index = 0; index < sizeof(external_extensions) / sizeof(external_extensions[0]); index++) {
-		if (!onix_vk_has_device_extension(driver, external_extensions[index])) {
-			driver->external_d3d11_supported = 0;
-			break;
-		}
-	}
-	if (driver->external_d3d11_supported) {
-		for (uint32_t index = 0; index < sizeof(external_extensions) / sizeof(external_extensions[0]); index++) {
-			extensions[extension_count++] = external_extensions[index];
-		}
-	}
+        "VK_KHR_portability_subset",
+#elif defined(_WIN32)
+        VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,
+        VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME,
 #elif defined(__linux__) && !defined(__ANDROID__)
-	const char *external_extensions[] = {
-		VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
-		VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
-		VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME,
-		VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME,
-	};
-	driver->external_dmabuf_supported = 1;
-	for (uint32_t index = 0; index < sizeof(external_extensions) / sizeof(external_extensions[0]); index++) {
-		if (!onix_vk_has_device_extension(driver, external_extensions[index])) {
-			driver->external_dmabuf_supported = 0;
-			break;
-		}
-	}
-	if (driver->external_dmabuf_supported) {
-		for (uint32_t index = 0; index < sizeof(external_extensions) / sizeof(external_extensions[0]); index++) {
-			extensions[extension_count++] = external_extensions[index];
-		}
-	}
+        VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
+        VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME,
+        VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME,
+        VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME,
+#endif
+    };
+    uint32_t extension_count = sizeof(extensions) / sizeof(extensions[0]);
+    if (extension_count > 1 && !onix_vk_has_device_extensions(driver, extensions + 1, extension_count - 1)) {
+        extension_count = 1;
+    }
+#if defined(_WIN32)
+    driver->external_d3d11_supported = extension_count > 1;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    driver->external_dmabuf_supported = extension_count > 1;
 #endif
     VkDeviceCreateInfo device = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,

@@ -24,7 +24,7 @@ type htmlFocusLookupState struct {
 // Preserve query order, including changes caused by archetype migrations.
 func htmlFocusLookup(world *ecs.World) *htmlFocusLookupState {
 	lookup := world.ScopeValue[htmlFocusLookupTag, htmlFocusLookupState]()
-	version := world.ComponentVersion[htmlui.Focusable]()
+	version, _ := world.ComponentRevision[htmlui.Focusable]()
 	_, scopeVersion := world.QueryScopeKey()
 	if lookup.initialized && lookup.version == version && lookup.scopeVersion == scopeVersion {
 		return lookup

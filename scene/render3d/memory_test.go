@@ -8,6 +8,7 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
@@ -63,11 +64,8 @@ func TestExtractionReclaimsCandidateScratch(t *testing.T) {
 
 func memoryPreparationFixture(t testing.TB, count int) (*ecs.World, *renderView3D) {
 	t.Helper()
-	render.Uninstall()
-	if err := render.Install(&meshTestDriver{}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, &meshTestDriver{})
 	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(800, 600))
 	t.Cleanup(restore)
 	w := ecs.NewWorld()

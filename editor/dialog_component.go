@@ -285,7 +285,7 @@ func updateEditorDialogComponent(context *html.ComponentContext[editorDialogComp
 			}
 		}
 		if set && html.ControlValue(context.World, entity) != value {
-			engineui.SetHTMLControlValue(context.World, entity, value)
+			html.SetControlValue(context.World, entity, value)
 		}
 		if element.CheckedSet && control.Checked() != element.Checked {
 			engineui.SetHTMLControlChecked(context.World, entity, element.Checked)

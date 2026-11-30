@@ -185,8 +185,8 @@ OnixMacWebView *onix_macos_webview_create(
         if (transparent) {
             [view->webview setValue:@NO forKey:@"drawsBackground"];
         }
-        if (debug && [view->webview respondsToSelector:NSSelectorFromString(@"setInspectable:")]) {
-            [view->webview setValue:@YES forKey:@"inspectable"];
+        if (debug) {
+            view->webview.inspectable = YES;
         }
         [window.contentView addSubview:view->webview];
 

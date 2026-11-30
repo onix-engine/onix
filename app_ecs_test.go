@@ -42,11 +42,11 @@ func TestProcessInputEventsDerivesStateAndWritesMessages(t *testing.T) {
 	if !state.KeyPressed(input.KeyA) || len(edits) != 1 || edits[0].Text != "hello" {
 		t.Fatalf("input state was not derived: key=%v edits=%+v", state.KeyPressed(input.KeyA), edits)
 	}
-	events := (&ecs.MessageReader[input.Event]{}).Read(world)
+	events := (&ecs.MessageReader[input.Event]{}).ReadInto(world, nil)
 	if len(events) != 2 || events[0].Kind != input.EventKeyDown || events[1].Kind != input.EventTextInput {
 		t.Fatalf("unexpected input messages: %#v", events)
 	}
-	unified := (&ecs.MessageReader[scene.InputEvent]{}).Read(world)
+	unified := (&ecs.MessageReader[scene.InputEvent]{}).ReadInto(world, nil)
 	if len(unified) != 2 || unified[0].Kind != scene.InputEventKeyDown || unified[0].Key != input.KeyA ||
 		unified[1].Kind != scene.InputEventTextInput || unified[1].Text != "hello" {
 		t.Fatalf("unexpected unified input messages: %#v", unified)
@@ -62,7 +62,7 @@ func TestProcessInputEventsPublishesFileDrops(t *testing.T) {
 	if err := processInputEvents(&ecs.SystemContext{World: world}); err != nil {
 		t.Fatalf("process input events: %v", err)
 	}
-	events := (&ecs.MessageReader[input.Event]{}).Read(world)
+	events := (&ecs.MessageReader[input.Event]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Kind != input.EventFilesDropped || events[0].File != "/tmp/example.txt" || events[0].X != 8 || events[0].Y != 12 {
 		t.Fatalf("unexpected file drop message: %#v", events)
 	}
@@ -88,7 +88,7 @@ func TestInputHandlerConsumesLaterPhases(t *testing.T) {
 	if len(phases) != 1 || phases[0] != input.PhaseGlobal {
 		t.Fatalf("unexpected input phases: %#v", phases)
 	}
-	event := (&ecs.MessageReader[input.Event]{}).Read(app.World)[0]
+	event := (&ecs.MessageReader[input.Event]{}).ReadInto(app.World, nil)[0]
 	if !state.EventConsumed(event.Seq) {
 		t.Fatal("handled input event was not recorded")
 	}

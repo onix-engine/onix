@@ -95,7 +95,7 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 				}
 			},
 			OpenFolder: app.OpenFolder, OpenFile: app.OpenFile, OpenFiles: app.OpenFiles,
-			SetClipboardText: func(s string) bool { return app.Context != nil && app.SetClipboardText(s) },
+			SetClipboardText: func(text string, done func(bool)) { app.Context.SetClipboardText(text, done) },
 			SetMouseCaptured: func(v bool) bool { return app.Context != nil && app.SetMouseCaptured(v) },
 			MouseCaptured:    func() bool { return app.Context != nil && app.MouseCaptured() },
 			TakeMouseDelta: func() (float64, float64) {

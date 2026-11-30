@@ -54,8 +54,6 @@ type WindowTitleBarOptions struct {
 	PassThrough bool
 }
 
-type DialogOptions = PanelOptions
-
 type LabelOptions struct {
 	Value       string
 	Theme       Theme
@@ -394,7 +392,7 @@ func UpdateWindowTitleBar(world *ecs.World, entity ecs.Entity, opts WindowTitleB
 	return true
 }
 
-func SpawnDialog(world *ecs.World, opts DialogOptions) ecs.Entity {
+func SpawnDialog(world *ecs.World, opts PanelOptions) ecs.Entity {
 	entity := SpawnPanel(world, opts)
 	_ = world.Insert(entity, Dialog{})
 	return entity

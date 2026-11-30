@@ -4,11 +4,12 @@ import (
 	"math"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestHDREnvironmentEncodingAndZeroAllocations(t *testing.T) {
@@ -44,11 +45,8 @@ func TestHDREnvironmentEncodingAndZeroAllocations(t *testing.T) {
 
 func TestEnvironmentPanoramaSkyBindingAndZeroAllocations(t *testing.T) {
 	driver := &meshTestDriver{}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(64, 32))
 	t.Cleanup(restore)
 	state := NewWorld()
@@ -118,11 +116,8 @@ func TestDirectionalShadowProjectionAndStability(t *testing.T) {
 
 func TestShadowCastersOutsideCameraFrustumAndNoShadowExclusion(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	context := graphics.Canvas2DContext(800, 600)
 	restore := graphics.SetCurrentContextForTesting(context)
 	t.Cleanup(restore)
@@ -154,7 +149,7 @@ func TestShadowCastersOutsideCameraFrustumAndNoShadowExclusion(t *testing.T) {
 		}
 		world.Spawn(b)
 	}
-	for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), DrawSystem("")} {
+	for _, system := range []ecs.SystemConfig{scene.ExtractCamerasSystem(""), ExtractSystem(""), PrepareSystem(""), SortSystem(""), scene.RenderCamerasSystem("")} {
 		if err := system.Run(world); err != nil {
 			t.Fatal(err)
 		}

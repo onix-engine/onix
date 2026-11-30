@@ -56,12 +56,12 @@ func TestHTMLTextareaCaretRespectsWhiteSpaceWrapping(t *testing.T) {
 				if wrap && y <= height || !wrap && math.Abs(float64(y-height)) > 0.01 {
 					t.Fatalf("second source line y=%v, height=%v, wrap=%v", y, height, wrap)
 				}
-				if got := TextCaretIndex(text, value, x, y+height/2); got != caret {
+				if got := scene.TextCaretIndex2D(text, value, x, y+height/2); got != caret {
 					t.Fatalf("click on second source line placed caret at %d, want %d", got, caret)
 				}
 				blankCaret := strings.Index(value, "\n\n") + 1
 				x, y, _, height, ok = scene.TextCaretRect2D(text, value, blankCaret)
-				if !ok || x != 0 || TextCaretIndex(text, value, 100, y+height/2) != blankCaret {
+				if !ok || x != 0 || scene.TextCaretIndex2D(text, value, 100, y+height/2) != blankCaret {
 					t.Fatalf("blank line caret geometry = (%v, %v), ok=%v", x, y, ok)
 				}
 			}

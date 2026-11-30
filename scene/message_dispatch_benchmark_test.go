@@ -11,7 +11,7 @@ import (
 // Both readers process the same payloads; setup is outside the timed region.
 func BenchmarkMessageReaderInputEvents(b *testing.B) {
 	for _, borrow := range []bool{false, true} {
-		name := "Read"
+		name := "ReadInto"
 		if borrow {
 			name = "All"
 		}
@@ -29,7 +29,7 @@ func BenchmarkMessageReaderInputEvents(b *testing.B) {
 						benchmarkTotal += event.X
 					}
 				} else {
-					for _, event := range reader.Read(world) {
+					for _, event := range reader.ReadInto(world, nil) {
 						benchmarkTotal += event.X
 					}
 				}

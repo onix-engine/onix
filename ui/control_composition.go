@@ -80,66 +80,6 @@ func (composition ControlComposition) bindCompositionPart[P any](world *ecs.Worl
 	return BindVariant(world, owner, Variant[ControlVariant]{Entity: entity, State: state, Enabled: enabled})
 }
 
-// UnbindControlCompositionPart removes composition state from one static node.
-func UnbindControlCompositionPart(world *ecs.World, entity ecs.Entity) {
-	unbindControlCompositionPart(world, entity, true)
-}
-
-func unbindControlCompositionPart(world *ecs.World, entity ecs.Entity, detachVariant bool) {
-	relation, ok := world.Get[Relation[Control]](entity)
-	if !ok {
-		return
-	}
-	if world.Has[Part[FillPart]](entity) {
-		if progress := world.GetMut[Progress](relation.Owner); progress != nil && progress.Fill == entity {
-			progress.Fill = 0
-		}
-	}
-	if world.Has[Part[ThumbPart]](entity) {
-		if progress := world.GetMut[Progress](relation.Owner); progress != nil && progress.Thumb == entity {
-			progress.Thumb = 0
-		}
-	}
-	clipFlags := 0
-	if world.Has[Part[SelectorListPart]](entity) {
-		clipFlags |= 1
-	}
-	if world.Has[Part[ScrollTrackHorizontalPart]](entity) ||
-		world.Has[Part[ScrollTrackVerticalPart]](entity) ||
-		world.Has[Part[ScrollThumbHorizontalPart]](entity) ||
-		world.Has[Part[ScrollThumbVerticalPart]](entity) {
-		clipFlags |= 2
-	}
-	if detachVariant {
-		UnbindVariant[ControlVariant](world, relation.Owner, entity)
-	}
-	compositionRemovalFor(world, clipFlags).Apply(entity)
-}
-
-// UnbindControl removes the behavior installed by BindControl from an
-// existing entity. Authored transform, layout, and visual components are
-// intentionally left to the caller; this function only tears down UI control
-// state and the relations used by static control compositions.
-func UnbindControl(world *ecs.World, entity ecs.Entity) {
-	if world == nil || entity == 0 {
-		return
-	}
-	parts := world.FrameScratch[controlPartsScratch, ecs.Entity]()
-	for part, access := range world.Query[Relation[Control]]().All {
-		relation := access.Get()
-
-		if relation.Owner == entity {
-			parts.Values = append(parts.Values, part)
-		}
-	}
-	for _, part := range parts.Values {
-		unbindControlCompositionPart(world, part, false)
-	}
-	parts.ReleaseUnused()
-
-	controlRemovalFor(world).Apply(entity)
-}
-
 func (composition ControlComposition) directChildren(world *ecs.World, owner ecs.Entity) iter.Seq2[int, ecs.Entity] {
 	return func(yield func(int, ecs.Entity) bool) {
 		hierarchy := scene.HierarchyFor(world)

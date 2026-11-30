@@ -481,8 +481,12 @@ func (a *ModuleEditor) chooseWorkspacePath(folder bool, title, current string, f
 }
 
 func (a *ModuleEditor) copyWorkspaceOutput(value string) {
-	if a.windowContext != nil && a.windowContext.SetClipboardText(value) {
-		a.dialogCopied = true
-		a.changed()
+	if a.windowContext != nil {
+		a.windowContext.SetClipboardText(value, func(written bool) {
+			if written {
+				a.dialogCopied = true
+				a.changed()
+			}
+		})
 	}
 }

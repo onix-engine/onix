@@ -36,7 +36,7 @@ func TestRegisteredCameraPipelinePreservesPrioritySnapshotAndErrors(t *testing.T
 	cameras := world.NewSpawner5[Camera, testCameraSettings, Camera2D, Projection, GlobalTransform]()
 	configured := cameras.Spawn(base, testCameraSettings{Depth: .75, Mode: render.RenderViewPicking}, Camera2D{}, PerspectiveProjection3D(), GlobalTransform{Matrix: mgl32.Ident4()})
 	fallback := SpawnCamera2D(world)
-	version := world.ComponentVersion[testCameraSettings]()
+	version, _ := world.ComponentRevision[testCameraSettings]()
 	context := ecs.SystemContext{World: world}
 	if err := ExtractCameras(&context); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestRegisteredCameraPipelinePreservesPrioritySnapshotAndErrors(t *testing.T
 	if err := RenderCamerasSystem("").Run(world); !errors.Is(err, drawError) || drawn != configured {
 		t.Fatalf("draw routing: entity=%v error=%v", drawn, err)
 	}
-	if world.ComponentVersion[testCameraSettings]() != version {
+	if current, _ := world.ComponentRevision[testCameraSettings](); current != version {
 		t.Fatal("extraction marked camera settings changed")
 	}
 	mutation := world.MutationVersion()

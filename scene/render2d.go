@@ -697,7 +697,7 @@ func (snapshots *renderSnapshots2D) appendParticleRenderItems2D[T renderGlobalTr
 			continue
 		}
 		info := renderEntityInfo2D(world, entity, ui, int(DefaultParticleRenderOrder), hierarchy)
-		if emitter.Texture == nil && fallbackTexture == nil {
+		if fallbackTexture == nil {
 			fallbackTexture = particleFallbackTexture2D(world)
 		}
 		item := newParticleRenderItem2D(uint32(len(items)), entity, snapshots.capture(emitter, snapshots.addEmitter), matrix, clip, ui, info.sortIndex, fallbackTexture)
@@ -2550,11 +2550,7 @@ func newSpriteRenderItem2D(sequence uint32, entity ecs.Entity, sprite *Sprite2D,
 	}
 }
 
-func newParticleRenderItem2D(sequence uint32, entity ecs.Entity, emitter *ParticleEmitter2D, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, fallbackTexture *graphics.Texture) renderItem2D {
-	texture := emitter.Texture
-	if texture == nil {
-		texture = fallbackTexture
-	}
+func newParticleRenderItem2D(sequence uint32, entity ecs.Entity, emitter *ParticleEmitter2D, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, texture *graphics.Texture) renderItem2D {
 	return renderItem2D{
 		order:     renderOrder2D(entity),
 		sequence:  sequence,

@@ -22,25 +22,3 @@ type EmitterSpec struct {
 	AlphaEnd   float32  `json:"alphaEnd"`
 	Loop       bool     `json:"loop"`
 }
-
-type ParticleSpec struct {
-	Texture    *TextureSpec `json:"texture"`
-	ID         string       `json:"id"`
-	Colors     []string     `json:"colors"`
-	Count      int          `json:"count"`
-	SpeedMin   float32      `json:"speedMin"`
-	SizeMax    float32      `json:"sizeMax"`
-	Rate       float32      `json:"rate"`
-	Lifetime   float32      `json:"lifetime"`
-	Width      float32      `json:"width"`
-	SpeedMax   float32      `json:"speedMax"`
-	SizeMin    float32      `json:"sizeMin"`
-	Height     float32      `json:"height"`
-	Direction  float32      `json:"direction"`
-	Spread     float32      `json:"spread"`
-	GravityX   float32      `json:"gravityX"`
-	GravityY   float32      `json:"gravityY"`
-	AlphaStart float32      `json:"alphaStart"`
-	AlphaEnd   float32      `json:"alphaEnd"`
-	Loop       bool         `json:"loop"`
-}

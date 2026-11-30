@@ -328,7 +328,7 @@ func init() {
 	purego.RegisterLibFunc(&dragFinish, shell32, "DragFinish")
 }
 
-func (c *Context) SetClipboardText(text string) bool {
+func (c *Context) writeClipboardText(text string) bool {
 	if c == nil || !openClipboard(c.window) {
 		return false
 	}
@@ -934,7 +934,7 @@ func (c *Context) handleDropFiles(drop uintptr) {
 		if dragQueryFileW(drop, index, &buffer[0], uint32(len(buffer))) == 0 {
 			continue
 		}
-		if path := normalizeDroppedPath(windowsUTF16String(buffer)); path != "" {
+		if path := normalizeDroppedPath(syscall.UTF16ToString(buffer)); path != "" {
 			files = append(files, path)
 		}
 	}

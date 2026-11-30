@@ -285,8 +285,8 @@ func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 		}
 		y += 72
 	}
-	fields := []workspaceDialogField{{Name: buildAppNameField, Kind: "string", Value: a.buildOptions.AppName}, {Name: buildIconField, Kind: "string", Value: a.buildOptions.Icon}}
-	labels := []string{"App Name", "Icon"}
+	fields := []workspaceDialogField{{Name: buildAppNameField, Kind: "string", Value: a.buildOptions.AppName}}
+	labels := []string{"App Name"}
 	switch a.buildOptions.Platform {
 	case BuildPlatformAndroid:
 		fields = append(fields, workspaceDialogField{Name: buildJavaPackageField, Kind: "string", Value: a.buildOptions.JavaPackage}, workspaceDialogField{Name: buildAndroidMinSDKField, Kind: "number", Value: strconv.Itoa(a.buildOptions.AndroidMinSDK)}, workspaceDialogField{Name: buildAndroidSDKField, Kind: "string", Value: a.buildOptions.AndroidSDK}, workspaceDialogField{Name: buildAndroidNDKField, Kind: "string", Value: a.buildOptions.AndroidNDK})
@@ -363,8 +363,6 @@ func (a *ModuleEditor) setWorkspaceBuildValue(name, value string) {
 	switch name {
 	case buildAppNameField:
 		a.buildOptions.AppName = value
-	case buildIconField:
-		a.buildOptions.Icon = value
 	case buildJavaPackageField:
 		a.buildOptions.JavaPackage = value
 	case buildAndroidMinSDKField:

@@ -3,9 +3,9 @@ package scene
 import (
 	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 const defaultUIScrollStep = 10
@@ -20,11 +20,9 @@ type UIScroll struct {
 	ContentSize  mgl32.Vec2
 	WheelStep    float32
 	// ScrollbarSize enables native scrollbar-thumb dragging for this viewport.
-	// A zero value keeps the legacy content-drag behavior for bare UIScroll
-	// components that do not render scrollbar parts.
+	// Zero disables thumb hit testing and leaves content scrolling available.
 	ScrollbarSize         float32
 	ScrollbarMinThumbSize float32
-	ScrollbarThin         bool
 	// Overlay bars lie inside the viewport without reserving content space.
 	ScrollbarOverlay bool
 	DisableInput     bool
@@ -41,7 +39,6 @@ type UIScroll struct {
 	momentumTime  float32
 	dragging      bool
 	dragAxis      uint8
-	initialized   bool
 }
 
 const (
@@ -53,36 +50,11 @@ const (
 	uiScrollDragPan
 )
 
-type UIScrollContainerData struct {
-	Scroll       *UIScroll
-	ViewportSize mgl32.Vec2
-	ContentSize  mgl32.Vec2
-	Horizontal   bool
-	Vertical     bool
-}
-
 func UIScrollSystem(name string) ecs.SystemConfig {
 	if name == "" {
 		name = "ui_scroll"
 	}
 	return ecs.SystemConfig{Name: name, System: updateUIScroll}
-}
-
-func GetUIScrollContainerData(world *ecs.World, entity ecs.Entity) (UIScrollContainerData, bool) {
-	scroll := world.GetMut[UIScroll](entity)
-	if scroll == nil {
-		return UIScrollContainerData{}, false
-	}
-	viewport := scroll.ViewportSize
-	if viewport == (mgl32.Vec2{}) {
-		if size, exists := world.Get[Size2D](entity); exists {
-			viewport = mgl32.Vec2{size.Width, size.Height}
-		}
-	}
-	return UIScrollContainerData{
-		Scroll: scroll, ViewportSize: viewport, ContentSize: scroll.ContentSize,
-		Horizontal: scroll.Horizontal, Vertical: scroll.Vertical,
-	}, true
 }
 
 func GetUIScrollOffset(world *ecs.World, entity ecs.Entity) (mgl32.Vec2, bool) {
@@ -137,9 +109,6 @@ func updateUIScroll(context *ecs.SystemContext) error {
 			viewport = mgl32.Vec2{size.Width, size.Height}
 		}
 		content := scroll.ContentSize
-		if !scroll.initialized {
-			scroll.initialized = true
-		}
 		if scroll.DisableInput || (scroll.DisableDrag && scroll.dragAxis != uiScrollDragPan) {
 			scroll.Momentum = mgl32.Vec2{}
 			scroll.dragging, scroll.dragAxis = false, uiScrollDragContent

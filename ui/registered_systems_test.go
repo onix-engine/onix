@@ -31,20 +31,18 @@ func TestRuntimeSystemsRequireExplicitFeatures(t *testing.T) {
 	}
 }
 
-func TestFullRuntimeToolSyncDoesNotAllocateAfterWarmup(t *testing.T) {
+func TestFullRuntimeSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 	world := ecs.NewWorld()
-	if err := SyncWith[FullRuntime](world); err != nil {
+	RegisterRuntimeFeature[FullRuntime](world)
+	if err := Sync(world); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := world.GetResource[*runtimeSystems](); ok {
-		t.Fatal("tool sync leaked its profile into scheduled runtime systems")
-	}
 	if allocations := testing.AllocsPerRun(100, func() {
-		if err := SyncWith[FullRuntime](world); err != nil {
+		if err := Sync(world); err != nil {
 			t.Fatal(err)
 		}
 	}); allocations != 0 {
-		t.Fatalf("full runtime tool sync allocated %.0f objects, want 0", allocations)
+		t.Fatalf("full runtime sync allocated %.0f objects, want 0", allocations)
 	}
 }
 

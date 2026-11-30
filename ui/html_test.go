@@ -48,7 +48,7 @@ func TestHTMLInputEditsAndEmitsEvents(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	assertHTMLEvent(t, reader.Read(world), owner, "name", htmlui.EventFocus, "Onix")
+	assertHTMLEvent(t, reader.ReadInto(world, nil), owner, "name", htmlui.EventFocus, "Onix")
 	textField, _ = world.Get[TextField](field)
 	textField.Caret, textField.Anchor = 4, 4
 	if current := world.GetMut[TextField](field); current != nil {
@@ -60,7 +60,7 @@ func TestHTMLInputEditsAndEmitsEvents(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	assertHTMLEvent(t, reader.Read(world), owner, "name", htmlui.EventInput, "Onix!")
+	assertHTMLEvent(t, reader.ReadInto(world, nil), owner, "name", htmlui.EventInput, "Onix!")
 	if htmlui.ControlValue(world, field) != "Onix!" {
 		t.Fatalf("HTML control value = %q, want Onix!", htmlui.ControlValue(world, field))
 	}
@@ -70,7 +70,7 @@ func TestHTMLInputEditsAndEmitsEvents(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	events := reader.Read(world)
+	events := reader.ReadInto(world, nil)
 	assertHTMLEvent(t, events, owner, "name", htmlui.EventChange, "Onix!")
 	assertHTMLEvent(t, events, owner, "name", htmlui.EventSubmit, "Onix!")
 
@@ -79,7 +79,7 @@ func TestHTMLInputEditsAndEmitsEvents(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	events = reader.Read(world)
+	events = reader.ReadInto(world, nil)
 	assertHTMLEvent(t, events, owner, "send", htmlui.EventClick, "")
 	assertHTMLEvent(t, events, owner, "send", htmlui.EventSubmit, "")
 
@@ -1123,7 +1123,7 @@ func TestHTMLCheckboxTogglesAndUpdatesCheckedState(t *testing.T) {
 	if !markHidden {
 		t.Fatal("unchecked checkbox mark remained visible")
 	}
-	if events := reader.Read(world); len(events) != 3 || events[2].Kind != htmlui.EventChange || events[2].Checked {
+	if events := reader.ReadInto(world, nil); len(events) != 3 || events[2].Kind != htmlui.EventChange || events[2].Checked {
 		t.Fatalf("checkbox events = %#v", events)
 	}
 }
@@ -1417,7 +1417,7 @@ func TestHTMLControlValueSetterSynchronizesTextField(t *testing.T) {
 	}
 	editor := htmlControlByID(t, world, owner, "editor")
 	content := "package main\n"
-	if !SetHTMLControlValue(world, editor, content) {
+	if !htmlui.SetControlValue(world, editor, content) {
 		t.Fatal("textarea live value update failed")
 	}
 	control, _ := world.Get[htmlui.Control](editor)
@@ -1458,7 +1458,7 @@ func TestHTMLControlValueFilledAfterEmptyRenderKeepsCSSColor(t *testing.T) {
 		t.Fatalf("empty editor text color = %#v, found=%v; want transparent CSS color", text.Color, found)
 	}
 	content := "package main\n"
-	if !SetHTMLControlValue(world, editor, content) {
+	if !htmlui.SetControlValue(world, editor, content) {
 		t.Fatal("textarea live value update failed")
 	}
 	if err := SyncSystem("").Run(world); err != nil {
@@ -1935,7 +1935,7 @@ func TestHTMLResetButtonSynchronizesRuntimeControls(t *testing.T) {
 			}
 		}
 	}
-	assertHTMLEvent(t, reader.Read(world), owner, "settings", htmlui.EventReset, "")
+	assertHTMLEvent(t, reader.ReadInto(world, nil), owner, "settings", htmlui.EventReset, "")
 }
 
 func TestHTMLResetDefaultActionCanBePreventedBeforeStateChanges(t *testing.T) {
@@ -1976,7 +1976,7 @@ func TestHTMLResetDefaultActionCanBePreventedBeforeStateChanges(t *testing.T) {
 		t.Fatalf("cancelled reset changed state: pre=%v control=%#v", seenPreReset, control)
 	}
 	found := false
-	for _, event := range reader.Read(world) {
+	for event := range reader.All(world) {
 		if event.Kind == htmlui.EventReset {
 			found = event.Bubbles && event.Cancelable && event.DefaultPrevented
 		}
@@ -2005,7 +2005,7 @@ func TestHTMLResetButtonWithoutFormOnlyEmitsClick(t *testing.T) {
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	events := reader.Read(world)
+	events := reader.ReadInto(world, nil)
 	if len(events) != 1 || events[0].Kind != htmlui.EventClick {
 		t.Fatalf("formless reset events = %#v", events)
 	}
@@ -2179,7 +2179,7 @@ func TestHTMLContentEditableLiveTextSelectionAndCancelableBeforeInput(t *testing
 	if err := UpdateSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if !SetHTMLEditableSelection(world, editor, 1, 1) {
+	if !htmlui.SetEditableSelection(world, editor, 1, 1) {
 		t.Fatal("set contenteditable Selection")
 	}
 	reader := &ecs.MessageReader[htmlui.Event]{}
@@ -2191,7 +2191,7 @@ func TestHTMLContentEditableLiveTextSelectionAndCancelableBeforeInput(t *testing
 	if field.Value != "aXb" || field.Anchor != 2 || field.Caret != 2 {
 		t.Fatalf("edited contenteditable = %#v", field)
 	}
-	events := reader.Read(world)
+	events := reader.ReadInto(world, nil)
 	if len(events) < 2 || events[len(events)-2].Kind != htmlui.EventBeforeInput || events[len(events)-2].Value != "ab" ||
 		!events[len(events)-2].Cancelable || events[len(events)-1].Kind != htmlui.EventInput || events[len(events)-1].Value != "aXb" || events[len(events)-1].InputType != "insertText" {
 		t.Fatalf("contenteditable events = %#v", events)
@@ -2854,7 +2854,7 @@ func TestHTMLDisabledSelectOptionDoesNotChange(t *testing.T) {
 	if control.Selected != 1 || htmlui.ControlValue(world, selectEntity) != "Available" {
 		t.Fatalf("disabled option changed select = %#v", control)
 	}
-	if events := reader.Read(world); len(events) != 0 {
+	if events := reader.ReadInto(world, nil); len(events) != 0 {
 		t.Fatalf("disabled option emitted events = %#v", events)
 	}
 }
@@ -3027,7 +3027,7 @@ func TestHTMLTextareaEnterAndExplicitBlur(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reader ecs.MessageReader[htmlui.Event]
-	assertHTMLEvent(t, reader.Read(world), owner, "notes", htmlui.EventBlur, "hello\n")
+	assertHTMLEvent(t, reader.ReadInto(world, nil), owner, "notes", htmlui.EventBlur, "hello\n")
 }
 
 func TestHTMLButtonSpaceActivatesOnReleaseAndCancelsOnBlur(t *testing.T) {
@@ -3054,7 +3054,7 @@ func TestHTMLButtonSpaceActivatesOnReleaseAndCancelsOnBlur(t *testing.T) {
 	var reader ecs.MessageReader[htmlui.Event]
 	clicks := func() int {
 		count := 0
-		for _, event := range reader.Read(world) {
+		for event := range reader.All(world) {
 			if event.Kind == htmlui.EventClick {
 				count++
 			}

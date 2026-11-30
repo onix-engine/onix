@@ -9,6 +9,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
@@ -133,11 +134,8 @@ func (d *workspace3DTestDriver) DrawMeshes(batch render.MeshBatch3D) error {
 
 func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 	driver := &workspace3DTestDriver{viewport3DTestDriver: &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 960}}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 960)
 	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 	a, context := workspace3DEditorFixture(t)
@@ -402,11 +400,8 @@ func TestWorkspace3DStudioAndSceneAppearanceIsolation(t *testing.T) {
 
 func TestWorkspace3DGuideDrawingDoesNotAllocate(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
 	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 	a, context := workspace3DEditorFixture(t)

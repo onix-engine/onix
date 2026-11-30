@@ -30,11 +30,11 @@ func TestHTMLControlByIDUsesDocumentOrderAndSurface(t *testing.T) {
 	if !ok || foreign == entity || world.GetRef[Control](foreign).Owner != second {
 		t.Fatal("lookup crossed HTML surfaces")
 	}
-	version := world.ComponentVersion[htmlRenderState]()
+	version, _ := world.ComponentRevision[htmlRenderState]()
 	if allocs := testing.AllocsPerRun(100, func() { ControlByID(world, owner, "field") }); allocs != 0 {
 		t.Fatalf("indexed lookup allocations = %v", allocs)
 	}
-	if world.ComponentVersion[htmlRenderState]() != version {
+	if current, _ := world.ComponentRevision[htmlRenderState](); current != version {
 		t.Fatal("clean lookup marked state changed")
 	}
 }

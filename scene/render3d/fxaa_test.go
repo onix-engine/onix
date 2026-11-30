@@ -3,20 +3,18 @@ package render3d
 import (
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestFXAACompleteCameraPhasesReuseAndLifecycle(t *testing.T) {
 	driver := &ssrTestDriver{record: true, ssaoTestDriver: &ssaoTestDriver{meshTestDriver: &meshTestDriver{viewport: render.Rect{Width: 320, Height: 240}}}}
-	render.Uninstall()
-	if err := render.Install(driver); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(render.Uninstall)
+
+	rendertest.Activate(t, driver)
 	canvas := graphics.Canvas2DContext(320, 240)
 	restore := graphics.SetCurrentContextForTesting(canvas)
 	t.Cleanup(restore)
@@ -61,7 +59,7 @@ func TestFXAACompleteCameraPhasesReuseAndLifecycle(t *testing.T) {
 	}
 	ctx := &ecs.SystemContext{World: world}
 	frame := func() {
-		for _, run := range [...]func(*ecs.SystemContext) error{scene.ExtractCameras, extractRender3D, prepareRenderResources3D, sortRenderPhases3D, render3D} {
+		for _, run := range [...]func(*ecs.SystemContext) error{scene.ExtractCameras, extractRender3D, prepareRenderResources3D, sortRenderPhases3D, scene.RenderCamerasSystem("").System} {
 			if err := run(ctx); err != nil {
 				t.Fatal(err)
 			}

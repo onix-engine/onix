@@ -153,7 +153,7 @@ func (c *Context) adjustViewport() {
 func (c *Context) OnFilesDropped(func(float64, float64, []string)) {}
 func (c *Context) SetTitle(string)                                 {}
 func (c *Context) SetIcon([]byte) error                            { return nil }
-func (c *Context) SetClipboardText(string) bool                    { return false }
+func (c *Context) writeClipboardText(string) bool                  { return false }
 func (c *Context) ClipboardText() (string, bool)                   { return "", false }
 
 func (c *Context) SetVsyncEnabled(enabled bool) { c.Device.SetVSync(enabled) }

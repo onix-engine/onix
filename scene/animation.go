@@ -366,17 +366,6 @@ type AnimationClip struct {
 	hasRootRotationTracks bool
 }
 
-// RequiresSprite2D reports whether root tracks require a Sprite2D target.
-func (c *AnimationClip) RequiresSprite2D() (bool, error) {
-	if c == nil {
-		return false, nil
-	}
-	if err := c.prepare(); err != nil {
-		return false, err
-	}
-	return c.rootRequirements&animationNeedsSprite != 0, nil
-}
-
 // Prepare validates and freezes the clip's compiled track metadata.  Project
 // loaders call it once before instances share the clip, keeping playback free
 // of setup allocations.
@@ -575,19 +564,6 @@ func animationClipTrackCount(clip *AnimationClip) int {
 		return 0
 	}
 	return len(clip.FloatTracks) + len(clip.TextureTracks) + len(clip.BoolTracks)
-}
-
-// NewBoundAnimator creates one playback state for a shared clip and binds its
-// typed tracks to concrete scene entities.  The target slices are copied once
-// at instantiation; subsequent updates perform only ECS component access.
-func NewBoundAnimator(clip *AnimationClip, loop bool, owner ecs.Entity, floatTargets, textureTargets, boolTargets []ecs.Entity) Animator {
-	animator := NewAnimator(clip, loop)
-	animator.owner = owner
-	animator.setBoundTargets(floatTargets, textureTargets, boolTargets)
-	if animator.IsBound() {
-		animator.prepareRotationStorage()
-	}
-	return animator
 }
 
 // BindTargets attaches concrete entities to an existing animator.  It is

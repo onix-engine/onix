@@ -2,14 +2,19 @@
 
 package window
 
-func (c *Context) SetClipboardText(text string) bool {
+func (c *Context) SetClipboardText(text string, complete func(bool)) {
 	if c == nil || !c.wx.Truthy() {
-		return false
+		if complete != nil {
+			complete(false)
+		}
+		return
 	}
 	options := c.Get("Object").New()
 	options.Set("data", text)
+	success, failure := c.clipboardCallbacks(complete)
+	options.Set("success", success)
+	options.Set("fail", failure)
 	c.wx.Call("setClipboardData", options)
-	return true
 }
 
 func (c *Context) ClipboardText() (string, bool) { return "", false }

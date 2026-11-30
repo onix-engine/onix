@@ -42,15 +42,6 @@ func TestAnimationClipSpecRejectsLegacyTweenSpellings(t *testing.T) {
 	}
 }
 
-func TestAnimationClipSpecHasContent(t *testing.T) {
-	if (AnimationClipSpec{}).HasContent() {
-		t.Fatal("empty animation clip has content")
-	}
-	if !(AnimationClipSpec{Duration: 1}).HasContent() {
-		t.Fatal("authored duration was not detected")
-	}
-}
-
 func TestAnimationClipSpecCloneDeepCopiesTracksAndSlices(t *testing.T) {
 	slice := &NineSlice{Left: 2, Right: 3, Top: 4, Bottom: 5}
 	spec := AnimationClipSpec{
