@@ -96,3 +96,41 @@ func TestIndexedDBFileSystemSupportsWalkDir(t *testing.T) {
 		t.Fatalf("walk paths = %v, want %v", paths, want)
 	}
 }
+
+func TestIndexedDBConcurrentWritesPreserveDirectoryStructure(t *testing.T) {
+	root, err := New("test-concurrent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherTab, err := New("test-concurrent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.RemoveAll("."); err != nil {
+		t.Fatal(err)
+	}
+	defer root.RemoveAll(".")
+	parent := make(chan error, 1)
+	child := make(chan error, 1)
+	go func() { parent <- root.WriteFile("entry", []byte("file")) }()
+	go func() { child <- otherTab.WriteFile("entry/child", []byte("inside")) }()
+	parentErr, childErr := <-parent, <-child
+	switch {
+	case parentErr == nil && errors.Is(childErr, ErrInvalid):
+		if got, err := root.ReadFile("entry"); err != nil || string(got) != "file" {
+			t.Fatalf("parent write = %q, %v", got, err)
+		}
+		if _, err := root.Stat("entry/child"); !errors.Is(err, ErrNotExist) {
+			t.Fatalf("failed child write left a record: %v", err)
+		}
+	case childErr == nil && errors.Is(parentErr, ErrInvalid):
+		if got, err := root.ReadFile("entry/child"); err != nil || string(got) != "inside" {
+			t.Fatalf("child write = %q, %v", got, err)
+		}
+		if info, err := root.Stat("entry"); err != nil || !info.IsDir() {
+			t.Fatalf("child write has invalid parent: %v, %v", info, err)
+		}
+	default:
+		t.Fatalf("conflicting writes returned parent=%v, child=%v", parentErr, childErr)
+	}
+}

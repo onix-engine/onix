@@ -46,22 +46,24 @@ func newPlatformBackend(root string) (backend, error) {
 }
 
 func (b *webBackend) Open(name string) (iofs.File, error) {
-	info, err := b.Stat(name)
+	if name == "." {
+		return newMemoryFile(nil, fileInfo{name: ".", mode: iofs.ModeDir | 0o755}), nil
+	}
+	record, found, err := b.record(name, true)
 	if err != nil {
 		return nil, err
 	}
-	if info.IsDir() {
-		return newMemoryFile(nil, info), nil
+	if !found {
+		return nil, ErrNotExist
 	}
-	data, err := b.ReadFile(name)
-	if err != nil {
-		return nil, err
-	}
-	return newMemoryFile(data, info), nil
+	return newMemoryFile(record.data, record.info()), nil
 }
 
 func (b *webBackend) ReadFile(name string) ([]byte, error) {
-	record, found, err := b.record(name)
+	if name == "." {
+		return nil, ErrInvalid
+	}
+	record, found, err := b.record(name, true)
 	if err != nil {
 		return nil, err
 	}
@@ -71,34 +73,28 @@ func (b *webBackend) ReadFile(name string) ([]byte, error) {
 	if record.directory {
 		return nil, ErrInvalid
 	}
-	return append([]byte(nil), record.data...), nil
+	return record.data, nil
 }
 
 func (b *webBackend) WriteFile(name string, data []byte) error {
-	records, err := b.records()
-	if err != nil {
-		return err
-	}
-	for _, record := range records {
-		if record.path == name && record.directory {
-			return ErrInvalid
-		}
-	}
-	if err := validateWebDirectories(records, path.Dir(name)); err != nil {
-		return err
-	}
 	db, err := b.database()
 	if err != nil {
 		return err
 	}
-	return runTransaction(db, func(store js.Value) {
-		b.putParents(store, path.Dir(name))
-		store.Call("put", b.recordValue(webRecord{
-			path:     name,
-			data:     append([]byte(nil), data...),
-			size:     int64(len(data)),
-			modified: time.Now().UnixMilli(),
-		}))
+	return runTransaction(db, func(transaction *webTransaction) {
+		b.ensureDirectories(transaction, path.Dir(name))
+		transaction.get(b.key(name), func(value js.Value) error {
+			if value.Truthy() && value.Get("directory").Bool() {
+				return ErrInvalid
+			}
+			transaction.store.Call("put", b.recordValue(webRecord{
+				path:     name,
+				data:     data,
+				size:     int64(len(data)),
+				modified: time.Now().UnixMilli(),
+			}))
+			return nil
+		})
 	})
 }
 
@@ -106,19 +102,12 @@ func (b *webBackend) MkdirAll(name string) error {
 	if name == "." {
 		return nil
 	}
-	records, err := b.records()
-	if err != nil {
-		return err
-	}
-	if err := validateWebDirectories(records, name); err != nil {
-		return err
-	}
 	db, err := b.database()
 	if err != nil {
 		return err
 	}
-	return runTransaction(db, func(store js.Value) {
-		b.putParents(store, name)
+	return runTransaction(db, func(transaction *webTransaction) {
+		b.ensureDirectories(transaction, name)
 	})
 }
 
@@ -151,7 +140,7 @@ func (b *webBackend) Stat(name string) (iofs.FileInfo, error) {
 	if name == "." {
 		return fileInfo{name: ".", mode: iofs.ModeDir | 0o755}, nil
 	}
-	record, found, err := b.record(name)
+	record, found, err := b.record(name, false)
 	if err != nil {
 		return nil, err
 	}
@@ -162,106 +151,80 @@ func (b *webBackend) Stat(name string) (iofs.FileInfo, error) {
 }
 
 func (b *webBackend) Remove(name string) error {
-	records, err := b.records()
-	if err != nil {
-		return err
-	}
-	var target *webRecord
-	for i := range records {
-		if records[i].path == name {
-			target = &records[i]
-			break
-		}
-	}
-	if target == nil {
-		return ErrNotExist
-	}
-	if target.directory {
-		prefix := name + "/"
-		for _, record := range records {
-			if strings.HasPrefix(record.path, prefix) {
-				return ErrNotEmpty
-			}
-		}
-	}
 	db, err := b.database()
 	if err != nil {
 		return err
 	}
-	return runTransaction(db, func(store js.Value) {
-		store.Call("delete", b.key(name))
+	key := b.key(name)
+	return runTransaction(db, func(transaction *webTransaction) {
+		transaction.get(key, func(value js.Value) error {
+			if value.IsUndefined() {
+				return ErrNotExist
+			}
+			if !value.Get("directory").Bool() {
+				transaction.store.Call("delete", key)
+				return nil
+			}
+			transaction.onResult(transaction.store.Call("count", descendants(key)), func(value js.Value) error {
+				if value.Int() != 0 {
+					return ErrNotEmpty
+				}
+				transaction.store.Call("delete", key)
+				return nil
+			})
+			return nil
+		})
 	})
 }
 
 func (b *webBackend) RemoveAll(name string) error {
-	records, err := b.records()
-	if err != nil {
-		return err
-	}
-	prefix := name + "/"
-	keys := make([]string, 0)
-	for _, record := range records {
-		if name == "." || record.path == name || strings.HasPrefix(record.path, prefix) {
-			keys = append(keys, b.key(record.path))
-		}
-	}
-	if len(keys) == 0 {
-		return nil
-	}
 	db, err := b.database()
 	if err != nil {
 		return err
 	}
-	return runTransaction(db, func(store js.Value) {
-		for _, key := range keys {
-			store.Call("delete", key)
+	return runTransaction(db, func(transaction *webTransaction) {
+		if name == "." && b.root == "." {
+			transaction.store.Call("clear")
+			return
 		}
+		key := b.key(name)
+		transaction.store.Call("delete", key)
+		transaction.store.Call("delete", descendants(key))
 	})
 }
 
 func (b *webBackend) Rename(oldName, newName string) error {
-	records, err := b.records()
-	if err != nil {
-		return err
-	}
-	var found bool
-	for _, record := range records {
-		if record.path == newName {
-			return ErrExist
-		}
-		if record.path == oldName {
-			found = true
-		}
-	}
-	if !found {
-		return ErrNotExist
-	}
-	if err := validateWebDirectories(records, path.Dir(newName)); err != nil {
-		return err
-	}
-
-	prefix := oldName + "/"
-	moving := make([]webRecord, 0)
-	for _, record := range records {
-		if record.path != oldName && !strings.HasPrefix(record.path, prefix) {
-			continue
-		}
-		record.path = newName + strings.TrimPrefix(record.path, oldName)
-		moving = append(moving, record)
-	}
 	db, err := b.database()
 	if err != nil {
 		return err
 	}
-	return runTransaction(db, func(store js.Value) {
-		b.putParents(store, path.Dir(newName))
-		for _, record := range moving {
-			oldPath := oldName + strings.TrimPrefix(record.path, newName)
-			store.Call("delete", b.key(oldPath))
-		}
-		for _, record := range moving {
-			store.Call("put", b.recordValue(record))
-		}
+	oldKey, newKey := b.key(oldName), b.key(newName)
+	return runTransaction(db, func(transaction *webTransaction) {
+		transaction.get(newKey, func(value js.Value) error {
+			if !value.IsUndefined() {
+				return ErrExist
+			}
+			return nil
+		})
+		b.ensureDirectories(transaction, path.Dir(newName))
+		transaction.get(oldKey, func(value js.Value) error {
+			if value.IsUndefined() {
+				return ErrNotExist
+			}
+			directory := value.Get("directory").Bool()
+			transaction.move(value, oldKey, newKey)
+			if directory {
+				transaction.onResult(transaction.store.Call("getAll", descendants(oldKey)), func(values js.Value) error {
+					for i := range values.Length() {
+						record := values.Index(i)
+						key := record.Get("path").String()
+						transaction.move(record, key, newKey+strings.TrimPrefix(key, oldKey))
+					}
+					return nil
+				})
+			}
+			return nil
+		})
 	})
 }
 
@@ -295,7 +258,7 @@ func (b *webBackend) database() (js.Value, error) {
 	return b.db, nil
 }
 
-func (b *webBackend) record(name string) (webRecord, bool, error) {
+func (b *webBackend) record(name string, withData bool) (webRecord, bool, error) {
 	db, err := b.database()
 	if err != nil {
 		return webRecord{}, false, err
@@ -308,7 +271,7 @@ func (b *webBackend) record(name string) (webRecord, bool, error) {
 	if value.IsUndefined() {
 		return webRecord{}, false, nil
 	}
-	return b.decodeRecord(value), true, nil
+	return decodeWebRecord(value, withData), true, nil
 }
 
 func (b *webBackend) records() ([]webRecord, error) {
@@ -316,14 +279,20 @@ func (b *webBackend) records() ([]webRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	request := db.Call("transaction", indexedDBStore, "readonly").Call("objectStore", indexedDBStore).Call("getAll")
+	store := db.Call("transaction", indexedDBStore, "readonly").Call("objectStore", indexedDBStore)
+	var request js.Value
+	if b.root == "." {
+		request = store.Call("getAll")
+	} else {
+		request = store.Call("getAll", descendants(b.root))
+	}
 	value, err := awaitRequest(request)
 	if err != nil {
 		return nil, err
 	}
 	records := make([]webRecord, 0, value.Length())
 	for i := 0; i < value.Length(); i++ {
-		record := b.decodeRecord(value.Index(i))
+		record := decodeWebRecord(value.Index(i), false)
 		local, ok := b.localPath(record.path)
 		if !ok {
 			continue
@@ -334,15 +303,15 @@ func (b *webBackend) records() ([]webRecord, error) {
 	return records, nil
 }
 
-func (b *webBackend) decodeRecord(value js.Value) webRecord {
+func decodeWebRecord(value js.Value, withData bool) webRecord {
 	record := webRecord{
 		path:      value.Get("path").String(),
 		directory: value.Get("directory").Bool(),
 		size:      int64(value.Get("size").Float()),
 		modified:  int64(value.Get("modified").Float()),
 	}
-	data := value.Get("data")
-	if data.Truthy() {
+	if withData && !record.directory {
+		data := value.Get("data")
 		record.data = make([]byte, data.Get("byteLength").Int())
 		js.CopyBytesToGo(record.data, data)
 	}
@@ -363,14 +332,21 @@ func (b *webBackend) recordValue(record webRecord) js.Value {
 	return value
 }
 
-func (b *webBackend) putParents(store js.Value, name string) {
-	for name != "." {
-		store.Call("put", b.recordValue(webRecord{
-			path:      name,
-			directory: true,
-			modified:  time.Now().UnixMilli(),
-		}))
-		name = path.Dir(name)
+func (b *webBackend) ensureDirectories(transaction *webTransaction, name string) {
+	for parent := name; parent != "."; parent = path.Dir(parent) {
+		directory := parent
+		transaction.get(b.key(directory), func(value js.Value) error {
+			if value.IsUndefined() {
+				transaction.store.Call("put", b.recordValue(webRecord{
+					path:      directory,
+					directory: true,
+					modified:  time.Now().UnixMilli(),
+				}))
+			} else if !value.Get("directory").Bool() {
+				return ErrInvalid
+			}
+			return nil
+		})
 	}
 }
 
@@ -411,18 +387,6 @@ func (r webRecord) info() iofs.FileInfo {
 	}
 }
 
-func validateWebDirectories(records []webRecord, name string) error {
-	for name != "." {
-		for _, record := range records {
-			if record.path == name && !record.directory {
-				return ErrInvalid
-			}
-		}
-		name = path.Dir(name)
-	}
-	return nil
-}
-
 type jsResult struct {
 	value js.Value
 	err   error
@@ -446,32 +410,65 @@ func awaitRequest(request js.Value) (js.Value, error) {
 	return result.value, result.err
 }
 
-func runTransaction(db js.Value, operations func(js.Value)) error {
-	transaction := db.Call("transaction", indexedDBStore, "readwrite")
+func descendants(key string) js.Value {
+	return js.Global().Get("IDBKeyRange").Call("bound", key+"/", key+"0", false, true)
+}
+
+type webTransaction struct {
+	cause     error
+	tx        js.Value
+	store     js.Value
+	callbacks []js.Func
+}
+
+func (t *webTransaction) onResult(request js.Value, apply func(js.Value) error) {
+	callback := js.FuncOf(func(this js.Value, args []js.Value) any {
+		if err := apply(request.Get("result")); err != nil {
+			t.cause = err
+			t.tx.Call("abort")
+		}
+		return nil
+	})
+	t.callbacks = append(t.callbacks, callback)
+	request.Set("onsuccess", callback)
+}
+
+func (t *webTransaction) get(key string, apply func(js.Value) error) {
+	t.onResult(t.store.Call("get", key), apply)
+}
+
+func (t *webTransaction) move(record js.Value, oldKey, newKey string) {
+	t.store.Call("delete", oldKey)
+	record.Set("path", newKey)
+	t.store.Call("put", record)
+}
+
+func runTransaction(db js.Value, operations func(*webTransaction)) error {
+	tx := db.Call("transaction", indexedDBStore, "readwrite")
+	transaction := webTransaction{tx: tx, store: tx.Call("objectStore", indexedDBStore)}
 	done := make(chan error, 1)
 	complete := js.FuncOf(func(this js.Value, args []js.Value) any {
-		sendTransactionResult(done, nil)
+		done <- nil
 		return nil
 	})
 	failure := js.FuncOf(func(this js.Value, args []js.Value) any {
-		sendTransactionResult(done, indexedDBError(transaction.Get("error")))
+		err := transaction.cause
+		if err == nil {
+			err = indexedDBError(tx.Get("error"))
+		}
+		done <- err
 		return nil
 	})
-	transaction.Set("oncomplete", complete)
-	transaction.Set("onerror", failure)
-	transaction.Set("onabort", failure)
-	operations(transaction.Call("objectStore", indexedDBStore))
+	tx.Set("oncomplete", complete)
+	tx.Set("onabort", failure)
+	operations(&transaction)
 	err := <-done
 	complete.Release()
 	failure.Release()
-	return err
-}
-
-func sendTransactionResult(done chan<- error, err error) {
-	select {
-	case done <- err:
-	default:
+	for _, callback := range transaction.callbacks {
+		callback.Release()
 	}
+	return err
 }
 
 func indexedDBError(value js.Value) error {

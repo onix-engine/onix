@@ -370,6 +370,11 @@ func applyHTMLAnimatedVisual(world *ecs.World, state *htmlRenderState, entity ec
 	}
 	translation := transform.Translation.Resolve(scene.UIResolveContext{})
 	scrollContent := world.GetRef[ScrollContent](entity)
+	if scrollContent != nil && scrollContent.Area == 0 && state.Reconciling {
+		// Emitted visuals have fresh layout coordinates. Scroll routing has
+		// yet to bind them to their viewport, so ignore the retained position.
+		scrollContent = nil
+	}
 	if scrollContent != nil {
 		// CSS origins use layout coordinates before scroll and sticky offsets.
 		translation = mgl32.Vec2{scrollContent.X, scrollContent.Y}

@@ -57,6 +57,51 @@ func TestHTMLTransformOriginSurvivesContainerPaintUpdates(t *testing.T) {
 	}
 }
 
+func TestHTMLRotationKeepsCenterWhenScrollRowsAreHovered(t *testing.T) {
+	world, owner, clock := htmlAnimationFixture(t, `<style>
+#list {position:absolute;left:20px;top:30px;width:150px;height:80px;overflow:auto}
+.row {position:relative;height:30px}
+.actions {position:absolute;right:6px;top:0;bottom:0;display:flex;align-items:center;gap:6px;pointer-events:none}
+.rename {opacity:0;pointer-events:none}
+.row:hover .rename {opacity:1;pointer-events:auto}
+#spinner {width:14px;height:14px;background:red;animation:spin 1s linear infinite}
+@keyframes spin {from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+</style><div id="list">
+<div class="row"><button id="running">Running</button><div class="actions"><button class="rename">Edit</button><div id="spinner"></div></div></div>
+<div class="row"><button id="finished">Finished</button><div class="actions"><button class="rename">Edit</button></div></div>
+<div class="row"></div><div class="row"></div></div>`)
+	visual := htmlAnimationVisual(t, world, owner, "spinner")
+	bounds, _ := incrementalHTMLNode(t, world, owner, "spinner").Bounds()
+	area, _ := incrementalHTMLNode(t, world, owner, "list").ScrollContainer()
+	globalSync := scene.SyncUIGlobalTransformSystem("")
+	const offset = -8
+	world.GetMut[scene.UIScroll](area).Position[1] = offset
+	htmlAnimationStep(t, world, clock, 250*time.Millisecond)
+	for _, id := range []string{"", "finished", "running", "finished"} {
+		if id != "" {
+			control, ok := ControlByID(world, owner, id)
+			if !ok || !SetControlHover(world, control, true) {
+				t.Fatalf("could not hover %q", id)
+			}
+			incrementalSync(t, world)
+		}
+		SyncScrollContent(world)
+		if err := globalSync.Run(world); err != nil {
+			t.Fatal(err)
+		}
+		transform, _ := world.Get[scene.UIGlobalTransform](visual)
+		center := transform.Matrix.Mul4x1(mgl32.Vec4{7, 7, 0, 1})
+		want := mgl32.Vec4{bounds.X + 7, bounds.Y + 7 + offset, 0, 1}
+		if center.Sub(want).Len() > .001 {
+			t.Fatalf("hover %q: spinner center = %v, want %v", id, center, want)
+		}
+		rotation := world.GetRef[scene.UITransform](visual).Rotation
+		if math.Abs(float64(rotation)-math.Pi/2) > .001 {
+			t.Fatalf("hover %q: spinner rotation = %v, want a quarter turn", id, rotation)
+		}
+	}
+}
+
 func TestHTMLTransformRotatesAroundCenterWithTransition(t *testing.T) {
 	world := ecs.NewWorld()
 	clock := scene.NewTime()
