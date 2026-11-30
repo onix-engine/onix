@@ -3,6 +3,7 @@ package scene
 import (
 	"errors"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 )
@@ -163,29 +164,26 @@ func (h RenderOutputHandle) Release() error {
 func (p *RenderOutputPool) Leases() int { return len(p.leases) - len(p.free) }
 
 func (snapshots *renderSnapshots2D) appendOutputRenderItems2D[T renderGlobalTransform2D](c *graphics.Canvas2D, world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull, ui bool) []renderItem2D {
-	viewport := renderViewport2DForSpace(c, world, ui)
+	pass := textRenderPass2D{world: world, hierarchy: hierarchy, snapshots: snapshots, viewport: renderViewport2DForSpace(c, world, ui), cull: cull, ui: ui}
 	for entity, access := range world.Query3[RenderOutput2D, T, Visibility]().All {
 		o := access.A.Ref().Handle.output()
 		if o == nil || !access.C.Ref().Visible || !o.text.paintsVisibleGlyphs() {
 			continue
 		}
-		matrix, clip := (*access.B.Ref()).renderMatrix2D(), (*access.B.Ref()).renderClip2D()
-		anchor := anchorForEntity2D(world, entity)
-		base := quadBaseTransform(matrix, anchor, o.width, o.height, ui)
-		if o.hasClip {
-			clip = intersectClipRect2D(clip, clipRectFromLocal2D(base, ClipRect2D{Width: o.clipWidth, Height: o.clipHeight}))
-		}
-		if !renderItemVisible2D(viewport, matrix, anchor, o.width, o.height, ui, clip, cull) {
-			continue
-		}
-		text := snapshots.addText(o.text)
-		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-		start := len(items)
-		items = o.text.appendRenderItems(items, entity, base, clip, ui, info.sortIndex, text)
-		for i := start; i < len(items); i++ {
-			items[i].entity, items[i].layers, items[i].ui, items[i].target, items[i].scene, items[i].group = entity, info.layers, ui, info.target, info.scene, info.group
-			items[i].width, items[i].height = o.width, o.height
-		}
+		transform := access.B.Get()
+		items = pass.appendOutput(items, entity, o, transform.renderMatrix2D(), transform.renderClip2D())
 	}
 	return items
+}
+
+func (pass *textRenderPass2D) appendOutput(items []renderItem2D, entity ecs.Entity, o *renderOutput, matrix mgl32.Mat4, clip clipRect2D) []renderItem2D {
+	anchor := anchorForEntity2D(pass.world, entity)
+	base := quadBaseTransform(matrix, anchor, o.width, o.height, pass.ui)
+	if o.hasClip {
+		clip = intersectClipRect2D(clip, clipRectFromLocal2D(base, ClipRect2D{Width: o.clipWidth, Height: o.clipHeight}))
+	}
+	if !renderItemVisible2D(pass.viewport, matrix, anchor, o.width, o.height, pass.ui, clip, pass.cull) {
+		return items
+	}
+	return pass.appendTextLayers(items, entity, &o.text, base, clip, o.width, o.height)
 }

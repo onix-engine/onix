@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	iofs "io/fs"
-	pathpkg "path"
 	"slices"
 	"strings"
 
@@ -14,131 +13,6 @@ import (
 	"github.com/onix-engine/onix/internal/typedbin"
 	spineruntime "github.com/onix-engine/onix/spine"
 )
-
-// PreprocessManifests compiles project, resource, catalog, and scene manifests.
-func PreprocessManifests(source iofs.FS, options PreprocessOptions) ([]PreprocessedFile, error) {
-	if source == nil {
-		return nil, fmt.Errorf("project resource source is nil")
-	}
-	if !options.ShaderTarget.valid() {
-		return nil, fmt.Errorf("unsupported shader target %d", options.ShaderTarget)
-	}
-	root := options.Root
-	root = pathpkg.Clean(root)
-	if root != "." && (!iofs.ValidPath(root) || strings.ContainsRune(root, '\\')) {
-		return nil, fmt.Errorf("invalid project root %q", root)
-	}
-	manifestDir := pathpkg.Join(root, "resources")
-	result := make([]PreprocessedFile, 0, 4)
-	atlasPaths := make(map[string]struct{})
-
-	projectPath := pathpkg.Join(manifestDir, projectFileName)
-	if exists, err := projectFileExists(source, projectPath); err != nil {
-		return nil, err
-	} else if exists {
-		manifest, err := readSourceJSON[gameManifest](source, projectPath)
-		if err != nil {
-			return nil, err
-		}
-		if err := manifest.Engine.Validate(); err != nil {
-			return nil, fmt.Errorf("%s engine: %w", projectFileName, err)
-		}
-		compiled, err := preprocessManifest(source, projectPath, manifest)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, compiled)
-	}
-
-	resourcePath := pathpkg.Join(manifestDir, resourceFileName)
-	if exists, err := projectFileExists(source, resourcePath); err != nil {
-		return nil, err
-	} else if exists {
-		manifest, err := readSourceJSON[resourceManifest](source, resourcePath)
-		if err != nil {
-			return nil, err
-		}
-		models, err := preprocessModelResources(source, root, manifest.Models, options.TextureEncoder)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, models...)
-		collisions, err := preprocessCollisionResources(source, root, manifest.Models)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, collisions...)
-		for index := range manifest.Tilemaps {
-			manifest.Tilemaps[index].Normalize()
-			manifest.Tilemaps[index].Compact()
-		}
-		shaders, err := preprocessShaders(source, root, &manifest, options.ShaderTarget, options.ShaderCompiler)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, shaders...)
-		if err := collectResourceAtlasPaths(atlasPaths, root, manifest); err != nil {
-			return nil, err
-		}
-		spines, err := preprocessSpines(source, root, manifest.Spines)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, spines...)
-		manifest.Prepared = true
-		compiled, err := preprocessManifest(source, resourcePath, manifest)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, compiled)
-	}
-
-	catalogPath := pathpkg.Join(manifestDir, sceneCatalogFileName)
-	if exists, err := projectFileExists(source, catalogPath); err != nil {
-		return nil, err
-	} else if exists {
-		catalog, err := readSourceJSON[sceneCatalog](source, catalogPath)
-		if err != nil {
-			return nil, err
-		}
-		if err := normalizeSceneCatalog(&catalog); err != nil {
-			return nil, err
-		}
-		compiledCatalog, err := preprocessManifest(source, catalogPath, catalog)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, compiledCatalog)
-		for _, entry := range catalog.Scenes {
-			scenePath := pathpkg.Join(manifestDir, pathpkg.Clean(entry.Path))
-			manifest, err := readSourceJSON[sceneManifest](source, scenePath)
-			if err != nil {
-				return nil, fmt.Errorf("load scene %q: %w", entry.ID, err)
-			}
-			if err := collectGameObjectAtlasPaths(atlasPaths, root, manifest.Nodes); err != nil {
-				return nil, fmt.Errorf("scene %q: %w", entry.ID, err)
-			}
-			if err := compileSceneManifest(string(entry.ID), &manifest); err != nil {
-				return nil, err
-			}
-			compiled, err := preprocessManifest(source, scenePath, manifest)
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, compiled)
-		}
-	}
-	atlases, err := preprocessAtlases(source, atlasPaths)
-	if err != nil {
-		return nil, err
-	}
-	result = append(result, atlases...)
-
-	slices.SortFunc(result, func(left, right PreprocessedFile) int {
-		return strings.Compare(left.Path, right.Path)
-	})
-	return result, nil
-}
 
 func preprocessModelResources(source iofs.FS, root string, models []ModelSpec, textureEncoder func([]byte, string, graphics.TextureOptions) ([]byte, error)) ([]PreprocessedFile, error) {
 	compiled := make([]PreprocessedFile, 0, len(models))
@@ -151,7 +25,7 @@ func preprocessModelResources(source iofs.FS, root string, models []ModelSpec, t
 	encodedTextures := make(map[textureEncodeKey][]byte)
 	for _, model := range models {
 		if err := model.validate(); err != nil {
-			return nil, fmt.Errorf("%s: %w", resourceFileName, err)
+			return nil, fmt.Errorf("%s: %w", ModFileName, err)
 		}
 		if model.AnimationPath != "" {
 			path, err := ResolveResourcePath(root, model.AnimationPath)
@@ -320,13 +194,6 @@ func preprocessCollisionResources(source iofs.FS, root string, models []ModelSpe
 	return compiled, nil
 }
 
-func preprocessShaders(source iofs.FS, root string, manifest *resourceManifest, target ShaderTarget, compiler ShaderCompiler) ([]PreprocessedFile, error) {
-	if manifest == nil {
-		return nil, nil
-	}
-	return preprocessShaderSpecs(source, root, manifest.Shaders, target, compiler)
-}
-
 func preprocessShaderSpecs(source iofs.FS, root string, specs []ShaderSpec, target ShaderTarget, compiler ShaderCompiler) ([]PreprocessedFile, error) {
 	if len(specs) == 0 {
 		return nil, nil
@@ -334,7 +201,7 @@ func preprocessShaderSpecs(source iofs.FS, root string, specs []ShaderSpec, targ
 	if target == ShaderTargetAll {
 		for _, shader := range specs {
 			if shader.WGSLVertex != "" || shader.WGSLFragment != "" {
-				return nil, fmt.Errorf("%s shader %q requires a concrete build target for WGSL compilation", resourceFileName, shader.ID)
+				return nil, fmt.Errorf("%s shader %q requires a concrete build target for WGSL compilation", ModFileName, shader.ID)
 			}
 		}
 		return nil, nil
@@ -345,11 +212,11 @@ func preprocessShaderSpecs(source iofs.FS, root string, specs []ShaderSpec, targ
 		original := specs[index]
 		if original.WGSLVertex != "" || original.WGSLFragment != "" {
 			if compiler == nil {
-				return nil, fmt.Errorf("%s shader %q requires a WGSL compiler for %s", resourceFileName, original.ID, target)
+				return nil, fmt.Errorf("%s shader %q requires a WGSL compiler for %s", ModFileName, original.ID, target)
 			}
 			compiled, generated, sourcePaths, err := compileWGSLShader(source, root, original, target, compiler)
 			if err != nil {
-				return nil, fmt.Errorf("%s shader %q: %w", resourceFileName, original.ID, err)
+				return nil, fmt.Errorf("%s shader %q: %w", ModFileName, original.ID, err)
 			}
 			specs[index] = compiled
 			for _, name := range sourcePaths {
@@ -374,7 +241,7 @@ func preprocessShaderSpecs(source iofs.FS, root string, specs []ShaderSpec, targ
 		}
 		compiled, err := original.forTarget(target)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", resourceFileName, err)
+			return nil, fmt.Errorf("%s: %w", ModFileName, err)
 		}
 		specs[index] = compiled
 		for _, name := range original.SourcePaths() {
@@ -536,77 +403,13 @@ func compileWGSLShader(source iofs.FS, root string, original ShaderSpec, target 
 	return compiled, generated, paths, nil
 }
 
-func collectResourceAtlasPaths(paths map[string]struct{}, root string, manifest resourceManifest) error {
-	for _, effect := range manifest.Effects {
-		if err := collectTextureAtlasPath(paths, root, effect.Texture); err != nil {
-			return fmt.Errorf("effect %q: %w", effect.ID, err)
-		}
-	}
-	return nil
-}
-
-func collectGameObjectAtlasPaths(paths map[string]struct{}, root string, items []SceneNodeSpec) error {
-	for index := range items {
-		if sprite := items[index].Components.Sprite; sprite != nil {
-			if err := collectTextureAtlasPath(paths, root, sprite.Texture); err != nil {
-				return fmt.Errorf("node %q sprite: %w", items[index].ID, err)
-			}
-		}
-		if animation := items[index].Components.Animation; animation != nil {
-			clip := &animation.Clip
-			for trackIndex := range clip.TextureTracks {
-				for keyIndex := range clip.TextureTracks[trackIndex].Keyframes {
-					if err := collectTextureAtlasPath(paths, root, &clip.TextureTracks[trackIndex].Keyframes[keyIndex].Value); err != nil {
-						return fmt.Errorf("node %q animation: %w", items[index].ID, err)
-					}
-				}
-			}
-		}
-		if err := collectGameObjectAtlasPaths(paths, root, items[index].Children); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func collectTextureAtlasPath(paths map[string]struct{}, root string, texture *TextureSpec) error {
-	if texture == nil || strings.TrimSpace(texture.Atlas) == "" {
-		return nil
-	}
-	resolved, err := ResolveResourcePath(root, texture.Atlas)
-	if err != nil {
-		return fmt.Errorf("atlas %q: %w", texture.Atlas, err)
-	}
-	paths[resolved] = struct{}{}
-	return nil
-}
-
-func preprocessAtlases(source iofs.FS, paths map[string]struct{}) ([]PreprocessedFile, error) {
-	result := make([]PreprocessedFile, 0, len(paths))
-	for path := range paths {
-		data, err := readProjectFile(source, path)
-		if err != nil {
-			return nil, fmt.Errorf("preprocess atlas metadata %s: %w", path, err)
-		}
-		compiled, atlas, err := graphics.PreprocessAtlas(data)
-		if err != nil {
-			return nil, fmt.Errorf("preprocess atlas metadata %s: %w", path, err)
-		}
-		if !atlas {
-			return nil, fmt.Errorf("preprocess atlas metadata %s: source is not TexturePacker JSON", path)
-		}
-		result = append(result, PreprocessedFile{Path: path, Data: compiled, SourceSize: len(data)})
-	}
-	return result, nil
-}
-
 func preprocessSpines(source iofs.FS, root string, specs []SpineSpec) ([]PreprocessedFile, error) {
 	atlases := make(map[string]string, len(specs))
 	atlasData := make(map[string][]byte, len(specs))
 	result := make([]PreprocessedFile, 0, len(specs)*2)
 	for _, spec := range specs {
 		if err := spec.validate(); err != nil {
-			return nil, fmt.Errorf("%s: %w", resourceFileName, err)
+			return nil, fmt.Errorf("%s: %w", ModFileName, err)
 		}
 		skeletonPath, err := ResolveResourcePath(root, spec.Skeleton)
 		if err != nil {
@@ -618,7 +421,7 @@ func preprocessSpines(source iofs.FS, root string, specs []SpineSpec) ([]Preproc
 		}
 		if previous, exists := atlases[skeletonPath]; exists {
 			if previous != atlasPath {
-				return nil, fmt.Errorf("%s: Spine skeleton %q uses conflicting atlases %q and %q", resourceFileName, skeletonPath, previous, atlasPath)
+				return nil, fmt.Errorf("%s: Spine skeleton %q uses conflicting atlases %q and %q", ModFileName, skeletonPath, previous, atlasPath)
 			}
 			continue
 		}

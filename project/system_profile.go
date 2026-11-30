@@ -2,7 +2,6 @@ package project
 
 import (
 	"fmt"
-	iofs "io/fs"
 )
 
 // RuntimeFeatureID identifies one engine-owned runtime feature in a project
@@ -67,18 +66,8 @@ type EngineConfig struct {
 	// their source pixels, for example "resources/ui.png". This is useful for
 	// pixel-art and other assets where block compression is visibly lossy.
 	TextureCompressionExcludes []string `json:"textureCompressionExcludes,omitempty"`
-	// TextureCompression enables build-time block compression. When an engine
-	// section is present and the field is omitted, project loading defaults it to
-	// true; set it to false for source-texture builds.
+	// TextureCompression enables build-time block compression for module assets.
 	TextureCompression bool `json:"textureCompression,omitempty"`
-}
-
-// ReadEngineConfig reads the engine section of a project manifest. A project
-// without a manifest reports the zero config, which leaves optional features
-// off.
-func ReadEngineConfig(source iofs.FS, root string) (EngineConfig, error) {
-	manifest, _, err := loadGameManifest(source, root)
-	return manifest.Engine, err
 }
 
 // Validate checks IDs, duplicates, and explicit feature dependencies.
@@ -160,11 +149,6 @@ func (id RuntimeFeatureID) Dependencies() []RuntimeFeatureID {
 	}
 }
 
-// Layout and Widget are scene constraints supported by every UI profile.
-func supportsSceneUILayout(installed func(RuntimeFeatureID) bool) bool {
-	return installed(FeatureUIWidgets) || installed(FeatureUIControls) || installed(FeatureUIHTML) || installed(FeatureUIMarkdown)
-}
-
 func validImageDecoderID(id ImageDecoderID) bool {
 	switch id {
 	case ImageDecoderGIF, ImageDecoderJPEG, ImageDecoderPNG, ImageDecoderWebP:
@@ -214,76 +198,4 @@ func validRuntimeFeatureID(id RuntimeFeatureID) bool {
 	default:
 		return false
 	}
-}
-
-// ValidateSceneFeatures verifies that installed reports all runtime features
-// needed to materialize scene id. It keeps the check at the scene boundary so
-// loading a project cannot silently produce an unrendered or unanimated scene.
-func (b *Bundle) ValidateSceneFeatures(id SceneID, installed func(RuntimeFeatureID) bool) error {
-	if b == nil {
-		return fmt.Errorf("project bundle is nil")
-	}
-	if installed == nil {
-		return fmt.Errorf("project feature checker is nil")
-	}
-	plan, ok := b.scenePlansByID[id]
-	if !ok {
-		return fmt.Errorf("scene %q is not registered", id)
-	}
-	var required [14]RuntimeFeatureID
-	count := 0
-	needsLayout := false
-	add := func(feature RuntimeFeatureID) {
-		for index := 0; index < count; index++ {
-			if required[index] == feature {
-				return
-			}
-		}
-		required[count] = feature
-		count++
-	}
-	for _, node := range plan.Nodes {
-		if node.Has3DComponents {
-			add(FeatureRender3D)
-		}
-		if node.HasSprite || node.HasText || node.HasParticle || node.HasTilemap || node.HasSpine || node.Spec.Control != nil {
-			add(FeatureRender2D)
-		}
-		if node.HasAnimation {
-			add(FeatureAnimations2D)
-		}
-		if node.Spec.Components.Sprite != nil && node.Spec.Components.Sprite.Trail != nil {
-			add(FeatureSpriteTrails2D)
-		}
-		if node.HasParticle {
-			add(FeatureParticles2D)
-		}
-		if node.HasTilemap {
-			add(FeatureTilemaps2D)
-		}
-		if node.HasSpine {
-			add(FeatureSpine2D)
-		}
-		if node.HasPhysics2D {
-			add(FeaturePhysics2D)
-		}
-		if node.HasPhysics3D {
-			add(FeaturePhysics3D)
-		}
-		if node.Spec.Control != nil {
-			add(FeatureUIControls)
-		}
-		if node.Spec.Layout != nil || node.Spec.Widget != nil {
-			needsLayout = true
-		}
-	}
-	for index := 0; index < count; index++ {
-		if !installed(required[index]) {
-			return fmt.Errorf("scene %q requires runtime feature %q", id, required[index])
-		}
-	}
-	if needsLayout && !supportsSceneUILayout(installed) {
-		return fmt.Errorf("scene %q requires a UI runtime for layout", id)
-	}
-	return nil
 }

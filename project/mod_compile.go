@@ -616,9 +616,6 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 				}
 			}
 		}
-		if m.Material.Shader != "" {
-			return fmt.Errorf("model.material.shader must be replaced by an element shader component")
-		}
 	}
 	if s := components.Spine; s != nil {
 		if previous, ok := indices.spines[s.Source.ID]; ok && previous != s.Source {
@@ -674,31 +671,11 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 	if (components.TriangleMeshCollider3D != nil || components.ConvexHullCollider3D != nil || components.CompoundCollider3D != nil) && components.RigidBody3D == nil {
 		return fmt.Errorf("3D collider requires a rigid body on the same element")
 	}
-	if err := validatePhysics2DComponents(string(id), "private content", SceneComponents{RigidBody2D: components.RigidBody2D, CircleCollider2D: components.CircleCollider2D, BoxCollider2D: components.BoxCollider2D, SegmentCollider2D: components.SegmentCollider2D}); err != nil {
+	if err := validatePhysics2DComponents(string(id), "private content", components); err != nil {
 		return err
 	}
-	if err := validatePhysics3DComponents(string(id), "private content", SceneComponents{RigidBody3D: components.RigidBody3D, TriangleMeshCollider3D: components.TriangleMeshCollider3D, ConvexHullCollider3D: components.ConvexHullCollider3D, CompoundCollider3D: components.CompoundCollider3D}); err != nil {
+	if err := validatePhysics3DComponents(string(id), "private content", components); err != nil {
 		return err
-	}
-	for _, p := range []string{func() string {
-		if components.TriangleMeshCollider3D != nil {
-			return components.TriangleMeshCollider3D.Model
-		}
-		return ""
-	}(), func() string {
-		if components.ConvexHullCollider3D != nil {
-			return components.ConvexHullCollider3D.Model
-		}
-		return ""
-	}(), func() string {
-		if components.CompoundCollider3D != nil {
-			return components.CompoundCollider3D.Model
-		}
-		return ""
-	}()} {
-		if p != "" {
-			return fmt.Errorf("3D colliders use this element's model; external model references are forbidden")
-		}
 	}
 	if (components.TriangleMeshCollider3D != nil || components.ConvexHullCollider3D != nil || components.CompoundCollider3D != nil) && components.Model == nil {
 		return fmt.Errorf("3D collider requires a private model on the same element")

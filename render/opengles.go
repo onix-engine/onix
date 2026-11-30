@@ -431,8 +431,6 @@ static void onix_gl_read_render_target(GLuint framebuffer, GLint x, GLint y, GLs
 typedef struct {
 	GLint camera_position;
 	GLint ambient_light;
-	GLint light_direction;
-	GLint directional_light;
 	GLint shadow_matrices;
 	GLint shadow_rects;
 	GLint shadow_params;
@@ -454,8 +452,6 @@ typedef struct {
 static void onix_gl_set_mesh_uniforms(const OnixGLESMeshUniformLocations *locations, const GLfloat *values, GLsizei max_lights, GLsizei max_shadows, GLint light_count) {
 	if (locations->camera_position >= 0) glUniform4fv(locations->camera_position, 1, values + 16);
 	if (locations->ambient_light >= 0) glUniform4fv(locations->ambient_light, 1, values + 20);
-	if (locations->light_direction >= 0) glUniform4fv(locations->light_direction, 1, values + 24);
-	if (locations->directional_light >= 0) glUniform4fv(locations->directional_light, 1, values + 28);
 	const GLsizei lighting_offset = 32 + max_lights * 16 + 4;
 	const GLsizei shadow_offset = lighting_offset + 12 + max_lights * 8;
 	if (locations->occlusion_inverse >= 0) glUniformMatrix4fv(locations->occlusion_inverse, 1, GL_FALSE, values + shadow_offset + max_shadows * 24 + max_lights * 4);
@@ -545,8 +541,6 @@ type glesProgram struct {
 	hasMetallicRoughnessTexture C.GLint
 	cameraPosition              C.GLint
 	ambientLight                C.GLint
-	lightDirection              C.GLint
-	directionalLight            C.GLint
 	lightPosition               C.GLint
 	lightDirections             C.GLint
 	lightColors                 C.GLint
@@ -1551,7 +1545,6 @@ func (d *openGLESDriver) setMeshUniforms(program *glesProgram, batch MeshBatch3D
 	count := writeMeshSceneUniforms(d.lightUniforms[:], &batch)
 	locations := C.OnixGLESMeshUniformLocations{
 		camera_position: program.cameraPosition, ambient_light: program.ambientLight,
-		light_direction: program.lightDirection, directional_light: program.directionalLight,
 		shadow_matrices: program.shadowMatrices, shadow_rects: program.shadowRects, shadow_params: program.shadowParams,
 		light_shadows: program.lightShadows, camera_forward: program.cameraForward, occlusion_inverse: program.occlusionInverse,
 		environment: program.environment, render_params: program.renderParams,
@@ -1990,8 +1983,6 @@ func createGLESProgram(vertexSource, fragmentSource string, generatedWGSL bool) 
 		hasMetallicRoughnessTexture: glesUniformLocation(value, "hasMetallicRoughnessTexture"),
 		cameraPosition:              glesUniformLocation(value, "cameraPosition"),
 		ambientLight:                glesUniformLocation(value, "ambientLight"),
-		lightDirection:              glesUniformLocation(value, "lightDirection"),
-		directionalLight:            glesUniformLocation(value, "directionalLight"),
 		lightPosition:               glesUniformLocation(value, "lightPosition"),
 		lightDirections:             glesUniformLocation(value, "lightDirections"),
 		lightColors:                 glesUniformLocation(value, "lightColors"),

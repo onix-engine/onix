@@ -2,8 +2,8 @@ struct Uniforms {
     row_major float4x4 projection;
     float4 cameraPosition;
     float4 ambientLight;
-    float4 lightDirection;
-    float4 directionalLight;
+    float4 drawParams;
+    float4 reserved;
     float4 lightPosition[16];
     float4 lightDirections[16];
     float4 lightColors[16];
@@ -134,7 +134,7 @@ VertexOutput_mesh_vertex mesh_vertex(Input input)
     normal = input.normal;
     tangent = input.tangent.xyz;
     tangentSign = input.tangent.w;
-    float _e23 = uniforms.directionalLight.w;
+    float _e23 = uniforms.drawParams.x;
     uint deformationIndex = naga_f2u32((_e23 + 0.5));
     if (!(spine)) {
         local = (deformationIndex != 0u);

@@ -1,57 +1,11 @@
 package project
 
 import (
-	"os"
 	"strings"
 	"testing"
-	"testing/fstest"
 
-	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
 )
-
-func TestExternalCollisionResourceLoadsSingleConvexIntoModelCache(t *testing.T) {
-	dir := t.TempDir()
-	writeTestFile(t, dir, "resources/project.json", `{}`)
-	writeTestFile(t, dir, "resources/resources.json", `{
-  "models": [{
-    "id": "crate",
-    "path": "models/crate.glb",
-    "collision": "singleConvex",
-    "collisionPath": "resources/collisions/crate.collision.json"
-  }]
-}`)
-	writeTestFile(t, dir, "resources/scenes.json", `{"entry":"main","scenes":[{"id":"main","path":"scenes/main.scene.json"}]}`)
-	writeTestFile(t, dir, "resources/scenes/main.scene.json", `{"nodes":[]}`)
-	writeTestFile(t, dir, "resources/collisions/crate.collision.json", `{
-  "mode": "singleConvex",
-  "vertices": [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
-}`)
-	bundle, err := loadTestProject(os.DirFS(dir), ".")
-	if err != nil {
-		t.Fatalf("load external collision project: %v", err)
-	}
-	defer bundle.Dispose()
-
-	object := SceneNodeSpec{ID: "crateNode", Components: SceneComponents{Model: &ResourceComponentSpec{Resource: "crate"}}}
-	value, supported, err := bundle.modelResourceForSpec(object)
-	if err != nil {
-		t.Fatalf("load model collision: %v", err)
-	}
-	if supported || value.mesh != nil {
-		t.Fatal("collision-only path model should not expose a render mesh")
-	}
-	if !value.hasCollision || value.collision.Mode != enginephysics.CollisionModeSingleConvex || !value.collision.ConvexHull.Cooked() {
-		t.Fatalf("unexpected external convex collision: %+v", value.collision)
-	}
-	second, secondSupported, err := bundle.modelResourceForSpec(object)
-	if err != nil || secondSupported || second.mesh != nil || second.collision.ConvexHull.Vertices == nil {
-		t.Fatalf("cached collision load = supported=%v value=%+v err=%v", secondSupported, second, err)
-	}
-	if &second.collision.ConvexHull.Vertices[0] != &value.collision.ConvexHull.Vertices[0] {
-		t.Fatal("model cache did not reuse immutable collision slices")
-	}
-}
 
 func TestExternalCollisionResourceLoadsCompoundPieces(t *testing.T) {
 	spec := CollisionResourceSpec{
@@ -114,36 +68,6 @@ func TestExternalCollisionResourceRejectsInvalidData(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestPreprocessManifestsCompilesCollisionResource(t *testing.T) {
-	source := fstest.MapFS{
-		"resources/resources.json": {Data: []byte(`{
-  "models": [{"id":"crate","path":"models/crate.glb","collision":"singleConvex","collisionPath":"resources/collisions/crate.collision.json"}]
-}`)},
-		"resources/collisions/crate.collision.json": {Data: []byte(`{
-  "mode":"singleConvex",
-  "vertices":[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
-}`)},
-	}
-	files, err := PreprocessManifests(source, PreprocessOptions{})
-	if err != nil {
-		t.Fatalf("preprocess collision resource: %v", err)
-	}
-	for _, file := range files {
-		if file.Path != "resources/collisions/crate.collision.json" {
-			continue
-		}
-		if !typedbin.IsEncoded(file.Data) {
-			t.Fatal("collision resource was not encoded for release loading")
-		}
-		decoded, decodeErr := typedbin.Unmarshal[CollisionResourceSpec](file.Data)
-		if decodeErr != nil || decoded.Mode != enginephysics.CollisionModeSingleConvex || decoded.Cooked == nil || !decoded.Cooked.ConvexHull.Cooked() {
-			t.Fatalf("encoded collision resource = %+v, %v", decoded, decodeErr)
-		}
-		return
-	}
-	t.Fatal("preprocessor did not return the referenced collision resource")
 }
 
 func cubeCollisionVertices(cx, cy, cz, half float64) [][3]float64 {

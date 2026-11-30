@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func (s ShadowSettings) Validate() error {
@@ -49,17 +49,11 @@ func setupViewLighting3D(world *ecs.World, state *World, view *renderView3D, ent
 		return err
 	}
 	view.budget = budget
-	view.ambient, view.lightDir, view.lightColor = state.ambient, state.lightDir, state.lightColor
+	view.ambient = state.ambient
 	shadowLights := selectViewLights3D(view, state.lights, scene.LayersForEntity(world, entity), budget.lights)
 	for _, light := range view.lights {
 		if light.Kind == render.Light3DAmbient {
 			view.ambient = light.Color
-			break
-		}
-	}
-	for _, light := range view.lights {
-		if light.Kind == render.Light3DDirectional {
-			view.lightDir, view.lightColor = light.Direction, light.Color
 			break
 		}
 	}
@@ -74,11 +68,11 @@ func setupViewLighting3D(world *ecs.World, state *World, view *renderView3D, ent
 			}
 			direction = direction.Normalize()
 			strength := sun.Illuminance
-			view.lightDir = [4]float32{direction.X(), direction.Y(), direction.Z(), 0}
-			view.lightColor = [4]float32{sun.Color.R * strength, sun.Color.G * strength, sun.Color.B * strength, 1}
+			lightDir := [4]float32{direction.X(), direction.Y(), direction.Z(), 0}
+			lightColor := [4]float32{sun.Color.R * strength, sun.Color.G * strength, sun.Color.B * strength, 1}
 			view.overrideLights = [2]render.Light3D{
 				{Kind: render.Light3DAmbient, Color: view.ambient},
-				{Kind: render.Light3DDirectional, PositionDirection: view.lightDir, Direction: view.lightDir, Color: view.lightColor},
+				{Kind: render.Light3DDirectional, PositionDirection: lightDir, Direction: lightDir, Color: lightColor},
 			}
 			view.lights = view.overrideLights[:]
 			clear(shadowLights[:])

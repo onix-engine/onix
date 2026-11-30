@@ -2,8 +2,8 @@ struct PBRUniforms {
     row_major float4x4 projection;
     float4 cameraPosition;
     float4 ambientLight;
-    float4 lightDirection;
-    float4 directionalLight;
+    float4 drawParams;
+    float4 reserved;
     float4 lightPosition[16];
     float4 lightDirections[16];
     float4 lightColors[16];
@@ -1517,7 +1517,6 @@ float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : 
     float2 sheenResponse = (0.0).xx;
     float3 lit_ = (float3)0;
     float3 indirect = (float3)0;
-    float shadow = 1.0;
     uint index = 0u;
     float3 l = (float3)0;
     float attenuation = (float)0;
@@ -1968,70 +1967,57 @@ float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : 
         float _e989 = ao;
         lit_ = (_e982 + ((_e983 * _e987) * _e989));
     }
-    float _e995 = pbr.lightMeta.x;
-    if ((_e995 == 0.0)) {
-        if (((flags_1 & 4096u) == 0u)) {
-            const float _e1006 = pbr_light_shadow(0u, input.worldPosition, shadowNormal, receiver_2);
-            shadow = _e1006;
-        }
-        float3 _e1007 = lit_;
-        float4 _e1010 = pbr.lightDirection;
-        const float3 _e1014 = pbr_brdf(surface, v_7, normalize(-(_e1010.xyz)));
-        float4 _e1017 = pbr.directionalLight;
-        float _e1020 = shadow;
-        lit_ = (_e1007 + ((_e1014 * _e1017.xyz) * _e1020));
-    }
     uint2 loop_bound_8 = uint2(4294967295u, 4294967295u);
     bool loop_init_8 = true;
     [loop] while(true) {
         if (all(loop_bound_8 == uint2(0u, 0u))) { break; }
         loop_bound_8 -= uint2(loop_bound_8.y == 0u, 1u);
         if (!loop_init_8) {
-            uint _e1249 = index;
-            index = (_e1249 + 1u);
+            uint _e1218 = index;
+            index = (_e1218 + 1u);
         }
         loop_init_8 = false;
-        uint _e1025 = index;
-        if ((_e1025 < 16u)) {
+        uint _e994 = index;
+        if ((_e994 < 16u)) {
         } else {
             break;
         }
         {
-            uint _e1028 = index;
-            float _e1033 = pbr.lightMeta.x;
-            if ((float(_e1028) >= _e1033)) {
+            uint _e997 = index;
+            float _e1002 = pbr.lightMeta.x;
+            if ((float(_e997) >= _e1002)) {
                 break;
             }
-            uint _e1037 = index;
-            float kind_1 = pbr.lightDirections[_e1037].w;
+            uint _e1006 = index;
+            float kind_1 = pbr.lightDirections[_e1006].w;
             if ((kind_1 == 0.0)) {
                 continue;
             }
             if ((kind_1 >= 6.0)) {
-                float3 _e1045 = lit_;
-                uint _e1046 = index;
-                const float3 _e1048 = area_lighting(_e1046, input.worldPosition, surface, v_7);
-                lit_ = (_e1045 + _e1048);
+                float3 _e1014 = lit_;
+                uint _e1015 = index;
+                const float3 _e1017 = area_lighting(_e1015, input.worldPosition, surface, v_7);
+                lit_ = (_e1014 + _e1017);
                 continue;
             }
-            uint _e1052 = index;
-            float4 _e1054 = pbr.lightDirections[_e1052];
-            l = -(_e1054.xyz);
+            uint _e1021 = index;
+            float4 _e1023 = pbr.lightDirections[_e1021];
+            l = -(_e1023.xyz);
             attenuation = 1.0;
             if ((kind_1 >= 2.0)) {
-                uint _e1064 = index;
-                float4 _e1066 = pbr.lightPosition[_e1064];
-                float3 delta_5 = (_e1066.xyz - input.worldPosition);
+                uint _e1033 = index;
+                float4 _e1035 = pbr.lightPosition[_e1033];
+                float3 delta_5 = (_e1035.xyz - input.worldPosition);
                 float distanceSquared_3 = dot(delta_5, delta_5);
-                uint _e1073 = index;
-                float range_2 = pbr.lightParams[_e1073].x;
-                uint _e1079 = index;
-                float4 _e1081 = pbr.lightDirections[_e1079];
-                float3 forward_1 = _e1081.xyz;
-                uint _e1085 = index;
-                float4 right_1 = pbr.lightRight[_e1085];
-                uint _e1090 = index;
-                float4 up_1 = pbr.lightUp[_e1090];
+                uint _e1042 = index;
+                float range_2 = pbr.lightParams[_e1042].x;
+                uint _e1048 = index;
+                float4 _e1050 = pbr.lightDirections[_e1048];
+                float3 forward_1 = _e1050.xyz;
+                uint _e1054 = index;
+                float4 right_1 = pbr.lightRight[_e1054];
+                uint _e1059 = index;
+                float4 up_1 = pbr.lightUp[_e1059];
                 if ((kind_1 == 5.0)) {
                     float depth_4 = dot(-(delta_5), forward_1);
                     if (!((depth_4 < 0.0))) {
@@ -2039,59 +2025,59 @@ float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : 
                     } else {
                         local_12 = true;
                     }
-                    bool _e1104 = local_12;
-                    if (!(_e1104)) {
+                    bool _e1073 = local_12;
+                    if (!(_e1073)) {
                         local_13 = (abs(dot(delta_5, right_1.xyz)) > right_1.w);
                     } else {
                         local_13 = true;
                     }
-                    bool _e1114 = local_13;
-                    if (!(_e1114)) {
+                    bool _e1083 = local_13;
+                    if (!(_e1083)) {
                         local_14 = (abs(dot(delta_5, up_1.xyz)) > up_1.w);
                     } else {
                         local_14 = true;
                     }
-                    bool _e1124 = local_14;
-                    if (_e1124) {
+                    bool _e1093 = local_14;
+                    if (_e1093) {
                         continue;
                     }
                     l = -(forward_1);
-                    uint _e1128 = index;
-                    float _e1131 = pbr.lightParams[_e1128].y;
-                    attenuation = _e1131;
-                    uint _e1134 = index;
-                    float _e1137 = pbr.lightParams[_e1134].z;
-                    if ((_e1137 > 0.5)) {
-                        float _e1140 = attenuation;
-                        const float _e1142 = light_range_window((depth_4 * depth_4), range_2);
-                        attenuation = (_e1140 * _e1142);
+                    uint _e1097 = index;
+                    float _e1100 = pbr.lightParams[_e1097].y;
+                    attenuation = _e1100;
+                    uint _e1103 = index;
+                    float _e1106 = pbr.lightParams[_e1103].z;
+                    if ((_e1106 > 0.5)) {
+                        float _e1109 = attenuation;
+                        const float _e1111 = light_range_window((depth_4 * depth_4), range_2);
+                        attenuation = (_e1109 * _e1111);
                     }
                 } else {
                     if ((distanceSquared_3 >= (range_2 * range_2))) {
                         continue;
                     }
                     l = (delta_5 * rsqrt(max(distanceSquared_3, 1e-08)));
-                    uint _e1152 = index;
-                    float _e1155 = pbr.lightColors[_e1152].w;
-                    const float _e1156 = light_distance_attenuation(distanceSquared_3, range_2, _e1155);
-                    uint _e1159 = index;
-                    float _e1162 = pbr.lightParams[_e1159].y;
-                    attenuation = (_e1156 * _e1162);
+                    uint _e1121 = index;
+                    float _e1124 = pbr.lightColors[_e1121].w;
+                    const float _e1125 = light_distance_attenuation(distanceSquared_3, range_2, _e1124);
+                    uint _e1128 = index;
+                    float _e1131 = pbr.lightParams[_e1128].y;
+                    attenuation = (_e1125 * _e1131);
                     if ((kind_1 == 3.0)) {
-                        float3 _e1166 = l;
-                        float cone = dot(forward_1, -(_e1166));
-                        uint _e1171 = index;
-                        float inner = pbr.lightParams[_e1171].z;
-                        uint _e1177 = index;
-                        float outer = pbr.lightParams[_e1177].w;
+                        float3 _e1135 = l;
+                        float cone = dot(forward_1, -(_e1135));
+                        uint _e1140 = index;
+                        float inner = pbr.lightParams[_e1140].z;
+                        uint _e1146 = index;
+                        float outer = pbr.lightParams[_e1146].w;
                         angle = ((cone >= outer) ? 1.0 : 0.0);
                         if ((inner > outer)) {
                             angle = clamp(((cone - outer) / (inner - outer)), 0.0, 1.0);
                         }
-                        float _e1193 = attenuation;
-                        float _e1194 = angle;
-                        float _e1195 = angle;
-                        attenuation = (_e1193 * (_e1194 * _e1195));
+                        float _e1162 = attenuation;
+                        float _e1163 = angle;
+                        float _e1164 = angle;
+                        attenuation = (_e1162 * (_e1163 * _e1164));
                     } else {
                         if ((kind_1 == 4.0)) {
                             float depth_5 = dot(-(delta_5), forward_1);
@@ -2100,14 +2086,14 @@ float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : 
                             } else {
                                 local_15 = true;
                             }
-                            bool _e1214 = local_15;
-                            if (!(_e1214)) {
+                            bool _e1183 = local_15;
+                            if (!(_e1183)) {
                                 local_16 = (abs(dot(delta_5, up_1.xyz)) > (depth_5 * up_1.w));
                             } else {
                                 local_16 = true;
                             }
-                            bool _e1225 = local_16;
-                            if (_e1225) {
+                            bool _e1194 = local_16;
+                            if (_e1194) {
                                 continue;
                             }
                         }
@@ -2115,22 +2101,22 @@ float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : 
                 }
             }
             if (((flags_1 & 4096u) == 0u)) {
-                float _e1230 = attenuation;
-                uint _e1231 = index;
-                const float _e1233 = pbr_light_shadow(_e1231, input.worldPosition, shadowNormal, receiver_2);
-                attenuation = (_e1230 * _e1233);
+                float _e1199 = attenuation;
+                uint _e1200 = index;
+                const float _e1202 = pbr_light_shadow(_e1200, input.worldPosition, shadowNormal, receiver_2);
+                attenuation = (_e1199 * _e1202);
             }
-            float3 _e1235 = lit_;
-            float3 _e1236 = l;
-            const float3 _e1237 = pbr_brdf(surface, v_7, _e1236);
-            uint _e1240 = index;
-            float4 _e1242 = pbr.lightColors[_e1240];
-            float _e1245 = attenuation;
-            lit_ = (_e1235 + ((_e1237 * _e1242.xyz) * _e1245));
+            float3 _e1204 = lit_;
+            float3 _e1205 = l;
+            const float3 _e1206 = pbr_brdf(surface, v_7, _e1205);
+            uint _e1209 = index;
+            float4 _e1211 = pbr.lightColors[_e1209];
+            float _e1214 = attenuation;
+            lit_ = (_e1204 + ((_e1206 * _e1211.xyz) * _e1214));
         }
     }
-    float3 _e1251 = lit_;
-    float _e1253 = base.w;
-    const float4 _e1255 = pbr_surface_output(_e1251, _e1253, input.worldPosition);
-    return _e1255;
+    float3 _e1220 = lit_;
+    float _e1222 = base.w;
+    const float4 _e1224 = pbr_surface_output(_e1220, _e1222, input.worldPosition);
+    return _e1224;
 }

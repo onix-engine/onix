@@ -96,7 +96,7 @@ point `ONIX_VCPKG_MACOS_TRIPLET` at that triplet after installation.
 
 Portable produces `<AppName>-windows-<arch>.zip` with `<AppName>.exe`. MSI produces
 `<AppName>.msi`, installs to 64-bit Program Files and creates a Start menu shortcut.
-MSI tool lookup checks WiX v4 `wix`, then `wixl`, then WiX v3 `candle` and `light`.
+MSI packaging requires the WiX CLI. Windows desktop applications require Windows 10 version 1703 or later.
 Missing tooling produces an installation error.
 
 Windows builds and Play use MinGW-w64 on both Windows and Linux hosts. When

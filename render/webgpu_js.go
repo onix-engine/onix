@@ -1625,9 +1625,8 @@ func (d *webGPUDriver) uploadMesh(batch MeshBatch3D, gpuDeformation bool) (int, 
 	copy(uniform[0:16], projection[:])
 	writeMeshSceneUniforms(uniform[:], &batch)
 	if gpuDeformation {
-		// directionalLight.w is unused by lighting and carries the one-based
-		// deformation header index for each deformed draw.
-		uniform[31] = 0
+		// The draw parameter stores the one-based deformation index.
+		uniform[24] = 0
 	}
 	vertexBytes, indexBytes := sliceBytes(batch.Vertices), sliceBytes(batch.Indices)
 	frame := &d.frames[d.frameIndex]
@@ -1659,7 +1658,7 @@ func (d *webGPUDriver) uploadMesh(batch MeshBatch3D, gpuDeformation bool) (int, 
 	d.writeBuffer(uniformOffset, sliceBytes(uniform[:]))
 	if deformationUniformCount != 0 {
 		for index := range batch.Deformations {
-			uniform[31] = float32(index + 1)
+			uniform[24] = float32(index + 1)
 			offset := uniformOffset + (index+1)*meshLightUniformStride
 			d.deformationUniforms = append(d.deformationUniforms, offset)
 			d.writeBuffer(offset, sliceBytes(uniform[:]))
@@ -2214,7 +2213,7 @@ fn premultiply(value: vec4<f32>) -> vec4<f32> { return vec4<f32>(value.rgb * val
   return mix(premultiply(input.border), premultiply(input.fill), select(0.0, inner, hasInner)) * outer;
 }`
 
-const webGPUMeshVertex = `struct Uniforms { projection: mat4x4<f32>, cameraPosition: vec4<f32>, ambientLight: vec4<f32>, lightDirection: vec4<f32>, directionalLight: vec4<f32>, lightPosition: array<vec4<f32>, 16>, lightDirections: array<vec4<f32>, 16>, lightColors: array<vec4<f32>, 16>, lightParams: array<vec4<f32>, 16>, lightMeta: vec4<f32> };
+const webGPUMeshVertex = `struct Uniforms { projection: mat4x4<f32>, cameraPosition: vec4<f32>, ambientLight: vec4<f32>, drawParams: vec4<f32>, reserved: vec4<f32>, lightPosition: array<vec4<f32>, 16>, lightDirections: array<vec4<f32>, 16>, lightColors: array<vec4<f32>, 16>, lightParams: array<vec4<f32>, 16>, lightMeta: vec4<f32> };
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(1) @binding(0) var<storage, read> deformation: array<u32>;
 @group(1) @binding(1) var<storage, read> staticDeformation: array<u32>;
@@ -2236,7 +2235,7 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) worldPositi
   var normal = input.normal;
   var tangent = input.tangent.xyz;
   var tangentSign = input.tangent.w;
-  let deformationIndex = u32(uniforms.directionalLight.w + 0.5);
+  let deformationIndex = u32(uniforms.drawParams.x + 0.5);
   if (!spine && deformationIndex != 0u) {
     let header = (deformationIndex - 1u) * 8u;
     let skinOffset = deformation[header];

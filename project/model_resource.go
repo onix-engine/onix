@@ -26,21 +26,6 @@ type compiledModelResource struct {
 
 type compiledModelSkinVertex = graphics.SkinVertex
 
-// ModelAnimation returns a compiled ECS clip exported by a glTF/FBX model.
-// The clip is immutable and can be shared by multiple Animator components.
-func (b *Bundle) ModelAnimation(modelID, animationName string) (*scene.AnimationClip, error) {
-	value, _, err := b.modelResourceForSpec(SceneNodeSpec{ID: modelID, Components: SceneComponents{Model: &ResourceComponentSpec{Resource: modelID}}})
-	if err != nil {
-		return nil, err
-	}
-	for _, animation := range value.asset.Animations {
-		if animation.Name == animationName {
-			return compileModelAnimation(animation)
-		}
-	}
-	return nil, fmt.Errorf("model %q animation %q not found", modelID, animationName)
-}
-
 func compileModelAnimation(source compiledModelAnimation) (*scene.AnimationClip, error) {
 	clip := &scene.AnimationClip{Duration: source.Duration}
 	for _, track := range source.Tracks {

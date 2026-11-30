@@ -18,8 +18,7 @@ const meshLightUniformByteCount = meshLightUniformFloatCount * 4
 const meshLightUniformStride = (meshLightUniformByteCount + 255) &^ 255
 
 // writeMeshLightUniforms writes the backend-neutral light arrays into a mesh
-// uniform block. The first 32 floats are the existing projection/camera and
-// legacy directional fields; the light arrays start at float 32.
+// uniform block after the camera and per-draw parameters.
 // Direction.w carries the Light3DKind while Params keeps range, intensity,
 // and spot cone values in the same four-float record on every backend.
 func writeMeshLightUniforms(dst []float32, lights []Light3D) int {
@@ -79,8 +78,7 @@ func writeMeshLighting(dst []float32, value MeshLighting) {
 func writeMeshSceneUniforms(dst []float32, batch *MeshBatch3D) int {
 	copy(dst[16:20], batch.CameraPosition[:])
 	copy(dst[20:24], batch.AmbientLight[:])
-	copy(dst[24:28], batch.LightDirection[:])
-	copy(dst[28:32], batch.DirectionalLight[:])
+	clear(dst[24:32])
 	count := writeMeshLightUniforms(dst, batch.Lights)
 	writeMeshLighting(dst, batch.Lighting)
 	return count

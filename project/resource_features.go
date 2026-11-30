@@ -8,7 +8,6 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/resource"
 	onixtext "github.com/onix-engine/onix/text"
-	"github.com/onix-engine/onix/window"
 )
 
 // ResourceFeature provides project resource implementations selected by the
@@ -19,21 +18,12 @@ type ResourceFeature interface {
 }
 
 // ImageFeature installs a statically selected image decoder without importing
-// the font, icon, or audio decoder bundles in project/assets.
+// the font or audio decoder bundles in project/assets.
 type ImageFeature[I ImageDecoder] struct{}
 
 func (ImageFeature[I]) ConfigureResources(context ResourceLoadContext, _ ResourceEntries) error {
 	var decoder I
 	context.SetImageDecoder(decoder)
-	return nil
-}
-
-// IconFeature installs the decoder used by a project's window.icon setting.
-type IconFeature[K window.IconDecoder] struct{}
-
-func (IconFeature[K]) ConfigureResources(context ResourceLoadContext, _ ResourceEntries) error {
-	var decoder K
-	context.SetWindowIconDecoder(decoder)
 	return nil
 }
 
@@ -115,14 +105,6 @@ func (context ResourceLoadContext) SetImageDecoder(decoder ImageDecoder) {
 func (context ResourceLoadContext) SetFontDecoder(decoder FontDecoder) {
 	if context.resources != nil && decoder != nil {
 		context.resources.fontDecoder = decoder
-	}
-}
-
-// SetWindowIconDecoder configures the decoder used when a project declares a
-// window icon.
-func (context ResourceLoadContext) SetWindowIconDecoder(decoder window.IconDecoder) {
-	if context.resources != nil {
-		context.resources.iconDecoder = decoder
 	}
 }
 

@@ -13,7 +13,7 @@ type PreprocessedFile struct {
 	Remove     bool
 }
 
-// PreprocessOptions selects the project root and build target for resource
+// PreprocessOptions selects the build target for resource
 // compilation.
 type PreprocessOptions struct {
 	ShaderCompiler ShaderCompiler
@@ -23,7 +23,6 @@ type PreprocessOptions struct {
 	// External glTF images are read during model preprocessing so their material
 	// sampling options select the same compression profile as embedded images.
 	TextureEncoder func([]byte, string, graphics.TextureOptions) ([]byte, error)
-	Root           string
 	ShaderTarget   ShaderTarget
 }
 

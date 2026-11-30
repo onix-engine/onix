@@ -17,24 +17,7 @@ import (
 	"strings"
 )
 
-const (
-	wixV3Namespace = "http://schemas.microsoft.com/wix/2006/wi"
-	wixV4Namespace = "http://wixtoolset.org/schemas/v4/wxs"
-)
-
-type windowsInstallerToolKind uint8
-
-const (
-	windowsInstallerWiXV4 windowsInstallerToolKind = iota
-	windowsInstallerWixl
-	windowsInstallerWiXV3
-)
-
-type windowsInstallerTool struct {
-	build  string
-	linker string
-	kind   windowsInstallerToolKind
-}
+const wixNamespace = "http://wixtoolset.org/schemas/v4/wxs"
 
 type installerFile struct {
 	id          string
@@ -51,37 +34,23 @@ type installerDirectory struct {
 }
 
 func packageWindowsMSI(root, bundleDir, executable, output, appName, projectID string, progress func(BuildProgress)) (resultErr error) {
-	tool, err := resolveWindowsInstallerTool(exec.LookPath)
+	tool, err := exec.LookPath("wix")
 	if err != nil {
-		return err
-	}
-	schema := wixV3Namespace
-	if tool.kind == windowsInstallerWiXV4 {
-		schema = wixV4Namespace
+		return fmt.Errorf("Windows MSI packaging requires wix: %w", err)
 	}
 	source := filepath.Join(root, ".onix-installer.wxs")
-	object := filepath.Join(root, ".onix-installer.wixobj")
 	debugDatabase := strings.TrimSuffix(output, filepath.Ext(output)) + ".wixpdb"
 	defer func() {
-		resultErr = errors.Join(resultErr, removeBuildIntermediates(source, object, debugDatabase))
+		resultErr = errors.Join(resultErr, removeBuildIntermediates(source, debugDatabase))
 	}()
-	if err := writeWixSource(source, bundleDir, executable, appName, deterministicUUID(projectID+"\x00"+appName), schema); err != nil {
+	if err := writeWixSource(source, bundleDir, executable, appName, deterministicUUID(projectID+"\x00"+appName)); err != nil {
 		return fmt.Errorf("write Windows installer source: %w", err)
 	}
 	if err := os.Remove(output); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("replace existing MSI: %w", err)
 	}
 	architecture := windowsInstallerArchitecture(runtime.GOARCH)
-	switch tool.kind {
-	case windowsInstallerWiXV4:
-		err = runCommandWithProgress(progress, root, os.Environ(), tool.build, "build", "-arch", architecture, "-o", output, source)
-	case windowsInstallerWixl:
-		err = runCommandWithProgress(progress, root, os.Environ(), tool.build, "--arch", architecture, "-o", output, source)
-	case windowsInstallerWiXV3:
-		if err = runCommandWithProgress(progress, root, os.Environ(), tool.build, "-nologo", "-arch", architecture, "-out", object, source); err == nil {
-			err = runCommandWithProgress(progress, root, os.Environ(), tool.linker, "-nologo", "-out", output, object)
-		}
-	}
+	err = runCommandWithProgress(progress, root, os.Environ(), tool, "build", "-arch", architecture, "-o", output, source)
 	if err != nil {
 		return fmt.Errorf("package Windows MSI: %w", err)
 	}
@@ -96,21 +65,6 @@ func removeBuildIntermediates(names ...string) error {
 		}
 	}
 	return result
-}
-
-func resolveWindowsInstallerTool(lookPath func(string) (string, error)) (windowsInstallerTool, error) {
-	if command, err := lookPath("wix"); err == nil {
-		return windowsInstallerTool{kind: windowsInstallerWiXV4, build: command}, nil
-	}
-	if command, err := lookPath("wixl"); err == nil {
-		return windowsInstallerTool{kind: windowsInstallerWixl, build: command}, nil
-	}
-	candle, candleErr := lookPath("candle")
-	light, lightErr := lookPath("light")
-	if candleErr == nil && lightErr == nil {
-		return windowsInstallerTool{kind: windowsInstallerWiXV3, build: candle, linker: light}, nil
-	}
-	return windowsInstallerTool{}, fmt.Errorf("Windows MSI packaging requires WiX v4 (wix), wixl, or WiX v3 (candle and light)")
 }
 
 func windowsInstallerArchitecture(goarch string) string {
@@ -135,7 +89,7 @@ func deterministicUUID(value string) string {
 	)
 }
 
-func writeWixSource(output, bundleDir, executable, appName, upgradeCode, schema string) error {
+func writeWixSource(output, bundleDir, executable, appName, upgradeCode string) error {
 	tree, components, err := buildInstallerTree(bundleDir, executable, appName)
 	if err != nil {
 		return err
@@ -151,15 +105,11 @@ func writeWixSource(output, bundleDir, executable, appName, upgradeCode, schema 
 	data.WriteString(xml.Header)
 	encoder := xml.NewEncoder(&data)
 	encoder.Indent("", "  ")
-	wix := xml.StartElement{Name: xml.Name{Local: "Wix"}, Attr: []xml.Attr{{Name: xml.Name{Local: "xmlns"}, Value: schema}}}
+	wix := xml.StartElement{Name: xml.Name{Local: "Wix"}, Attr: []xml.Attr{{Name: xml.Name{Local: "xmlns"}, Value: wixNamespace}}}
 	if err := encoder.EncodeToken(wix); err != nil {
 		return err
 	}
-	if schema == wixV4Namespace {
-		err = writeWixV4Package(encoder, tree, components, appName, upgradeCode)
-	} else {
-		err = writeWixV3Product(encoder, tree, components, appName, upgradeCode)
-	}
+	err = writeWixPackage(encoder, tree, components, appName, upgradeCode)
 	if err != nil {
 		return err
 	}
@@ -249,50 +199,7 @@ func splitRelativePath(name string) []string {
 	return result
 }
 
-func writeWixV3Product(encoder *xml.Encoder, tree *installerDirectory, components []string, appName, upgradeCode string) error {
-	product := xmlElement("Product",
-		xmlAttribute("Id", "*"), xmlAttribute("Name", appName), xmlAttribute("Language", "1033"),
-		xmlAttribute("Version", "1.0.0"), xmlAttribute("Manufacturer", "Onix"), xmlAttribute("UpgradeCode", upgradeCode),
-	)
-	if err := encoder.EncodeToken(product); err != nil {
-		return err
-	}
-	for _, element := range []xml.StartElement{
-		xmlElement("Package", xmlAttribute("InstallerVersion", "500"), xmlAttribute("Compressed", "yes"), xmlAttribute("InstallScope", "perMachine")),
-		xmlElement("MajorUpgrade", xmlAttribute("DowngradeErrorMessage", "A newer version of this application is already installed.")),
-		xmlElement("MediaTemplate", xmlAttribute("EmbedCab", "yes")),
-	} {
-		if err := encodeEmptyElement(encoder, element); err != nil {
-			return err
-		}
-	}
-	target := xmlElement("Directory", xmlAttribute("Id", "TARGETDIR"), xmlAttribute("Name", "SourceDir"))
-	programFiles := xmlElement("Directory", xmlAttribute("Id", "ProgramFiles64Folder"))
-	if err := encoder.EncodeToken(target); err != nil {
-		return err
-	}
-	if err := encoder.EncodeToken(programFiles); err != nil {
-		return err
-	}
-	if err := writeInstallerDirectory(encoder, tree, appName, false); err != nil {
-		return err
-	}
-	if err := encoder.EncodeToken(programFiles.End()); err != nil {
-		return err
-	}
-	if err := writeStartMenuDirectory(encoder, appName, false); err != nil {
-		return err
-	}
-	if err := encoder.EncodeToken(target.End()); err != nil {
-		return err
-	}
-	if err := writeInstallerFeature(encoder, components, appName); err != nil {
-		return err
-	}
-	return encoder.EncodeToken(product.End())
-}
-
-func writeWixV4Package(encoder *xml.Encoder, tree *installerDirectory, components []string, appName, upgradeCode string) error {
+func writeWixPackage(encoder *xml.Encoder, tree *installerDirectory, components []string, appName, upgradeCode string) error {
 	installer := xmlElement("Package",
 		xmlAttribute("Name", appName), xmlAttribute("Language", "1033"), xmlAttribute("Version", "1.0.0"),
 		xmlAttribute("Manufacturer", "Onix"), xmlAttribute("UpgradeCode", upgradeCode),
@@ -313,13 +220,13 @@ func writeWixV4Package(encoder *xml.Encoder, tree *installerDirectory, component
 	if err := encoder.EncodeToken(programFiles); err != nil {
 		return err
 	}
-	if err := writeInstallerDirectory(encoder, tree, appName, true); err != nil {
+	if err := writeInstallerDirectory(encoder, tree, appName); err != nil {
 		return err
 	}
 	if err := encoder.EncodeToken(programFiles.End()); err != nil {
 		return err
 	}
-	if err := writeStartMenuDirectory(encoder, appName, true); err != nil {
+	if err := writeStartMenuDirectory(encoder, appName); err != nil {
 		return err
 	}
 	if err := writeInstallerFeature(encoder, components, appName); err != nil {
@@ -328,19 +235,13 @@ func writeWixV4Package(encoder *xml.Encoder, tree *installerDirectory, component
 	return encoder.EncodeToken(installer.End())
 }
 
-func writeInstallerDirectory(encoder *xml.Encoder, directory *installerDirectory, appName string, v4 bool) error {
+func writeInstallerDirectory(encoder *xml.Encoder, directory *installerDirectory, appName string) error {
 	start := xmlElement("Directory", xmlAttribute("Id", directory.id), xmlAttribute("Name", directory.name))
 	if err := encoder.EncodeToken(start); err != nil {
 		return err
 	}
 	for _, file := range directory.files {
-		componentAttributes := []xml.Attr{xmlAttribute("Id", file.componentID), xmlAttribute("Guid", "*")}
-		if v4 {
-			componentAttributes = append(componentAttributes, xmlAttribute("Bitness", "always64"))
-		} else {
-			componentAttributes = append(componentAttributes, xmlAttribute("Win64", "yes"))
-		}
-		component := xmlElement("Component", componentAttributes...)
+		component := xmlElement("Component", xmlAttribute("Id", file.componentID), xmlAttribute("Guid", "*"), xmlAttribute("Bitness", "always64"))
 		if err := encoder.EncodeToken(component); err != nil {
 			return err
 		}
@@ -375,19 +276,15 @@ func writeInstallerDirectory(encoder *xml.Encoder, directory *installerDirectory
 	}
 	sort.Strings(children)
 	for _, name := range children {
-		if err := writeInstallerDirectory(encoder, directory.children[name], appName, v4); err != nil {
+		if err := writeInstallerDirectory(encoder, directory.children[name], appName); err != nil {
 			return err
 		}
 	}
 	return encoder.EncodeToken(start.End())
 }
 
-func writeStartMenuDirectory(encoder *xml.Encoder, appName string, v4 bool) error {
-	containerName := "Directory"
-	if v4 {
-		containerName = "StandardDirectory"
-	}
-	container := xmlElement(containerName, xmlAttribute("Id", "ProgramMenuFolder"))
+func writeStartMenuDirectory(encoder *xml.Encoder, appName string) error {
+	container := xmlElement("StandardDirectory", xmlAttribute("Id", "ProgramMenuFolder"))
 	programs := xmlElement("Directory", xmlAttribute("Id", "ApplicationProgramsFolder"), xmlAttribute("Name", appName))
 	if err := encoder.EncodeToken(container); err != nil {
 		return err

@@ -372,9 +372,9 @@ static void test_material_fresnel(OnixGPUDriver *driver) {
 	const float clear[]={0,0,0,1},iors[]={1,1.33f,1.5f,2.42f,32,FLT_MAX,0};
 	int values[7];
 	for(int test=0;test<18;test++) {
-		float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[16]=.0625f,[17]=-.0625f,[18]=1.5f,[19]=1,[26]=-1,[289]=1,[296]=1};
+		float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[16]=.0625f,[17]=-.0625f,[18]=1.5f,[19]=1,[98]=-1,[99]=1,[288]=1,[289]=1,[296]=1};
 		instance.material[1]=iors[test%7];
-		if(test<7 || test>=14) lighting[28]=lighting[29]=lighting[30]=4*3.14159265359f;
+		if(test<7 || test>=14) lighting[160]=lighting[161]=lighting[162]=4*3.14159265359f;
 		if(test>=7 && test<14) {lighting[851]=1;lighting[292]=255.0f/256;lighting[294]=lighting[295]=.5f;draw.extra_textures[4]=environment;}
 		else draw.extra_textures[4]=0;
 		if(test==14) {instance.material[1]=4;instance.custom[0][2]=.25f;instance.custom[1][0]=instance.custom[1][1]=instance.custom[1][2]=4;}
@@ -384,11 +384,11 @@ static void test_material_fresnel(OnixGPUDriver *driver) {
 			instance.base_color[0]=instance.base_color[1]=instance.base_color[2]=1;
 			instance.emissive_metallic[3]=.5f;
 		}
-		if(test==15) {lighting[28]=lighting[29]=lighting[30]=0;lighting[20]=lighting[21]=lighting[22]=1;}
+		if(test==15) {lighting[160]=lighting[161]=lighting[162]=0;lighting[20]=lighting[21]=lighting[22]=1;}
 		if(test==17) {
 			// CPU-packed emissive factor (.25,.5,1) * strength 64.
 			instance.emissive_metallic[0]=16;instance.emissive_metallic[1]=32;instance.emissive_metallic[2]=64;
-			lighting[28]=lighting[29]=lighting[30]=0;lighting[297]=3;lighting[296]=.001f;
+			lighting[160]=lighting[161]=lighting[162]=0;lighting[297]=3;lighting[296]=.001f;
 		}
 		require(onix_gpu_begin_frame(driver,clear),"begin Fresnel frame");
 		require(onix_gpu_begin_render_target(driver,target,clear,0,1,1),"begin Fresnel target");onix_gpu_set_viewport(driver,0,0,16,16);
@@ -428,7 +428,7 @@ static void test_material_layers(OnixGPUDriver *driver) {
 	uint32_t indices[]={0,1,2},deformation[96]={0};
 	OnixGPUInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.emissive_metallic={0,0,0,1},.material={.45f,1.5f,.5f,4096},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,.6f},{0,0,0,0},{0,1,0,1}}};
 	OnixNativeMeshDraw3D draw={.texture=texture,.extra_textures={[7]=coat_map,[12]=anisotropy_map},.index_count=3,.instance_count=1};
-	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[16]=.6625f,[17]=-.0625f,[18]=1.3f,[19]=1,[26]=-1,[28]=1,[29]=1,[30]=1,[296]=1};
+	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[16]=.6625f,[17]=-.0625f,[18]=1.3f,[19]=1,[98]=-1,[99]=1,[160]=1,[161]=1,[162]=1,[288]=1,[296]=1};
 	const float clear[]={0,0,0,1};
 	// Two tangent morph cases and a joint rotation exercise the actual storage
 	// buffer ABI, rather than supplying already deformed vertex directions.
@@ -450,7 +450,7 @@ static void test_material_layers(OnixGPUDriver *driver) {
 			for(int i=0;i<3;i++) memcpy(&deformation[35+i*8+4],&one,4);
 		}
 		if(test>=7) {
-			lighting[28]=lighting[29]=lighting[30]=0;
+			lighting[160]=lighting[161]=lighting[162]=0;
 			instance.emissive_metallic[0]=instance.emissive_metallic[1]=instance.emissive_metallic[2]=.5f;
 			instance.custom[0][3]=test==7 ? 0 : 1;
 		}
@@ -575,7 +575,7 @@ static void test_screen_reflections(OnixGPUDriver *driver) {
 	for(int test=0;test<25;test++) {
 		int scenario=test<8?test:1;
 		OnixGPUMeshPush push={0};memcpy(push.view_projection,scenario==6?orthographic:perspective,64);
-		float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[19]=1,[26]=-1,[296]=1,[302]=-1};
+		float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[19]=1,[296]=1,[302]=-1};
 		memcpy(lighting+432,push.view_projection,64);memcpy(lighting+880,scenario==6?inverse_ortho:inverse,64);
 		lighting[688]=64;lighting[689]=.1f;lighting[690]=1;
 		lighting[752]=4;lighting[753]=.1f;lighting[754]=scenario==0?0:1;lighting[755]=.6f;

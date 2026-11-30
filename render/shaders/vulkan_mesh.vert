@@ -33,8 +33,7 @@ layout(push_constant) uniform PushConstants {
 	mat4 viewProjection;
 	vec4 cameraPosition;
 	vec4 ambientLight;
-	vec4 lightDirection;
-	vec4 directionalLight;
+	float deformationIndex;
 } push;
 
 layout(set = 2, binding = 0, std430) readonly buffer DeformationBuffer {
@@ -64,7 +63,7 @@ void main() {
 	vec3 deformedNormal = normal;
 	vec3 deformedTangent = tangent.xyz;
 	float tangentSign = tangent.w;
-	uint deformationIndex = push.directionalLight.w < 0.0 ? uint(-push.directionalLight.w + 0.5) : 0;
+	uint deformationIndex = uint(push.deformationIndex + 0.5);
 	if (!spine && deformationIndex != 0) {
 		uint header = (deformationIndex - 1) * 8;
 		uint skinOffset = deformation[header];

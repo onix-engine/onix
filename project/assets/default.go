@@ -9,7 +9,6 @@ import (
 	graphicsjpeg "github.com/onix-engine/onix/graphics/codec/jpeg"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
 	graphicswebp "github.com/onix-engine/onix/graphics/codec/webp"
-	windowpng "github.com/onix-engine/onix/window/codec/png"
 )
 
 // DefaultResourceFeature is the standard decoder bundle used by projects
@@ -23,6 +22,5 @@ type DefaultResourceFeature = Feature[
 		graphics.NoImageDecoder,
 	],
 	font.DecoderSet[font.SFNTDecoder, fontwoff2.Decoder],
-	windowpng.Decoder,
 	codec.DefaultDecoder,
 ]

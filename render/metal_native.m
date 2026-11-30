@@ -276,7 +276,7 @@ static const char *onix_metal_source =
 "  float4 base_color [[attribute(7)]]; float4 emissive_metallic [[attribute(8)]]; float4 material [[attribute(9)]]; float4 uv_transform [[attribute(10)]];\n"
 "  float4 custom0 [[attribute(11)]]; float4 custom1 [[attribute(12)]]; float4 custom2 [[attribute(13)]]; float4 custom3 [[attribute(14)]];\n"
 "};\n"
-"struct MeshUniforms { float4x4 view_projection; float4 camera_position; float4 ambient_light; float4 light_direction; float4 directional_light; float4 light_position[16]; float4 light_directions[16]; float4 light_colors[16]; float4 light_params[16]; float4 light_meta; };\n"
+"struct MeshUniforms { float4x4 view_projection; float4 camera_position; float4 ambient_light; float4 draw_params; float4 reserved; float4 light_position[16]; float4 light_directions[16]; float4 light_colors[16]; float4 light_params[16]; float4 light_meta; };\n"
 "struct MeshOut { float4 position [[position]]; float3 world_position [[user(loc0)]]; float3 normal [[user(loc1)]]; float2 texture_coord [[user(loc2)]]; float4 base_color [[user(loc3)]]; float4 emissive_metallic [[user(loc4)]]; float4 material [[user(loc5), flat]]; float4 custom0 [[user(loc6), flat]]; float4 custom1 [[user(loc7), flat]]; float4 custom2 [[user(loc8), flat]]; float4 custom3 [[user(loc9), flat]]; float4 tangent [[user(loc10)]]; };\n"
 "float3 mesh_unpack_rgb(float encoded) { uint packed=uint(encoded); return float3(float(packed&255u),float((packed>>8u)&255u),float((packed>>16u)&255u))/255.0f; }\n"
 "float mesh_deformation_float(device const uint *data,uint offset){ return as_type<float>(data[offset]); }\n"

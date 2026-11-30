@@ -74,11 +74,7 @@ func TestModuleSystemGeneratedMainCompiles(t *testing.T) {
 	if _, err := CreateProjectDirectory(directory, CreateProjectOptions{Width: 750, Height: 1624}); err != nil {
 		t.Fatal(err)
 	}
-	working, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	engineRoot, err := moduleRoot(working)
+	engineRoot, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
 	}

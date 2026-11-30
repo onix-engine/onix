@@ -209,8 +209,6 @@ type renderView3D struct {
 	frustum            frustum3D
 	ground             GroundPlane
 	ambient            [4]float32
-	lightDir           [4]float32
-	lightColor         [4]float32
 	fxaaActive         bool
 	occlusionActive    bool
 	reflectionActive   bool
@@ -278,8 +276,6 @@ type World struct {
 	preparation       uint64
 	extraction        uint64
 	ambient           [4]float32
-	lightDir          [4]float32
-	lightColor        [4]float32
 }
 
 type extractedMeshes3DScratch struct{}
@@ -475,11 +471,8 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		ambient = value
 	}
 	state.ambient = [4]float32{ambient.Color.R * ambient.Brightness, ambient.Color.G * ambient.Brightness, ambient.Color.B * ambient.Brightness, 1}
-	state.lightDir = [4]float32{0, -1, 0, 0}
-	state.lightColor = [4]float32{}
 	state.lights = state.lights[:0]
 	state.lights = append(state.lights, extractedLight3D{Light3D: render.Light3D{Kind: render.Light3DAmbient, Color: state.ambient}})
-	directionalSet := false
 	for entity, access := range world.Query2[AmbientLight, scene.GlobalTransform]().All {
 		light := access.A.Get()
 
@@ -507,11 +500,6 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		direction := transform.Matrix.Mul4x1(mgl32.Vec4{0, 0, -1, 0}).Vec3().Normalize()
 		strength := light.Illuminance
 		directionalColor := [4]float32{light.Color.R * strength, light.Color.G * strength, light.Color.B * strength, 1}
-		if !directionalSet && scene.LayerForEntity(world, entity).ID == 0 {
-			state.lightDir = [4]float32{direction.X(), direction.Y(), direction.Z(), 0}
-			state.lightColor = directionalColor
-			directionalSet = true
-		}
 		state.lights = append(state.lights, extractedLight3D{entity: entity, scene: scene.LayerForEntity(world, entity).ID, layers: scene.LayersForEntity(world, entity), shadows: extractedShadowLight3D{directional: light.Shadows}, Light3D: render.Light3D{Kind: render.Light3DDirectional,
 			PositionDirection: [4]float32{direction.X(), direction.Y(), direction.Z(), 0},
 			Direction:         [4]float32{direction.X(), direction.Y(), direction.Z(), 0},
@@ -936,18 +924,16 @@ func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error 
 		return nil
 	}
 	batch := render.MeshBatch3D{
-		Lighting:         view.lighting,
-		ViewProjection:   [16]float32(view.frame.Camera.viewProjection),
-		CameraPosition:   [4]float32{view.frame.Camera.position.X(), view.frame.Camera.position.Y(), view.frame.Camera.position.Z(), 1},
-		AmbientLight:     view.ambient,
-		LightDirection:   view.lightDir,
-		DirectionalLight: view.lightColor,
-		Lights:           view.lights,
-		Vertices:         view.vertices,
-		Indices:          view.indices,
-		Instances:        view.instances,
-		Draws:            view.draws,
-		Deformations:     view.deformations,
+		Lighting:       view.lighting,
+		ViewProjection: [16]float32(view.frame.Camera.viewProjection),
+		CameraPosition: [4]float32{view.frame.Camera.position.X(), view.frame.Camera.position.Y(), view.frame.Camera.position.Z(), 1},
+		AmbientLight:   view.ambient,
+		Lights:         view.lights,
+		Vertices:       view.vertices,
+		Indices:        view.indices,
+		Instances:      view.instances,
+		Draws:          view.draws,
+		Deformations:   view.deformations,
 	}
 	if view.frame.Camera.skyScale > 0 {
 		batch.CameraPosition[3] = -1

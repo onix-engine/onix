@@ -50,10 +50,6 @@ func validateEnvironmentSpec(e *EnvironmentSpec) error {
 	return err
 }
 
-func (b *Bundle) cameraEnvironment(spec *Camera3DSpec) (render3d.Environment, error) {
-	return b.resources.modEnvironment(spec)
-}
-
 func (r *Resources) modEnvironment(spec *Camera3DSpec) (render3d.Environment, error) {
 	if spec == nil || spec.Environment == nil {
 		return render3d.Environment{}, nil

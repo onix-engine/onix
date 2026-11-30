@@ -8,76 +8,8 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 )
-
-func TestSetScriptRegistryInstallsInputDispatchBeforeFixedUpdates(t *testing.T) {
-	app := NewApp()
-	registry := project.NewScriptRegistry(project.ScriptBinding{
-		Name: "Input",
-		Bind: func(*project.ScriptContext, project.ScriptComponentSpec) error {
-			return nil
-		},
-		Input: func(*project.ScriptContext, *scene.InputEventContext) error {
-			return nil
-		},
-	})
-	if err := app.SetScriptRegistry(registry); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.SetScriptRegistry(registry); err != nil {
-		t.Fatal(err)
-	}
-	globalOrder, err := app.Schedule(StageInputGlobal).Order()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(globalOrder, []string{"onix_script_global_input"}) {
-		t.Fatalf("global input script systems = %v", globalOrder)
-	}
-	pointerOrder, err := app.Schedule(StageBeforeFixedUpdateLoop).Order()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(pointerOrder, []string{"onix_script_pointer_input"}) {
-		t.Fatalf("pointer script systems = %v", pointerOrder)
-	}
-	updateOrder, err := app.Schedule(StageUpdate).Order()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(updateOrder, []string{"onix_script_components"}) {
-		t.Fatalf("update script systems = %v", updateOrder)
-	}
-}
-
-func TestSetScriptRegistryInstallsOnlySubscribedInputStages(t *testing.T) {
-	app := NewApp()
-	registry := project.NewScriptRegistry(project.ScriptBinding{
-		Name:      "Pointer",
-		Bind:      func(*project.ScriptContext, project.ScriptComponentSpec) error { return nil },
-		Input:     func(*project.ScriptContext, *scene.InputEventContext) error { return nil },
-		InputMask: scene.InputMaskPointer,
-	})
-	if err := app.SetScriptRegistry(registry); err != nil {
-		t.Fatal(err)
-	}
-	globalOrder, err := app.Schedule(StageInputGlobal).Order()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(globalOrder) != 0 {
-		t.Fatalf("pointer-only registry installed global input stage: %v", globalOrder)
-	}
-	pointerOrder, err := app.Schedule(StageBeforeFixedUpdateLoop).Order()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(pointerOrder, []string{"onix_script_pointer_input"}) {
-		t.Fatalf("pointer input script systems = %v", pointerOrder)
-	}
-}
 
 func TestRouteMouseDownKeepsWindowDragOutOfInputState(t *testing.T) {
 	state := input.NewState()
@@ -249,7 +181,7 @@ func TestUIHTMLInstallsTextInputRuntime(t *testing.T) {
 	if !app.hasSystemSet(systemSetUIHTML) || !app.hasSystemSet(systemSetUITextInput) {
 		t.Fatal("UI HTML did not install its text-input dependency")
 	}
-	if app.hasProjectFeature(project.FeatureUIWidgets) {
+	if app.hasSystemSet(systemSetUIWidgets) {
 		t.Fatal("UI HTML installed native widgets")
 	}
 	if err := app.InstallSystems[UITextInput](); err != nil {

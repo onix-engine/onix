@@ -1,8 +1,10 @@
 package ecs
 
 import (
+	"math"
 	"reflect"
 	"slices"
+	"unsafe"
 )
 
 type Tick uint32
@@ -146,8 +148,15 @@ func (c *columnState) touch() {
 	c.world.mutationVersion++
 }
 
+func isMarker[T any]() bool {
+	var value T
+	return unsafe.Sizeof(value) == 0
+}
+
 func (c *typedColumn[T]) reserveValues(additional int) {
-	c.values = slices.Grow(c.values, additional)
+	if !isMarker[T]() {
+		c.values = slices.Grow(c.values, additional)
+	}
 }
 
 func (c *columnState) reserve(additional int) {
@@ -162,14 +171,21 @@ func (c *columnState) reserve(additional int) {
 }
 
 func (c *typedColumn[T]) append(value T, tick Tick) {
-	c.appendWithTicks(value, tick, tick)
-	c.state.world.componentInfos[c.state.id].values++
-	c.state.world.componentInfos[c.state.id].members++
+	c.appendValue(value)
+	c.state.appendNewTicks(tick)
 }
 
-func (c *typedColumn[T]) appendWithTicks(value T, added, changed Tick) {
-	c.values = append(c.values, value)
-	c.state.appendTicks(added, changed)
+func (c *typedColumn[T]) appendValue(value T) {
+	if !isMarker[T]() {
+		c.values = append(c.values, value)
+	}
+}
+
+func (c *columnState) appendNewTicks(tick Tick) {
+	c.appendTicks(tick, tick)
+	info := &c.world.componentInfos[c.id]
+	info.values++
+	info.members++
 }
 
 func (c *columnState) appendTicks(added, changed Tick) {
@@ -217,6 +233,9 @@ func (c *columnState) removeRow(row int) {
 // Migrations keep the removed value in a destination column. Despawns and
 // component removals pass nil. Both paths swap out and clear the source row.
 func (c *typedColumn[T]) removeValue(row int, destination columnValues) {
+	if isMarker[T]() {
+		return
+	}
 	if destination != nil {
 		dst := destination.(*typedColumn[T])
 		dst.values = append(dst.values, c.values[row])
@@ -279,7 +298,12 @@ func (world *World) registerComponent[T any]() componentID {
 
 func newTypedColumn[T any](world *World, id componentID) *columnState {
 	c := &typedColumn[T]{state: columnState{world: world, id: id}}
-	// A table keeps the header, while typed queries borrow values from the same allocation.
+	if isMarker[T]() {
+		// Every row can address a T in this zero-byte slice. The table and
+		// tick slices track live rows, including across migration and compaction.
+		c.values = make([]T, math.MaxInt)
+	}
+	// A table keeps the header, while typed queries borrow the same allocation.
 	c.state.storage = c
 	return &c.state
 }

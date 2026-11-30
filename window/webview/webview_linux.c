@@ -66,7 +66,6 @@ typedef struct {
     void (*webkit_settings_set_enable_write_console_messages_to_stdout)(void *settings, gboolean enabled);
     void (*webkit_web_view_set_background_color)(void *webview, const OnixGdkRGBA *color);
     void (*webkit_web_view_evaluate_javascript)(void *webview, const char *script, gssize length, const char *world_name, const char *source_uri, void *cancellable, void *callback, void *user_data);
-    void (*webkit_web_view_run_javascript)(void *webview, const char *script, void *cancellable, void *callback, void *user_data);
     void *(*webkit_javascript_result_get_js_value)(void *result);
     char *(*jsc_value_to_string)(void *value);
 
@@ -154,9 +153,6 @@ static void *onix_symbol(void *library, const char *name) {
         if (onix_webview_api.field == NULL) return onix_set_symbol_error((name));   \
     } while (0)
 
-#define ONIX_LOAD_OPTIONAL(library, field, name) \
-    *(void **)(&onix_webview_api.field) = onix_symbol((library), (name))
-
 const char *onix_linux_webview_load(void) {
     if (onix_webview_loaded) return NULL;
     // Shared-memory transport avoids DMA-BUF stalls on drivers such as
@@ -165,8 +161,6 @@ const char *onix_linux_webview_load(void) {
     static const char *const webkit_names[] = {
         "libwebkit2gtk-4.1.so.0",
         "libwebkit2gtk-4.1.so",
-        "libwebkit2gtk-4.0.so.37",
-        "libwebkit2gtk-4.0.so",
         NULL,
     };
     static const char *const gtk_names[] = {
@@ -176,7 +170,7 @@ const char *onix_linux_webview_load(void) {
     };
     onix_webkit_library = onix_open_first(webkit_names, &onix_webkit_library_name);
     if (onix_webkit_library == NULL) {
-        return onix_set_error("no compatible WebKitGTK runtime found (supported ABIs: 4.0, 4.1)");
+        return onix_set_error("no compatible WebKitGTK runtime found (requires ABI 4.1)");
     }
     onix_gtk_library = onix_open_first(gtk_names, NULL);
     if (onix_gtk_library == NULL) return onix_set_error("WebKitGTK requires the GTK 3 runtime");
@@ -216,13 +210,9 @@ const char *onix_linux_webview_load(void) {
     ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_web_view_load_html, "webkit_web_view_load_html");
     ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_web_view_get_settings, "webkit_web_view_get_settings");
     ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_settings_set_enable_developer_extras, "webkit_settings_set_enable_developer_extras");
-    ONIX_LOAD_OPTIONAL(onix_webkit_library, webkit_settings_set_enable_write_console_messages_to_stdout, "webkit_settings_set_enable_write_console_messages_to_stdout");
-    ONIX_LOAD_OPTIONAL(onix_webkit_library, webkit_web_view_set_background_color, "webkit_web_view_set_background_color");
-    ONIX_LOAD_OPTIONAL(onix_webkit_library, webkit_web_view_evaluate_javascript, "webkit_web_view_evaluate_javascript");
-    ONIX_LOAD_OPTIONAL(onix_webkit_library, webkit_web_view_run_javascript, "webkit_web_view_run_javascript");
-    if (onix_webview_api.webkit_web_view_evaluate_javascript == NULL && onix_webview_api.webkit_web_view_run_javascript == NULL) {
-        return onix_set_error("WebKitGTK runtime has no JavaScript evaluation entry point");
-    }
+    ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_settings_set_enable_write_console_messages_to_stdout, "webkit_settings_set_enable_write_console_messages_to_stdout");
+    ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_web_view_set_background_color, "webkit_web_view_set_background_color");
+    ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_web_view_evaluate_javascript, "webkit_web_view_evaluate_javascript");
     ONIX_LOAD_REQUIRED(onix_webkit_library, webkit_javascript_result_get_js_value, "webkit_javascript_result_get_js_value");
     ONIX_LOAD_REQUIRED(onix_webkit_library, jsc_value_to_string, "jsc_value_to_string");
 
@@ -426,11 +416,9 @@ static gboolean onix_create_operation(void *data) {
     void *settings = onix_webview_api.webkit_web_view_get_settings(view->webview);
     if (operation->debug && settings != NULL) {
         onix_webview_api.webkit_settings_set_enable_developer_extras(settings, 1);
-        if (onix_webview_api.webkit_settings_set_enable_write_console_messages_to_stdout != NULL) {
-            onix_webview_api.webkit_settings_set_enable_write_console_messages_to_stdout(settings, 1);
-        }
+        onix_webview_api.webkit_settings_set_enable_write_console_messages_to_stdout(settings, 1);
     }
-    if (operation->transparent && onix_webview_api.webkit_web_view_set_background_color != NULL) {
+    if (operation->transparent) {
         const OnixGdkRGBA transparent = {0, 0, 0, 0};
         onix_webview_api.webkit_web_view_set_background_color(view->webview, &transparent);
     }
@@ -509,20 +497,8 @@ static gboolean onix_set_html_operation(void *data) {
 static gboolean onix_eval_operation(void *data) {
     OnixLinuxWebViewOperation *operation = data;
     if (operation->view->webview != NULL) {
-        if (onix_webview_api.webkit_web_view_evaluate_javascript != NULL) {
-            onix_webview_api.webkit_web_view_evaluate_javascript(
-                operation->view->webview,
-                operation->script,
-                (gssize)strlen(operation->script),
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                NULL
-            );
-        } else {
-            onix_webview_api.webkit_web_view_run_javascript(operation->view->webview, operation->script, NULL, NULL, NULL);
-        }
+        onix_webview_api.webkit_web_view_evaluate_javascript(operation->view->webview, operation->script,
+            (gssize)strlen(operation->script), NULL, NULL, NULL, NULL, NULL);
     }
     onix_free_operation(operation);
     return 0;

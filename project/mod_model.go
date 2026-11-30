@@ -2,8 +2,9 @@ package project
 
 import (
 	"fmt"
-	"github.com/onix-engine/onix/graphics"
 	"strings"
+
+	"github.com/onix-engine/onix/graphics"
 )
 
 // ModelRig reads a model already loaded by this module's private content.
@@ -88,12 +89,6 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 		*material = *graphics.NewStandardMaterial(baseColor.Linear())
 		if len(asset.Submeshes) != 0 {
 			material.Metallic, material.PerceptualRoughness = 1, 1
-		}
-		if shaderID := strings.TrimSpace(model.Material.Shader); shaderID != "" {
-			material.Shader, err = r.MeshShader(shaderID)
-			if err != nil {
-				return modelResource{}, err
-			}
 		}
 		if model.Material.MetallicSet || model.Material.Metallic != 0 {
 			material.Metallic = model.Material.Metallic

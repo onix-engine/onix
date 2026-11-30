@@ -57,6 +57,9 @@ func (w *World) Maintain() {
 }
 
 func (c *typedColumn[T]) compactValues(capacity int) {
+	if isMarker[T]() {
+		return
+	}
 	if capacity == 0 {
 		c.values = nil
 	} else {

@@ -548,8 +548,6 @@ func nativeGPUMeshPush(batch *MeshBatch3D) C.OnixGPUMeshPush {
 	copyFloat32ToC(push.view_projection[:], batch.ViewProjection[:])
 	copyFloat32ToC(push.camera_position[:], batch.CameraPosition[:])
 	copyFloat32ToC(push.ambient_light[:], batch.AmbientLight[:])
-	copyFloat32ToC(push.light_direction[:], batch.LightDirection[:])
-	copyFloat32ToC(push.directional_light[:], batch.DirectionalLight[:])
 	return push
 }
 

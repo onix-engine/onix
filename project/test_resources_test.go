@@ -2,7 +2,6 @@ package project
 
 import (
 	"fmt"
-	iofs "io/fs"
 
 	"github.com/onix-engine/onix/audio"
 	"github.com/onix-engine/onix/graphics"
@@ -40,40 +39,4 @@ func (testResourceFeature) ConfigureResources(context ResourceLoadContext, entri
 		}
 	}
 	return nil
-}
-
-func loadTestProject(source iofs.FS, root string) (*Bundle, error) {
-	return LoadConfiguredWith[testResourceFeature](source, root, testProjectEngineConfig())
-}
-
-func testProjectEngineConfig() EngineConfig {
-	return EngineConfig{
-		Features: []RuntimeFeatureID{
-			FeatureRender2D,
-			FeatureRender3D,
-			FeatureInput2D,
-			FeatureAnimations2D,
-			FeatureSpriteTrails2D,
-			FeatureParticles2D,
-			FeatureTilemaps2D,
-			FeatureSpine2D,
-			FeaturePhysics2D,
-			FeatureUIControls,
-			FeatureUIWidgets,
-			FeatureUITextInput,
-			FeatureUIMarkdown,
-			FeatureUIHTML,
-		},
-		Resources: []ResourceID{
-			ResourceImages,
-			ResourceFonts,
-			ResourceAudio,
-			ResourceVideos,
-			ResourceParticles,
-			ResourceTilemaps,
-			ResourceModels,
-			ResourceSpine,
-			ResourceShaders,
-		},
-	}
 }

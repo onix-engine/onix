@@ -16,11 +16,9 @@ import (
 
 type App struct {
 	idleTaskCounts      [7]func(*ecs.World) int
-	scriptRegistry      project.ScriptRegistry
 	webViewBackend      any
 	windowInitError     error
 	htmlNeedsFrame      func(*ecs.World) bool
-	scriptScene         *project.SceneInstance
 	webViewDestroy      func()
 	render3DDispose     func(*ecs.World)
 	wakeContext         atomic.Pointer[window.Context]
@@ -39,94 +37,30 @@ type App struct {
 	clipboardContext    *window.Context
 	clipboardState      *input.State
 	*window.Context
-	windowDragRegion                  func(x, y float64) bool
-	inputHandlers                     [input.PhaseUnhandled + 1][]func(*input.Dispatch)
-	idle                              appIdleState
-	renderPacer                       ratePacer
-	windowDragClick                   windowDragClick
-	windowOptions                     window.Options
-	contextHeight                     int
-	initialWindowWidth                int
-	contextWidth                      int
-	viewportWidth                     int
-	viewportHeight                    int
-	initialWindowHeight               int
-	scriptInputEvents                 ecs.MessageReader[scene.InputEvent]
-	cameraVersion                     uint64
-	moduleHTMLEvents                  ecs.MessageReader[html.Event]
-	moduleInputEvents                 ecs.MessageReader[scene.InputEvent]
-	installedSystemSets               uint32
-	renderRequested                   atomic.Bool
-	startupRan                        bool
-	scriptPointerInputSystemInstalled bool
-	scriptGlobalInputSystemInstalled  bool
-	moduleSystemsInstalled            bool
-	scriptSystemInstalled             bool
-	webViewBackendConfigured          bool
-	inputBound                        bool
-	inputSystemInstalled              bool
-	webViewSystemInstalled            bool
-	renderMode                        RenderMode
-}
-
-// SetScriptRegistry installs generated scene script bindings. The registry is
-// applied to the next scene loaded by the app and to the current scene, if
-// one has already been loaded.
-func (app *App) SetScriptRegistry(registry project.ScriptRegistry) error {
-	if app == nil {
-		return fmt.Errorf("app is nil")
-	}
-	app.scriptRegistry = registry
-	if app.scriptScene != nil {
-		if err := app.scriptScene.SetScriptRegistry(registry); err != nil {
-			return err
-		}
-	}
-	if registry.Empty() {
-		return nil
-	}
-	if !app.scriptSystemInstalled {
-		if err := app.AddSystem(StageUpdate, ecs.SystemConfig{
-			Name: "onix_script_components",
-			System: func(context *ecs.SystemContext) error {
-				if app.scriptScene == nil {
-					return nil
-				}
-				return app.scriptScene.UpdateScripts(context)
-			},
-		}); err != nil {
-			return err
-		}
-		app.scriptSystemInstalled = true
-	}
-	inputMask := registry.InputMask()
-	installedGlobal := false
-	if inputMask.Intersects(scene.InputMaskKeyboard|scene.InputMaskText|scene.InputMaskFiles) && !app.scriptGlobalInputSystemInstalled {
-		if err := app.AddSystem(StageInputGlobal, ecs.SystemConfig{Name: "onix_script_global_input", System: app.dispatchScriptInput}); err != nil {
-			return err
-		}
-		app.scriptGlobalInputSystemInstalled = true
-		installedGlobal = true
-	}
-	if inputMask.Intersects(scene.InputMaskPointer) && !app.scriptPointerInputSystemInstalled {
-		if err := app.AddSystem(StageBeforeFixedUpdateLoop, ecs.SystemConfig{Name: "onix_script_pointer_input", System: app.dispatchScriptInput}); err != nil {
-			if installedGlobal {
-				app.Schedule(StageInputGlobal).Remove("onix_script_global_input")
-				app.scriptGlobalInputSystemInstalled = false
-			}
-			return err
-		}
-		app.scriptPointerInputSystemInstalled = true
-	}
-	return nil
-}
-
-func (app *App) dispatchScriptInput(context *ecs.SystemContext) error {
-	if app.scriptScene == nil {
-		app.scriptInputEvents.Discard(context.World)
-		return nil
-	}
-	return app.scriptScene.DispatchInputScripts(context, &app.scriptInputEvents)
+	windowDragRegion         func(x, y float64) bool
+	inputHandlers            [input.PhaseUnhandled + 1][]func(*input.Dispatch)
+	idle                     appIdleState
+	renderPacer              ratePacer
+	windowDragClick          windowDragClick
+	windowOptions            window.Options
+	contextHeight            int
+	initialWindowWidth       int
+	contextWidth             int
+	viewportWidth            int
+	viewportHeight           int
+	initialWindowHeight      int
+	cameraVersion            uint64
+	moduleHTMLEvents         ecs.MessageReader[html.Event]
+	moduleInputEvents        ecs.MessageReader[scene.InputEvent]
+	installedSystemSets      uint32
+	renderRequested          atomic.Bool
+	startupRan               bool
+	moduleSystemsInstalled   bool
+	webViewBackendConfigured bool
+	inputBound               bool
+	inputSystemInstalled     bool
+	webViewSystemInstalled   bool
+	renderMode               RenderMode
 }
 
 type RenderMode uint8
@@ -492,11 +426,7 @@ func routeMouseDown(state *input.State, button input.MouseButton, x, y float64, 
 	return false
 }
 
-func (app *App) applyProjectConfig(bundle *project.Bundle) error {
-	return app.configureProjectWindow(bundle.AppConfig(), bundle.WindowIcon(), bundle.WindowIconDecoder())
-}
-
-func (app *App) configureProjectWindow(config project.AppConfig, icon []byte, decoder window.IconDecoder) error {
+func (app *App) configureProjectWindow(config project.ProjectSpec, icon []byte, decoder window.IconDecoder) error {
 	app.windowOptions = window.DefaultOptions()
 	if config.Window.RenderScale > 0 {
 		app.windowOptions.RenderScale = config.Window.RenderScale

@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/onix-engine/onix/html/css"
+	"github.com/onix-engine/onix/internal/smallsort"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -945,7 +946,7 @@ func buildCascadePropertyIndex() map[string]cascadePropertyOrder {
 
 func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, specified *cascadedValues, definitions filterDefinitions, ctx parseContext) error {
 	ordered := specified.entries
-	slices.SortFunc(ordered, func(left, right cascadedValue) int {
+	smallsort.SortFunc(ordered, func(left, right cascadedValue) int {
 		if left.order.group != right.order.group {
 			return int(left.order.group - right.order.group)
 		}

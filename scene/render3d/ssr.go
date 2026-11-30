@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // SSRSettings controls single-bounce screen-space reflections. Distances are
@@ -122,7 +122,7 @@ func renderViewSSR3D(canvas *graphics.Canvas2D, state *World, view *renderView3D
 			pass.frame.Camera.viewProjection = s.projection
 		}
 		pass.ground, pass.environment = view.ground, view.environment
-		pass.ambient, pass.lightDir, pass.lightColor, pass.lights = view.ambient, view.lightDir, view.lightColor, view.lights
+		pass.ambient, pass.lights = view.ambient, view.lights
 		pass.lighting = view.lighting
 		pass.opaque.items = view.opaque.items
 	}

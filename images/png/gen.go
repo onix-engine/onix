@@ -26,9 +26,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"runtime"
-	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/ast/astutil"
@@ -51,20 +48,6 @@ func pngFiles() ([]string, error) {
 }
 
 func run() error {
-	reVer := regexp.MustCompile(`^go1\.(\d+)(\.\d+)?$`)
-	verStr := runtime.Version()
-	m := reVer.FindStringSubmatch(verStr)
-	if m == nil {
-		return fmt.Errorf("png: unexpected Go version: %s", verStr)
-	}
-	ver, err := strconv.Atoi(m[1])
-	if err != nil {
-		return err
-	}
-	if ver < 22 {
-		return fmt.Errorf("png: use Go 1.22 or newer")
-	}
-
 	dir, err := pngDir()
 	if err != nil {
 		return err

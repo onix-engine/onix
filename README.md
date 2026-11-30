@@ -24,7 +24,7 @@ Choose a target in **Build Project** or pass its ID to the CLI with `-platform`.
 
 | Target | Build output | Renderers | Build and release notes |
 | --- | --- | --- | --- |
-| Windows (`windows`) | Portable ZIP or MSI installer | **DirectX 11**, Vulkan, OpenGL | Build with MinGW-w64 on Windows or Linux. MSI packaging also requires WiX or wixl. |
+| Windows (`windows`) | Portable ZIP or MSI installer | **DirectX 11**, Vulkan, OpenGL | Build with MinGW-w64 on Windows or Linux. MSI packaging also requires the WiX CLI. |
 | macOS (`macos`) | `.app` bundle or `.dmg` disk image | **Metal**, Vulkan, OpenGL | Build a universal or single-architecture app on macOS, or cross-compile it on Linux with osxcross. Creating a DMG requires macOS. |
 | Linux (`linux`) | `.tar.gz` containing the executable and resources | **OpenGL**, Vulkan | Build on Linux for the host architecture. |
 | Android (`android`) | ARM64 APK | **Vulkan**, OpenGL ES | Requires the Android SDK, NDK, CMake and JDK 17+. Sign the release APK with your publishing key. |

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/entitycache"
 	"github.com/onix-engine/onix/internal/reuse"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type UITransform struct {
@@ -235,30 +235,29 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 			workspace.refresh(world, entity, viewport, scaleFactor, false)
 		}
 		if workspace.versions[0] != versions[0] {
-			collectUITransformChanges[UITransform](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[UITransform](), refresh)
 		}
 		if workspace.versions[1] != versions[1] {
-			collectUITransformChanges[Parent](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[Parent](), refresh)
 		}
 		if workspace.versions[2] != versions[2] {
-			collectUITransformChanges[ClipRect2D](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[ClipRect2D](), refresh)
 		}
 		if workspace.versions[3] != versions[3] {
-			collectUITransformChanges[RoundedClip2D](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[RoundedClip2D](), refresh)
 		}
 		if workspace.versions[4] != versions[4] {
-			collectUITransformChanges[ClipExempt2D](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[ClipExempt2D](), refresh)
 		}
 		if workspace.versions[5] != versions[5] {
-			collectUITransformChanges[Size2D](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[Size2D](), refresh)
 		}
 		if workspace.versions[6] != versions[6] {
-			collectUITransformChanges[Sprite2D](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[Sprite2D](), refresh)
 		}
 		if workspace.versions[7] != versions[7] {
-			collectUITransformChanges[Text2D](world, changes, refresh)
+			collectUITransformChanges(world, changes.Changed[Text2D](), refresh)
 		}
-
 	}
 	if workspace.initialized && workspace.versions[8] != versions[8] {
 		since := workspace.lastRun
@@ -305,8 +304,8 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 	return nil
 }
 
-func collectUITransformChanges[T any](world *ecs.World, changes *ecs.SystemContext, refresh func(ecs.Entity)) {
-	for entity, _ := range world.Query[T](changes.Changed[T](), ecs.With[UITransform]()).All {
+func collectUITransformChanges(world *ecs.World, changed ecs.QueryOption, refresh func(ecs.Entity)) {
+	for entity := range world.Query[UITransform](changed).All {
 		refresh(entity)
 	}
 }

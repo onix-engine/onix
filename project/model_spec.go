@@ -38,7 +38,6 @@ type MeshVertexSpec struct {
 }
 
 type ModelMaterialSpec struct {
-	Shader              string  `json:"shader,omitempty"`
 	BaseColor           string  `json:"baseColor,omitempty"`
 	Emissive            string  `json:"emissive,omitempty"`
 	IOR                 float32 `json:"ior,omitempty"`

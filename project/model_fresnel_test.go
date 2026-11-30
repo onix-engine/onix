@@ -9,7 +9,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -26,15 +25,13 @@ func fresnelGLTF() string {
 func TestModelFresnelImportOverridesAndPreprocessing(t *testing.T) {
 	for _, override := range []string{``, `,"ior":0,"emissiveStrength":0`, `,"ior":1.33,"emissiveStrength":8`} {
 		for _, binary := range []bool{false, true} {
-			source := fstest.MapFS{
-				"resources/project.json":           {Data: []byte(`{}`)},
-				"resources/scenes.json":            {Data: []byte(`{"entry":"main","scenes":[{"id":"main","path":"scenes/main.scene.json"}]}`)},
-				"resources/resources.json":         {Data: []byte(fmt.Sprintf(`{"models":[{"id":"surface","path":"resources/model.gltf","material":{"metallic":0%s}}]}`, override))},
-				"resources/model.gltf":             {Data: []byte(fresnelGLTF())},
-				"resources/scenes/main.scene.json": {Data: []byte(`{"nodes":[{"id":"mesh","components":{"model":{"resource":"surface"}}}]}`)},
+			source := fstest.MapFS{"model.gltf": {Data: []byte(fresnelGLTF())}}
+			spec, err := decodeJSON[ModelSpec]([]byte(fmt.Sprintf(`{"id":"surface","path":"model.gltf","material":{"metallic":0%s}}`, override)), "model")
+			if err != nil {
+				t.Fatal(err)
 			}
 			if binary {
-				files, err := PreprocessManifests(source, PreprocessOptions{})
+				files, err := preprocessModelResources(source, ".", []ModelSpec{spec}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -42,15 +39,13 @@ func TestModelFresnelImportOverridesAndPreprocessing(t *testing.T) {
 					source[file.Path] = &fstest.MapFile{Data: file.Data}
 				}
 			}
-			bundle, err := loadTestProject(source, ".")
+			resources := newResources()
+			resources.source, resources.baseDir = source, "."
+			bundle, err := resources.ModContent(ModComponents{Model: &spec})
 			if err != nil {
 				t.Fatal(err)
 			}
-			scene, err := bundle.InstantiateEntryScene(ecs.NewWorld())
-			if err != nil {
-				t.Fatal(err)
-			}
-			material, ok := scene.World.Get[render3d.Material[graphics.StandardMaterial]](scene.MustEntity("mesh"))
+			material, ok := bundle.Value[render3d.Material[graphics.StandardMaterial]]()
 			if !ok || material.Material == nil {
 				t.Fatal("missing material")
 			}
@@ -64,13 +59,7 @@ func TestModelFresnelImportOverridesAndPreprocessing(t *testing.T) {
 			if m := material.Material; m.IOR != ior || m.EmissiveStrength != strength || m.Emissive != (graphics.ColorRGBA{R: .25, G: .5, B: 1, A: 1}) {
 				t.Fatalf("binary=%t override=%s material=%+v", binary, override, m)
 			}
-			// Descriptors expose the authored values; project overrides belong
-			// to mounted materials rather than changing the imported asset.
-			materials, err := bundle.ModelMaterials("surface")
-			if err != nil || len(materials) != 1 || materials[0].IOR != 2.42 || materials[0].EmissiveStrength != 64 {
-				t.Fatalf("imported descriptors=%+v err=%v", materials, err)
-			}
-			if err := bundle.Dispose(); err != nil {
+			if err := resources.Dispose(); err != nil {
 				t.Fatal(err)
 			}
 		}

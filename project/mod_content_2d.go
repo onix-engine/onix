@@ -1,6 +1,10 @@
 package project
 
 import (
+	"fmt"
+	"math"
+	"strings"
+
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/scene"
@@ -173,6 +177,42 @@ func (r *Resources) AppendModContentAnimation(b *ecs.Bundle, c ModComponents) er
 			b.Put(sprite)
 		}
 		b.Put(animator)
+	}
+	return nil
+}
+
+func configureTextLayout(text *scene.Text2D, component *TextComponentSpec, id string) error {
+	if component.WrapWidth < 0 || math.IsNaN(float64(component.WrapWidth)) || math.IsInf(float64(component.WrapWidth), 0) {
+		return fmt.Errorf("game object %q wrap width must be finite and non-negative", id)
+	}
+	if component.LetterSpacing < 0 || math.IsNaN(float64(component.LetterSpacing)) || math.IsInf(float64(component.LetterSpacing), 0) {
+		return fmt.Errorf("game object %q letter spacing must be finite and non-negative", id)
+	}
+	if component.LineHeight < 0 || math.IsNaN(float64(component.LineHeight)) || math.IsInf(float64(component.LineHeight), 0) {
+		return fmt.Errorf("game object %q line height must be finite and non-negative", id)
+	}
+	text.WrapWidth = component.WrapWidth
+	text.LetterSpacing = component.LetterSpacing
+	text.LineHeight = component.LineHeight
+	switch strings.ToLower(strings.TrimSpace(component.WrapMode)) {
+	case "", "words":
+		text.WrapMode = scene.TextWrapWords
+	case "newlines":
+		text.WrapMode = scene.TextWrapNewlines
+	case "none":
+		text.WrapMode = scene.TextWrapNone
+	default:
+		return fmt.Errorf("game object %q unsupported text wrap mode %q", id, component.WrapMode)
+	}
+	switch strings.ToLower(strings.TrimSpace(component.TextAlignment)) {
+	case "", "left":
+		text.TextAlignment = scene.TextAlignLeft
+	case "center":
+		text.TextAlignment = scene.TextAlignCenter
+	case "right":
+		text.TextAlignment = scene.TextAlignRight
+	default:
+		return fmt.Errorf("game object %q unsupported text alignment %q", id, component.TextAlignment)
 	}
 	return nil
 }

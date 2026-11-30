@@ -299,3 +299,68 @@ func TestEmptyLargeComponentTableReleasesCapacity(t *testing.T) {
 	}
 	t.Logf("10000 migrated 256 B components: empty source capacity %d -> 0 B", before)
 }
+
+func TestMarkerColumnsPreserveRowsAndTicks(t *testing.T) {
+	type marker struct{ padding [0]uint64 }
+	type nested struct{ marker }
+
+	w := NewWorld()
+	spawn := w.NewSpawner3[marker, nested, int]()
+	spawn.Reserve(256)
+	var entities [256]Entity
+	for i := range entities {
+		entities[i] = spawn.Spawn(marker{}, nested{}, i)
+	}
+	first, last := entities[0], entities[len(entities)-1]
+	since := w.ChangeTick()
+	if w.GetMut[marker](last) == nil {
+		t.Fatal("missing marker before swap removal")
+	}
+	if _, ok := w.Remove[nested](first); !ok || !w.Has[marker](first) || w.Has[nested](first) {
+		t.Fatal("removing the nested marker changed the wrong membership")
+	}
+	for _, e := range entities[1 : len(entities)-1] {
+		w.Despawn(e)
+	}
+	for range reuse.RetentionFrames + 1 {
+		w.Maintain()
+	}
+	if !w.Has[nested](last) || *w.GetRef[int](last) != len(entities)-1 {
+		t.Fatal("compaction lost the swapped row")
+	}
+	window := w.ChangesSince(since)
+	var matched []Entity
+	for entity, access := range w.Query2[nested, marker](window.Changed[marker]()).All {
+		if access.A.Ref() == nil || access.B.Ref() == nil || uintptr(unsafe.Pointer(access.B.Ref()))%unsafe.Alignof(marker{}) != 0 {
+			t.Fatal("invalid typed marker access")
+		}
+		matched = append(matched, entity)
+	}
+	if !slices.Equal(matched, []Entity{last}) {
+		t.Fatalf("changed markers after compaction: %v", matched)
+	}
+	for range w.Query[marker](window.Added[marker]()).All {
+		t.Fatal("migration or compaction marked a retained component as added")
+	}
+	for range w.Query[nested](window.Changed[nested]()).All {
+		t.Fatal("marking one component changed the other marker")
+	}
+	removed := 0
+	w.OnComponentRemove[marker](func(world *World, e Entity, value *marker) {
+		if e != last || value == nil || !world.Has[nested](e) {
+			t.Fatal("cleanup lost the marker or its source row")
+		}
+		removed++
+	})
+	w.Despawn(last)
+	if removed != 1 {
+		t.Fatalf("marker cleanup ran %d times", removed)
+	}
+	for range reuse.RetentionFrames + 1 {
+		w.Maintain()
+	}
+	reused := spawn.Spawn(marker{}, nested{}, 7)
+	if _, ok := w.BindComponent[nested]().Get(w.Row(reused)); !ok || *w.GetRef[int](reused) != 7 {
+		t.Fatal("prepared spawner did not restore a compacted empty marker table")
+	}
+}

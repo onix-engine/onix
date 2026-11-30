@@ -37,7 +37,7 @@ func (app *App) OpenModuleWindow(spec project.ProjectSpec, source fs.FS, decoder
 			return err
 		}
 	}
-	return app.configureProjectWindow(project.AppConfig{Window: spec.Window, Viewport: spec.Viewport}, icon, decoder)
+	return app.configureProjectWindow(spec, icon, decoder)
 }
 
 // LoadModules mounts the entry of the new module format. It does not open a

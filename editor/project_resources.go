@@ -16,13 +16,11 @@ import (
 	graphicswebp "github.com/onix-engine/onix/graphics/codec/webp"
 	onixsvg "github.com/onix-engine/onix/images/svg"
 	projectassets "github.com/onix-engine/onix/project/assets"
-	windowpng "github.com/onix-engine/onix/window/codec/png"
 )
 
 type editorResourceFeature = projectassets.Feature[
 	editorImageDecoder,
 	font.DecoderSet[font.SFNTDecoder, fontwoff2.Decoder],
-	windowpng.Decoder,
 	codec.DefaultDecoder,
 ]
 

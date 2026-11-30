@@ -12,10 +12,8 @@ func TestVulkanMeshPushPreservesCameraProjection(t *testing.T) {
 			9, 10, 11, 12,
 			13, 14, 15, 16,
 		},
-		CameraPosition:   [4]float32{17, 18, 19, 20},
-		AmbientLight:     [4]float32{21, 22, 23, 24},
-		LightDirection:   [4]float32{25, 26, 27, 28},
-		DirectionalLight: [4]float32{29, 30, 31, 32},
+		CameraPosition: [4]float32{17, 18, 19, 20},
+		AmbientLight:   [4]float32{21, 22, 23, 24},
 	}
 	push := nativeGPUMeshPush(&batch)
 	for i, want := range batch.ViewProjection {
@@ -25,9 +23,7 @@ func TestVulkanMeshPushPreservesCameraProjection(t *testing.T) {
 	}
 	for i := range 4 {
 		if float32(push.camera_position[i]) != batch.CameraPosition[i] ||
-			float32(push.ambient_light[i]) != batch.AmbientLight[i] ||
-			float32(push.light_direction[i]) != batch.LightDirection[i] ||
-			float32(push.directional_light[i]) != batch.DirectionalLight[i] {
+			float32(push.ambient_light[i]) != batch.AmbientLight[i] {
 			t.Fatalf("camera/light component %d was not preserved", i)
 		}
 	}

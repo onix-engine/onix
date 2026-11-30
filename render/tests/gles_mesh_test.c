@@ -327,7 +327,7 @@ static int ssao_pixels(GLuint program) {
  uniform4(program,"environment",0,0,0,0);
  uniform4(program,"ambientLight",1,1,1,1);
  uniform4(program,"lightMeta",0,0,1,.025f);
- uniform4(program,"directionalLight",0,0,0,0);
+ uniform4(program,"lightColors[0]",0,0,0,0);
  uniform4(program,"cameraForward",0,0,-1,16);
  uniform4(program,"renderParams",1,0,0,0);
  int reference=draw_pixel(),flat=0,contact=0,background=0,far=0;
@@ -384,14 +384,15 @@ static int ssao_pixels(GLuint program) {
  failed|=abs(draw_pixel()-reference)>1;
  uniform4(program,"testMaterial",.8f,1.0f,.5f,0);
  // Direct light and emission are outside the AO multiplication.
+ uniform4(program,"lightMeta",1,0,1,.025f);
  uniform4(program,"ambientLight",0,0,0,0);
- uniform4(program,"directionalLight",1,1,1,0);
- uniform4(program,"lightDirection",0,0,-1,0);
+ uniform4(program,"lightColors[0]",1,1,1,0);
+ uniform4(program,"lightDirections[0]",0,0,-1,1);
  uniform4(program,"renderParams",1,0,0,0);
  int direct=draw_pixel();
  uniform4(program,"renderParams",1,0,1,0);
  failed|=abs(draw_pixel()-direct)>1;
- uniform4(program,"directionalLight",0,0,0,0);
+ uniform4(program,"lightColors[0]",0,0,0,0);
  uniform4(program,"testEmission",1,1,1,0);
  uniform4(program,"renderParams",1,0,0,0);
  int emission=draw_pixel();
@@ -414,7 +415,7 @@ static int material_layer_pixels(GLuint program,GLuint texture) {
  uniform4(program,"testSurface1",1,1,1,.6f);uniform4(program,"testSurface2",0,0,0,0);
  uniform4(program,"testSurface3",0,1,0,1);uniform4(program,"testMaterial",.8f,1.5f,.5f,4096);
  uniform4(program,"testEmission",.5f,.5f,.5f,0);uniform4(program,"cameraPosition",0,0,1,1);
- uniform4(program,"lightMeta",0,1,0,0);uniform4(program,"directionalLight",0,0,0,0);
+ uniform4(program,"lightMeta",0,1,0,0);uniform4(program,"lightColors[0]",0,0,0,0);
  uniform4(program,"ambientLight",0,0,0,0);uniform4(program,"environment",0,0,0,0);
  uniform4(program,"renderParams",1,0,0,0);
  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,texture);
@@ -444,15 +445,16 @@ static int material_layer_pixels(GLuint program,GLuint texture) {
  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,data);
  uniform4(program,"testSurface3",0,1,0,1);
  failed|=abs(draw_pixel()-coatEmission)>1;
+ uniform4(program,"lightMeta",1,1,0,0);
  // Clearcoat roughness is G, and must multiply the authored factor.
  uniform4(program,"testSurface3",0,1,0,1);uniform4(program,"testEmission",0,0,0,0);
- uniform4(program,"directionalLight",1,1,1,0);uniform4(program,"lightDirection",0,0,-1,0);
+ uniform4(program,"lightColors[0]",1,1,1,0);uniform4(program,"lightDirections[0]",0,0,-1,1);
  uniform4(program,"testSurface1",1,1,1,.8f);uniform4(program,"testMaterial",.8f,1.5f,.5f,4096+131072);
  int coatTexture=draw_pixel();uniform4(program,"testSurface1",1,1,1,.8f*128/255);
  uniform4(program,"testMaterial",.8f,1.5f,.5f,4096);int coatFactor=draw_pixel();failed|=abs(coatTexture-coatFactor)>1;
  // Charlie sheen with its albedo scaling; color is RGB, roughness is Alpha.
  uniform4(program,"testSurface",1,1,0,0);uniform4(program,"testSurface1",1,1,1,0);
- uniform4(program,"cameraPosition",.9797959f,0,.2f,1);uniform4(program,"lightDirection",-.9797959f,0,-.2f,0);
+ uniform4(program,"cameraPosition",.9797959f,0,.2f,1);uniform4(program,"lightDirections[0]",-.9797959f,0,-.2f,1);
  int plain=draw_pixel();uniform4(program,"testSurface2",.7f,.5f,.3f,.6f);int sheen=draw_pixel();
  data[0]=data[1]=data[2]=0;data[3]=255;glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,data);
  uniform4(program,"testMaterial",.8f,1.5f,.5f,4096+524288);int zeroSheen=draw_pixel();failed|=abs(zeroSheen-plain)>1 || abs(sheen-plain)<3;
@@ -463,7 +465,7 @@ static int material_layer_pixels(GLuint program,GLuint texture) {
  // Anisotropic tangent rotation and the texture's blue strength channel.
  uniform4(program,"testSurface2",0,0,0,0);uniform4(program,"testSurface",1,1,1,0);
  uniform4(program,"testEmission",0,0,0,1);uniform4(program,"testMaterial",.45f,1.5f,.5f,4096);
- uniform4(program,"cameraPosition",.6f,0,.8f,1);uniform4(program,"lightDirection",0,0,-1,0);
+ uniform4(program,"cameraPosition",.6f,0,.8f,1);uniform4(program,"lightDirections[0]",0,0,-1,1);
  int isotropic=draw_pixel();uniform4(program,"testSurface3",.9f,1,0,1);int alongX=draw_pixel();
  uniform4(program,"testSurface3",.9f,0,1,1);int rotated=draw_pixel();
  uniform4(program,"testSurface3",.9f,1,0,1);uniform4(program,"testTangent",0,1,0,1);int alongY=draw_pixel();
@@ -487,7 +489,7 @@ static int material_layer_pixels(GLuint program,GLuint texture) {
  unsigned char atlas[4*8];for(int i=0;i<8;i++){atlas[i*4]=atlas[i*4+1]=atlas[i*4+2]=64;atlas[i*4+3]=255;}
  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,8,0,GL_RGBA,GL_UNSIGNED_BYTE,atlas);
  glUniform1i(glGetUniformLocation(program,"environmentTex"),1);
- uniform4(program,"environment",1,0,0,0);uniform4(program,"lightMeta",0,1,0,0);uniform4(program,"directionalLight",0,0,0,0);
+ uniform4(program,"environment",1,0,0,0);uniform4(program,"lightMeta",0,1,0,0);uniform4(program,"lightColors[0]",0,0,0,0);
  uniform4(program,"testEmission",0,0,0,0);uniform4(program,"testSurface",1,1,0,0);uniform4(program,"testSurface2",0,0,0,0);
  uniform4(program,"testMaterial",.8f,1.5f,.5f,4096);uniform4(program,"renderParams",.1f,0,0,0);
  int plainIBL=draw_pixel();uniform4(program,"testSurface",1,1,0,1);int coatIBL=draw_pixel();
@@ -525,9 +527,9 @@ static int fresnel_pixels(GLuint program) {
  uniform4(program,"testSurface",1,1,1,0);uniform4(program,"testSurface1",1,1,1,0);
  uniform4(program,"testSurface2",0,0,0,0);uniform4(program,"testSurface3",0,1,0,1);
  uniform4(program,"testEmission",0,0,0,0);uniform4(program,"cameraPosition",0,0,1,1);
- uniform4(program,"lightMeta",0,1,0,0);uniform4(program,"lightDirection",0,0,-1,0);
+ uniform4(program,"lightMeta",1,1,0,0);uniform4(program,"lightDirections[0]",0,0,-1,1);
  uniform4(program,"ambientLight",0,0,0,0);uniform4(program,"environment",0,0,0,0);
- uniform4(program,"directionalLight",4*pi,4*pi,4*pi,0);uniform4(program,"renderParams",1,0,0,0);
+ uniform4(program,"lightColors[0]",4*pi,4*pi,4*pi,0);uniform4(program,"renderParams",1,0,0,0);
  const float iors[]={1,1.33f,1.5f,2.42f,32,FLT_MAX,0};
  int values[7];
  // At normal incidence and roughness=1, GGX D*V=1/(4*pi).
@@ -549,7 +551,7 @@ static int fresnel_pixels(GLuint program) {
  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,textures[1]);
  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,8,0,GL_RGBA,GL_UNSIGNED_BYTE,atlas);
  glUniform1i(glGetUniformLocation(program,"environmentTex"),1);
- uniform4(program,"directionalLight",0,0,0,0);uniform4(program,"environment",255.0f/256,0,.5f,.5f);
+ uniform4(program,"lightColors[0]",0,0,0,0);uniform4(program,"environment",255.0f/256,0,.5f,.5f);
  uniform4(program,"testSurface",1,1,1,0);uniform4(program,"testSurface1",1,1,1,0);
  for(int i=0;i<7;i++) {
   uniform4(program,"testMaterial",1,iors[i],.5f,4096);
@@ -584,7 +586,7 @@ static int fresnel_pixels(GLuint program) {
  uniform4(program,"testEmission",0,0,0,.5f);uniform4(program,"testMaterial",1,1.5f,.5f,4096);
  uniform4(program,"ambientLight",1,1,1,0);
  int ambient=draw_pixel();failed|=fabsf(scene_radiance(ambient)-.5f)>.01f;
- uniform4(program,"ambientLight",0,0,0,0);uniform4(program,"directionalLight",4*pi,4*pi,4*pi,0);
+ uniform4(program,"ambientLight",0,0,0,0);uniform4(program,"lightColors[0]",4*pi,4*pi,4*pi,0);
  int mixed=draw_pixel();failed|=fabsf(scene_radiance(mixed)-2.5f)>.06f;
  // Full metal is independent of dielectric IOR and specular controls.
  uniform4(program,"testEmission",0,0,0,1);int metal=draw_pixel();
@@ -624,7 +626,7 @@ static int ssr_pixels(GLuint program) {
  uniform4(program,"environment",0,0,0,0);
  uniform4(program,"ambientLight",0,0,0,0);
  uniform4(program,"lightMeta",0,0,0,0);
- uniform4(program,"directionalLight",0,0,0,0);
+ uniform4(program,"lightColors[0]",0,0,0,0);
  uniform4(program,"renderParams",1,4,0,0);
  glUniformMatrix4fv(glGetUniformLocation(program,"shadowMatrices[0]"),1,GL_FALSE,projection);
  glUniformMatrix4fv(glGetUniformLocation(program,"occlusionInverseProjection"),1,GL_FALSE,inverse);
@@ -784,7 +786,7 @@ static int camera_color_pixels(GLuint program) {
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
  glUniform1i(glGetUniformLocation(program,"tex"),0);
  glViewport(0,0,1,1);glDisable(GL_BLEND);
- uniform4(program,"ambientLight",0,0,0,0);uniform4(program,"directionalLight",0,0,0,0);uniform4(program,"environment",0,0,0,0);uniform4(program,"lightMeta",0,0,0,0);
+ uniform4(program,"ambientLight",0,0,0,0);uniform4(program,"lightColors[0]",0,0,0,0);uniform4(program,"environment",0,0,0,0);uniform4(program,"lightMeta",0,0,0,0);
  uniform4(program,"testMaterial",.8f,1.5f,.5f,512+4096);uniform4(program,"testNormal",0,0,1,0);uniform4(program,"testSurface",1,1,0,0);uniform4(program,"testSurface1",1,1,1,0);uniform4(program,"testSurface2",0,0,0,0);uniform4(program,"testSurface3",0,1,0,1);
  uniform4(program,"testWorldPosition",0,0,-4,0);uniform4(program,"cameraPosition",0,0,0,1);uniform4(program,"cameraForward",0,0,-1,0);
  const float radiance[]={0,.001f,.18f,1,4,100,FLT_MAX};
@@ -942,15 +944,13 @@ int main(int argc, char **argv) {
 	uniform4(program,"testSurface3",0,1,0,1);
 	uniform4(program,"testNormal",0,1,0,0);
 	uniform4(program, "cameraPosition", 0, 2, 2, 1);
-	uniform4(program, "lightDirection", 0, -1, 0, 0);
-	uniform4(program, "directionalLight", 1, 1, 1, 1);
 	uniform4(program, "lightColors[0]", 1, 1, 1, 1);
 	glViewport(0, 0, 1, 1);
-	int single = pixel(program, 0, -1);
+	int unlit = pixel(program, 0, -1);
 	int front = pixel(program, 1, -1);
 	int back = pixel(program, 1, 1);
-	printf("directional light: single=%d, array=%d, away=%d\n", single, front, back);
-	int failed = single < 100 || abs(front - single) > 1 || back > 1;
+	printf("directional light: empty=%d, front=%d, away=%d\n", unlit, front, back);
+	int failed = unlit > 1 || front < 100 || back > 1;
 	// A sampled shadow blocks the directional light while leaving ambient light.
 	GLuint dataTexture;
 	glGenTextures(1,&dataTexture);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,dataTexture);
@@ -971,7 +971,7 @@ int main(int argc, char **argv) {
 	unsigned char gray[4]={64,64,64,255};
 	glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture);
 	glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,gray);
-	uniform4(program,"directionalLight",0,0,0,1);uniform4(program,"ambientLight",1,1,1,1);
+	uniform4(program,"lightColors[0]",0,0,0,1);uniform4(program,"ambientLight",1,1,1,1);
 	uniform4(program,"testSurface",1,1,0,0);
 	int grayLit=pixel(program,0,-1);
 	uniform4(program,"testMaterial",0.8,1.5f,0.5,256);

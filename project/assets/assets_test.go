@@ -8,7 +8,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
 	"github.com/onix-engine/onix/project"
@@ -22,13 +21,7 @@ func TestImageFeatureInstantiatesPNGSprite(t *testing.T) {
 	if err := stdpng.Encode(&encoded, pixels); err != nil {
 		t.Fatal(err)
 	}
-	source := fstest.MapFS{
-		"resources/project.json":           {Data: []byte(`{}`)},
-		"resources/resources.json":         {Data: []byte(`{}`)},
-		"resources/scenes.json":            {Data: []byte(`{"entry":"main","scenes":[{"id":"main","path":"scenes/main.scene.json"}]}`)},
-		"resources/scenes/main.scene.json": {Data: []byte(`{"nodes":[{"id":"background","components":{"sprite":{"texture":{"image":"resources/background.png"}}}}]}`)},
-		"resources/background.png":         {Data: encoded.Bytes()},
-	}
+	source := fstest.MapFS{"background/image.png": {Data: encoded.Bytes()}}
 	type decoders = graphics.ImageDecoderSet[
 		graphics.NoImageDecoder,
 		graphics.NoImageDecoder,
@@ -36,22 +29,18 @@ func TestImageFeatureInstantiatesPNGSprite(t *testing.T) {
 		graphics.NoImageDecoder,
 		graphics.NoImageDecoder,
 	]
-	type feature = project.ResourceFeatureSet[project.ResourceFeature, project.ImageFeature[decoders]]
-	bundle, err := project.LoadConfiguredWith[feature](source, ".", project.EngineConfig{
-		Features:  []project.RuntimeFeatureID{project.FeatureRender2D},
-		Resources: []project.ResourceID{project.ResourceImages},
-	})
+	type feature = project.ImageFeature[decoders]
+	resources, err := project.OpenModResources(source, &project.ModPlan{ID: "background"}, feature{})
 	if err != nil {
-		t.Fatalf("load project: %v", err)
+		t.Fatal(err)
 	}
-	defer bundle.Dispose()
-
-	scene, err := bundle.InstantiateEntryScene(ecs.NewWorld())
+	defer resources.Dispose()
+	bundle, err := resources.ModContent(project.ModComponents{Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Image: "image.png"}}})
 	if err != nil {
-		t.Fatalf("instantiate PNG sprite: %v", err)
+		t.Fatal(err)
 	}
-	defer scene.Dispose()
-	if !scene.World.Has[sceneapi.Sprite2D](scene.MustEntity("background")) {
-		t.Fatal("PNG sprite was not instantiated")
+	sprite, ok := bundle.Value[sceneapi.Sprite2D]()
+	if !ok || sprite.Texture == nil || sprite.Texture.Width != 1 {
+		t.Fatal("missing PNG sprite texture")
 	}
 }

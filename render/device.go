@@ -463,18 +463,16 @@ const (
 )
 
 type MeshBatch3D struct {
-	Lights           []Light3D
-	Vertices         []Vertex3D
-	Indices          []uint32
-	Instances        []Instance3D
-	Draws            []MeshDraw3D
-	Deformations     []MeshDeformationData
-	Lighting         MeshLighting
-	ViewProjection   [16]float32
-	CameraPosition   [4]float32
-	AmbientLight     [4]float32
-	LightDirection   [4]float32
-	DirectionalLight [4]float32
+	Lights         []Light3D
+	Vertices       []Vertex3D
+	Indices        []uint32
+	Instances      []Instance3D
+	Draws          []MeshDraw3D
+	Deformations   []MeshDeformationData
+	Lighting       MeshLighting
+	ViewProjection [16]float32
+	CameraPosition [4]float32
+	AmbientLight   [4]float32
 }
 
 // EnvironmentEncoding describes radiance in the first seven atlas tiles.

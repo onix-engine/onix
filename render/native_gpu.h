@@ -100,8 +100,7 @@ typedef struct {
 	float view_projection[16];
 	float camera_position[4];
 	float ambient_light[4];
-	float light_direction[4];
-	float directional_light[4];
+	float deformation_index;
 } OnixGPUMeshPush;
 
 const char *onix_gpu_last_error(void);

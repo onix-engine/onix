@@ -18,13 +18,13 @@ import (
 	"github.com/binzume/modelconv/fbx"
 	"github.com/binzume/modelconv/geom"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
 	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestImportGLTFExternalBufferAppliesNodeTransforms(t *testing.T) {
@@ -348,38 +348,6 @@ func TestImportFBXAppliesUnitsAndModelTransform(t *testing.T) {
 	}
 }
 
-func TestImportedGLTFMeshIsCachedAndCooksCollision(t *testing.T) {
-	dir := t.TempDir()
-	writeTestFile(t, dir, "resources/project.json", `{}`)
-	writeTestFile(t, dir, "resources/resources.json", `{"models":[{"id":"triangle","path":"models/triangle.glb","collision":"trimesh"}]}`)
-	writeTestFile(t, dir, "resources/scenes/main.scene.json", `{"nodes":[]}`)
-	writeTestFile(t, dir, "models/triangle.glb", string(testTriangleGLB()))
-	bundle, err := loadTestProject(os.DirFS(dir), ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bundle.Dispose()
-	object := SceneNodeSpec{ID: "triangle", Components: SceneComponents{Model: &ResourceComponentSpec{Resource: "triangle"}}}
-	first, supported, err := bundle.modelResourceForSpec(object)
-	if err != nil || !supported || first.mesh == nil || !first.hasCollision {
-		t.Fatalf("first load = %+v, supported=%v, err=%v", first, supported, err)
-	}
-	if first.collision.Mode != enginephysics.CollisionModeTriangleMesh {
-		t.Fatalf("collision = %+v", first.collision)
-	}
-	second, _, err := bundle.modelResourceForSpec(object)
-	if err != nil || second.mesh != first.mesh {
-		t.Fatalf("cached mesh = %p, want %p, err=%v", second.mesh, first.mesh, err)
-	}
-	var cachedErr error
-	allocations := testing.AllocsPerRun(100, func() {
-		second, _, cachedErr = bundle.modelResourceForSpec(object)
-	})
-	if cachedErr != nil || second.mesh != first.mesh || allocations != 0 {
-		t.Fatalf("cached model load = %p, allocations=%v, err=%v", second.mesh, allocations, cachedErr)
-	}
-}
-
 func TestImportGLTFRejectsInvalidGeometry(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -412,12 +380,11 @@ func TestImportGLTFRejectsInvalidGeometry(t *testing.T) {
 	}
 }
 
-func TestPreprocessManifestsCompilesGLTFModel(t *testing.T) {
+func TestPreprocessCompilesGLTFModel(t *testing.T) {
 	source := fstest.MapFS{
-		"resources/resources.json": {Data: []byte(`{"models":[{"id":"triangle","path":"models/triangle.glb"}]}`)},
-		"models/triangle.glb":      {Data: testTriangleGLB()},
+		"models/triangle.glb": {Data: testTriangleGLB()},
 	}
-	files, err := PreprocessManifests(source, PreprocessOptions{})
+	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "triangle", Path: "models/triangle.glb"}}, nil)
 	if err != nil {
 		t.Fatalf("preprocess model: %v", err)
 	}
@@ -437,24 +404,23 @@ func TestPreprocessManifestsCompilesGLTFModel(t *testing.T) {
 	t.Fatal("preprocessor omitted referenced model")
 }
 
-func TestPreprocessManifestsEncodesEmbeddedModelTextures(t *testing.T) {
+func TestPreprocessEncodesEmbeddedModelTextures(t *testing.T) {
 	const fixture = "resources/fixtures/gltf/embedded_cubic.gltf"
 	data, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := fstest.MapFS{
-		"resources/resources.json": {Data: []byte(`{"models":[{"id":"embedded","path":"resources/fixtures/gltf/embedded_cubic.gltf"}]}`)},
-		fixture:                    {Data: data},
+		fixture: {Data: data},
 	}
 	var srgb []bool
-	files, err := PreprocessManifests(source, PreprocessOptions{TextureEncoder: func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
+	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "embedded", Path: "resources/fixtures/gltf/embedded_cubic.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
 		if len(data) == 0 || mime != "image/png" {
 			t.Fatalf("embedded input = %d bytes, MIME %q", len(data), mime)
 		}
 		srgb = append(srgb, options.SRGB)
 		return []byte("ONIXTEX-test"), nil
-	}})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +445,7 @@ func TestPreprocessManifestsEncodesEmbeddedModelTextures(t *testing.T) {
 	t.Fatal("preprocessor omitted embedded model")
 }
 
-func TestPreprocessManifestsEncodesExternalModelTextures(t *testing.T) {
+func TestPreprocessEncodesExternalModelTextures(t *testing.T) {
 	const modelPath = "resources/model.gltf"
 	const texturePath = "resources/albedo.png"
 	model := []byte(`{
@@ -495,18 +461,17 @@ func TestPreprocessManifestsEncodesExternalModelTextures(t *testing.T) {
 }`)
 	pngData := []byte("png-source")
 	source := fstest.MapFS{
-		"resources/resources.json": {Data: []byte(`{"models":[{"id":"external","path":"resources/model.gltf"}]}`)},
-		modelPath:                  {Data: model},
-		texturePath:                {Data: pngData},
+		modelPath:   {Data: model},
+		texturePath: {Data: pngData},
 	}
 	var calls int
-	files, err := PreprocessManifests(source, PreprocessOptions{TextureEncoder: func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
+	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "external", Path: "resources/model.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
 		calls++
 		if !bytes.Equal(data, pngData) || mime != "image/png" || !options.SRGB {
 			t.Fatalf("external texture input = %q, MIME %q, sRGB %v", data, mime, options.SRGB)
 		}
 		return []byte("ONIXTEX-external"), nil
-	}})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,12 +495,11 @@ func TestPreprocessManifestsEncodesExternalModelTextures(t *testing.T) {
 	t.Fatal("preprocessor omitted external model")
 }
 
-func TestPreprocessManifestsCompilesFBXModel(t *testing.T) {
+func TestPreprocessCompilesFBXModel(t *testing.T) {
 	source := fstest.MapFS{
-		"resources/resources.json": {Data: []byte(`{"models":[{"id":"triangle","path":"models/triangle.fbx"}]}`)},
-		"models/triangle.fbx":      {Data: testTriangleFBX(t)},
+		"models/triangle.fbx": {Data: testTriangleFBX(t)},
 	}
-	files, err := PreprocessManifests(source, PreprocessOptions{})
+	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "triangle", Path: "models/triangle.fbx"}}, nil)
 	if err != nil {
 		t.Fatalf("preprocess FBX: %v", err)
 	}
@@ -681,4 +645,31 @@ func TestGLTFSamplerAddressModes(t *testing.T) {
 	if _, err := importer.textureSampling(1); err == nil {
 		t.Fatal("invalid wrap accepted")
 	}
+}
+
+func TestPreprocessCompilesCollisionResource(t *testing.T) {
+	source := fstest.MapFS{
+		"resources/collisions/crate.collision.json": {Data: []byte(`{
+  "mode":"singleConvex",
+  "vertices":[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
+}`)},
+	}
+	files, err := preprocessCollisionResources(source, ".", []ModelSpec{{ID: "crate", Path: "models/crate.glb", Collision: "singleConvex", CollisionPath: "resources/collisions/crate.collision.json"}})
+	if err != nil {
+		t.Fatalf("preprocess collision resource: %v", err)
+	}
+	for _, file := range files {
+		if file.Path != "resources/collisions/crate.collision.json" {
+			continue
+		}
+		if !typedbin.IsEncoded(file.Data) {
+			t.Fatal("collision resource was not encoded for release loading")
+		}
+		decoded, decodeErr := typedbin.Unmarshal[CollisionResourceSpec](file.Data)
+		if decodeErr != nil || decoded.Mode != enginephysics.CollisionModeSingleConvex || decoded.Cooked == nil || !decoded.Cooked.ConvexHull.Cooked() {
+			t.Fatalf("encoded collision resource = %+v, %v", decoded, decodeErr)
+		}
+		return
+	}
+	t.Fatal("preprocessor did not return the referenced collision resource")
 }

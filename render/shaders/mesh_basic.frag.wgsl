@@ -3,7 +3,7 @@
 diagnostic(off, derivative_uniformity);
 struct PBRUniforms {
     projection: mat4x4<f32>, cameraPosition: vec4<f32>, ambientLight: vec4<f32>,
-    lightDirection: vec4<f32>, directionalLight: vec4<f32>,
+    drawParams: vec4<f32>, reserved: vec4<f32>,
     lightPosition: array<vec4<f32>,16>, lightDirections: array<vec4<f32>,16>,
     lightColors: array<vec4<f32>,16>, lightParams: array<vec4<f32>,16>, lightMeta: vec4<f32>,
     environment: vec4<f32>, renderParams: vec4<f32>, cameraForward: vec4<f32>,
@@ -520,11 +520,6 @@ fn area_lighting(index:u32,position:vec3<f32>,s:PBRSurface,v:vec3<f32>)->vec3<f3
         indirect*=1.0-coatFresnel;
 
         lit+=indirect*pbr.environment.x*ao;
-    }
-    if (pbr.lightMeta.x==0.0) {
-        var shadow=1.0;
-        if ((flags&4096u)==0u) { shadow=pbr_light_shadow(0u,input.worldPosition,shadowNormal,receiver); }
-        lit+=pbr_brdf(surface,v,normalize(-pbr.lightDirection.xyz))*pbr.directionalLight.rgb*shadow;
     }
     for(var index=0u;index<16u;index++) {
         if (f32(index)>=pbr.lightMeta.x) { break; }

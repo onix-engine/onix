@@ -94,22 +94,7 @@ func run(args []string, output io.Writer) error {
 			}
 			_, err = fmt.Fprintln(output, "Built "+artifact)
 			return err
-		case "migrate":
-			flags := flag.NewFlagSet("onix migrate", flag.ContinueOnError)
-			flags.SetOutput(output)
-			destination := flags.String("output", "", "new draft directory (required)")
-			if err := flags.Parse(args[1:]); err != nil {
-				return err
-			}
-			if flags.NArg() != 1 || *destination == "" {
-				return fmt.Errorf("usage: onix migrate -output DIRECTORY SOURCE")
-			}
-			report, err := editor.MigrateModuleProject(flags.Arg(0), *destination)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(output, "Migration draft: %s\nReady: %t; items to rewrite: %d\nReport: resources/migration-report.json\n", report.Output, report.Ready, len(report.Issues))
-			return err
+
 		}
 	}
 	if len(args) > 1 {

@@ -3,60 +3,12 @@
 package project
 
 import (
-	"bytes"
-	"image"
-	"image/png"
 	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene/render3d"
 )
-
-func TestCameraHDREnvironmentSharesBakeAndReleasesTexture(t *testing.T) {
-	dir := t.TempDir()
-	writeTestFile(t, dir, "game/resources/project.json", `{}`)
-	writeTestFile(t, dir, "game/resources/resources.json", `{}`)
-	writeTestFile(t, dir, "game/resources/scenes/main.scene.json", `{"nodes":[
-		{"id":"camera","components":{"camera":{"environment":{"path":"resources/environment/sky.hdr","intensity":0.6,"exposure":1.2,"background":true}}}},
-		{"id":"second","components":{"camera":{"environment":{"path":"resources/environment/duplicate.HDR","intensity":2,"exposure":0.8}}}}
-	]}`)
-	data := append([]byte("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n"), bytes.Repeat([]byte{128, 64, 32, 134}, 2)...)
-	writeTestBinaryFile(t, dir, "game/resources/environment/sky.hdr", data)
-	writeTestBinaryFile(t, dir, "game/resources/environment/duplicate.HDR", data)
-	bundle, err := loadTestProject(os.DirFS(dir), "game")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bundle.Dispose() })
-	scene, err := bundle.InstantiateEntryScene(ecs.NewWorld())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(scene.Dispose)
-	first, ok := scene.World.Get[render3d.Environment](scene.MustEntity("camera"))
-	if !ok || first.Atlas == nil || first.Encoding != render.EnvironmentRGBE || first.Intensity != .6 || first.Exposure != 1.2 || !first.Background {
-		t.Fatalf("HDR environment = %+v", first)
-	}
-	second, _ := scene.World.Get[render3d.Environment](scene.MustEntity("second"))
-	if first.Atlas != second.Atlas || first.Panorama != second.Panorama || first.Encoding != second.Encoding || second.Intensity != 2 || second.Exposure != .8 || second.Background {
-		t.Fatalf("second camera must share the bake but retain settings: %+v", second)
-	}
-	if first.Atlas.Width != 256 || first.Atlas.Height != 1024 || first.Atlas.Format() != render.TextureFormatRGBA8 || first.Atlas.PremultipliedAlpha() || first.Atlas.Mipmapped() {
-		t.Fatal("HDR bake has incorrect texture dimensions/encoding")
-	}
-	if statistics := bundle.resources.environments.statistics(); statistics.Resident != 1 || statistics.Misses != 1 || statistics.Hits != 1 {
-		t.Fatalf("HDR cache did not share content: %+v", statistics)
-	}
-	if err := bundle.Dispose(); err != nil {
-		t.Fatal(err)
-	}
-	if first.Atlas.Valid() || first.Panorama.Valid() {
-		t.Fatal("disposed bundle retained the HDR atlas")
-	}
-}
 
 func TestEnvironmentPathsAndMalformedHDR(t *testing.T) {
 	for _, path := range []string{"resources/sky.hdr", "resources/sky.HDR", "resources/sky.png", "resources/sky.jpg", "resources/sky.JPEG", "sky.hdr", "resources/../sky.hdr"} {
@@ -82,58 +34,6 @@ func TestEnvironmentPathsAndMalformedHDR(t *testing.T) {
 	}
 	if statistics := resources.environments.statistics(); statistics.Resident != 0 {
 		t.Fatalf("failed decode cached a resident texture: %+v", statistics)
-	}
-}
-
-func TestCameraEnvironmentLoadsRelativeToProjectAndUpdates(t *testing.T) {
-	dir := t.TempDir()
-	writeTestFile(t, dir, "game/resources/project.json", `{}`)
-	writeTestFile(t, dir, "game/resources/resources.json", `{}`)
-	writeTestFile(t, dir, "game/resources/scenes/main.scene.json", `{"nodes":[{"id":"camera","components":{"camera":{"environment":{"path":"resources/sky.png","intensity":0.6,"exposure":1.2,"background":true}}}}]}`)
-	file, err := os.Create(filepath.Join(dir, "game/resources/sky.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = png.Encode(file, image.NewNRGBA(image.Rect(0, 0, 16, 64)))
-	closeErr := file.Close()
-	if err != nil || closeErr != nil {
-		t.Fatalf("write atlas: %v, %v", err, closeErr)
-	}
-	bundle, err := loadTestProject(os.DirFS(dir), "game")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bundle.Dispose() })
-	scene, err := bundle.InstantiateEntryScene(ecs.NewWorld())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(scene.Dispose)
-	entity := scene.MustEntity("camera")
-	environment, ok := scene.World.Get[render3d.Environment](entity)
-	if !ok || environment.Atlas == nil || environment.Atlas.Format() != render.TextureFormatRGBA8 || environment.Intensity != .6 || environment.Exposure != 1.2 || !environment.Background {
-		t.Fatalf("camera environment not loaded: %+v", environment)
-	}
-	camera := NewCamera3DSpec()
-	camera.Environment = &EnvironmentSpec{Exposure: 2}
-	components := SceneComponents{Camera: &camera}
-	cloned := components.Clone()
-	cloned.Camera.Environment.Exposure = 3
-	if components.Camera.Environment.Exposure != 2 {
-		t.Fatal("camera clone shares environment settings")
-	}
-	if err := scene.ApplyNode(SceneNodeSpec{ID: "camera", Components: components}); err != nil {
-		t.Fatal(err)
-	}
-	environment, _ = scene.World.Get[render3d.Environment](entity)
-	if environment.Atlas != nil || environment.Exposure != 2 {
-		t.Fatalf("camera retained its previous atlas: %+v", environment)
-	}
-	if err := scene.ApplyNode(SceneNodeSpec{ID: "camera"}); err != nil {
-		t.Fatal(err)
-	}
-	if scene.World.Has[render3d.Environment](entity) {
-		t.Fatal("removed camera retained its environment component")
 	}
 }
 

@@ -816,7 +816,7 @@ _Static_assert(sizeof(OnixGPUShapeInstance) == 100, "OnixGPUShapeInstance ABI mu
 _Static_assert(sizeof(OnixGPUSpritePush) == 96, "OnixGPUSpritePush ABI must be 96 bytes");
 _Static_assert(sizeof(OnixGPUVertex3D) == 48, "OnixGPUVertex3D ABI must be 48 bytes");
 _Static_assert(sizeof(OnixGPUInstance3D) == 192, "OnixGPUInstance3D ABI must be 192 bytes");
-_Static_assert(sizeof(OnixGPUMeshPush) == 128, "OnixGPUMeshPush ABI must be 128 bytes");
+_Static_assert(sizeof(OnixGPUMeshPush) == 100, "OnixGPUMeshPush must match vulkan_mesh.vert");
 _Static_assert(sizeof(OnixNativeMeshDraw3D) == 104, "OnixNativeMeshDraw3D ABI must be 104 bytes");
 
 #if defined(ONIX_VK_DRM)
@@ -4948,7 +4948,7 @@ int onix_gpu_draw_meshes(
 			memcpy(bound_descriptors, descriptors, sizeof(descriptors));
 		}
 		OnixGPUMeshPush draw_push = *push;
-		if (draw->deformation_index != 0) draw_push.directional_light[3] = -(float)draw->deformation_index;
+		draw_push.deformation_index = (float)draw->deformation_index;
 		vkCmdPushConstants(command_buffer, driver->mesh_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(draw_push), &draw_push);
 		vkCmdDrawIndexed(command_buffer, draw->index_count, draw->instance_count, draw->first_index, draw->base_vertex, draw->first_instance);
 		frame->command_count++;

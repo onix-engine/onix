@@ -2,7 +2,6 @@ package project
 
 import (
 	"testing"
-	"testing/fstest"
 )
 
 func TestEngineConfigValidate(t *testing.T) {
@@ -36,31 +35,5 @@ func TestEngineConfigImageDecoders(t *testing.T) {
 				t.Fatalf("invalid image decoders %v were accepted", decoders)
 			}
 		}
-	}
-}
-
-func TestReadEngineConfigTextureCompressionDefaults(t *testing.T) {
-	for _, testCase := range []struct {
-		name string
-		data []byte
-		want bool
-	}{
-		{name: "engine null", data: []byte(`{"engine":null}`), want: false},
-		{name: "null compression", data: []byte(`{"engine":{"textureCompression":null}}`), want: true},
-		{name: "engine omitted", data: []byte(`{}`), want: false},
-		{name: "engine defaults on", data: []byte(`{"engine":{"features":["render2d"]}}`), want: true},
-		{name: "explicitly off", data: []byte(`{"engine":{"textureCompression":false}}`), want: false},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			config, err := ReadEngineConfig(fstest.MapFS{
-				"resources/project.json": {Data: testCase.data},
-			}, ".")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if config.TextureCompression != testCase.want {
-				t.Fatalf("TextureCompression = %v, want %v", config.TextureCompression, testCase.want)
-			}
-		})
 	}
 }

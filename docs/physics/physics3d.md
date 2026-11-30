@@ -78,7 +78,7 @@ approximations. Compound/hull retains only the deepest child contact.
 
 ## Models and collision resources
 
-Models in `resources/resources.json` can reference glTF 2.0, GLB and FBX. Development
+Model components in a module's `mod.json` can reference glTF 2.0, GLB and FBX. Development
 imports preserve node transforms, multiple meshes/primitives, positions, normals,
 the first UV set and triangle indices; missing normals are generated. FBX applies
 file axes and UnitScaleFactor. Skin/morph data uses storage buffers on Vulkan,
@@ -88,18 +88,19 @@ and degenerate/nonconvex FBX n-gons are rejected.
 
 ```json
 {
-  "models": [
-    {
+  "space": "world",
+  "components": {
+    "model": {
       "id": "crate",
       "path": "models/crate.glb",
       "collision": "singleConvex",
       "collisionPath": "resources/collisions/crate.collision.json"
     }
-  ]
+  }
 }
 ```
 
-PreprocessManifests converts model and collision JSON to validated ONIXBIN1.
+PreprocessModuleAssets converts model and collision JSON to validated ONIXBIN1.
 Release builds load preprocessed binaries without source-format parsers.
 
 ## Forces and messages

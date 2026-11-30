@@ -5,7 +5,6 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	enginephysics "github.com/onix-engine/onix/physics"
-	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 	engineui "github.com/onix-engine/onix/ui"
@@ -96,45 +95,6 @@ type WebView struct{}
 
 func (app *App) hasSystemSet(set uint32) bool {
 	return app.installedSystemSets&set != 0
-}
-
-func (app *App) hasProjectFeature(id project.RuntimeFeatureID) bool {
-	switch id {
-	case project.FeatureRender2D:
-		return app.hasSystemSet(systemSetRender2D)
-	case project.FeatureRender3D:
-		return app.hasSystemSet(systemSetRender3D)
-	case project.FeatureInput2D:
-		return app.hasSystemSet(systemSetInput2D)
-	case project.FeatureAnimations2D:
-		return app.hasSystemSet(systemSetAnimations2D)
-	case project.FeatureSpriteTrails2D:
-		return app.hasSystemSet(systemSetSpriteTrails2D)
-	case project.FeatureParticles2D:
-		return app.hasSystemSet(systemSetParticles2D)
-	case project.FeatureTilemaps2D:
-		return app.hasSystemSet(systemSetTilemaps2D)
-	case project.FeatureSpine2D:
-		return app.hasSystemSet(systemSetSpine2D)
-	case project.FeaturePhysics2D:
-		return app.hasSystemSet(systemSetPhysics2D)
-	case project.FeaturePhysics3D:
-		return app.hasSystemSet(systemSetPhysics3D)
-	case project.FeatureUIControls:
-		return app.hasSystemSet(systemSetUIControls)
-	case project.FeatureUIWidgets:
-		return app.hasSystemSet(systemSetUIWidgets)
-	case project.FeatureUITextInput:
-		return app.hasSystemSet(systemSetUITextInput)
-	case project.FeatureUIMarkdown:
-		return app.hasSystemSet(systemSetUIMarkdown)
-	case project.FeatureUIHTML:
-		return app.hasSystemSet(systemSetUIHTML)
-	case project.FeatureWebView:
-		return app.hasSystemSet(systemSetWebView)
-	default:
-		return false
-	}
 }
 
 func (Transforms) install(app *App) error {

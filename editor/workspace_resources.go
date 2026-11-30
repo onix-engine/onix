@@ -23,7 +23,7 @@ func openWorkspaceModResources(w *WorkspaceDocument, mod *project.ModPlan, featu
 	}
 	compiled := *mod
 	files, err := project.PreprocessModShaders(private, &compiled, project.PreprocessOptions{
-		Root: ".", ShaderTarget: shaderTargetForBackend(render.CompiledBackend), ShaderCompiler: NagaShaderCompiler{},
+		ShaderTarget: shaderTargetForBackend(render.CompiledBackend), ShaderCompiler: NagaShaderCompiler{},
 	})
 	if err != nil {
 		return workspaceModResources{}, err

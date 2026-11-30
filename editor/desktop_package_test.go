@@ -111,53 +111,26 @@ func TestWriteWixSourceIncludesExecutableAndResources(t *testing.T) {
 	executable := filepath.Join(bundle, "Demo.exe")
 	writeBuildTestFile(t, executable, "binary")
 	writeBuildTestFile(t, filepath.Join(bundle, "resources", "base.dat"), "package")
-	for _, schema := range []string{wixV3Namespace, wixV4Namespace} {
-		t.Run(schema, func(t *testing.T) {
-			output := filepath.Join(root, artifactName(schema, "wix")+".wxs")
-			if err := writeWixSource(output, bundle, executable, "Demo", deterministicUUID("demo"), schema); err != nil {
-				t.Fatal(err)
-			}
-			data, err := os.ReadFile(output)
-			if err != nil {
-				t.Fatal(err)
-			}
-			decoder := xml.NewDecoder(strings.NewReader(string(data)))
-			for {
-				if _, err := decoder.Token(); errors.Is(err, io.EOF) {
-					break
-				} else if err != nil {
-					t.Fatalf("generated WiX source is not valid XML: %v\n%s", err, data)
-				}
-			}
-			for _, value := range []string{schema, "Demo.exe", "base.dat", "INSTALLFOLDER", "MainFeature", "ApplicationStartMenuShortcut"} {
-				if !strings.Contains(string(data), value) {
-					t.Errorf("generated WiX source does not contain %q", value)
-				}
-			}
-		})
+	output := filepath.Join(root, "installer.wxs")
+	if err := writeWixSource(output, bundle, executable, "Demo", deterministicUUID("demo")); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestResolveWindowsInstallerTool(t *testing.T) {
-	available := map[string]bool{"wixl": true}
-	lookPath := func(name string) (string, error) {
-		if available[name] {
-			return "/tools/" + name, nil
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := xml.NewDecoder(strings.NewReader(string(data)))
+	for {
+		if _, err := decoder.Token(); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatalf("generated WiX source is not valid XML: %v\n%s", err, data)
 		}
-		return "", os.ErrNotExist
 	}
-	tool, err := resolveWindowsInstallerTool(lookPath)
-	if err != nil || tool.kind != windowsInstallerWixl {
-		t.Fatalf("resolved tool = %+v, %v", tool, err)
-	}
-	available = map[string]bool{"wix": true, "wixl": true}
-	tool, err = resolveWindowsInstallerTool(lookPath)
-	if err != nil || tool.kind != windowsInstallerWiXV4 {
-		t.Fatalf("WiX v4 was not preferred: %+v, %v", tool, err)
-	}
-	available = nil
-	if _, err := resolveWindowsInstallerTool(lookPath); err == nil {
-		t.Fatal("missing installer tool did not return an error")
+	for _, value := range []string{wixNamespace, "Demo.exe", "base.dat", "INSTALLFOLDER", "MainFeature", "ApplicationStartMenuShortcut"} {
+		if !strings.Contains(string(data), value) {
+			t.Errorf("generated WiX source does not contain %q", value)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package scene
 
 import (
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/reuse"
 )
@@ -165,27 +166,34 @@ func (cache *inputPickCache2D) refreshTargetTransforms[T renderGlobalTransform2D
 		matrix := transform.renderMatrix2D()
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
 		key := inputPickTarget2D{entity: entity, ui: ui, group: info.group, sortIndex: info.sortIndex, depth: matrix[14]}
-		low, high := 0, len(cache.targets)
-		for low < high {
-			mid := int(uint(low+high) >> 1)
-			if compareInputPickTargetKeys2D(&cache.targets[mid], &key) < 0 {
-				low = mid + 1
-			} else {
-				high = mid
-			}
-		}
-		if low == len(cache.targets) || cache.targets[low].entity != entity || cache.targets[low].ui != ui {
+		if !cache.updateTargetTransform(&key, matrix, transform.renderClip2D()) {
 			return false
 		}
-		key.sequence = cache.targets[low].sequence
-		if compareInputPickTargetKeys2D(&cache.targets[low], &key) != 0 {
-			return false
+	}
+	return true
+}
+
+func (cache *inputPickCache2D) updateTargetTransform(key *inputPickTarget2D, matrix mgl32.Mat4, clip clipRect2D) bool {
+	low, high := 0, len(cache.targets)
+	for low < high {
+		mid := int(uint(low+high) >> 1)
+		if compareInputPickTargetKeys2D(&cache.targets[mid], key) < 0 {
+			low = mid + 1
+		} else {
+			high = mid
 		}
-		for i := low; i < len(cache.targets) && cache.targets[i].entity == entity && cache.targets[i].ui == ui; i++ {
-			target := &cache.targets[i]
-			target.clip = transform.renderClip2D()
-			target.prepare(matrix)
-		}
+	}
+	if low == len(cache.targets) || cache.targets[low].entity != key.entity || cache.targets[low].ui != key.ui {
+		return false
+	}
+	key.sequence = cache.targets[low].sequence
+	if compareInputPickTargetKeys2D(&cache.targets[low], key) != 0 {
+		return false
+	}
+	for i := low; i < len(cache.targets) && cache.targets[i].entity == key.entity && cache.targets[i].ui == key.ui; i++ {
+		target := &cache.targets[i]
+		target.clip = clip
+		target.prepare(matrix)
 	}
 	return true
 }

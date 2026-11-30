@@ -115,7 +115,8 @@ func (row patchRow) writePatchColumn[T any](index int, value T) {
 	if entry.source != nil {
 		added = entry.source.ticks(filterAdded)[row.sourceRow]
 	}
-	target.appendWithTicks(value, added, row.tick)
+	target.appendValue(value)
+	entry.target.appendTicks(added, row.tick)
 	entry.target.world.componentInfos[entry.target.id].values++
 	if entry.source == nil {
 		entry.target.world.componentInfos[entry.target.id].members++

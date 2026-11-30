@@ -148,19 +148,18 @@ func TestGLTFAdvancedSurfaceDefaultsAndRuntimeFactors(t *testing.T) {
 
 func TestPreprocessAdvancedSurfaceTexturesSharesEncodedImages(t *testing.T) {
 	source := fstest.MapFS{
-		"resources/resources.json": {Data: []byte(`{"models":[{"id":"layers","path":"resources/model.gltf"}]}`)},
-		"resources/model.gltf":     {Data: []byte(advancedSurfaceGLTF())},
-		"resources/color.png":      {Data: []byte("color")},
-		"resources/data.png":       {Data: []byte("data")},
+		"resources/model.gltf": {Data: []byte(advancedSurfaceGLTF())},
+		"resources/color.png":  {Data: []byte("color")},
+		"resources/data.png":   {Data: []byte("data")},
 	}
 	calls := 0
-	files, err := PreprocessManifests(source, PreprocessOptions{TextureEncoder: func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
+	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "layers", Path: "resources/model.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
 		calls++
 		if (string(data) == "color") != options.SRGB {
 			t.Fatal("incorrect surface color space", string(data), options)
 		}
 		return []byte(fmt.Sprintf("encoded-srgb-%t", options.SRGB)), nil
-	}})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

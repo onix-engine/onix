@@ -92,9 +92,8 @@ The Windows backend discovers the installed WebView2 Runtime through
 `EdgeUpdate\ClientState` and loads it directly. It does not link or distribute
 `WebView2Loader.dll`.
 
-The Linux backend loads the WebKitGTK runtime dynamically and supports the
-WebKitGTK 4.0 and 4.1 ABIs. It uses whichever compatible runtime is installed
-on the host and does not require WebKitGTK development headers or pkg-config
+The Linux backend loads the WebKitGTK runtime dynamically and requires
+WebKitGTK 2.40 or newer with the 4.1 ABI. The build does not require WebKitGTK development headers or pkg-config
 metadata to build. Embedded WebViews use a GTK plug mapped directly into the
 Onix X11 window, never a separately managed application window. WebKit uses its
 shared-memory surface transport to avoid DMA-BUF stalls on drivers such as

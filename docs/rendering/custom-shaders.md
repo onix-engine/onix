@@ -177,7 +177,7 @@ builtin mesh uniform:
 
 | Field | Offset (bytes) | Size (bytes) |
 | --- | ---: | ---: |
-| projection, cameraPosition, ambientLight, lightDirection, directionalLight | 0 | 128 |
+| projection, cameraPosition, ambientLight, drawParams, reserved | 0 | 128 |
 | lightPosition, lightDirections, lightColors, lightParams (16 vec4 each) | 128 | 1024 |
 | lightMeta | 1152 | 16 |
 | environment, renderParams, cameraForward | 1168 | 48 |

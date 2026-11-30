@@ -330,3 +330,18 @@ func (key AnimationKeyframeSpec[S]) compileAnimationKeyframe[T scene.AnimationCl
 		Curve: key.Curve,
 	}
 }
+
+// DefaultAnimationClip creates the initial clip for an animation component
+// that has no authored clip yet. Its first keyframe initializes the horizontal position.
+func DefaultAnimationClip(x float32) AnimationClipSpec {
+	return AnimationClipSpec{
+		Duration:   1,
+		SampleRate: 60,
+		FloatTracks: []AnimationTrackSpec[float32]{{
+			Binding: scene.AnimationBinding{Target: scene.AnimationTargetTransformPositionX},
+			Keyframes: []AnimationKeyframeSpec[float32]{{
+				Time: 0, Value: x, Tween: scene.AnimationLinear,
+			}},
+		}},
+	}
+}

@@ -1,7 +1,6 @@
 package projectaudio
 
 import (
-	"io/fs"
 	"testing"
 	"testing/fstest"
 
@@ -10,21 +9,14 @@ import (
 )
 
 func TestFeatureLoadsAudioLazily(t *testing.T) {
-	source := fstest.MapFS{
-		"resources/project.json":           {Data: []byte(`{}`)},
-		"resources/resources.json":         {Data: []byte(`{"audio":[{"id":"broken","path":"broken.wav"}]}`)},
-		"resources/scenes.json":            {Data: []byte(`{"entry":"main","scenes":[{"id":"main","path":"scenes/main.scene.json"}]}`)},
-		"resources/scenes/main.scene.json": {Data: []byte(`{"nodes":[]}`)},
-		"broken.wav":                       {Data: []byte("not a wav")},
-	}
-
-	bundle, err := project.LoadConfiguredWith[Feature[codec.DefaultDecoder]](fs.FS(source), ".", project.EngineConfig{
-		Resources: []project.ResourceID{project.ResourceAudio},
-	})
+	source := fstest.MapFS{"sound/broken.wav": {Data: []byte("not a wav")}}
+	mod := project.ModPlan{ID: "sound", Spec: project.ModSpec{Resources: map[string]project.ModResourceSpec{"broken": {Kind: "audio", Path: "broken.wav"}}}, Resources: []project.ModResourcePlan{{Name: "broken", Kind: "audio", Path: "broken.wav"}}}
+	resources, err := project.OpenModResources(source, &mod, Feature[codec.DefaultDecoder]{})
 	if err != nil {
 		t.Fatalf("load bundle: %v", err)
 	}
-	if _, err := Clip(bundle.Resources(), "broken"); err == nil {
+	defer resources.Dispose()
+	if _, err := Clip(resources, "broken"); err == nil {
 		t.Fatal("invalid WAV decoded successfully")
 	}
 }

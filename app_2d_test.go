@@ -3,42 +3,13 @@ package onix
 import (
 	"slices"
 	"testing"
-	"testing/fstest"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
-
-func TestLoadProjectRejectsMissingSceneSystemsBeforeWindowCreation(t *testing.T) {
-	source := fstest.MapFS{
-		"resources/project.json":           {Data: []byte(`{"window":{"width":64,"height":64}}`)},
-		"resources/resources.json":         {Data: []byte(`{}`)},
-		"resources/scenes.json":            {Data: []byte(`{"entry":"main","scenes":[{"id":"main","path":"scenes/main.scene.json"}]}`)},
-		"resources/scenes/main.scene.json": {Data: []byte(`{"nodes":[{"id":"sprite","components":{"sprite":{"texture":{"color":"#ffffff"}}}}]}`)},
-	}
-	bundle, err := project.Load(source, ".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bundle.Dispose()
-	app := NewApp()
-	if _, err := app.LoadScene(bundle); err == nil {
-		t.Fatal("scene loaded without its required render system")
-	}
-	if app.Context != nil {
-		t.Fatal("missing system validation created a window context")
-	}
-}
-
-func TestLoadSceneRejectsNilApp(t *testing.T) {
-	if _, err := (*App)(nil).LoadScene(nil); err == nil {
-		t.Fatal("nil app was accepted")
-	}
-}
 
 func TestRender2DDoesNotInstallOptionalRenderPipelines(t *testing.T) {
 	app := NewApp()
@@ -75,7 +46,7 @@ func TestRenderText2DUpgradesToFullRendering(t *testing.T) {
 		if err := app.InstallSystems[RenderText2D](); err != nil {
 			t.Fatal(err)
 		}
-		if got := app.hasProjectFeature(project.FeatureRender2D); got != full {
+		if got := app.hasSystemSet(systemSetRender2D); got != full {
 			t.Fatalf("full renderer feature=%t, want %t", got, full)
 		}
 		var cameras int

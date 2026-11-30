@@ -102,7 +102,6 @@ const (
 
 	biRGB           = 0
 	defaultDPI      = 96
-	logicalPixelsX  = 88
 	dpiPerMonitorV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 
 	gcsCompStr   = 0x0008
@@ -236,7 +235,6 @@ var (
 	getModuleHandleW            func(moduleName *uint16) hinst
 	registerClassExW            func(class *wndClassEx) atom
 	createWindowExW             func(exStyle uint32, className, windowName *uint16, style uint32, x, y, width, height int32, parent hwnd, menu hmenu, instance hinst, param unsafe.Pointer) hwnd
-	adjustWindowRect            func(r *rect, style uint32, hasMenu bool) bool
 	showWindow                  func(window hwnd, cmdShow int32) bool
 	defWindowProcW              func(window hwnd, msg uint32, wParam, lParam uintptr) uintptr
 	destroyWindow               func(window hwnd) bool
@@ -259,9 +257,6 @@ var (
 	immNotifyIME                func(imc uintptr, action, index, value uint32) bool
 	immSetCandidateWindow       func(imc uintptr, form *candidateForm) bool
 	immReleaseContext           func(window hwnd, imc uintptr) bool
-	getDC                       func(window hwnd) uintptr
-	releaseDC                   func(window hwnd, dc uintptr) int32
-	getDeviceCaps               func(dc uintptr, index int32) int32
 	createBitmap                func(width, height int32, planes, bitCount uint32, bits unsafe.Pointer) hbitmap
 	createDIBSection            func(dc uintptr, info *bitmapInfo, usage uint32, bits *unsafe.Pointer, section uintptr, offset uint32) hbitmap
 	deleteObject                func(object handle) bool
@@ -290,7 +285,6 @@ func init() {
 	purego.RegisterLibFunc(&getModuleHandleW, kernel32, "GetModuleHandleW")
 	purego.RegisterLibFunc(&registerClassExW, user32, "RegisterClassExW")
 	purego.RegisterLibFunc(&createWindowExW, user32, "CreateWindowExW")
-	purego.RegisterLibFunc(&adjustWindowRect, user32, "AdjustWindowRect")
 	purego.RegisterLibFunc(&showWindow, user32, "ShowWindow")
 	purego.RegisterLibFunc(&defWindowProcW, user32, "DefWindowProcW")
 	purego.RegisterLibFunc(&destroyWindow, user32, "DestroyWindow")
@@ -313,9 +307,6 @@ func init() {
 	purego.RegisterLibFunc(&immNotifyIME, imm32, "ImmNotifyIME")
 	purego.RegisterLibFunc(&immSetCandidateWindow, imm32, "ImmSetCandidateWindow")
 	purego.RegisterLibFunc(&immReleaseContext, imm32, "ImmReleaseContext")
-	purego.RegisterLibFunc(&getDC, user32, "GetDC")
-	purego.RegisterLibFunc(&releaseDC, user32, "ReleaseDC")
-	purego.RegisterLibFunc(&getDeviceCaps, gdi32, "GetDeviceCaps")
 	purego.RegisterLibFunc(&createBitmap, gdi32, "CreateBitmap")
 	purego.RegisterLibFunc(&createDIBSection, gdi32, "CreateDIBSection")
 	purego.RegisterLibFunc(&deleteObject, gdi32, "DeleteObject")
@@ -1275,69 +1266,36 @@ func mapVirtualKey(wParam, lParam uintptr) input.KeyCode {
 	return input.KeyCode(vk)
 }
 
-func enableHighDPIAwareness() {
-	setProcessDpiAwarenessContext := syscall.NewLazyDLL("user32.dll").NewProc("SetProcessDpiAwarenessContext")
-	if err := setProcessDpiAwarenessContext.Find(); err == nil {
-		ret, _, _ := setProcessDpiAwarenessContext.Call(dpiPerMonitorV2)
-		if ret != 0 {
-			return
-		}
-	}
+var (
+	setProcessDpiAwarenessContext = user32DLL.NewProc("SetProcessDpiAwarenessContext")
+	getDpiForSystem               = user32DLL.NewProc("GetDpiForSystem")
+	getDpiForWindow               = user32DLL.NewProc("GetDpiForWindow")
+	adjustWindowRectExForDpi      = user32DLL.NewProc("AdjustWindowRectExForDpi")
+)
 
-	setProcessDPIAware := syscall.NewLazyDLL("user32.dll").NewProc("SetProcessDPIAware")
-	if err := setProcessDPIAware.Find(); err == nil {
-		setProcessDPIAware.Call()
-	}
+func enableHighDPIAwareness() {
+	// An embedding host may already have selected the process DPI context.
+	setProcessDpiAwarenessContext.Call(dpiPerMonitorV2)
 }
 
 func currentSystemDPI() uint32 {
-	getDpiForSystem := syscall.NewLazyDLL("user32.dll").NewProc("GetDpiForSystem")
-	if err := getDpiForSystem.Find(); err == nil {
-		ret, _, _ := getDpiForSystem.Call()
-		if ret != 0 {
-			return uint32(ret)
-		}
+	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+		return uint32(dpi)
 	}
-
-	screenDC := getDC(0)
-	if screenDC != 0 {
-		defer releaseDC(0, screenDC)
-		if dpi := getDeviceCaps(screenDC, logicalPixelsX); dpi > 0 {
-			return uint32(dpi)
-		}
-	}
-
 	return defaultDPI
 }
 
 func windowDPI(window hwnd) uint32 {
 	if window != 0 {
-		getDpiForWindow := syscall.NewLazyDLL("user32.dll").NewProc("GetDpiForWindow")
-		if err := getDpiForWindow.Find(); err == nil {
-			ret, _, _ := getDpiForWindow.Call(uintptr(window))
-			if ret != 0 {
-				return uint32(ret)
-			}
+		if dpi, _, _ := getDpiForWindow.Call(uintptr(window)); dpi != 0 {
+			return uint32(dpi)
 		}
 	}
 	return currentSystemDPI()
 }
 
 func adjustWindowRectForDPI(r *rect, style uint32, dpi uint32) {
-	adjustWindowRectExForDpi := syscall.NewLazyDLL("user32.dll").NewProc("AdjustWindowRectExForDpi")
-	if err := adjustWindowRectExForDpi.Find(); err == nil {
-		ret, _, _ := adjustWindowRectExForDpi.Call(
-			uintptr(unsafe.Pointer(r)),
-			uintptr(style),
-			0,
-			0,
-			uintptr(dpi),
-		)
-		if ret != 0 {
-			return
-		}
-	}
-	adjustWindowRect(r, style, false)
+	adjustWindowRectExForDpi.Call(uintptr(unsafe.Pointer(r)), uintptr(style), 0, 0, uintptr(dpi))
 }
 
 func scaleByDPI(size int, dpi uint32) int {

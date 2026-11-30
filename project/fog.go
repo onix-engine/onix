@@ -33,5 +33,21 @@ func (s *Camera3DSpec) renderSettings() (render3d.Camera, error) {
 	if err != nil {
 		return render3d.Camera{}, err
 	}
-	return render3d.Camera{Fog: fog, ToneMapping: s.ToneMapping, Quality: s.Quality, FXAA: s.FXAA, Exposure: s.Exposure, SSAO: s.SSAO.Settings(), SSR: s.SSR.Settings()}, nil
+	ssao, ssr := s.SSAO.Settings(), s.SSR.Settings()
+	if err := ssao.Validate(); err != nil {
+		return render3d.Camera{}, err
+	}
+	if err := ssr.Validate(); err != nil {
+		return render3d.Camera{}, err
+	}
+	if err := s.ToneMapping.Validate(); err != nil {
+		return render3d.Camera{}, err
+	}
+	if err := s.Quality.Validate(); err != nil {
+		return render3d.Camera{}, err
+	}
+	if err := s.Exposure.Validate(); err != nil {
+		return render3d.Camera{}, err
+	}
+	return render3d.Camera{Fog: fog, ToneMapping: s.ToneMapping, Quality: s.Quality, FXAA: s.FXAA, Exposure: s.Exposure, SSAO: ssao, SSR: ssr}, nil
 }

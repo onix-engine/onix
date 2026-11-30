@@ -2,8 +2,8 @@ struct PBRUniforms {
     row_major float4x4 projection;
     float4 cameraPosition;
     float4 ambientLight;
-    float4 lightDirection;
-    float4 directionalLight;
+    float4 drawParams;
+    float4 reserved;
     float4 lightPosition[16];
     float4 lightDirections[16];
     float4 lightColors[16];

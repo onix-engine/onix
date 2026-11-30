@@ -18,8 +18,8 @@ static void setup(GLuint program) {
  uniform4(program,"cameraPosition",0,0,2,1);uniform4(program,"cameraForward",0,0,-1,16);
  uniform4(program,"testSurface",1,1,1,0);uniform4(program,"testSurface1",1,1,1,0);
  uniform4(program,"testSurface2",0,0,0,0);uniform4(program,"testSurface3",0,0,0,0);
- uniform4(program,"ambientLight",.2,.2,.2,1);uniform4(program,"directionalLight",1,1,1,0);
- uniform4(program,"lightDirection",0,0,-1,0);uniform4(program,"lightMeta",0,0,0,0);
+ uniform4(program,"ambientLight",.2,.2,.2,1);uniform4(program,"lightColors[0]",1,1,1,0);
+ uniform4(program,"lightDirections[0]",0,0,-1,1);uniform4(program,"lightMeta",1,0,0,0);
  uniform4(program,"renderParams",1,0,0,0);
 }
 int main(int argc,char **argv) {

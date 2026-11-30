@@ -101,8 +101,8 @@ typedef struct {
 	float view_projection[16];
 	float camera_position[4];
 	float ambient_light[4];
-	float light_direction[4];
-	float directional_light[4];
+	float draw_params[4];
+	float reserved[4];
 	float light_position[64];
 	float light_directions[64];
 	float light_colors[64];

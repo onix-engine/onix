@@ -10,18 +10,15 @@ import (
 	"github.com/onix-engine/onix/project"
 	projectaudio "github.com/onix-engine/onix/project/audio"
 	onixtext "github.com/onix-engine/onix/text"
-	"github.com/onix-engine/onix/window"
 )
 
 // Feature installs statically selected image, font, and audio decoder
 // collections. Its type arguments are compile-time link boundaries.
-type Feature[I graphics.ImageDecoder, F font.Decoder, K window.IconDecoder, A audio.Decoder] struct{}
+type Feature[I graphics.ImageDecoder, F font.Decoder, A audio.Decoder] struct{}
 
-func (Feature[I, F, K, A]) ConfigureResources(context project.ResourceLoadContext, entries project.ResourceEntries) error {
+func (Feature[I, F, A]) ConfigureResources(context project.ResourceLoadContext, entries project.ResourceEntries) error {
 	var imageDecoder I
-	var iconDecoder K
 	context.SetImageDecoder(imageDecoder)
-	context.SetWindowIconDecoder(iconDecoder)
 	context.SetFontDecoder(fontDecoder[F]{})
 	return projectaudio.Feature[A]{}.ConfigureResources(context, entries)
 }

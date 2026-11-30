@@ -3,7 +3,7 @@
 diagnostic(off, derivative_uniformity);
 struct PBRUniforms {
     projection: mat4x4<f32>, cameraPosition: vec4<f32>, ambientLight: vec4<f32>,
-    lightDirection: vec4<f32>, directionalLight: vec4<f32>,
+    drawParams: vec4<f32>, reserved: vec4<f32>,
     lightPosition: array<vec4<f32>,16>, lightDirections: array<vec4<f32>,16>,
     lightColors: array<vec4<f32>,16>, lightParams: array<vec4<f32>,16>, lightMeta: vec4<f32>,
     environment: vec4<f32>, renderParams: vec4<f32>, cameraForward: vec4<f32>,

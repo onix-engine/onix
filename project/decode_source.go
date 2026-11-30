@@ -43,27 +43,6 @@ func decodeStrictInto[T any](data []byte, dst *T, value T) error {
 	return nil
 }
 
-func (m *gameManifest) UnmarshalJSON(data []byte) error {
-	type plain gameManifest
-	var fields struct {
-		Engine *struct {
-			TextureCompression *bool `json:"textureCompression"`
-			EngineConfig
-		} `json:"engine"`
-		plain
-	}
-	if err := decodeStrictJSONValue(data, &fields); err != nil {
-		return err
-	}
-	if fields.Engine != nil {
-		fields.plain.Engine = fields.Engine.EngineConfig
-		compression := fields.Engine.TextureCompression
-		fields.plain.Engine.TextureCompression = compression == nil || *compression
-	}
-	*m = gameManifest(fields.plain)
-	return nil
-}
-
 func (s *Camera3DSpec) UnmarshalJSON(data []byte) error {
 	type plain Camera3DSpec
 	return decodeStrictInto(data, (*plain)(s), plain(NewCamera3DSpec()))
@@ -119,24 +98,9 @@ func (s *SpotLightSpec) UnmarshalJSON(data []byte) error {
 	return decodeStrictInto(data, (*plain)(s), plain(NewSpotLightSpec()))
 }
 
-func (s *SceneNodeSpec) UnmarshalJSON(data []byte) error {
-	type plain SceneNodeSpec
-	return decodeStrictInto(data, (*plain)(s), plain{ScaleX: 1, ScaleY: 1, ScaleZ: 1, Alpha: 1})
-}
-
-func (s *SpriteComponentSpec) UnmarshalJSON(data []byte) error {
-	type plain SpriteComponentSpec
-	return decodeStrictInto(data, (*plain)(s), plain{})
-}
-
 func (s *AnimationComponentSpec) UnmarshalJSON(data []byte) error {
 	type plain AnimationComponentSpec
 	return decodeStrictInto(data, (*plain)(s), plain{Speed: 1})
-}
-
-func (s *SpineComponentSpec) UnmarshalJSON(data []byte) error {
-	type plain SpineComponentSpec
-	return decodeStrictInto(data, (*plain)(s), plain{Loop: true, Speed: 1})
 }
 
 func (s *RigidBody2DSpec) UnmarshalJSON(data []byte) error {
@@ -193,7 +157,7 @@ func (s *ModelMaterialSpec) UnmarshalJSON(data []byte) error {
 		EmissiveStrength *float32 `json:"emissiveStrength"`
 		alias
 	}
-	if err := json.Unmarshal(data, &value); err != nil {
+	if err := decodeStrictJSONValue(data, &value); err != nil {
 		return err
 	}
 	*s = ModelMaterialSpec(value.alias)

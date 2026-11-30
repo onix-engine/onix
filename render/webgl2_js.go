@@ -1142,8 +1142,6 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 			d.uniformVec4(program, "cameraPosition", batch.CameraPosition)
 			d.uniformVec4(program, "ambientLight", batch.AmbientLight)
 			d.uniformVec4(program, "environment", batch.Lighting.Environment)
-			d.uniformVec4(program, "lightDirection", batch.LightDirection)
-			d.uniformVec4(program, "directionalLight", batch.DirectionalLight)
 			var lightUniforms [meshLightUniformFloatCount]float32
 			writeMeshLightUniforms(lightUniforms[:], batch.Lights)
 			writeMeshLighting(lightUniforms[:], batch.Lighting)
@@ -1869,10 +1867,6 @@ func webGLGeneratedUniformName(block, name string) string {
 			return "_immediates_binding_vs.cameraPosition"
 		case "ambientLight":
 			return "_immediates_binding_vs.ambientLight"
-		case "lightDirection":
-			return "_immediates_binding_vs.lightDirection"
-		case "directionalLight":
-			return "_immediates_binding_vs.directionalLight"
 		}
 	} else {
 		switch name {
@@ -1880,10 +1874,6 @@ func webGLGeneratedUniformName(block, name string) string {
 			return "_immediates_binding_fs.cameraPosition"
 		case "ambientLight":
 			return "_immediates_binding_fs.ambientLight"
-		case "lightDirection":
-			return "_immediates_binding_fs.lightDirection"
-		case "directionalLight":
-			return "_immediates_binding_fs.directionalLight"
 		}
 	}
 	return ""

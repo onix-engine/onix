@@ -245,12 +245,29 @@ func (writer *htmlEntityWriter) spawnBundle() *ecs.Bundle {
 // The layout engine authors every primitive's local placement. Input and global
 // transform systems own their live state after the primitive is first emitted.
 func (writer *htmlEntityWriter) putPlacement(parent ecs.Entity, x, y float32, stack int, visible bool) {
-	writer.putHTML(scene.UITransformFromXY(x, y))
-	writer.ensureComponent[scene.UIGlobalTransform]()
-	writer.putHTML(scene.Visibility{Visible: visible})
-	writer.putHTML(scene.AnchorTopLeft)
-	writer.putHTML(scene.UIStackIndex(stack))
-	writer.putHTML(scene.Parent{Entity: parent})
+	transform := scene.UITransformFromXY(x, y)
+	visibility := scene.Visibility{Visible: visible}
+	order := scene.UIStackIndex(stack)
+	link := scene.Parent{Entity: parent}
+	if writer.entity == 0 {
+		bundle := writer.spawnBundle()
+		bundle.Put(transform)
+		bundle.Put(scene.UIGlobalTransform{})
+		bundle.Put(visibility)
+		bundle.Put(scene.AnchorTopLeft)
+		bundle.Put(order)
+		bundle.Put(link)
+		return
+	}
+	world, entity := writer.world, writer.entity
+	_ = world.Insert(entity, transform)
+	if !world.Has[scene.UIGlobalTransform](entity) {
+		_ = world.Insert(entity, scene.UIGlobalTransform{})
+	}
+	_ = world.Insert(entity, visibility)
+	_ = world.Insert(entity, scene.AnchorTopLeft)
+	_ = world.Insert(entity, order)
+	_ = world.Insert(entity, link)
 }
 
 func (writer *htmlEntityWriter) ensureComponent[T any]() {

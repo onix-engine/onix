@@ -570,30 +570,11 @@ func (hierarchy *renderHierarchy2DCache) collectInputTargetsWithTransform2D[T re
 		if width <= 0 || height <= 0 {
 			continue
 		}
-		transformMatrix := (*transform).renderMatrix2D()
-		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
 		receiver := target.Receiver
 		if receiver == 0 {
 			receiver = entity
 		}
-		targets = append(targets, inputPickTarget2D{
-			entity:    entity,
-			sequence:  uint32(len(targets)),
-			sortIndex: info.sortIndex, group: info.group,
-			depth:    transformMatrix[14],
-			width:    width,
-			height:   height,
-			anchor:   anchorForEntity2D(world, entity),
-			layers:   info.layers,
-			target:   info.target,
-			clip:     (*transform).renderClip2D(),
-			ui:       ui,
-			receiver: receiver,
-		})
-		targets[len(targets)-1].prepare(transformMatrix)
-		if capture != nil && entity == capture.entity {
-			capture.consider(&targets[len(targets)-1])
-		}
+		targets = hierarchy.appendInputTarget(world, targets, entity, receiver, width, height, ui, (*transform).renderMatrix2D(), (*transform).renderClip2D(), capture)
 	}
 	return targets
 }
@@ -611,18 +592,23 @@ func (hierarchy *renderHierarchy2DCache) collectInputBlockersWithTransform2D[T r
 		if !visibility.Visible || blocker.PassThrough || blocker.InputFilter != InputFilterStop || width <= 0 || height <= 0 {
 			continue
 		}
-		transformMatrix := (*transform).renderMatrix2D()
-		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-		receiver := blocker.Receiver
-		targets = append(targets, inputPickTarget2D{
-			entity: entity, sequence: uint32(len(targets)), sortIndex: info.sortIndex, group: info.group, depth: transformMatrix[14], width: width, height: height,
-			anchor: anchorForEntity2D(world, entity), layers: info.layers, target: info.target, clip: (*transform).renderClip2D(), ui: ui,
-			blocked: receiver == 0, receiver: receiver,
-		})
-		targets[len(targets)-1].prepare(transformMatrix)
-		if capture != nil && entity == capture.entity {
-			capture.consider(&targets[len(targets)-1])
-		}
+		targets = hierarchy.appendInputTarget(world, targets, entity, blocker.Receiver, width, height, ui, (*transform).renderMatrix2D(), (*transform).renderClip2D(), capture)
+	}
+	return targets
+}
+
+func (hierarchy *renderHierarchy2DCache) appendInputTarget(world *ecs.World, targets []inputPickTarget2D, entity, receiver ecs.Entity, width, height float32, ui bool, matrix mgl32.Mat4, clip clipRect2D, capture *inputCaptureLookup2D) []inputPickTarget2D {
+	info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
+	targets = append(targets, inputPickTarget2D{
+		entity: entity, receiver: receiver, blocked: receiver == 0,
+		sequence: uint32(len(targets)), sortIndex: info.sortIndex, group: info.group,
+		depth: matrix[14], width: width, height: height, anchor: anchorForEntity2D(world, entity),
+		layers: info.layers, target: info.target, clip: clip, ui: ui,
+	})
+	target := &targets[len(targets)-1]
+	target.prepare(matrix)
+	if capture != nil && entity == capture.entity {
+		capture.consider(target)
 	}
 	return targets
 }

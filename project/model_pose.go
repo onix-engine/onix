@@ -5,9 +5,9 @@ import (
 	"math"
 	"sort"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // ModelRig shares immutable hierarchy and animation data between instances.
@@ -36,14 +36,6 @@ type ModelPose struct {
 	local       []scene.Transform
 	world       []mgl32.Mat4
 	euler       []mgl32.Vec3
-}
-
-func (b *Bundle) ModelRig(modelID string) (*ModelRig, error) {
-	value, _, err := b.modelResourceForSpec(SceneNodeSpec{ID: modelID, Components: SceneComponents{Model: &ResourceComponentSpec{Resource: modelID}}})
-	if err != nil {
-		return nil, err
-	}
-	return newModelRig(value.asset)
 }
 
 func newModelRig(asset compiledModelResource) (*ModelRig, error) {

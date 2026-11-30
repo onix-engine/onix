@@ -22,14 +22,18 @@ const (
 	cacheEntryClosed
 )
 
+type cacheEntryStatus struct {
+	err   error
+	wait  chan struct{}
+	mu    sync.Mutex
+	state cacheEntryState
+}
+
 type cacheEntry[T any] struct {
-	value   T
-	err     error
-	wait    chan struct{}
 	load    func() (T, error)
 	dispose func(T) error
-	mu      sync.Mutex
-	state   cacheEntryState
+	value   T
+	status  cacheEntryStatus
 }
 
 type resourceCache[K comparable, T any] struct {
@@ -110,12 +114,12 @@ func (c *resourceCache[K, T]) replace(key K, value T, dispose func(T) error) err
 	if c == nil {
 		return iofs.ErrClosed
 	}
-	entry := &cacheEntry[T]{state: cacheEntryReady, value: value, dispose: dispose}
+	entry := &cacheEntry[T]{value: value, dispose: dispose, status: cacheEntryStatus{state: cacheEntryReady}}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		if dispose != nil {
-			return errors.Join(iofs.ErrClosed, dispose(value))
+			return joinCacheErrors(iofs.ErrClosed, dispose(value))
 		}
 		return iofs.ErrClosed
 	}
@@ -173,14 +177,14 @@ func (c *resourceCache[K, T]) readyValue(key K) (T, bool, error) {
 		var zero T
 		return zero, false, nil
 	}
-	entry.mu.Lock()
-	if entry.state != cacheEntryReady && entry.state != cacheEntryClosed {
-		entry.mu.Unlock()
+	entry.status.mu.Lock()
+	if entry.status.state != cacheEntryReady && entry.status.state != cacheEntryClosed {
+		entry.status.mu.Unlock()
 		var zero T
 		return zero, false, nil
 	}
-	value, err := entry.value, entry.err
-	entry.mu.Unlock()
+	value, err := entry.value, entry.status.err
+	entry.status.mu.Unlock()
 	return value, true, err
 }
 
@@ -194,9 +198,9 @@ func (c *resourceCache[K, T]) ready(key K) bool {
 	if entry == nil {
 		return false
 	}
-	entry.mu.Lock()
-	ready := entry.state == cacheEntryReady
-	entry.mu.Unlock()
+	entry.status.mu.Lock()
+	ready := entry.status.state == cacheEntryReady
+	entry.status.mu.Unlock()
 	return ready
 }
 
@@ -231,77 +235,83 @@ func (c *resourceCache[K, T]) disposeResources() error {
 	c.entries = nil
 	c.mu.Unlock()
 
-	errList := make([]error, 0)
+	var errs []error
 	for _, entry := range entries {
 		if err := entry.close(&c.counters); err != nil {
-			errList = append(errList, err)
+			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errList...)
+	return joinCacheErrors(errs...)
+}
+
+// Keep errors.Join's allocation and wrapping code shared by all cache types.
+//
+//go:noinline
+func joinCacheErrors(errs ...error) error { return errors.Join(errs...) }
+
+// lockIdle returns with the entry locked after any in-flight load finishes.
+// A reader counts a hit once, even if it waits through successive retries.
+func (s *cacheEntryStatus) lockIdle(hits *atomic.Uint64) {
+	s.mu.Lock()
+	if hits != nil && (s.state == cacheEntryReady || s.state == cacheEntryLoading) {
+		hits.Add(1)
+	}
+	for s.state == cacheEntryLoading {
+		wait := s.wait
+		s.mu.Unlock()
+		<-wait
+		s.mu.Lock()
+	}
 }
 
 func (e *cacheEntry[T]) resolve(counters *cacheCounters) (T, error) {
-	counted := false
-	for {
-		e.mu.Lock()
-		switch e.state {
-		case cacheEntryReady:
-			if !counted {
-				counters.hits.Add(1)
-			}
-			value, err := e.value, e.err
-			e.mu.Unlock()
-			return value, err
-		case cacheEntryLoading:
-			if !counted {
-				counters.hits.Add(1)
-				counted = true
-			}
-			wait := e.wait
-			e.mu.Unlock()
-			<-wait
-			continue
-		case cacheEntryClosed:
-			var zero T
-			e.mu.Unlock()
-			return zero, iofs.ErrClosed
-		case cacheEntryEmpty:
-			counters.misses.Add(1)
-			counted = true
-			load := e.load
-			if load == nil {
-				var zero T
-				e.mu.Unlock()
-				return zero, iofs.ErrClosed
-			}
-			e.state = cacheEntryLoading
-			e.wait = make(chan struct{})
-			e.mu.Unlock()
-
-			value, err := load()
-			e.mu.Lock()
-			if retryableResourceError(err) {
-				e.state = cacheEntryEmpty
-			} else {
-				e.value, e.err = value, err
-				e.load = nil
-				e.state = cacheEntryReady
-				if err == nil {
-					counters.resident.Add(1)
-				}
-			}
-			close(e.wait)
-			e.wait = nil
-			e.mu.Unlock()
-			return value, err
-		}
+	s := &e.status
+	s.lockIdle(&counters.hits)
+	if s.state == cacheEntryReady {
+		value, err := e.value, s.err
+		s.mu.Unlock()
+		return value, err
 	}
+	if s.state == cacheEntryEmpty {
+		counters.misses.Add(1)
+	}
+	load := e.load
+	if load == nil {
+		var zero T
+		s.mu.Unlock()
+		return zero, iofs.ErrClosed
+	}
+	s.state, s.wait = cacheEntryLoading, make(chan struct{})
+	s.mu.Unlock()
+
+	value, err := load()
+	s.mu.Lock()
+	if s.finishLoad(err, counters) {
+		e.value, e.load = value, nil
+	}
+	s.mu.Unlock()
+	return value, err
+}
+
+// The loader holds the mutex until it has also published the typed value.
+func (s *cacheEntryStatus) finishLoad(err error, counters *cacheCounters) bool {
+	close(s.wait)
+	s.wait = nil
+	if retryableResourceError(err) {
+		s.state = cacheEntryEmpty
+		return false
+	}
+	s.state, s.err = cacheEntryReady, err
+	if err == nil {
+		counters.resident.Add(1)
+	}
+	return true
 }
 
 func (e *cacheEntry[T]) loaded() (T, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.state != cacheEntryReady || e.err != nil {
+	e.status.mu.Lock()
+	defer e.status.mu.Unlock()
+	if e.status.state != cacheEntryReady || e.status.err != nil {
 		var zero T
 		return zero, false
 	}
@@ -309,33 +319,19 @@ func (e *cacheEntry[T]) loaded() (T, bool) {
 }
 
 func (e *cacheEntry[T]) close(counters *cacheCounters) error {
-	for {
-		e.mu.Lock()
-		if e.state == cacheEntryLoading {
-			wait := e.wait
-			e.mu.Unlock()
-			<-wait
-			continue
-		}
-		if e.state == cacheEntryClosed {
-			e.mu.Unlock()
-			return nil
-		}
-		loaded := e.state == cacheEntryReady && e.err == nil
-		value, dispose := e.value, e.dispose
-		var zero T
-		e.value = zero
-		e.err = nil
-		e.load = nil
-		e.dispose = nil
-		e.state = cacheEntryClosed
-		e.mu.Unlock()
-		if loaded {
-			counters.resident.Add(^uint64(0))
-		}
-		if loaded && dispose != nil {
+	s := &e.status
+	s.lockIdle(nil)
+	loaded := s.state == cacheEntryReady && s.err == nil
+	value, dispose := e.value, e.dispose
+	var zero T
+	e.value, e.load, e.dispose = zero, nil, nil
+	s.state, s.err = cacheEntryClosed, nil
+	s.mu.Unlock()
+	if loaded {
+		counters.resident.Add(^uint64(0))
+		if dispose != nil {
 			return dispose(value)
 		}
-		return nil
 	}
+	return nil
 }

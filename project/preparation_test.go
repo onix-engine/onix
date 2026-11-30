@@ -1,6 +1,7 @@
 package project
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,3 +90,14 @@ func TestQueueEntityUploadsUsesRegisteredGenericMaterialsAndSubmeshes(t *testing
 		t.Fatal("material textures, shaders or mesh were omitted")
 	}
 }
+
+type preloadDriver struct {
+	render.Driver
+	uploads atomic.Uint32
+}
+
+func (d *preloadDriver) CreateTexture(render.TextureDescriptor, []byte) (render.TextureHandle, error) {
+	return render.NewHandle[render.TextureResource](d.uploads.Add(1), 1), nil
+}
+func (*preloadDriver) DestroyTexture(render.TextureHandle) error { return nil }
+func (*preloadDriver) Destroy()                                  {}

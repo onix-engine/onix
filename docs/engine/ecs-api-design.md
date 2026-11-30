@@ -10,9 +10,7 @@ Optional pointer access returns *T and uses nil for absence: GetRef/GetMut and S
 variants need no redundant bool. Value Get keeps (T,bool), since zero is valid.
 World.MustMut/EntitySlot.MustMut express installation-verified invariants and diagnose entity/type.
 Resources retain presence booleans because a stored nil pointer can be present.
-SceneInstance.Component supports low-frequency named access; RequireComponent validates
-and returns an EntitySlot for repeated access. Cache handles rather than component
-pointers; generations/World checks reject stale or foreign Slots. Rebind on scene replacement.
+Cache entity slots for repeated component access. Generation and world checks reject stale or foreign slots.
 
 Use typed query views with `.All` for iteration. `Get` copies a value, `Ref`
 borrows a read-only reference by convention, and `Mut` marks the component

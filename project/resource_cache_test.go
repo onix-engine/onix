@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/onix-engine/onix/resource"
@@ -136,4 +137,49 @@ func TestResourceCacheDisposesResidentValueOnce(t *testing.T) {
 	if _, _, err := cache.get("value"); !errors.Is(err, iofs.ErrClosed) {
 		t.Fatalf("closed cache error = %v", err)
 	}
+}
+
+func TestResourceCacheDisposeDuringLoad(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := newResourceCache[string, int](1)
+		started, release := make(chan struct{}), make(chan struct{})
+		disposeErr := errors.New("dispose")
+		var disposals atomic.Int32
+		err := cache.register("key", func() (int, error) {
+			close(started)
+			<-release
+			return 42, nil
+		}, func(value int) error {
+			if value != 42 {
+				t.Errorf("disposed value = %d", value)
+			}
+			disposals.Add(1)
+			return disposeErr
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, closed := make(chan error, 1), make(chan error, 1)
+		go func() {
+			_, _, err := cache.get("key")
+			loaded <- err
+		}()
+		<-started
+		go func() { closed <- cache.disposeResources() }()
+		// Disposal detaches the entries before it waits for the loader.
+		synctest.Wait()
+		if cache.len() != 0 {
+			t.Fatal("disposal kept the loading entry in the cache")
+		}
+		close(release)
+		if err := <-loaded; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-closed; !errors.Is(err, disposeErr) {
+			t.Fatalf("dispose returned %v", err)
+		}
+		if err := cache.disposeResources(); err != nil || disposals.Load() != 1 || cache.statistics().Resident != 0 {
+			t.Fatalf("second dispose = %v, disposals = %d, stats = %+v", err, disposals.Load(), cache.statistics())
+		}
+	})
 }

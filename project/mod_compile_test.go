@@ -96,6 +96,8 @@ func TestModuleSystemStrictDiagnostics(t *testing.T) {
 		{"invalid scene exit policy", "resources/scenes/main.json", `{"exitPolicy":"unknown","modules":[]}`, "main.json: exitPolicy: expected destroy or retain"},
 		{"extra document", "resources/scenes/main.json", `{"modules":[]} {}`, "main.json: multiple JSON"},
 		{"unknown module field", "empty/mod.json", `{"scripts":[]}`, `empty/mod.json: json: unknown field "scripts"`},
+		{"removed model material shader", "empty/mod.json", `{"components":{"model":{"material":{"shader":"old"}}}}`, `unknown field "shader"`},
+		{"removed collider model reference", "empty/mod.json", `{"components":{"convexHullCollider3D":{"model":"old"}}}`, `unknown field "model"`},
 		{"nested unknown field", "empty/mod.json", `{"components":{"sprite":{"typo":true}}}`, `empty/mod.json: json: unknown field "typo"`},
 		{"duplicate instances", "resources/scenes/main.json", `{"modules":[{"id":"same","mod":"empty","children":[{"id":"same","mod":"empty"}]}]}`, "main.json: modules[0].children[0].id: duplicate"},
 		{"missing module", "resources/scenes/main.json", `{"modules":[{"id":"x","mod":"missing"}]}`, "main.json: modules[0].mod: missing/mod.json"},

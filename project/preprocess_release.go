@@ -7,10 +7,6 @@ import (
 	iofs "io/fs"
 )
 
-func PreprocessManifests(iofs.FS, PreprocessOptions) ([]PreprocessedFile, error) {
-	return nil, errors.New("project preprocessing is unavailable in release builds")
-}
-
 func PreprocessModuleAssets(iofs.FS, *ProjectPlan, PreprocessOptions) ([]PreprocessedFile, error) {
 	return nil, errors.New("module preprocessing is unavailable in release builds")
 }

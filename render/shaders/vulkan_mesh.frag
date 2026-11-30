@@ -8,8 +8,8 @@ struct PBRUniforms {
     mat4x4 projection;
     vec4 cameraPosition;
     vec4 ambientLight;
-    vec4 lightDirection;
-    vec4 directionalLight;
+    vec4 drawParams;
+    vec4 reserved;
     vec4 lightPosition[16];
     vec4 lightDirections[16];
     vec4 lightColors[16];
@@ -1345,7 +1345,6 @@ void main() {
     vec2 sheenResponse = vec2(0.0);
     vec3 lit = vec3(0.0);
     vec3 indirect = vec3(0.0);
-    float shadow = 1.0;
     uint index = 0u;
     vec3 l = vec3(0.0);
     float attenuation = 0.0;
@@ -1809,67 +1808,54 @@ void main() {
         float _e989 = ao;
         lit = (_e982 + ((_e983 * _e987) * _e989));
     }
-    float _e995 = _group_0_binding_0_fs.lightMeta.x;
-    if ((_e995 == 0.0)) {
-        if (((flags_1 & 4096u) == 0u)) {
-            float _e1006 = pbr_light_shadow(0u, input_.worldPosition, shadowNormal, receiver_2);
-            shadow = _e1006;
-        }
-        vec3 _e1007 = lit;
-        vec4 _e1010 = _group_0_binding_0_fs.lightDirection;
-        vec3 _e1014 = pbr_brdf(surface, v_7, normalize(-(_e1010.xyz)));
-        vec4 _e1017 = _group_0_binding_0_fs.directionalLight;
-        float _e1020 = shadow;
-        lit = (_e1007 + ((_e1014 * _e1017.xyz) * _e1020));
-    }
     bool loop_init_8 = true;
     while(true) {
         if (!loop_init_8) {
-            uint _e1249 = index;
-            index = (_e1249 + 1u);
+            uint _e1218 = index;
+            index = (_e1218 + 1u);
         }
         loop_init_8 = false;
-        uint _e1025 = index;
-        if ((_e1025 < 16u)) {
+        uint _e994 = index;
+        if ((_e994 < 16u)) {
         } else {
             break;
         }
         {
-            uint _e1028 = index;
-            float _e1033 = _group_0_binding_0_fs.lightMeta.x;
-            if ((float(_e1028) >= _e1033)) {
+            uint _e997 = index;
+            float _e1002 = _group_0_binding_0_fs.lightMeta.x;
+            if ((float(_e997) >= _e1002)) {
                 break;
             }
-            uint _e1037 = index;
-            float kind_1 = _group_0_binding_0_fs.lightDirections[_e1037].w;
+            uint _e1006 = index;
+            float kind_1 = _group_0_binding_0_fs.lightDirections[_e1006].w;
             if ((kind_1 == 0.0)) {
                 continue;
             }
             if ((kind_1 >= 6.0)) {
-                vec3 _e1045 = lit;
-                uint _e1046 = index;
-                vec3 _e1048 = area_lighting(_e1046, input_.worldPosition, surface, v_7);
-                lit = (_e1045 + _e1048);
+                vec3 _e1014 = lit;
+                uint _e1015 = index;
+                vec3 _e1017 = area_lighting(_e1015, input_.worldPosition, surface, v_7);
+                lit = (_e1014 + _e1017);
                 continue;
             }
-            uint _e1052 = index;
-            vec4 _e1054 = _group_0_binding_0_fs.lightDirections[_e1052];
-            l = -(_e1054.xyz);
+            uint _e1021 = index;
+            vec4 _e1023 = _group_0_binding_0_fs.lightDirections[_e1021];
+            l = -(_e1023.xyz);
             attenuation = 1.0;
             if ((kind_1 >= 2.0)) {
-                uint _e1064 = index;
-                vec4 _e1066 = _group_0_binding_0_fs.lightPosition[_e1064];
-                vec3 delta_5 = (_e1066.xyz - input_.worldPosition);
+                uint _e1033 = index;
+                vec4 _e1035 = _group_0_binding_0_fs.lightPosition[_e1033];
+                vec3 delta_5 = (_e1035.xyz - input_.worldPosition);
                 float distanceSquared_3 = dot(delta_5, delta_5);
-                uint _e1073 = index;
-                float range_2 = _group_0_binding_0_fs.lightParams[_e1073].x;
-                uint _e1079 = index;
-                vec4 _e1081 = _group_0_binding_0_fs.lightDirections[_e1079];
-                vec3 forward_1 = _e1081.xyz;
-                uint _e1085 = index;
-                vec4 right_1 = _group_0_binding_0_fs.lightRight[_e1085];
-                uint _e1090 = index;
-                vec4 up_1 = _group_0_binding_0_fs.lightUp[_e1090];
+                uint _e1042 = index;
+                float range_2 = _group_0_binding_0_fs.lightParams[_e1042].x;
+                uint _e1048 = index;
+                vec4 _e1050 = _group_0_binding_0_fs.lightDirections[_e1048];
+                vec3 forward_1 = _e1050.xyz;
+                uint _e1054 = index;
+                vec4 right_1 = _group_0_binding_0_fs.lightRight[_e1054];
+                uint _e1059 = index;
+                vec4 up_1 = _group_0_binding_0_fs.lightUp[_e1059];
                 if ((kind_1 == 5.0)) {
                     float depth_4 = dot(-(delta_5), forward_1);
                     if (!((depth_4 < 0.0))) {
@@ -1877,59 +1863,59 @@ void main() {
                     } else {
                         local_12 = true;
                     }
-                    bool _e1104 = local_12;
-                    if (!(_e1104)) {
+                    bool _e1073 = local_12;
+                    if (!(_e1073)) {
                         local_13 = (abs(dot(delta_5, right_1.xyz)) > right_1.w);
                     } else {
                         local_13 = true;
                     }
-                    bool _e1114 = local_13;
-                    if (!(_e1114)) {
+                    bool _e1083 = local_13;
+                    if (!(_e1083)) {
                         local_14 = (abs(dot(delta_5, up_1.xyz)) > up_1.w);
                     } else {
                         local_14 = true;
                     }
-                    bool _e1124 = local_14;
-                    if (_e1124) {
+                    bool _e1093 = local_14;
+                    if (_e1093) {
                         continue;
                     }
                     l = -(forward_1);
-                    uint _e1128 = index;
-                    float _e1131 = _group_0_binding_0_fs.lightParams[_e1128].y;
-                    attenuation = _e1131;
-                    uint _e1134 = index;
-                    float _e1137 = _group_0_binding_0_fs.lightParams[_e1134].z;
-                    if ((_e1137 > 0.5)) {
-                        float _e1140 = attenuation;
-                        float _e1142 = light_range_window((depth_4 * depth_4), range_2);
-                        attenuation = (_e1140 * _e1142);
+                    uint _e1097 = index;
+                    float _e1100 = _group_0_binding_0_fs.lightParams[_e1097].y;
+                    attenuation = _e1100;
+                    uint _e1103 = index;
+                    float _e1106 = _group_0_binding_0_fs.lightParams[_e1103].z;
+                    if ((_e1106 > 0.5)) {
+                        float _e1109 = attenuation;
+                        float _e1111 = light_range_window((depth_4 * depth_4), range_2);
+                        attenuation = (_e1109 * _e1111);
                     }
                 } else {
                     if ((distanceSquared_3 >= (range_2 * range_2))) {
                         continue;
                     }
                     l = (delta_5 * inversesqrt(max(distanceSquared_3, 1e-8)));
-                    uint _e1152 = index;
-                    float _e1155 = _group_0_binding_0_fs.lightColors[_e1152].w;
-                    float _e1156 = light_distance_attenuation(distanceSquared_3, range_2, _e1155);
-                    uint _e1159 = index;
-                    float _e1162 = _group_0_binding_0_fs.lightParams[_e1159].y;
-                    attenuation = (_e1156 * _e1162);
+                    uint _e1121 = index;
+                    float _e1124 = _group_0_binding_0_fs.lightColors[_e1121].w;
+                    float _e1125 = light_distance_attenuation(distanceSquared_3, range_2, _e1124);
+                    uint _e1128 = index;
+                    float _e1131 = _group_0_binding_0_fs.lightParams[_e1128].y;
+                    attenuation = (_e1125 * _e1131);
                     if ((kind_1 == 3.0)) {
-                        vec3 _e1166 = l;
-                        float cone = dot(forward_1, -(_e1166));
-                        uint _e1171 = index;
-                        float inner = _group_0_binding_0_fs.lightParams[_e1171].z;
-                        uint _e1177 = index;
-                        float outer = _group_0_binding_0_fs.lightParams[_e1177].w;
+                        vec3 _e1135 = l;
+                        float cone = dot(forward_1, -(_e1135));
+                        uint _e1140 = index;
+                        float inner = _group_0_binding_0_fs.lightParams[_e1140].z;
+                        uint _e1146 = index;
+                        float outer = _group_0_binding_0_fs.lightParams[_e1146].w;
                         angle = ((cone >= outer) ? 1.0 : 0.0);
                         if ((inner > outer)) {
                             angle = clamp(((cone - outer) / (inner - outer)), 0.0, 1.0);
                         }
-                        float _e1193 = attenuation;
-                        float _e1194 = angle;
-                        float _e1195 = angle;
-                        attenuation = (_e1193 * (_e1194 * _e1195));
+                        float _e1162 = attenuation;
+                        float _e1163 = angle;
+                        float _e1164 = angle;
+                        attenuation = (_e1162 * (_e1163 * _e1164));
                     } else {
                         if ((kind_1 == 4.0)) {
                             float depth_5 = dot(-(delta_5), forward_1);
@@ -1938,14 +1924,14 @@ void main() {
                             } else {
                                 local_15 = true;
                             }
-                            bool _e1214 = local_15;
-                            if (!(_e1214)) {
+                            bool _e1183 = local_15;
+                            if (!(_e1183)) {
                                 local_16 = (abs(dot(delta_5, up_1.xyz)) > (depth_5 * up_1.w));
                             } else {
                                 local_16 = true;
                             }
-                            bool _e1225 = local_16;
-                            if (_e1225) {
+                            bool _e1194 = local_16;
+                            if (_e1194) {
                                 continue;
                             }
                         }
@@ -1953,23 +1939,23 @@ void main() {
                 }
             }
             if (((flags_1 & 4096u) == 0u)) {
-                float _e1230 = attenuation;
-                uint _e1231 = index;
-                float _e1233 = pbr_light_shadow(_e1231, input_.worldPosition, shadowNormal, receiver_2);
-                attenuation = (_e1230 * _e1233);
+                float _e1199 = attenuation;
+                uint _e1200 = index;
+                float _e1202 = pbr_light_shadow(_e1200, input_.worldPosition, shadowNormal, receiver_2);
+                attenuation = (_e1199 * _e1202);
             }
-            vec3 _e1235 = lit;
-            vec3 _e1236 = l;
-            vec3 _e1237 = pbr_brdf(surface, v_7, _e1236);
-            uint _e1240 = index;
-            vec4 _e1242 = _group_0_binding_0_fs.lightColors[_e1240];
-            float _e1245 = attenuation;
-            lit = (_e1235 + ((_e1237 * _e1242.xyz) * _e1245));
+            vec3 _e1204 = lit;
+            vec3 _e1205 = l;
+            vec3 _e1206 = pbr_brdf(surface, v_7, _e1205);
+            uint _e1209 = index;
+            vec4 _e1211 = _group_0_binding_0_fs.lightColors[_e1209];
+            float _e1214 = attenuation;
+            lit = (_e1204 + ((_e1206 * _e1211.xyz) * _e1214));
         }
     }
-    vec3 _e1251 = lit;
-    float _e1253 = base.w;
-    vec4 _e1255 = pbr_surface_output(_e1251, _e1253, input_.worldPosition);
-    _fs2p_location0 = _e1255;
+    vec3 _e1220 = lit;
+    float _e1222 = base.w;
+    vec4 _e1224 = pbr_surface_output(_e1220, _e1222, input_.worldPosition);
+    _fs2p_location0 = _e1224;
     return;
 }

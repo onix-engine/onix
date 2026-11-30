@@ -1234,7 +1234,7 @@ static int dx_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const O
                                                                            draw->instance_count, (int)uniforms[297])];
         if (!p)
             return dx_fail("invalid mesh shader", E_INVALIDARG);
-        uniforms[31] = (float)draw->deformation_index;
+        uniforms[24] = (float)draw->deformation_index;
         if (!dx_uniforms(d, uniforms, sizeof(uniforms)))
             return 0;
         uint32_t textures[16] = {draw->texture, draw->normal_texture, draw->metallic_roughness_texture};

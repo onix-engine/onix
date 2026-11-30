@@ -1827,11 +1827,7 @@ func resolveAndroidSDKRoot(root, override string) (string, error) {
 			return directory, nil
 		}
 	}
-	for _, tool := range []string{"sdkmanager", "android"} {
-		path, err := exec.LookPath(tool)
-		if err != nil {
-			continue
-		}
+	if path, err := exec.LookPath("sdkmanager"); err == nil {
 		if sdkRoot := androidSDKRootFromTool(path); sdkRoot != "" {
 			return sdkRoot, nil
 		}
@@ -2113,10 +2109,6 @@ func resolveNDKRoot(root, sdkRoot, override string) (string, error) {
 	if best != "" {
 		return best, nil
 	}
-	legacy := filepath.Join(sdkRoot, "ndk-bundle")
-	if isRegularFile(filepath.Join(legacy, "source.properties")) {
-		return legacy, nil
-	}
 	return "", fmt.Errorf("android NDK not found under %s", sdkRoot)
 }
 
@@ -2217,12 +2209,7 @@ func readJavaMajorVersion(path string) (int, error) {
 			continue
 		}
 		value = strings.Trim(strings.TrimSpace(value), `"`)
-		parts := strings.Split(value, ".")
-		majorIndex := 0
-		if len(parts) > 1 && parts[0] == "1" {
-			majorIndex = 1
-		}
-		major, err := strconv.Atoi(versionDigits(parts[majorIndex]))
+		major, err := strconv.Atoi(versionDigits(value))
 		if err == nil && major > 0 {
 			return major, nil
 		}

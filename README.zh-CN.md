@@ -24,7 +24,7 @@ Onix 是用 Go 编写的 2D/3D 游戏与交互应用引擎。用 Go 写玩法，
 
 | 目标平台 | 构建产物 | 渲染后端 | 构建与发布条件 |
 | --- | --- | --- | --- |
-| Windows（`windows`） | 便携 ZIP 包或 MSI 安装包 | **DirectX 11**、Vulkan、OpenGL | 在 Windows 或 Linux 上使用 MinGW-w64 构建。制作 MSI 还需 WiX 或 wixl。 |
+| Windows（`windows`） | 便携 ZIP 包或 MSI 安装包 | **DirectX 11**、Vulkan、OpenGL | 在 Windows 或 Linux 上使用 MinGW-w64 构建。制作 MSI 还需 WiX CLI。 |
 | macOS（`macos`） | `.app` 应用包或 `.dmg` 磁盘映像 | **Metal**、Vulkan、OpenGL | 支持通用二进制和单架构应用，可在 macOS 上构建，也可在 Linux 上用 osxcross 交叉编译。制作 DMG 需要 macOS。 |
 | Linux（`linux`） | 含可执行文件和资源的 `.tar.gz` 压缩包 | **OpenGL**、Vulkan | 在 Linux 上按构建机的 CPU 架构打包。 |
 | Android（`android`） | ARM64 APK | **Vulkan**、OpenGL ES | 需要 Android SDK、NDK、CMake 和 JDK 17+。发布前需用自己的密钥为 Release APK 签名。 |

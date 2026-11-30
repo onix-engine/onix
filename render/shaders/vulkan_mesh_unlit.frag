@@ -8,8 +8,8 @@ struct PBRUniforms {
     mat4x4 projection;
     vec4 cameraPosition;
     vec4 ambientLight;
-    vec4 lightDirection;
-    vec4 directionalLight;
+    vec4 drawParams;
+    vec4 reserved;
     vec4 lightPosition[16];
     vec4 lightDirections[16];
     vec4 lightColors[16];

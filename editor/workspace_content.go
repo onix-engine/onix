@@ -117,9 +117,6 @@ func buildContentProperty(t reflect.Type, name, label string, defaults map[refle
 			if !f.IsExported() || key == "-" {
 				continue
 			}
-			if t == reflect.TypeFor[project.ModelMaterialSpec]() && f.Name == "Shader" {
-				continue
-			}
 			embedded := f.Anonymous && key == ""
 			if key == "" && !embedded {
 				key = f.Name
@@ -604,7 +601,7 @@ func (a *ModuleEditor) addContentField(field workspaceField) error {
 			if position := spec.Elements[index].Transform.Position; len(position) > 0 {
 				x = position[0]
 			}
-			clip := project.DefaultAnimationClip(project.SceneNodeSpec{X: x})
+			clip := project.DefaultAnimationClip(x)
 			field.Value = encodeFormJSON(project.AnimationComponentSpec{Speed: 1, Clip: clip})
 		}
 	} else if !strings.HasPrefix(field.Pointer, "/components/") {

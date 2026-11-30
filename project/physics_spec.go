@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/onix-engine/onix/ecs"
 	enginephysics "github.com/onix-engine/onix/physics"
 )
 
@@ -101,33 +100,6 @@ func (spec Collider2DSettingsSpec) applyColliderSettings[S enginephysics.Shape2D
 	collider.Filter, collider.CollisionType = spec.filter(), spec.CollisionType
 }
 
-func (spec CircleCollider2DSpec) component(node SceneNodeSpec) enginephysics.CircleCollider2D {
-	radius := spec.Radius
-	if radius <= 0 {
-		radius = float64(minPositiveSize(node.Width, node.Height)) * .5
-	}
-	collider := enginephysics.NewCollider2D(enginephysics.Circle{
-		Center: enginephysics.V(spec.Offset[0], spec.Offset[1]), Radius: radius,
-	})
-	spec.Collider2DSettingsSpec.applyColliderSettings(&collider)
-	return collider
-}
-
-func (spec BoxCollider2DSpec) component(node SceneNodeSpec) enginephysics.BoxCollider2D {
-	width, height := spec.Width, spec.Height
-	if width <= 0 {
-		width = float64(node.Width)
-	}
-	if height <= 0 {
-		height = float64(node.Height)
-	}
-	shape := enginephysics.NewBox(width, height)
-	shape.Center, shape.Rotation = enginephysics.V(spec.Offset[0], spec.Offset[1]), spec.Rotation
-	collider := enginephysics.NewCollider2D(shape)
-	spec.Collider2DSettingsSpec.applyColliderSettings(&collider)
-	return collider
-}
-
 func (spec SegmentCollider2DSpec) component() enginephysics.SegmentCollider2D {
 	collider := enginephysics.NewCollider2D(enginephysics.Segment{
 		Start: enginephysics.V(spec.Start[0], spec.Start[1]), End: enginephysics.V(spec.End[0], spec.End[1]), Radius: spec.Radius,
@@ -136,58 +108,7 @@ func (spec SegmentCollider2DSpec) component() enginephysics.SegmentCollider2D {
 	return collider
 }
 
-func minPositiveSize(width, height int) int {
-	if width <= 0 {
-		return max(height, 1)
-	}
-	if height <= 0 {
-		return max(width, 1)
-	}
-	return min(width, height)
-}
-
-func putPhysics2DComponents(bundle *ecs.Bundle, spec SceneNodeSpec) {
-	components := spec.Components
-	if components.RigidBody2D != nil {
-		bundle.Put(components.RigidBody2D.component())
-	}
-	if components.CircleCollider2D != nil {
-		bundle.Put(components.CircleCollider2D.component(spec))
-	}
-	if components.BoxCollider2D != nil {
-		bundle.Put(components.BoxCollider2D.component(spec))
-	}
-	if components.SegmentCollider2D != nil {
-		bundle.Put(components.SegmentCollider2D.component())
-	}
-}
-
-func applyPhysics2DComponents(world *ecs.World, entity ecs.Entity, spec SceneNodeSpec) error {
-	components := spec.Components
-	if err := replacePhysicsComponent(world, entity, components.RigidBody2D, func(value RigidBody2DSpec) enginephysics.RigidBody2D { return value.component() }); err != nil {
-		return err
-	}
-	if err := replacePhysicsComponent(world, entity, components.CircleCollider2D, func(value CircleCollider2DSpec) enginephysics.CircleCollider2D { return value.component(spec) }); err != nil {
-		return err
-	}
-	if err := replacePhysicsComponent(world, entity, components.BoxCollider2D, func(value BoxCollider2DSpec) enginephysics.BoxCollider2D { return value.component(spec) }); err != nil {
-		return err
-	}
-	return replacePhysicsComponent(world, entity, components.SegmentCollider2D, func(value SegmentCollider2DSpec) enginephysics.SegmentCollider2D { return value.component() })
-}
-
-func replacePhysicsComponent[Spec any, Component any](world *ecs.World, entity ecs.Entity, spec *Spec, build func(Spec) Component) error {
-	if spec == nil {
-		world.Discard(entity, ecs.Type[Component]())
-		return nil
-	}
-	return world.Insert(entity, build(*spec))
-}
-
-func validatePhysics2DComponents(name, id string, components SceneComponents) error {
-	if !components.HasPhysics2D() {
-		return nil
-	}
+func validatePhysics2DComponents(name, id string, components ModComponents) error {
 	if components.RigidBody2D == nil && (components.CircleCollider2D != nil || components.BoxCollider2D != nil || components.SegmentCollider2D != nil) {
 		return fmt.Errorf("%s game object %q collider requires rigidBody2D", name, id)
 	}
@@ -266,7 +187,6 @@ func NewCollider3DSettingsSpec() Collider3DSettingsSpec {
 }
 
 type TriangleMeshCollider3DSpec struct {
-	Model string `json:"model,omitempty"`
 	Collider3DSettingsSpec
 }
 
@@ -275,7 +195,6 @@ func NewTriangleMeshCollider3DSpec() TriangleMeshCollider3DSpec {
 }
 
 type ConvexHullCollider3DSpec struct {
-	Model string `json:"model,omitempty"`
 	Collider3DSettingsSpec
 }
 
@@ -284,7 +203,6 @@ func NewConvexHullCollider3DSpec() ConvexHullCollider3DSpec {
 }
 
 type CompoundCollider3DSpec struct {
-	Model string `json:"model,omitempty"`
 	Collider3DSettingsSpec
 }
 
@@ -322,126 +240,7 @@ func (spec Collider3DSettingsSpec) applyColliderSettings3D[S enginephysics.Shape
 	collider.Filter, collider.CollisionType = spec.filter(), spec.CollisionType
 }
 
-func collisionModelID(node SceneNodeSpec, explicit string) string {
-	if id := strings.TrimSpace(explicit); id != "" {
-		return id
-	}
-	if node.Components.Model != nil {
-		return strings.TrimSpace(node.Components.Model.Resource)
-	}
-	return ""
-}
-
-func (b *Bundle) modelCollisionForSpec(node SceneNodeSpec, model, component string, mode enginephysics.CollisionMode) (enginephysics.CookedCollision, error) {
-	cooked, err := b.collisionForModelID(collisionModelID(node, model))
-	if err != nil {
-		return enginephysics.CookedCollision{}, err
-	}
-	if cooked.Mode != mode {
-		return enginephysics.CookedCollision{}, fmt.Errorf("game object %q %s requires model collision mode %q", node.ID, component, mode)
-	}
-	return cooked, nil
-}
-
-func (spec TriangleMeshCollider3DSpec) component(bundle *Bundle, node SceneNodeSpec) (enginephysics.TriangleMeshCollider3D, error) {
-	cooked, err := bundle.modelCollisionForSpec(node, spec.Model, "triangleMeshCollider3D", enginephysics.CollisionModeTriangleMesh)
-	if err != nil {
-		return enginephysics.TriangleMeshCollider3D{}, err
-	}
-	collider := enginephysics.NewCollider3D(cooked.TriangleMesh)
-	spec.Collider3DSettingsSpec.applyColliderSettings3D(&collider)
-	return collider, nil
-}
-
-func (spec ConvexHullCollider3DSpec) component(bundle *Bundle, node SceneNodeSpec) (enginephysics.ConvexHullCollider3D, error) {
-	cooked, err := bundle.modelCollisionForSpec(node, spec.Model, "convexHullCollider3D", enginephysics.CollisionModeSingleConvex)
-	if err != nil {
-		return enginephysics.ConvexHullCollider3D{}, err
-	}
-	collider := enginephysics.NewCollider3D(cooked.ConvexHull)
-	spec.Collider3DSettingsSpec.applyColliderSettings3D(&collider)
-	return collider, nil
-}
-
-func (spec CompoundCollider3DSpec) component(bundle *Bundle, node SceneNodeSpec) (enginephysics.CompoundCollider3D, error) {
-	cooked, err := bundle.modelCollisionForSpec(node, spec.Model, "compoundCollider3D", enginephysics.CollisionModeConvexDecomposition)
-	if err != nil {
-		return enginephysics.CompoundCollider3D{}, err
-	}
-	collider := enginephysics.NewCollider3D(cooked.Compound)
-	spec.Collider3DSettingsSpec.applyColliderSettings3D(&collider)
-	return collider, nil
-}
-
-func putPhysics3DComponents(bundle *Bundle, output *ecs.Bundle, spec SceneNodeSpec) error {
-	components := spec.Components
-	if components.RigidBody3D != nil {
-		output.Put(components.RigidBody3D.component())
-	}
-	if components.TriangleMeshCollider3D != nil {
-		collider, err := components.TriangleMeshCollider3D.component(bundle, spec)
-		if err != nil {
-			return err
-		}
-		output.Put(collider)
-	}
-	if components.ConvexHullCollider3D != nil {
-		collider, err := components.ConvexHullCollider3D.component(bundle, spec)
-		if err != nil {
-			return err
-		}
-		output.Put(collider)
-	}
-	if components.CompoundCollider3D != nil {
-		collider, err := components.CompoundCollider3D.component(bundle, spec)
-		if err != nil {
-			return err
-		}
-		output.Put(collider)
-	}
-	return nil
-}
-
-func applyPhysics3DComponents(bundle *Bundle, world *ecs.World, entity ecs.Entity, spec SceneNodeSpec) error {
-	components := spec.Components
-	if err := replacePhysicsComponent(world, entity, components.RigidBody3D, func(value RigidBody3DSpec) enginephysics.RigidBody3D { return value.component() }); err != nil {
-		return err
-	}
-	world.Discard(entity, ecs.Type[enginephysics.TriangleMeshCollider3D]())
-	world.Discard(entity, ecs.Type[enginephysics.ConvexHullCollider3D]())
-	world.Discard(entity, ecs.Type[enginephysics.CompoundCollider3D]())
-	if components.TriangleMeshCollider3D != nil {
-		collider, err := components.TriangleMeshCollider3D.component(bundle, spec)
-		if err != nil {
-			return err
-		}
-		if err := world.Insert(entity, collider); err != nil {
-			return err
-		}
-	}
-	if components.ConvexHullCollider3D != nil {
-		collider, err := components.ConvexHullCollider3D.component(bundle, spec)
-		if err != nil {
-			return err
-		}
-		if err := world.Insert(entity, collider); err != nil {
-			return err
-		}
-	}
-	if components.CompoundCollider3D != nil {
-		collider, err := components.CompoundCollider3D.component(bundle, spec)
-		if err != nil {
-			return err
-		}
-		return world.Insert(entity, collider)
-	}
-	return nil
-}
-
-func validatePhysics3DComponents(name, id string, components SceneComponents) error {
-	if !components.HasPhysics3D() {
-		return nil
-	}
+func validatePhysics3DComponents(name, id string, components ModComponents) error {
 	if components.RigidBody3D == nil && (components.TriangleMeshCollider3D != nil || components.ConvexHullCollider3D != nil || components.CompoundCollider3D != nil) {
 		return fmt.Errorf("%s game object %q collider requires rigidBody3D", name, id)
 	}
@@ -456,30 +255,6 @@ func validatePhysics3DComponents(name, id string, components SceneComponents) er
 		}
 		if components.TriangleMeshCollider3D != nil && body.bodyType() == enginephysics.BodyDynamic {
 			return fmt.Errorf("%s game object %q triangleMeshCollider3D cannot be attached to a dynamic rigidBody3D", name, id)
-		}
-	}
-	for component, model := range map[string]string{
-		"triangleMeshCollider3D": func() string {
-			if components.TriangleMeshCollider3D == nil {
-				return ""
-			}
-			return components.TriangleMeshCollider3D.Model
-		}(),
-		"convexHullCollider3D": func() string {
-			if components.ConvexHullCollider3D == nil {
-				return ""
-			}
-			return components.ConvexHullCollider3D.Model
-		}(),
-		"compoundCollider3D": func() string {
-			if components.CompoundCollider3D == nil {
-				return ""
-			}
-			return components.CompoundCollider3D.Model
-		}(),
-	} {
-		if model != "" && strings.TrimSpace(model) == "" {
-			return fmt.Errorf("%s game object %q has invalid %s model", name, id, component)
 		}
 	}
 	if collider := components.TriangleMeshCollider3D; collider != nil {

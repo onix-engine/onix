@@ -750,54 +750,64 @@ func (snapshots *renderSnapshots2D) appendSpineRenderItems2D[T renderGlobalTrans
 	return items
 }
 
+type textRenderPass2D struct {
+	world     *ecs.World
+	hierarchy *renderHierarchy2DCache
+	snapshots *renderSnapshots2D
+	viewport  renderViewport2D
+	cull, ui  bool
+}
+
 func (snapshots *renderSnapshots2D) appendTextRenderItems2D[T renderGlobalTransform2D](c *graphics.Canvas2D, world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool) []renderItem2D {
+	pass := textRenderPass2D{world: world, hierarchy: hierarchy, snapshots: snapshots, viewport: viewport, cull: cull, ui: ui}
 	_, canvasHeight := c.Size()
 	for entity, access := range world.Query3[Text2D, T, Visibility]().All {
-		textAccess := access.A
-		transformAccess := access.B
-		visibilityAccess := access.C
-
-		text := textAccess.Mut()
-		transform := transformAccess.Ref()
-		visibility := visibilityAccess.Ref()
+		text, transform, visibility := access.A.Mut(), access.B.Ref(), access.C.Ref()
 		if text == nil || transform == nil || visibility == nil {
 			continue
 		}
 		matrix, clip := (*transform).renderMatrix2D(), (*transform).renderClip2D()
-		anchor := anchorForEntity2D(world, entity)
-		// Window before the paint gate as well: an invisible input layer still has
-		// its caret and selection measured, and must not shape the whole document.
-		text.setGlyphBand(text.visibleGlyphWindow(matrix, anchor, ui, clip, canvasHeight))
-		if !visibility.Visible || text.Text().TrimSpaceEmpty() || text.Font == nil || !text.paintsVisibleGlyphs() {
-			continue
-		}
-		text.rasterScale = textRasterScale(c)
-		// A first layout has no size to window another anchor against, so measure
-		// first and re-window from the size that pass establishes.
-		if !text.ensureMeasuredLayout() {
-			continue
-		}
-		text.setGlyphBand(text.visibleGlyphWindow(matrix, anchor, ui, clip, canvasHeight))
-		if !text.ensureLayout() || text.cache == nil || text.cache.AtlasCount() == 0 {
-			continue
-		}
-		width, height := text.layoutSize()
-		if !renderItemVisible2D(viewport, matrix, anchor, width, height, ui, clip, cull) {
-			continue
-		}
-		base := quadBaseTransform(matrix, anchor, width, height, ui)
-		snapshot := snapshots.addText(*text)
-		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-		start := len(items)
-		items = text.appendRenderItems(items, entity, base, clip, ui, info.sortIndex, snapshot)
-		for index := start; index < len(items); index++ {
-			items[index].entity = entity
-			items[index].layers, items[index].scene, items[index].group = info.layers, info.scene, info.group
-			items[index].ui = ui
-			items[index].target = info.target
-			items[index].width = width
-			items[index].height = height
-		}
+		items = pass.appendText(items, entity, text, matrix, clip, visibility.Visible, c, canvasHeight)
+	}
+	return items
+}
+
+func (pass *textRenderPass2D) appendText(items []renderItem2D, entity ecs.Entity, text *Text2D, matrix mgl32.Mat4, clip clipRect2D, visible bool, c *graphics.Canvas2D, canvasHeight float32) []renderItem2D {
+	anchor := anchorForEntity2D(pass.world, entity)
+	// Window before the paint gate as well: an invisible input layer still has
+	// its caret and selection measured, and must not shape the whole document.
+	text.setGlyphBand(text.visibleGlyphWindow(matrix, anchor, pass.ui, clip, canvasHeight))
+	if !visible || text.Text().TrimSpaceEmpty() || text.Font == nil || !text.paintsVisibleGlyphs() {
+		return items
+	}
+	text.rasterScale = textRasterScale(c)
+	// A first layout has no size to window another anchor against, so measure
+	// first and re-window from the size that pass establishes.
+	if !text.ensureMeasuredLayout() {
+		return items
+	}
+	text.setGlyphBand(text.visibleGlyphWindow(matrix, anchor, pass.ui, clip, canvasHeight))
+	if !text.ensureLayout() || text.cache == nil || text.cache.AtlasCount() == 0 {
+		return items
+	}
+	width, height := text.layoutSize()
+	if !renderItemVisible2D(pass.viewport, matrix, anchor, width, height, pass.ui, clip, pass.cull) {
+		return items
+	}
+	base := quadBaseTransform(matrix, anchor, width, height, pass.ui)
+	return pass.appendTextLayers(items, entity, text, base, clip, width, height)
+}
+
+func (pass *textRenderPass2D) appendTextLayers(items []renderItem2D, entity ecs.Entity, text *Text2D, base mgl32.Mat4, clip clipRect2D, width, height float32) []renderItem2D {
+	snapshot := pass.snapshots.addText(*text)
+	info := renderEntityInfo2D(pass.world, entity, pass.ui, 0, pass.hierarchy)
+	start := len(items)
+	items = text.appendRenderItems(items, entity, base, clip, pass.ui, info.sortIndex, snapshot)
+	for i := start; i < len(items); i++ {
+		item := &items[i]
+		item.entity, item.target, item.ui = entity, info.target, pass.ui
+		item.layers, item.scene, item.group = info.layers, info.scene, info.group
+		item.width, item.height = width, height
 	}
 	return items
 }

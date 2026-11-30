@@ -28,7 +28,10 @@ func (r *Retention) Trim[T any](values []T, minimum int) []T {
 }
 
 // TrimCapacity returns zero while storage stays warm, -1 when idle storage can
-// be released, or a smaller capacity after sustained underuse.
+// be released, or a smaller capacity after sustained underuse. Keep this policy
+// shared by the typed slice and map callers.
+//
+//go:noinline
 func (r *Retention) TrimCapacity(capacity, length, minimum int) int {
 	used := max(length, r.used)
 	r.used = 0

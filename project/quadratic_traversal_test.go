@@ -6,11 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/onix-engine/onix/ecs"
-	"github.com/onix-engine/onix/render"
-	"github.com/onix-engine/onix/scene"
-	"github.com/onix-engine/onix/ui"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/render"
 )
 
 func traversalModel(count int) compiledModelResource {
@@ -49,87 +46,6 @@ func TestModelHierarchyValidationChecksSharedAncestorsAndCycles(t *testing.T) {
 	}
 }
 
-func traversalScene(count int) *SceneInstance {
-	s := &SceneInstance{
-		World: ecs.NewWorld(),
-		project: &Bundle{components: func(_ *Bundle, node sceneSpawnNode) (ecs.Bundle, error) {
-			bundle := ecs.NewBundle(1)
-			if node.Spec.Widget != nil {
-				bundle.Put(*node.Spec.Widget)
-			}
-			return bundle, nil
-		}},
-		nodes: make(map[ecs.Entity]sceneSpawnNode), Entities: make(map[string]ecs.Entity), EntityIDs: make(map[ecs.Entity]string),
-	}
-	spawn := s.World.NewSpawner1[scene.Parent]()
-	for index := range count + 1 {
-		id, parent := "host", ecs.Entity(0)
-		if index < count {
-			id = fmt.Sprintf("node%d", index)
-			if index > 0 {
-				parent = s.Entities[fmt.Sprintf("node%d", index-1)]
-			}
-		}
-		entity := spawn.Spawn(scene.Parent{Entity: parent})
-		s.Entities[id], s.EntityIDs[entity] = entity, id
-		s.nodes[entity] = sceneSpawnNode{Spec: SceneNodeSpec{ID: id}}
-	}
-	s.Roots = []ecs.Entity{s.Entities["node0"], s.Entities["host"]}
-	return s
-}
-
-func TestCloneHierarchySnapshotAndWidgetTargetsStayIndependent(t *testing.T) {
-	s := traversalScene(3)
-	source := s.Entities["node0"]
-	node := s.nodes[source]
-	node.Spec.Widget = &ui.Widget{TargetID: "node1"}
-	s.nodes[source] = node
-	for _, prefix := range []string{"first", "second", "self"} {
-		parent := s.Entities["host"]
-		if prefix == "self" {
-			parent = source
-		}
-		clones, err := s.CloneNodeUnder(parent, "node0", prefix)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(clones) != 3 {
-			t.Fatalf("clone included nodes outside the source snapshot: %v", clones)
-		}
-		for index := range 3 {
-			entity := clones[fmt.Sprintf("%s-node%d", prefix, index)]
-			want := parent
-			if index > 0 {
-				want = clones[fmt.Sprintf("%s-node%d", prefix, index-1)]
-			}
-			if relation := s.World.GetRef[scene.Parent](entity); relation == nil || relation.Entity != want {
-				t.Fatalf("clone lost parent relation: %v, want %d", relation, want)
-			}
-		}
-		widget := s.World.GetRef[ui.Widget](clones[prefix+"-node0"])
-		if widget.Target != clones[prefix+"-node1"] || s.nodes[source].Spec.Widget.TargetID != "node1" {
-			t.Fatal("clone modified its source widget or resolved another clone's target")
-		}
-	}
-}
-
-func TestRemoveNodesCollectsOverlappingRootsAndCyclesOnce(t *testing.T) {
-	for _, cycle := range []bool{false, true} {
-		s := traversalScene(5)
-		if cycle {
-			if err := s.World.Insert(s.Entities["node0"], scene.Parent{Entity: s.Entities["node4"]}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if removed := s.RemoveNodes("node4", "node2", "node0", "node2"); removed != 5 || s.World.EntityCount() != 1 || !s.World.IsAlive(s.Entities["host"]) {
-			t.Fatalf("cycle=%v removal count=%d entities=%d", cycle, removed, s.World.EntityCount())
-		}
-		if s.RemoveNodes("node0") != 0 || len(s.nodes) != 1 || len(s.EntityIDs) != 1 || !slices.Equal(s.Roots, []ecs.Entity{s.Entities["host"]}) {
-			t.Fatal("removal left stale scene indices")
-		}
-	}
-}
-
 func BenchmarkModelHierarchyTraversal(b *testing.B) {
 	for _, count := range []int{100, 1000} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
@@ -139,29 +55,6 @@ func BenchmarkModelHierarchyTraversal(b *testing.B) {
 				if err := resource.validate(); err != nil {
 					b.Fatal(err)
 				}
-			}
-		})
-	}
-}
-
-func BenchmarkSceneCloneTraversal(b *testing.B) {
-	for _, count := range []int{100, 1000} {
-		b.Run(fmt.Sprint(count), func(b *testing.B) {
-			s := traversalScene(count)
-			parent := s.Entities["host"]
-			run := func() {
-				clones, err := s.CloneNodeUnder(parent, "node0", "copy")
-				if err != nil || len(clones) != count {
-					b.Fatalf("clone: %d nodes, error %v", len(clones), err)
-				}
-				if s.removeNodes(false, "copy-node0") != count {
-					b.Fatal("clone cleanup missed nodes")
-				}
-			}
-			run()
-			b.ReportAllocs()
-			for b.Loop() {
-				run()
 			}
 		})
 	}

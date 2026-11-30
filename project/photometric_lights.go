@@ -32,9 +32,6 @@ func (s PointLightSpec) Light() (render3d.PointLight, error) {
 	}
 	return l, l.Validate()
 }
-func compileScenePointLight(spec SceneNodeSpec) (render3d.PointLight, error) {
-	return spec.Components.PointLight.Light()
-}
 
 type SpotLightSpec struct {
 	Shadows          *PunctualShadowSpec     `json:"shadows,omitempty"`
@@ -68,9 +65,6 @@ func (s SpotLightSpec) Light() (render3d.SpotLight, error) {
 		l.Shadows = s.Shadows.Settings()
 	}
 	return l, l.Validate()
-}
-func compileSceneSpotLight(spec SceneNodeSpec) (render3d.SpotLight, error) {
-	return spec.Components.SpotLight.Light()
 }
 
 type PunctualShadowSpec struct {
@@ -111,7 +105,4 @@ func (s AreaLightSpec) Light() (render3d.AreaLight, error) {
 	}
 	l := render3d.AreaLight{Color: color.Linear(), Intensity: s.Intensity, Unit: s.Unit, Shape: s.Shape, Range: s.Range, Width: s.Width, Height: s.Height, Radius: s.Radius}
 	return l, l.Validate()
-}
-func compileSceneAreaLight(spec SceneNodeSpec) (render3d.AreaLight, error) {
-	return spec.Components.AreaLight.Light()
 }

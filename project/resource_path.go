@@ -59,14 +59,6 @@ func ResolveLocalResourcePath(baseDir, value string) (string, error) {
 	return resolved, nil
 }
 
-func normalizeSceneResourcePath(value string) (string, error) {
-	normalized, err := NormalizeLocalResourcePath(value)
-	if err != nil || !strings.HasSuffix(strings.ToLower(normalized), ".scene.json") {
-		return "", fmt.Errorf("scene file must be a relative *.scene.json path")
-	}
-	return normalized, nil
-}
-
 func normalizeResourcePath[T resourcePathScope](value string) (string, error) {
 	original := value
 	value = strings.TrimSpace(value)
