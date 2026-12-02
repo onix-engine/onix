@@ -10,14 +10,20 @@ import (
 // ModelRig reads a model already loaded by this module's private content.
 func (r *Resources) ModelRig(name string) (*ModelRig, error) {
 	models, _ := r.modModels.(*resourceCache[string, modelResource])
-	model, ok, err := models.get(name)
-	if err != nil {
-		return nil, err
+	// Collision-only models have no render asset or pose nodes.
+	if models != nil {
+		model, ok, err := models.get(name)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return newModelRig(model.asset)
+		}
 	}
-	if !ok {
-		return nil, fmt.Errorf("private model %q is not loaded", name)
+	if _, loaded := r.modCollisions[name]; loaded {
+		return newModelRig(compiledModelResource{})
 	}
-	return newModelRig(model.asset)
+	return nil, fmt.Errorf("private model %q is not loaded", name)
 }
 
 func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
@@ -156,22 +162,6 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 		}
 	}
 	result.asset = asset
-	if collisionPath := strings.TrimSpace(model.CollisionPath); collisionPath != "" {
-		result.collision, err = r.loadCollisionResource(collisionPath, model.Collision)
-		if err != nil {
-			return modelResource{}, fmt.Errorf("collisionPath: %w", err)
-		}
-		result.hasCollision = true
-	} else if model.Collision != "" {
-		if mesh == nil {
-			return modelResource{}, fmt.Errorf("collision requires a mesh or collisionPath")
-		}
-		result.collision, err = model.CookCollision(mesh)
-		if err != nil {
-			return modelResource{}, fmt.Errorf("collision: %w", err)
-		}
-		result.hasCollision = true
-	}
 	keepMesh = true
 	return result, nil
 }

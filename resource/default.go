@@ -9,9 +9,9 @@ import (
 )
 
 var defaultSource struct {
-	source  fs.FS
-	manager *Manager
-	root    string
+	source        fs.FS
+	managerSource fs.FS
+	root          string
 	sync.RWMutex
 }
 
@@ -43,11 +43,10 @@ func setDefault(source fs.FS, root string, managerSource fs.FS) error {
 	if err != nil {
 		return err
 	}
-	manager, _ := managerSource.(*Manager)
 	defaultSource.Lock()
 	defaultSource.source = source
 	defaultSource.root = normalized
-	defaultSource.manager = manager
+	defaultSource.managerSource = managerSource
 	defaultSource.Unlock()
 	return nil
 }
@@ -120,7 +119,7 @@ func MountDefaultPackage(name string, data []byte) error {
 
 func DefaultManager() (*Manager, bool) {
 	defaultSource.RLock()
-	manager := defaultSource.manager
+	manager, _ := defaultSource.managerSource.(*Manager)
 	defaultSource.RUnlock()
 	return manager, manager != nil
 }

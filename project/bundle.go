@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/resource"
@@ -35,8 +36,6 @@ type modelResource struct {
 	materials     []graphics.StandardMaterial
 	ownedTextures []*graphics.Texture
 	asset         compiledModelResource
-	collision     enginephysics.CookedCollision
-	hasCollision  bool
 }
 
 func (value modelResource) dispose() error {
@@ -214,17 +213,18 @@ type Resources struct {
 	html          optionalResourceStore
 	source        iofs.FS
 	fonts         *resourceCache[string, fontResource]
-	environments  *resourceCache[resource.ContentID, environmentResource]
-	atlasMetadata *resourceCache[resource.ContentID, *graphics.AtlasMetadata]
-	atlases       *resourceCache[atlasResourceKey, *graphics.Atlas]
-	modShaders    *resourceCache[ShaderSources, *modShaderResource]
 	modParticles  map[string]*TextureSpec
+	modCollisions map[string]enginephysics.CookedCollision
 	modRigs       map[string]*ModelRig
-	textures      *resourceCache[textureResourceKey, *graphics.Texture]
 	modClips      map[*AnimationComponentSpec]*scene.AnimationClip
 	named         map[string]any
-	modHTMLBases  map[string]string
+	modHTMLPaths  map[string]string
 	baseDir       string
+	environments  resourceCache[resource.ContentID, environmentResource]
+	atlasMetadata resourceCache[resource.ContentID, *graphics.AtlasMetadata]
+	atlases       resourceCache[atlasResourceKey, *graphics.Atlas]
+	modShaders    resourceCache[ShaderSources, *modShaderResource]
+	textures      resourceCache[textureResourceKey, *graphics.Texture]
 	namedMu       sync.RWMutex
 }
 
@@ -258,18 +258,7 @@ func retryableResourceError(err error) bool {
 	return false
 }
 
-func newResources() *Resources {
-	return &Resources{
-		modShaders:    newResourceCache[ShaderSources, *modShaderResource](0),
-		textures:      newResourceCache[textureResourceKey, *graphics.Texture](0),
-		environments:  newResourceCache[resource.ContentID, environmentResource](0),
-		atlasMetadata: newResourceCache[resource.ContentID, *graphics.AtlasMetadata](0),
-		atlases:       newResourceCache[atlasResourceKey, *graphics.Atlas](0),
-		fonts:         newResourceCache[string, fontResource](0),
-		named:         make(map[string]any),
-		fontDecoder:   builtinFontDecoder{},
-	}
-}
+func newResources() *Resources { return &Resources{} }
 
 func loadNamedResource[T any](id, kind string, resources *resourceCache[string, T]) (T, error) {
 	id = strings.TrimSpace(id)
@@ -401,6 +390,9 @@ func (r *Resources) ParseColor(value string, alpha float32) (graphics.ColorRGBA,
 }
 
 func (r *Resources) Font(id string) (*onixtext.Font, error) {
+	if r.fonts == nil {
+		return nil, fmt.Errorf("font resource %q not found", strings.TrimSpace(id))
+	}
 	value, err := loadNamedResource(id, "font", r.fonts)
 	return value.font, err
 }
@@ -418,6 +410,9 @@ func (r *Resources) Video(id string) (*Video, error) {
 
 // HTML returns the source of a named HTML resource, loaded lazily on first use.
 func (r *Resources) HTML(id string) (string, error) {
+	if htmlfeatures.OmitSource {
+		return "", errors.New("project: HTML source was omitted from this build")
+	}
 	if r == nil || r.html == nil {
 		return "", fmt.Errorf("html resources are not configured")
 	}
@@ -506,17 +501,15 @@ func (r *Resources) Statistics() ResourceStatistics {
 		return ResourceStatistics{}
 	}
 	statistics := ResourceStatistics{}
-	addResourceStatistics(&statistics, r.textures)
-	addResourceStatistics(&statistics, r.environments)
-	addResourceStatistics(&statistics, r.atlasMetadata)
-	addResourceStatistics(&statistics, r.atlases)
+	addResourceStatistics(&statistics, &r.textures)
+	addResourceStatistics(&statistics, &r.environments)
+	addResourceStatistics(&statistics, &r.atlasMetadata)
+	addResourceStatistics(&statistics, &r.atlases)
 	addResourceStatistics(&statistics, r.fonts)
 	addResourceStatistics(&statistics, r.videos)
 	addResourceStatistics(&statistics, r.html)
 	addResourceStatistics(&statistics, r.spines)
-	if r.modShaders != nil {
-		addResourceStatistics(&statistics, r.modShaders)
-	}
+	addResourceStatistics(&statistics, &r.modShaders)
 	r.namedMu.RLock()
 	for _, table := range r.named {
 		if provider, ok := table.(resourceStatisticsProvider); ok {
@@ -532,15 +525,14 @@ func (r *Resources) Dispose() error {
 		return nil
 	}
 	errList := make([]error, 0)
-	if r.modShaders != nil {
-		disposeResource("element shader", r.modShaders, &errList)
-	}
+	disposeResource("element shader", &r.modShaders, &errList)
 	if r.modModels != nil {
 		disposeResource("module model", r.modModels, &errList)
 	}
 	clear(r.modClips)
 	clear(r.modRigs)
-	clear(r.modHTMLBases)
+	r.modCollisions = nil
+	clear(r.modHTMLPaths)
 	r.namedMu.Lock()
 	for kind, table := range r.named {
 		if disposer, ok := table.(namedResourceDisposer); ok {
@@ -555,10 +547,10 @@ func (r *Resources) Dispose() error {
 	disposeResource("video", r.videos, &errList)
 	disposeResource("html", r.html, &errList)
 	disposeResource("Spine", r.spines, &errList)
-	disposeResource("atlas", r.atlases, &errList)
-	disposeResource("atlas metadata", r.atlasMetadata, &errList)
-	disposeResource("texture", r.textures, &errList)
-	disposeResource("environment", r.environments, &errList)
+	disposeResource("atlas", &r.atlases, &errList)
+	disposeResource("atlas metadata", &r.atlasMetadata, &errList)
+	disposeResource("texture", &r.textures, &errList)
+	disposeResource("environment", &r.environments, &errList)
 	return errors.Join(errList...)
 }
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -54,32 +55,29 @@ const (
 type packageState struct {
 	wait       chan struct{}
 	mounted    *mountedPackage
-	info       PackageInfo
+	info       *PackageInfo
 	dependents int
 	status     packageStatus
 	explicit   bool
 }
 
 type mountedPackage struct {
-	closer       io.Closer
 	manager      *Manager
 	reader       *Reader
-	name         string
 	pins         int
 	pendingClose bool
 	closed       bool
 }
 
-type ownedAsset struct {
-	packageName  string
-	info         AssetInfo
-	packageIndex int
+type assetRef struct {
+	pkg   int
+	entry int
 }
 
 type Manager struct {
 	loader         PackageLoader
-	packages       map[string]*packageState
-	assets         []ownedAsset
+	packages       []packageState
+	assets         map[string]assetRef
 	catalog        Catalog
 	pinnedBlobs    int
 	residentBytes  int64
@@ -105,42 +103,52 @@ type ManagerStatistics struct {
 }
 
 func NewManager(catalog Catalog, loader PackageLoader) (*Manager, error) {
-	if err := catalog.Validate(); err != nil {
-		return nil, err
-	}
 	if loader == nil {
 		return nil, errors.New("resource: package loader is nil")
 	}
-	catalog = cloneCatalog(catalog)
-	manager := &Manager{
-		catalog: catalog, packages: make(map[string]*packageState, len(catalog.Packages)), loader: loader,
-	}
-	assetCount := 0
-	for index := range catalog.Packages {
-		info := catalog.Packages[index]
-		manager.packages[info.Name] = &packageState{info: info}
-		assetCount += len(info.Assets)
-	}
-	manager.assets = make([]ownedAsset, 0, assetCount)
-	for _, info := range catalog.Packages {
-		for index, asset := range info.Assets {
-			manager.assets = append(manager.assets, ownedAsset{info: asset, packageName: info.Name, packageIndex: index})
-		}
-	}
-	sort.Slice(manager.assets, func(i, j int) bool { return manager.assets[i].info.Path < manager.assets[j].info.Path })
-	return manager, nil
+	return newManager(cloneCatalog(catalog), loader)
 }
 
-func OpenManager(directory string) (*Manager, error) {
+// newManager owns the catalog and keeps the lookup table built by validation.
+func newManager(catalog Catalog, loader PackageLoader) (*Manager, error) {
+	assets, err := catalog.indexAssets()
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{catalog: catalog, loader: loader, assets: assets, packages: make([]packageState, len(catalog.Packages))}
+	for i := range m.packages {
+		m.packages[i].info = &catalog.Packages[i]
+	}
+	return m, nil
+}
+
+// Package states follow the catalog's strictly sorted package names.
+func (m *Manager) packageNamed(name string) *packageState {
+	i, ok := sort.Find(len(m.packages), func(i int) int { return strings.Compare(name, m.packages[i].info.Name) })
+	if !ok {
+		return nil
+	}
+	return &m.packages[i]
+}
+
+func readCatalogFile(directory string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(directory, CatalogFile))
 	if err != nil {
 		return nil, fmt.Errorf("resource: read catalog: %w", err)
 	}
-	catalog, err := ParseCatalog(data)
+	return data, nil
+}
+
+func OpenManager(directory string) (*Manager, error) {
+	data, err := readCatalogFile(directory)
 	if err != nil {
 		return nil, err
 	}
-	manager, err := NewManager(catalog, func(ctx context.Context, info PackageInfo) (PackageSource, error) {
+	catalog, err := decodeCatalog(data, false)
+	if err != nil {
+		return nil, err
+	}
+	manager, err := newManager(catalog, func(ctx context.Context, info PackageInfo) (PackageSource, error) {
 		if err := ctx.Err(); err != nil {
 			return PackageSource{}, err
 		}
@@ -159,11 +167,11 @@ func OpenManager(directory string) (*Manager, error) {
 // NewMemoryManager takes ownership of every package byte slice in packages.
 // The slices must not be mutated for the lifetime of the Manager.
 func NewMemoryManager(catalogData []byte, packages map[string][]byte) (*Manager, error) {
-	catalog, err := ParseCatalog(catalogData)
+	catalog, err := decodeCatalog(catalogData, false)
 	if err != nil {
 		return nil, err
 	}
-	manager, err := NewManager(catalog, func(ctx context.Context, info PackageInfo) (PackageSource, error) {
+	manager, err := newManager(catalog, func(ctx context.Context, info PackageInfo) (PackageSource, error) {
 		if err := ctx.Err(); err != nil {
 			return PackageSource{}, err
 		}
@@ -270,8 +278,8 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 			m.mu.Unlock()
 			return fs.ErrClosed
 		}
-		state, ok := m.packages[name]
-		if !ok {
+		state := m.packageNamed(name)
+		if state == nil {
 			m.mu.Unlock()
 			return fmt.Errorf("resource: package %q is not in the catalog", name)
 		}
@@ -294,7 +302,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		}
 		state.status = packageLoading
 		state.wait = make(chan struct{})
-		info := state.info
+		info := *state.info
 		m.mu.Unlock()
 
 		started := time.Now()
@@ -325,7 +333,6 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		m.loadNanos.Add(uint64(max(time.Since(started), 0)))
 
 		m.mu.Lock()
-		state = m.packages[name]
 		wait := state.wait
 		if loadErr == nil && m.closed {
 			loadErr = fs.ErrClosed
@@ -356,6 +363,14 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 }
 
 func openMountedPackage(manager *Manager, info PackageInfo, source PackageSource) (*mountedPackage, error) {
+	reader, err := openPackageReader(info, source)
+	if err != nil {
+		return nil, err
+	}
+	return &mountedPackage{manager: manager, reader: reader}, nil
+}
+
+func openPackageReader(info PackageInfo, source PackageSource) (*Reader, error) {
 	closeSource := func() {
 		if source.Closer != nil {
 			_ = source.Closer.Close()
@@ -370,7 +385,8 @@ func openMountedPackage(manager *Manager, info PackageInfo, source PackageSource
 		closeSource()
 		return nil, fmt.Errorf("resource: open package %q: %w", info.Name, err)
 	}
-	return &mountedPackage{manager: manager, name: info.Name, reader: reader, closer: source.Closer}, nil
+	reader.closer = source.Closer
+	return reader, nil
 }
 
 func (m *Manager) retainDependency(ctx context.Context, name string) error {
@@ -379,7 +395,7 @@ func (m *Manager) retainDependency(ctx context.Context, name string) error {
 			return err
 		}
 		m.mu.Lock()
-		state := m.packages[name]
+		state := m.packageNamed(name)
 		if state.status == packageLoaded {
 			state.dependents++
 			m.mu.Unlock()
@@ -393,7 +409,7 @@ func (m *Manager) releaseDependencies(names []string) {
 	var closing []*mountedPackage
 	m.mu.Lock()
 	for index := len(names) - 1; index >= 0; index-- {
-		state := m.packages[names[index]]
+		state := m.packageNamed(names[index])
 		if state.dependents > 0 {
 			state.dependents--
 		}
@@ -415,8 +431,8 @@ func (m *Manager) Unload(name string) error {
 			m.mu.Unlock()
 			return fs.ErrClosed
 		}
-		state, ok := m.packages[name]
-		if !ok {
+		state := m.packageNamed(name)
+		if state == nil {
 			m.mu.Unlock()
 			return fmt.Errorf("resource: package %q is not in the catalog", name)
 		}
@@ -462,7 +478,7 @@ func (m *Manager) pruneLocked(initial *packageState) []*mountedPackage {
 		m.unloads.Add(1)
 		closing = append(closing, mounted)
 		for _, name := range state.info.Dependencies {
-			dependency := m.packages[name]
+			dependency := m.packageNamed(name)
 			if dependency.dependents > 0 {
 				dependency.dependents--
 			}
@@ -485,14 +501,7 @@ func closeMountedPackage(mounted *mountedPackage) error {
 		return nil
 	}
 	mounted.closed = true
-	var result error
-	if mounted.reader != nil {
-		result = errors.Join(result, mounted.reader.Close())
-	}
-	if mounted.closer != nil {
-		result = errors.Join(result, mounted.closer.Close())
-	}
-	return result
+	return mounted.reader.Close()
 }
 
 func (m *Manager) Loaded(name string) bool {
@@ -500,7 +509,7 @@ func (m *Manager) Loaded(name string) bool {
 		return false
 	}
 	m.mu.Lock()
-	state := m.packages[name]
+	state := m.packageNamed(name)
 	loaded := state != nil && state.status == packageLoaded
 	m.mu.Unlock()
 	return loaded
@@ -517,7 +526,8 @@ func (m *Manager) Close() error {
 		return nil
 	}
 	m.closed = true
-	for _, state := range m.packages {
+	for i := range m.packages {
+		state := &m.packages[i]
 		if state.status != packageLoaded || state.mounted == nil {
 			continue
 		}
@@ -536,12 +546,13 @@ func (m *Manager) Close() error {
 	return closeMountedPackages(closing)
 }
 
-func (m *Manager) findAsset(name string) (ownedAsset, bool) {
-	index, ok := sort.Find(len(m.assets), func(index int) int { return strings.Compare(name, m.assets[index].info.Path) })
-	if !ok {
-		return ownedAsset{}, false
+func (m *Manager) findAsset(name string) (assetRef, bool) {
+	if len(m.packages) == 1 {
+		index, ok := findAssetPath(m.catalog.Packages[0].Assets, name)
+		return assetRef{entry: index}, ok
 	}
-	return m.assets[index], true
+	ref, ok := m.assets[name]
+	return ref, ok
 }
 
 func (m *Manager) OpenBlob(name string) (*Blob, error) {
@@ -560,21 +571,21 @@ func (m *Manager) OpenBlob(name string) (*Blob, error) {
 		m.mu.Unlock()
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrClosed}
 	}
-	state := m.packages[owner.packageName]
+	state := &m.packages[owner.pkg]
 	if state.status != packageLoaded || state.mounted == nil {
 		m.mu.Unlock()
-		return nil, &fs.PathError{Op: "open", Path: name, Err: &PackageNotLoadedError{Package: owner.packageName, Path: name}}
+		return nil, &fs.PathError{Op: "open", Path: name, Err: &PackageNotLoadedError{Package: state.info.Name, Path: name}}
 	}
 	mounted := state.mounted
 	mounted.pins++
 	m.pinnedBlobs++
-	m.pinnedBytes += owner.info.Size
+	m.pinnedBytes += state.info.Assets[owner.entry].Size
 	m.blobAcquires.Add(1)
-	blob := mounted.reader.blob(owner.packageIndex, mounted)
+	blob := mounted.reader.blob(owner.entry, mounted)
 	if blob == nil {
 		mounted.pins--
 		m.pinnedBlobs--
-		m.pinnedBytes -= owner.info.Size
+		m.pinnedBytes -= state.info.Assets[owner.entry].Size
 		m.mu.Unlock()
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrClosed}
 	}
@@ -621,11 +632,11 @@ func (m *Manager) Stat(name string) (fs.FileInfo, error) {
 	if err := validateReadPath(name); err != nil {
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: err}
 	}
-	if m.hasDirectory(name) {
-		return fileInfo{name: path.Base(name), mode: fs.ModeDir | 0o555}, nil
-	}
 	owner, ok := m.findAsset(name)
 	if !ok {
+		if m.hasDirectory(name) {
+			return fileInfo{name: path.Base(name), mode: fs.ModeDir | 0o555}, nil
+		}
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrNotExist}
 	}
 	m.mu.Lock()
@@ -633,11 +644,11 @@ func (m *Manager) Stat(name string) (fs.FileInfo, error) {
 	if m.closed {
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrClosed}
 	}
-	state := m.packages[owner.packageName]
+	state := &m.packages[owner.pkg]
 	if state.status != packageLoaded {
-		return nil, &fs.PathError{Op: "stat", Path: name, Err: &PackageNotLoadedError{Package: owner.packageName, Path: name}}
+		return nil, &fs.PathError{Op: "stat", Path: name, Err: &PackageNotLoadedError{Package: state.info.Name, Path: name}}
 	}
-	return fileInfo{name: path.Base(name), size: owner.info.Size, mode: 0o444}, nil
+	return fileInfo{name: path.Base(name), size: state.info.Assets[owner.entry].Size, mode: 0o444}, nil
 }
 
 func (m *Manager) hasDirectory(name string) bool {
@@ -645,41 +656,29 @@ func (m *Manager) hasDirectory(name string) bool {
 		return true
 	}
 	prefix := name + "/"
-	index := sort.Search(len(m.assets), func(index int) bool { return m.assets[index].info.Path >= prefix })
-	return index < len(m.assets) && strings.HasPrefix(m.assets[index].info.Path, prefix)
+	for i := range m.catalog.Packages {
+		if assetsHavePrefix(m.catalog.Packages[i].Assets, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err := validateReadPath(name); err != nil {
 		return nil, &fs.PathError{Op: "readdir", Path: name, Err: err}
 	}
-	if !m.hasDirectory(name) {
-		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
-	}
 	prefix := ""
 	if name != "." {
 		prefix = name + "/"
 	}
-	entries := make([]fs.DirEntry, 0)
-	previous := ""
-	for _, owner := range m.assets {
-		if !strings.HasPrefix(owner.info.Path, prefix) {
-			continue
-		}
-		rest := strings.TrimPrefix(owner.info.Path, prefix)
-		if rest == "" {
-			continue
-		}
-		base, suffix, found := strings.Cut(rest, "/")
-		if base == previous {
-			continue
-		}
-		previous = base
-		if found && suffix != "" {
-			entries = append(entries, dirEntry{info: fileInfo{name: base, mode: fs.ModeDir | 0o555}})
-		} else {
-			entries = append(entries, dirEntry{info: fileInfo{name: base, size: owner.info.Size, mode: 0o444}})
-		}
+	var entries []fs.DirEntry
+	for i := range m.catalog.Packages {
+		entries = appendDirectoryEntries(entries, m.catalog.Packages[i].Assets, prefix)
 	}
-	return entries, nil
+	if len(entries) == 0 && name != "." {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
+	}
+	sortDirectoryEntries(entries)
+	return slices.CompactFunc(entries, func(a, b fs.DirEntry) bool { return a.Name() == b.Name() }), nil
 }

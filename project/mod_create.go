@@ -201,7 +201,7 @@ import (
 	"github.com/onix-engine/onix/project"
 )
 
-type OnixContentProfile = module.Render2D
+type OnixContentProfile = module.BaseContent
 
 func OnixRegistry() (module.Registry, error) { return module.Registry{}, nil }
 func OnixInstallSystems(*onix.App) error { return nil }

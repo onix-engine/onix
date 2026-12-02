@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
@@ -86,7 +87,7 @@ func htmlGPUBlurCompositeParameters(device *render.Device, texture *graphics.Tex
 }
 
 func htmlGPUBlurSigma(world *ecs.World, owner ecs.Entity, cache *htmlTextureCache, box *layout.Box) (float32, bool) {
-	if box == nil || box.Style == nil || len(box.Style.Filters) != 1 || box.Style.Filters[0].Kind != style.FilterBlur {
+	if !htmlfeatures.Filter || box == nil || box.Style == nil || len(box.Style.Filters) != 1 || box.Style.Filters[0].Kind != style.FilterBlur {
 		return 0, false
 	}
 	sigma := box.Style.Filters[0].Amount

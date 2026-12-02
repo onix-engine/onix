@@ -17,9 +17,11 @@ import (
 	onixpng "github.com/onix-engine/onix/images/png"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
+	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 type resourcePackageOptions struct {
+	omitted        *buildOmissions
 	ShaderCompiler project.ShaderCompiler
 	Progress       func(BuildProgress)
 	Mode           BuildMode
@@ -107,7 +109,11 @@ func preprocessPackageAssets(context resourcePreprocessContext, groups map[strin
 	for _, group := range groups {
 		for name, input := range group {
 			kind := packageAssetKindFor(path.Ext(name))
-			if kind == packageAssetOther || (kind == packageAssetPNG && !release) {
+			if input.compileAtlas {
+				kind = packageAssetAtlas
+			}
+			compile := release && input.compileHTML
+			if !compile && (kind == packageAssetOther || (kind == packageAssetPNG && !release)) {
 				continue
 			}
 			if context.Options.Progress != nil {
@@ -116,6 +122,22 @@ func preprocessPackageAssets(context resourcePreprocessContext, groups map[strin
 			data, err := input.bytes()
 			if err != nil {
 				return fmt.Errorf("read package resource %s: %w", name, err)
+			}
+			if compile {
+				path := name + htmlui.CompiledDocumentSuffix
+				packed, err := htmlui.CompileDocument(string(data))
+				if err != nil {
+					return fmt.Errorf("compile HTML %s: %w", name, err)
+				}
+				result, err := context.store(path, packed)
+				if err != nil {
+					return err
+				}
+				group[path] = result
+				if context.Config.OmitHTMLSource {
+					delete(group, name)
+					continue
+				}
 			}
 			compacted, store, err := compactPackageAsset(kind, data)
 			if err != nil {

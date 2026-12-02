@@ -9,6 +9,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	onixtext "github.com/onix-engine/onix/text"
@@ -492,6 +493,9 @@ func htmlUnionPaintBounds(a, b layout.Rect) layout.Rect {
 
 func htmlBoxPaintBounds(box *layout.Box) layout.Rect {
 	bounds := box.BorderBox()
+	if !htmlfeatures.BoxShadow {
+		return bounds
+	}
 	for _, shadow := range box.Style.BoxShadow {
 		if shadow.Inset || shadow.Color.A == 0 {
 			continue

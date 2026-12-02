@@ -379,7 +379,7 @@ func parseSelector(tokenizer *Tokenizer) (Selector, error) {
 		if err != nil {
 			return Selector{}, err
 		}
-		part.combinator = relation
+		part.Combinator = relation
 		parts = append(parts, part)
 	}
 }
@@ -593,9 +593,9 @@ func parsePseudoClass(tokenizer *Tokenizer) (PseudoClass, error) {
 	pseudoClass.Value = value
 	if isNthPseudoClass(pseudoClass.Name) {
 		if a, b, err := parseNthExpression(value); err == nil {
-			pseudoClass.nthA = a
-			pseudoClass.nthB = b
-			pseudoClass.nthParsed = true
+			pseudoClass.NthA = a
+			pseudoClass.NthB = b
+			pseudoClass.NthParsed = true
 		}
 	}
 	return pseudoClass, nil

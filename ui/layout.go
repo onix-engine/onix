@@ -302,7 +302,7 @@ func refreshUILayoutHierarchy(world *ecs.World, scratch *uiLayoutScratch) bool {
 	}
 	if !scratch.initialized || !sameScope || scratch.hierarchyVersions[0] != versions[0] || scratch.hierarchyVersions[2] != layouts || scratch.hierarchyVersions[3] != transforms {
 		scratch.nodes = scratch.nodes[:0]
-		for entity := range world.Query[scene.UITransform](ecs.With[Layout]()).All {
+		for entity := range world.QueryEntities(ecs.Type[scene.UITransform](), ecs.With[Layout]()).All {
 			depth := hierarchy.Depth(entity)
 			if depth < 0 {
 				depth = world.EntityCount()

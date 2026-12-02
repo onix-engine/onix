@@ -2922,18 +2922,17 @@ func TestHTMLChoiceStateSurvivesRebuildAndSelectorPopupCleansUp(t *testing.T) {
 	if !listVisible || !itemVisible {
 		t.Fatalf("select popup visibility was lost during HTML rebuild: list=%v items=%v", listVisible, itemVisible)
 	}
+	popup := htmlPopupSubtree(t, world, selectEntity)
 	if err := htmlui.Set(world, owner, `<div>replacement</div>`); !err {
 		t.Fatal("replace HTML source")
 	}
 	if err := sync.Run(world); err != nil {
 		t.Fatal(err)
 	}
-	remaining := 0
-	for range world.Query[htmlSelectorElement]().All {
-		remaining++
-	}
-	if remaining != 0 {
-		t.Fatalf("stale selector popup elements = %d", remaining)
+	for _, entity := range popup {
+		if world.IsAlive(entity) {
+			t.Errorf("replacement left popup entity %d alive", entity)
+		}
 	}
 }
 

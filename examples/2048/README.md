@@ -29,6 +29,20 @@ handling live under `resources/game/`. Fixed-size arrays hold the board, line
 buffers, and undo snapshot. Movement logic performs no heap allocations, and
 the UI reuses DOM handles to update text and attributes.
 
+Release builds enable `staticHTML` in `resources/packages.json`. The packager
+checks all shipped HTML and CSS, including rules for classes the game toggles,
+and omits unused text editing, select controls, Grid, table layout, CSS motion,
+gradients, box shadows, filters and intrinsic image-size probing. Leave
+this option off for projects that introduce new HTML or CSS features from Go
+code or downloaded content at runtime.
+
+The example enables `precompileHTML` and `omitHTMLSource`. Release builds ship
+the parsed DOM and stylesheet in `base.dat`, including typed constants for
+fixed CSS values. Font- and viewport-relative lengths resolve during layout.
+Each mounted instance owns
+its DOM and can change text, classes and attributes normally. Projects that
+parse new markup or stylesheets at runtime should keep this option off.
+
 From the engine repository root, validate the project, regenerate registration
 code, and run the targeted tests:
 

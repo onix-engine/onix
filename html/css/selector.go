@@ -79,7 +79,7 @@ func matchSelectorPart(parts []CompoundSelector, index int, node *uinode.Node, s
 	if index == 0 {
 		return true
 	}
-	switch parts[index].combinator {
+	switch parts[index].Combinator {
 	case combinatorChild:
 		return matchSelectorPart(parts, index-1, node.Parent, state, ctx)
 	case combinatorAdjacent:
@@ -353,8 +353,8 @@ func matchesNthPseudoClass(node *uinode.Node, pseudoClass PseudoClass, ofType, f
 	if index <= 0 {
 		return false
 	}
-	a, b := pseudoClass.nthA, pseudoClass.nthB
-	if !pseudoClass.nthParsed {
+	a, b := pseudoClass.NthA, pseudoClass.NthB
+	if !pseudoClass.NthParsed {
 		var err error
 		a, b, err = parseNthExpression(pseudoClass.Value)
 		if err != nil {

@@ -55,12 +55,12 @@ func (dirty *physicsBodyChanges) collect[T rigidBodyComponent](world *ecs.World,
 	dirty.context = world.ChangesSince(since)
 	dirty.reset()
 	if current.versions[0] != previous.versions[0] {
-		for entity := range world.Query2[T, scene.Transform](dirty.context.Changed[T]()).All {
+		for entity := range world.QueryEntities(ecs.Type[scene.Transform](), dirty.context.Changed[T]()).All {
 			dirty.addBody[T](world, entity)
 		}
 	}
 	if current.versions[1] != previous.versions[1] {
-		for entity := range world.Query[scene.Transform](ecs.Unscoped(), dirty.context.Changed[scene.Transform]()).All {
+		for entity := range dirty.context.ChangedEntities(ecs.Type[scene.Transform]()).Unscoped().All {
 			dirty.enqueue(entity)
 		}
 		dirty.collectSubtrees[T](world)

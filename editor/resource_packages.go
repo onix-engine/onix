@@ -14,9 +14,24 @@ import (
 
 const packageConfigFile = "packages.json"
 
+// Scene capabilities used directly from Go in a statically packaged project.
+type sceneBuildFeatures struct {
+	OmitUnusedSpriteLayers bool `json:"omitUnusedSpriteLayers,omitempty"`
+	RenderOutputs          bool `json:"renderOutputs,omitempty"`
+	PaintLists             bool `json:"paintLists,omitempty"`
+}
+
 type resourcePackageConfig struct {
-	Keep     []string              `json:"keep,omitempty"`
-	Packages []resourcePackageRule `json:"packages"`
+	StaticScene *sceneBuildFeatures   `json:"staticScene,omitempty"`
+	Keep        []string              `json:"keep,omitempty"`
+	Packages    []resourcePackageRule `json:"packages"`
+	// StaticHTML limits release HTML capabilities to the packaged documents and styles.
+	StaticHTML bool `json:"staticHTML,omitempty"`
+	// PrecompileHTML publishes DOM trees and parsed styles for source-free rendering.
+	PrecompileHTML bool `json:"precompileHTML,omitempty"`
+	// OmitHTMLSource publishes only the compiled companion of declared pages.
+	OmitHTMLSource  bool `json:"omitHTMLSource,omitempty"`
+	DynamicPackages bool `json:"dynamicPackages,omitempty"`
 }
 
 type resourcePackageRule struct {
@@ -28,6 +43,9 @@ type resourcePackageRule struct {
 }
 
 func validateResourcePackageConfig(config resourcePackageConfig) error {
+	if config.OmitHTMLSource && !config.PrecompileHTML {
+		return fmt.Errorf("omitHTMLSource requires precompileHTML")
+	}
 	for _, pattern := range config.Keep {
 		if err := validateResourcePackagePattern(pattern); err != nil {
 			return fmt.Errorf("resource package keep: %w", err)
@@ -119,8 +137,10 @@ type compiledPackageRule struct {
 type compiledPackagePattern []string
 
 type resourceInput struct {
-	source string
-	data   []byte
+	source       string
+	data         []byte
+	compileHTML  bool
+	compileAtlas bool
 	// Environment files carry HDR metadata or encoded radiance.
 	preserveTexture bool
 	memory          bool

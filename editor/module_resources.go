@@ -19,6 +19,7 @@ import (
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
+	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 type moduleAssetCollector struct {
@@ -32,7 +33,7 @@ type moduleAssetCollector struct {
 
 // collectModuleAssets collects declared resources and dependencies, once per
 // used definition across all registered scenes. No layout is imposed on modules.
-func collectModuleAssets(directory string, plan *project.ProjectPlan, config resourcePackageConfig) (map[string]resourceInput, error) {
+func collectModuleAssets(directory string, plan *project.ProjectPlan, profile project.RuntimeProfile, config resourcePackageConfig, omissions *buildOmissions) (map[string]resourceInput, error) {
 	directory, err := filepath.Abs(directory)
 	if err != nil {
 		return nil, err
@@ -61,21 +62,53 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, config res
 		}
 		c.files[name] = resourceInput{source: absolute}
 	}
-	used := make([]bool, len(plan.Mods))
-	for _, s := range plan.Scenes {
-		for _, i := range s.Instances {
-			used[i.Mod] = true
+	var omitted *htmlFeatures
+	var usesHTML, nativeControls bool
+	if omissions != nil {
+		*omissions = buildOmissions{namedResources: project.AllNamedResources &^ profile.NamedResources}
+		omissions.dynamicPackages = config.DynamicPackages
+		omitted = &omissions.html
+		engine := &plan.Spec.Engine
+		usesHTML = engine.HasFeature(project.FeatureUIHTML) || engine.HasResource(project.ResourceHTML)
+		for _, feature := range engine.Features {
+			switch feature {
+			case project.FeatureUIWidgets, project.FeatureUIControls, project.FeatureUITextInput, project.FeatureUIMarkdown:
+				nativeControls = true
+			}
+		}
+		if scene := config.StaticScene; scene != nil {
+			omissions.renderOutputs = !scene.RenderOutputs && !engine.HasResource(project.ResourceFonts)
+			omissions.paintLists = !scene.PaintLists && !engine.HasFeature(project.FeatureUIHTML) && !engine.HasFeature(project.FeatureUIMarkdown)
+			omissions.defaultSpriteLayers = scene.OmitUnusedSpriteLayers
 		}
 	}
 	for i, m := range plan.Mods {
-		if !used[i] {
+		if !profile.UsedMods[i] {
 			continue
 		}
 		owner := string(m.ID)
+		if omissions != nil && omissions.renderOutputs {
+			for _, slot := range m.Slots {
+				if slot.Type == project.VisualValue {
+					omissions.renderOutputs = false
+					break
+				}
+			}
+		}
 		for _, r := range m.Resources {
-			c.kinds[r.Path] = r.Kind
+			if omissions != nil && r.Kind == "font" {
+				omissions.renderOutputs = false
+			}
+			if c.kinds[r.Path] != "atlas" {
+				c.kinds[r.Path] = r.Kind
+			}
 			if err := c.add(owner, r.Path); err != nil {
 				return nil, fmt.Errorf("%s/mod.json resources.%s: %w", owner, r.Name, err)
+			}
+			if config.PrecompileHTML && r.Kind == "html" {
+				input := c.files[r.Path]
+				input.compileHTML = true
+				c.files[r.Path] = input
 			}
 		}
 		texture := func(t *project.TextureSpec) error {
@@ -95,6 +128,13 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, config res
 			return nil
 		}
 		content := func(components project.ModComponents) error {
+			if omissions != nil {
+				if components.HTML != nil {
+					usesHTML = true
+					omissions.paintLists = false
+				}
+				nativeControls = nativeControls || components.Layout != nil
+			}
 			if shader := components.Shader; shader != nil {
 				for _, p := range shader.SourcePaths() {
 					if p != "" {
@@ -223,20 +263,37 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, config res
 			}
 		}
 	}
+	if omitted != nil && config.StaticHTML {
+		*omitted = allHTMLFeatures
+		if nativeControls {
+			*omitted &^= htmlTextEditing
+		}
+	}
 	for i := 0; i < len(c.queue); i++ {
 		name := c.queue[i]
 		// Spine export metadata and atlas region names are not file references;
 		// runtime dependencies are its explicitly declared atlas and texture.
-		if c.kinds[name] == "data" || c.kinds[name] == "spine" {
-			continue
-		}
 		extension := strings.ToLower(path.Ext(name))
-		if !scannableResource(name) && extension != ".html" && extension != ".css" {
+		document := c.kinds[name] == "html" || extension == ".html" || extension == ".htm"
+		usesHTML = usesHTML || document
+		inspect := omitted != nil && *omitted != 0 && (document || extension == ".css")
+		references := c.kinds[name] != "data" && c.kinds[name] != "spine" && (scannableResource(name) || document || extension == ".css")
+		if !inspect && !references {
 			continue
 		}
 		data, err := c.files[name].bytes()
 		if err != nil {
 			return nil, err
+		}
+		if inspect {
+			if document {
+				omitted.inspectDocument(string(data))
+			} else {
+				omitted.inspectCSS(string(data))
+			}
+		}
+		if !references {
+			continue
 		}
 		visitor := func(reference string) error {
 			if !looksLikeResourceReference(reference) || strings.HasPrefix(reference, "data:") {
@@ -266,6 +323,9 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, config res
 		}
 		switch {
 		case c.kinds[name] == "atlas":
+			input := c.files[name]
+			input.compileAtlas = true
+			c.files[name] = input
 			var atlas struct{ Meta struct{ Image string } }
 			if err = json.Unmarshal(data, &atlas); err == nil {
 				err = visitor(atlas.Meta.Image)
@@ -291,7 +351,7 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, config res
 					}
 				}
 			}
-		case extension == ".html" || extension == ".css":
+		case document || extension == ".css":
 			for _, match := range moduleHTMLAssetReference.FindAllSubmatch(data, -1) {
 				value := match[1]
 				if len(value) == 0 {
@@ -315,6 +375,14 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, config res
 		}
 		name := path.Join("resources", p)
 		c.files[name] = resourceInput{source: filepath.Join(directory, filepath.FromSlash(name))}
+	}
+	// Fitted HTML images and authored control selections use sprite layers.
+	if omissions != nil && (nativeControls || usesHTML && omissions.html&htmlImageSize == 0) {
+		omissions.defaultSpriteLayers = false
+	}
+	if omitted != nil && config.PrecompileHTML {
+		*omitted |= htmlSourceParser
+		omissions.omitHTMLSource = config.OmitHTMLSource
 	}
 	return c.files, nil
 }
@@ -403,6 +471,11 @@ func partitionModuleAssets(files map[string]resourceInput, config resourcePackag
 	}
 	groups := map[string]map[string]resourceInput{resource.BasePackage: {}}
 	for name, input := range files {
+		if input.compileHTML {
+			if _, exists := files[name+htmlui.CompiledDocumentSuffix]; exists {
+				return nil, nil, fmt.Errorf("compiled HTML path already in use: %s%s", name, htmlui.CompiledDocumentSuffix)
+			}
+		}
 		owner := resource.BasePackage
 		if name != project.ModulePlanFile {
 			parts := strings.Split(name, "/")
@@ -439,7 +512,17 @@ func writeModuleResourcePackages(root, directory, output string, options resourc
 	if err != nil {
 		return resource.Catalog{}, nil, err
 	}
-	files, err := collectModuleAssets(directory, plan, config)
+	var omitted *buildOmissions
+	if options.Mode == BuildModeRelease {
+		omitted = options.omitted
+	} else {
+		if options.omitted != nil {
+			*options.omitted = buildOmissions{}
+		}
+		config.PrecompileHTML = false
+		config.OmitHTMLSource = false
+	}
+	files, err := collectModuleAssets(directory, plan, plan.RuntimeProfile(), config, omitted)
 	if err != nil {
 		return resource.Catalog{}, nil, err
 	}

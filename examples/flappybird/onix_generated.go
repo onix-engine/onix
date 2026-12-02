@@ -3,6 +3,7 @@ package main
 
 import (
 	onix "github.com/onix-engine/onix"
+	ecs "github.com/onix-engine/onix/ecs"
 	contracts "github.com/onix-engine/onix/examples/flappybird/contracts"
 	mod0 "github.com/onix-engine/onix/examples/flappybird/input"
 	mod1 "github.com/onix-engine/onix/examples/flappybird/resources/presentation"
@@ -81,7 +82,24 @@ func OnixInstallSystems(app *onix.App) error {
 	return nil
 }
 
-type OnixContentProfile = module.WithContent[module.Render2D, module.AnimationsContent]
+type OnixContentProfile = module.WithContent[module.Selected2D[onixContent2D], module.AnimationsContent]
+
+type onixContent2D struct{}
+
+func (onixContent2D) Content2D() (project.ModContentFeatures, module.ContentWriter) {
+	return project.ModContentSprite | project.ModContentText, onixAppendContent2D
+}
+
+func onixAppendContent2D(r *project.Resources, b *ecs.Bundle, c project.ModComponents) error {
+	r.AppendModContentSize(b, c)
+	if err := r.AppendModContentSprite(b, c); err != nil {
+		return err
+	}
+	if err := r.AppendModContentText(b, c); err != nil {
+		return err
+	}
+	return nil
+}
 
 type OnixImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphicspng.Decoder, graphics.NoImageDecoder, ontex.Decoder]
 

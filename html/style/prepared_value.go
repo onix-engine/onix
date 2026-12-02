@@ -1,6 +1,10 @@
 package style
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/onix-engine/onix/html/css"
+)
 
 type preparedValue struct {
 	motion *motionInputs
@@ -32,9 +36,23 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 		return entry, true
 	}
 	switch id {
-	case propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth, propertyMaxHeight,
+	case propertyBackground:
+		// A single color resets the other background layers.
+		if looksLikeColor(raw) {
+			entry.parsed = &preparedValue{value: computed.BackgroundColor}
+		}
+		return entry, true
+	case propertyFontSize:
+		// Percentages, font-relative units and expressions resolve against the parent.
+		if raw != "0" && !strings.HasSuffix(strings.ToLower(raw), "px") {
+			return entry, true
+		}
+	case propertyMarginTop, propertyMarginRight, propertyMarginBottom, propertyMarginLeft,
+		propertyPaddingTop, propertyPaddingRight, propertyPaddingBottom, propertyPaddingLeft,
+		propertyBorderTopWidth, propertyBorderRightWidth, propertyBorderBottomWidth, propertyBorderLeftWidth,
+		propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth, propertyMaxHeight,
 		propertyTop, propertyRight, propertyBottom, propertyLeft, propertyFlexBasis, propertyRowGap, propertyColumnGap,
-		propertyTextIndent, propertyLetterSpacing, propertyTabSize:
+		propertyTextIndent, propertyLetterSpacing, propertyTabSize, propertyScrollbarWidth:
 		value := strings.ToLower(raw)
 		if strings.Contains(value, "(") || strings.HasSuffix(value, "em") || strings.HasSuffix(value, "vw") || strings.HasSuffix(value, "vh") {
 			return entry, true
@@ -46,8 +64,67 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 	return entry, true
 }
 
+// PrecompileConstants prepares scalar declarations for serialization. Keep the
+// source for CSSOM and for values that require an element or viewport.
+func PrecompileConstants(sheet *css.Stylesheet) {
+	for _, rule := range sheet.Rules {
+		for i := range rule.Declarations {
+			d := &rule.Declarations[i]
+			d.Constant = nil
+			entry, ok := prepareDeclaration(d.Property, d.Value, d.Important)
+			if !ok || entry.parsed == nil || entry.parsed.motion != nil {
+				continue
+			}
+			v := entry.parsed.value
+			c := css.Constant{Kind: uint8(v.Kind)}
+			switch v.Kind {
+			case ValueKeyword:
+				c.Keyword = v.Keyword
+			case ValueLengthPx:
+				c.Magnitude = v.LengthPx
+			case ValueLengthPercent:
+				c.Magnitude = v.Percent
+			case ValueNumber:
+				c.Magnitude = v.Number
+			case ValueColor:
+				// color-mix() can still reference the element's currentColor.
+				if v.Keyword != "" {
+					continue
+				}
+				c.Color = [4]byte{v.Color.R, v.Color.G, v.Color.B, v.Color.A}
+			case ValueAuto:
+			default:
+				continue
+			}
+			d.Constant = &c
+		}
+	}
+}
+
+func unpackConstant(c *css.Constant) (Value, bool) {
+	switch ValueKind(c.Kind) {
+	case ValueKeyword:
+		return Keyword(c.Keyword), true
+	case ValueLengthPx:
+		return LengthPx(c.Magnitude), true
+	case ValueLengthPercent:
+		return LengthPercent(c.Magnitude), true
+	case ValueNumber:
+		return Number(c.Magnitude), true
+	case ValueColor:
+		return ColorValue(Color{c.Color[0], c.Color[1], c.Color[2], c.Color[3]}), true
+	case ValueAuto:
+		return Auto(), true
+	}
+	return Value{}, false
+}
+
 // These longhands each accept one keyword and write one computed Value.
 var propertyKeywords = [propertyCount][]string{
+	propertyBorderTopStyle:     {"none", "solid"},
+	propertyBorderRightStyle:   {"none", "solid"},
+	propertyBorderBottomStyle:  {"none", "solid"},
+	propertyBorderLeftStyle:    {"none", "solid"},
 	propertyDisplay:            {"none", "contents", "block", "inline", "inline-block", "flow-root", "flex", "inline-flex", "grid", "inline-grid", "list-item", "table", "inline-table", "table-caption", "table-column", "table-column-group", "table-row", "table-row-group", "table-header-group", "table-footer-group", "table-cell"},
 	propertyFloat:              {"none", "left", "right"},
 	propertyClear:              {"none", "left", "right", "both"},
@@ -81,6 +158,52 @@ var propertyKeywords = [propertyCount][]string{
 
 func compiledValueField(computed *ComputedStyle, property propertyID) *Value {
 	switch property {
+	case propertyFontSize:
+		return &computed.FontSize
+	case propertyFontWeight:
+		return &computed.FontWeight
+	case propertyBackgroundColor:
+		return &computed.BackgroundColor
+	case propertyMarginTop:
+		return &computed.Margin.Top
+	case propertyPaddingTop:
+		return &computed.Padding.Top
+	case propertyBorderTopWidth:
+		return &computed.BorderWidth.Top
+	case propertyBorderTopColor:
+		return &computed.BorderColor.Top
+	case propertyBorderTopStyle:
+		return &computed.BorderStyle.Top
+	case propertyMarginRight:
+		return &computed.Margin.Right
+	case propertyPaddingRight:
+		return &computed.Padding.Right
+	case propertyBorderRightWidth:
+		return &computed.BorderWidth.Right
+	case propertyBorderRightColor:
+		return &computed.BorderColor.Right
+	case propertyBorderRightStyle:
+		return &computed.BorderStyle.Right
+	case propertyMarginBottom:
+		return &computed.Margin.Bottom
+	case propertyPaddingBottom:
+		return &computed.Padding.Bottom
+	case propertyBorderBottomWidth:
+		return &computed.BorderWidth.Bottom
+	case propertyBorderBottomColor:
+		return &computed.BorderColor.Bottom
+	case propertyBorderBottomStyle:
+		return &computed.BorderStyle.Bottom
+	case propertyMarginLeft:
+		return &computed.Margin.Left
+	case propertyPaddingLeft:
+		return &computed.Padding.Left
+	case propertyBorderLeftWidth:
+		return &computed.BorderWidth.Left
+	case propertyBorderLeftColor:
+		return &computed.BorderColor.Left
+	case propertyBorderLeftStyle:
+		return &computed.BorderStyle.Left
 	case propertyDisplay:
 		return &computed.Display
 	case propertyTableLayout:

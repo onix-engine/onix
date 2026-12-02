@@ -7,7 +7,7 @@ import (
 )
 
 func TestModuleCollisionEventsKeepOwnershipAndBufferDelivery(t *testing.T) {
-	type BothDimensions = WithContent[WithContent[Render2D, SpatialContent], Physics2DContent]
+	type BothDimensions = WithContent[WithContent[BaseContent, Physics3DContent], Physics2DContent]
 	t.Run("full", testModuleCollisionDelivery[FullContent])
 	t.Run("composed", testModuleCollisionDelivery[BothDimensions])
 }

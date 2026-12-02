@@ -408,7 +408,7 @@ func (t *Texture) ValidFor(device *render.Device) bool {
 }
 
 func (t *Texture) hasPixelPayload() bool {
-	return len(t.pix) == t.payloadBytes() || t.zeroInitialized
+	return t.zeroInitialized || len(t.pix) > 0 && len(t.pix) == t.payloadBytes()
 }
 
 // payloadLevels reports how many mip levels the CPU payload holds. Uncompressed

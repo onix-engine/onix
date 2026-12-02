@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -47,6 +48,22 @@ func HasInputType(node *uinode.Node, inputType string) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(typeValue), inputType)
+}
+
+// IsTextControl reports whether the native HTML renderer uses a text field
+// for this form control. An unknown input type uses the text state.
+func IsTextControl(tag, inputType string) bool {
+	switch tag {
+	case "textarea":
+		return true
+	case "input":
+		switch strings.ToLower(strings.TrimSpace(inputType)) {
+		case "button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit":
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 type checkedRadio struct {
@@ -301,49 +318,27 @@ func initializeElementStates(node *uinode.Node, order *uint32, visit func(*uinod
 	}
 }
 
-type selectResetState struct {
-	index         int
-	firstEnabled  int
-	firstAuthored int
-	lastAuthored  int
-}
-
 func resetSelectStates(node *uinode.Node) {
-	state := selectResetState{firstEnabled: -1, firstAuthored: -1, lastAuthored: -1}
-	resetSelectOptions(node, &state)
-	if _, multiple := node.Attr("multiple"); multiple {
-		return
+	if htmlfeatures.Select {
+		defaultSelectOption(node, true)
 	}
-	selected := state.lastAuthored
-	if selected < 0 && selectDisplaySize(node) == 1 {
-		selected = state.firstEnabled
-	}
-	setSelectIndex(node, selected, nil)
 }
 
-func resetSelectOptions(node *uinode.Node, state *selectResetState) {
+// Visit options in tree order. Returning false stops at the matching option.
+func walkSelectOptions(node *uinode.Node, visit func(*uinode.Node) bool) bool {
 	for _, child := range node.Children {
 		if child == nil || child.Type != uinode.ElementNode {
 			continue
 		}
 		if child.Data == "option" {
-			_, authored := child.Attr("selected")
-			child.States.Set(StateChecked, authored)
-			child.States.Clear(StateDirtySelected)
-			if state.firstEnabled < 0 && !optionDisabledForSelection(child) {
-				state.firstEnabled = state.index
+			if !visit(child) {
+				return false
 			}
-			if authored {
-				if state.firstAuthored < 0 {
-					state.firstAuthored = state.index
-				}
-				state.lastAuthored = state.index
-			}
-			state.index++
-			continue
+		} else if !walkSelectOptions(child, visit) {
+			return false
 		}
-		resetSelectOptions(child, state)
 	}
+	return true
 }
 
 func selectDisplaySize(node *uinode.Node) int {
@@ -360,77 +355,68 @@ func selectDisplaySize(node *uinode.Node) int {
 
 // SelectedIndex returns the first live selected option in tree order.
 func SelectedIndex(selectNode *uinode.Node) int {
-	index, selected := 0, -1
-	findSelectedIndex(selectNode, &index, &selected)
-	return selected
-}
-
-func findSelectedIndex(node *uinode.Node, index, selected *int) bool {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
+	index := 0
+	if walkSelectOptions(selectNode, func(option *uinode.Node) bool {
+		if IsChecked(option) {
+			return false
 		}
-		if child.Data == "option" {
-			if IsChecked(child) {
-				*selected = *index
-				return true
-			}
-			*index++
-			continue
-		}
-		if findSelectedIndex(child, index, selected) {
-			return true
-		}
+		index++
+		return true
+	}) {
+		return -1
 	}
-	return false
+	return index
 }
 
 // DefaultSelectedIndex returns the effective selection produced by resetting
 // the select from its authored option attributes.
 func DefaultSelectedIndex(selectNode *uinode.Node) int {
-	state := selectResetState{firstEnabled: -1, firstAuthored: -1, lastAuthored: -1}
-	inspectSelectOptions(selectNode, &state)
-	if _, multiple := selectNode.Attr("multiple"); multiple {
-		return state.firstAuthored
-	}
-	if state.lastAuthored >= 0 {
-		return state.lastAuthored
-	}
-	if selectDisplaySize(selectNode) == 1 {
-		return state.firstEnabled
-	}
-	return -1
+	return defaultSelectOption(selectNode, false)
 }
 
-func inspectSelectOptions(node *uinode.Node, state *selectResetState) {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
+func defaultSelectOption(node *uinode.Node, reset bool) int {
+	_, multiple := node.Attr("multiple")
+	var firstEnabled, selected *uinode.Node
+	index, firstIndex, selectedIndex := 0, -1, -1
+	walkSelectOptions(node, func(option *uinode.Node) bool {
+		_, authored := option.Attr("selected")
+		if reset {
+			option.States.Set(StateChecked, authored)
+			option.States.Clear(StateDirtySelected)
 		}
-		if child.Data == "option" {
-			if state.firstEnabled < 0 && !optionDisabledForSelection(child) {
-				state.firstEnabled = state.index
+		if authored && (!multiple || selected == nil) {
+			if reset && selected != nil {
+				selected.States.Set(StateChecked, false)
 			}
-			if _, authored := child.Attr("selected"); authored {
-				if state.firstAuthored < 0 {
-					state.firstAuthored = state.index
-				}
-				state.lastAuthored = state.index
-			}
-			state.index++
-			continue
+			selected, selectedIndex = option, index
 		}
-		inspectSelectOptions(child, state)
+		if !multiple && firstEnabled == nil && !optionDisabledForSelection(option) {
+			firstEnabled, firstIndex = option, index
+		}
+		index++
+		return true
+	})
+	if selected != nil || multiple || firstEnabled == nil || selectDisplaySize(node) != 1 {
+		return selectedIndex
 	}
+	if reset {
+		firstEnabled.States.Set(StateChecked, true)
+	}
+	return firstIndex
 }
 
-// SetSelectedIndex updates live option selectedness. The selected option gets
-// a dirty flag; options deselected as a consequence retain their dirtyness.
+// SetSelectedIndex updates live option selectedness. Only the selected option
+// gets a dirty flag. Other options retain their previous dirtyness.
 func SetSelectedIndex(selectNode *uinode.Node, selected int) {
-	var dirty *uinode.Node
 	index := 0
-	dirty = optionAt(selectNode, selected, &index)
-	setSelectIndex(selectNode, selected, dirty)
+	walkSelectOptions(selectNode, func(option *uinode.Node) bool {
+		option.States.Set(StateChecked, index == selected)
+		if index == selected {
+			option.States.Set(StateDirtySelected, true)
+		}
+		index++
+		return true
+	})
 }
 
 // SetOptionSelected updates one option's selectedness as the selected IDL
@@ -456,9 +442,7 @@ func SetOptionSelected(option *uinode.Node, selected bool) bool {
 }
 
 func SetOptionSelectedAt(selectNode *uinode.Node, optionIndex int, selected bool) bool {
-	index := 0
-	option := optionAt(selectNode, optionIndex, &index)
-	return SetOptionSelected(option, selected)
+	return SetOptionSelected(optionAt(selectNode, optionIndex), selected)
 }
 
 // SetSelectedRange applies a user range selection to a multiple select in one
@@ -474,94 +458,39 @@ func SetSelectedRange(selectNode *uinode.Node, start, end int) bool {
 	if start > end {
 		start, end = end, start
 	}
-	if count := selectOptionCount(selectNode); end >= count {
+	if optionAt(selectNode, end) == nil {
 		return false
 	}
 	index := 0
-	setSelectedRange(selectNode, start, end, &index)
+	walkSelectOptions(selectNode, func(option *uinode.Node) bool {
+		selected := index >= start && index <= end
+		if !optionDisabledForSelection(option) && IsChecked(option) != selected {
+			option.States.Set(StateChecked, selected)
+			option.States.Set(StateDirtySelected, true)
+		}
+		index++
+		return true
+	})
 	return true
 }
 
-func selectOptionCount(node *uinode.Node) int {
-	count := 0
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
+func optionAt(node *uinode.Node, index int) *uinode.Node {
+	var found *uinode.Node
+	walkSelectOptions(node, func(option *uinode.Node) bool {
+		if index == 0 {
+			found = option
+			return false
 		}
-		if child.Data == "option" {
-			count++
-			continue
-		}
-		count += selectOptionCount(child)
-	}
-	return count
-}
-
-func setSelectedRange(node *uinode.Node, start, end int, index *int) {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			if !optionDisabledForSelection(child) {
-				selected := *index >= start && *index <= end
-				if IsChecked(child) != selected {
-					child.States.Set(StateChecked, selected)
-					child.States.Set(StateDirtySelected, true)
-				}
-			}
-			*index++
-			continue
-		}
-		setSelectedRange(child, start, end, index)
-	}
-}
-
-func setSelectIndex(node *uinode.Node, selected int, dirty *uinode.Node) {
-	index := 0
-	setSelectOptions(node, selected, dirty, &index)
-}
-
-func setSelectOptions(node *uinode.Node, selected int, dirty *uinode.Node, index *int) {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			child.States.Set(StateChecked, *index == selected)
-			if child == dirty {
-				child.States.Set(StateDirtySelected, true)
-			}
-			*index++
-			continue
-		}
-		setSelectOptions(child, selected, dirty, index)
-	}
-}
-
-func optionAt(node *uinode.Node, target int, index *int) *uinode.Node {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			if *index == target {
-				return child
-			}
-			*index++
-			continue
-		}
-		if option := optionAt(child, target, index); option != nil {
-			return option
-		}
-	}
-	return nil
+		index--
+		return true
+	})
+	return found
 }
 
 // SynchronizeSelectedAttribute applies an option selected content-attribute
 // mutation unless that option's live selectedness is dirty.
 func SynchronizeSelectedAttribute(option *uinode.Node, present bool) {
-	if option == nil || option.Type != uinode.ElementNode || option.Data != "option" {
+	if !htmlfeatures.Select || option == nil || option.Type != uinode.ElementNode || option.Data != "option" {
 		return
 	}
 	dirty, _ := option.States.Get(StateDirtySelected)
@@ -585,7 +514,7 @@ func SynchronizeSelectedAttribute(option *uinode.Node, present bool) {
 // SynchronizeSelectAttribute applies multiple/size mutations to live
 // selectedness using the select element's normalization rules.
 func SynchronizeSelectAttribute(selectNode *uinode.Node, name string) {
-	if selectNode == nil || selectNode.Type != uinode.ElementNode || selectNode.Data != "select" {
+	if !htmlfeatures.Select || selectNode == nil || selectNode.Type != uinode.ElementNode || selectNode.Data != "select" {
 		return
 	}
 	if name == "multiple" {
@@ -600,6 +529,9 @@ func SynchronizeSelectAttribute(selectNode *uinode.Node, name string) {
 // SynchronizeSelectChildren normalizes live selection after an option list
 // changes. Keep the last selected option without resetting defaults or dirtyness.
 func SynchronizeSelectChildren(node *uinode.Node) {
+	if !htmlfeatures.Select {
+		return
+	}
 	for node != nil && (node.Type != uinode.ElementNode || node.Data != "select") {
 		node = node.Parent
 	}
@@ -673,51 +605,25 @@ func unselectOtherOptions(node, selected *uinode.Node) {
 }
 
 func ensureSelectSelection(selectNode *uinode.Node) {
-	if _, multiple := selectNode.Attr("multiple"); multiple || selectDisplaySize(selectNode) != 1 || SelectedIndex(selectNode) >= 0 {
+	if _, multiple := selectNode.Attr("multiple"); multiple || selectDisplaySize(selectNode) != 1 {
 		return
 	}
-	index, firstEnabled := 0, -1
-	findFirstEnabledOption(selectNode, &index, &firstEnabled)
-	setSelectIndex(selectNode, firstEnabled, nil)
-}
-
-func findFirstEnabledOption(node *uinode.Node, index, first *int) bool {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
+	var first *uinode.Node
+	if walkSelectOptions(selectNode, func(option *uinode.Node) bool {
+		if first == nil && !optionDisabledForSelection(option) {
+			first = option
 		}
-		if child.Data == "option" {
-			if !optionDisabledForSelection(child) {
-				*first = *index
-				return true
-			}
-			*index++
-			continue
-		}
-		if findFirstEnabledOption(child, index, first) {
-			return true
-		}
+		return !IsChecked(option)
+	}) && first != nil {
+		first.States.Set(StateChecked, true)
 	}
-	return false
 }
 
 func HasDirtySelectedOption(selectNode *uinode.Node) bool {
-	for _, child := range selectNode.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			dirty, _ := child.States.Get(StateDirtySelected)
-			if dirty {
-				return true
-			}
-			continue
-		}
-		if HasDirtySelectedOption(child) {
-			return true
-		}
-	}
-	return false
+	return !walkSelectOptions(selectNode, func(option *uinode.Node) bool {
+		dirty, _ := option.States.Get(StateDirtySelected)
+		return !dirty
+	})
 }
 
 // ResetForm restores controls owned by form to their authored defaults. The

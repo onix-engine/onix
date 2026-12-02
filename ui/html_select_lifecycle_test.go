@@ -99,14 +99,7 @@ func TestHTMLSelectRefreshRemovesAllPopupElements(t *testing.T) {
 			if err := sync.Run(world); err != nil {
 				t.Fatal(err)
 			}
-			// Include every generated entity, including the highlighted option's
-			// background, independently of the runtime's teardown list.
-			var previous []ecs.Entity
-			for entity, access := range world.Query[htmlSelectorElement]().All {
-				if access.Ref().Owner == control {
-					previous = append(previous, entity)
-				}
-			}
+			previous := htmlPopupSubtree(t, world, control)
 			switch step {
 			case "resize width":
 				node.SetAttribute("style", "width:220px;height:28px")
@@ -126,17 +119,29 @@ func TestHTMLSelectRefreshRemovesAllPopupElements(t *testing.T) {
 					t.Errorf("popup refresh left generated entity %d alive (option background: %v)", entity, world.Has[Part[BodyPart]](entity))
 				}
 			}
-			count := 0
-			for _, access := range world.Query[htmlSelectorElement]().All {
-				if access.Ref().Owner == control {
-					count++
-				}
-			}
-			if count != len(previous) {
-				t.Errorf("popup entity count grew from %d to %d", len(previous), count)
+			if count := len(htmlPopupSubtree(t, world, control)); count != len(previous) {
+				t.Errorf("popup entity count changed from %d to %d", len(previous), count)
 			}
 		})
 	}
+}
+
+// Inspect the live hierarchy independently of the runtime's teardown list.
+func htmlPopupSubtree(t *testing.T, world *ecs.World, control ecs.Entity) []ecs.Entity {
+	t.Helper()
+	var entities []ecs.Entity
+	for list, row := range world.Query[SelectorList]().All {
+		if row.Ref().Selector == control {
+			scene.HierarchyFor(world).WalkSubtree(list, func(entity ecs.Entity) bool {
+				entities = append(entities, entity)
+				return true
+			})
+		}
+	}
+	if len(entities) < 2 {
+		t.Fatal("expected a select popup with children")
+	}
+	return entities
 }
 
 func TestHTMLSelectPopupRetainsViewportPositionOnRefresh(t *testing.T) {

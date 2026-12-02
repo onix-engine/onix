@@ -3,6 +3,7 @@ package main
 
 import (
 	onix "github.com/onix-engine/onix"
+	ecs "github.com/onix-engine/onix/ecs"
 	mod0 "github.com/onix-engine/onix/examples/pelican/resources/game"
 	graphics "github.com/onix-engine/onix/graphics"
 	graphicssvg "github.com/onix-engine/onix/graphics/codec/svg"
@@ -46,7 +47,21 @@ func OnixInstallSystems(app *onix.App) error {
 	return nil
 }
 
-type OnixContentProfile = module.WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]
+type OnixContentProfile = module.WithContent[module.WithContent[module.Selected2D[onixContent2D], module.LayoutContent], module.HTMLContent]
+
+type onixContent2D struct{}
+
+func (onixContent2D) Content2D() (project.ModContentFeatures, module.ContentWriter) {
+	return project.ModContentSprite, onixAppendContent2D
+}
+
+func onixAppendContent2D(r *project.Resources, b *ecs.Bundle, c project.ModComponents) error {
+	r.AppendModContentSize(b, c)
+	if err := r.AppendModContentSprite(b, c); err != nil {
+		return err
+	}
+	return nil
+}
 
 type OnixRasterImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
 type OnixImageDecoder = graphics.ImageDecoderWith[OnixRasterImageDecoder, graphicssvg.Decoder]

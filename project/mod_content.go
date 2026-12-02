@@ -9,6 +9,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/resource"
 	"github.com/onix-engine/onix/scene"
@@ -35,12 +36,13 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 		}
 	}
 	r.baseDir = "."
-	for i := range mod.Spec.Elements {
-		if p := mod.Spec.Elements[i].Components.Particle; p != nil {
+	for i := range mod.Elements {
+		element := &mod.Elements[i].Spec
+		if p := element.Components.Particle; p != nil {
 			if r.modParticles == nil {
 				r.modParticles = make(map[string]*TextureSpec)
 			}
-			r.modParticles[mod.Spec.Elements[i].ID] = p
+			r.modParticles[element.ID] = p
 		}
 	}
 	entries := ResourceEntries{}
@@ -48,16 +50,32 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 		p := mod.Spec.Resources[entry.Name].Path
 		switch entry.Kind {
 		case "font":
+			if !moduleFonts {
+				return nil, fmt.Errorf("%s: font resources are disabled", mod.ID)
+			}
+			if r.fonts == nil {
+				r.fonts = newResourceCache[string, fontResource](0)
+				r.fontDecoder = builtinFontDecoder{}
+			}
 			if err := r.fonts.register(entry.Name, func() (fontResource, error) { return r.loadFont(p, p) }, fontResource.dispose); err != nil {
 				return nil, err
 			}
 		case "audio":
+			if !moduleAudio {
+				return nil, fmt.Errorf("%s: audio resources are disabled", mod.ID)
+			}
 			entries.Audio = append(entries.Audio, FileResource{ID: entry.Name, Path: p})
 		case "html":
-			if r.modHTMLBases == nil {
-				r.modHTMLBases = make(map[string]string)
+			if !moduleHTML {
+				return nil, fmt.Errorf("%s: html resources are disabled", mod.ID)
 			}
-			r.modHTMLBases[entry.Name] = path.Dir(p)
+			if r.modHTMLPaths == nil {
+				r.modHTMLPaths = make(map[string]string)
+			}
+			r.modHTMLPaths[entry.Name] = p
+			if htmlfeatures.OmitSource {
+				break
+			}
 			if r.html == nil {
 				r.html = newResourceCache[string, string](0)
 			}
@@ -65,6 +83,9 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 				return nil, err
 			}
 		case "video":
+			if !moduleVideo {
+				return nil, fmt.Errorf("%s: video resources are disabled", mod.ID)
+			}
 			if r.videos == nil {
 				r.videos = newResourceCache[string, *Video](0)
 			}
@@ -122,7 +143,10 @@ func (r *Resources) AppendModContent(b *ecs.Bundle, c ModComponents) error {
 	if err := r.AppendModContentSpine(b, c); err != nil {
 		return err
 	}
-	if err := r.AppendModContentSpatial(b, c); err != nil {
+	if err := r.AppendModContentRender3D(b, c); err != nil {
+		return err
+	}
+	if err := r.AppendModContentPhysics3D(b, c); err != nil {
 		return err
 	}
 	if err := r.AppendModContentPhysics2D(b, c); err != nil {
@@ -149,11 +173,12 @@ func (r *Resources) AppendModContentTrail(b *ecs.Bundle, c ModComponents) error 
 func (r *Resources) AppendModContentHTML(b *ecs.Bundle, c ModComponents) error {
 	width, height := modContentSize(c)
 	if h := c.HTML; h != nil {
-		value, err := r.HTML(h.Resource)
+		surface, err := r.moduleHTMLSurface(h.Resource)
 		if err != nil {
 			return err
 		}
-		surface := html.Surface{Value: value, Width: width, Height: height, PassThrough: h.PassThrough, Images: &html.Images{Provider: modHTMLImages{store: r, base: r.modHTMLBases[h.Resource]}}}
+		surface.Width, surface.Height, surface.PassThrough = width, height, h.PassThrough
+		surface.Images = &html.Images{Provider: modHTMLImages{store: r, base: path.Dir(r.modHTMLPaths[h.Resource])}}
 		if h.Font != "" {
 			surface.Font, err = r.Font(h.Font)
 			if err != nil {
@@ -233,9 +258,8 @@ func (r *Resources) AppendModContentSpine(b *ecs.Bundle, c ModComponents) error 
 	return nil
 }
 
-func (r *Resources) AppendModContentSpatial(b *ecs.Bundle, c ModComponents) error {
-	var model modelResource
-	if m := c.Model; m != nil {
+func (r *Resources) AppendModContentRender3D(b *ecs.Bundle, c ModComponents) error {
+	if m := c.Model; c.hasRenderModel() {
 		if c.Shader != nil {
 			if err := appendModShader(r, b, c.Shader, (*modShaderResource).meshProgram); err != nil {
 				return err
@@ -246,8 +270,7 @@ func (r *Resources) AppendModContentSpatial(b *ecs.Bundle, c ModComponents) erro
 			models = newResourceCache[string, modelResource](0)
 			r.modModels = models
 		}
-		var err error
-		model, err = models.load(m.ID, func() (modelResource, error) { return r.loadModModel(*m) }, modelResource.dispose)
+		model, err := models.load(m.ID, func() (modelResource, error) { return r.loadModModel(*m) }, modelResource.dispose)
 		if err != nil {
 			return err
 		}
@@ -334,30 +357,62 @@ func (r *Resources) AppendModContentSpatial(b *ecs.Bundle, c ModComponents) erro
 		}
 		b.Put(value)
 	}
+	return nil
+}
+
+// AppendModContentPhysics3D reuses the render writer's mesh when cooking inline
+// geometry. A standalone collision file does not require a render mesh.
+func (r *Resources) AppendModContentPhysics3D(b *ecs.Bundle, c ModComponents) error {
 	if p := c.RigidBody3D; p != nil {
 		b.Put(p.component())
 	}
+	var shape enginephysics.CookedCollision
+	if m := c.Model; m != nil && (m.CollisionPath != "" || m.Collision != "") {
+		var ok bool
+		if shape, ok = r.modCollisions[m.ID]; !ok {
+			var err error
+			if m.CollisionPath != "" {
+				shape, err = r.loadCollisionResource(m.CollisionPath, m.Collision)
+				if err != nil {
+					return fmt.Errorf("collisionPath: %w", err)
+				}
+			} else {
+				mesh, ok := b.Value[render3d.Mesh]()
+				if !ok || mesh.Mesh == nil {
+					return fmt.Errorf("collision requires a mesh or collisionPath")
+				}
+				shape, err = m.CookCollision(mesh.Mesh)
+				if err != nil {
+					return fmt.Errorf("collision: %w", err)
+				}
+			}
+			if r.modCollisions == nil {
+				r.modCollisions = make(map[string]enginephysics.CookedCollision)
+			}
+			r.modCollisions[m.ID] = shape
+		}
+	}
 	if p := c.TriangleMeshCollider3D; p != nil {
-		if !model.hasCollision || model.collision.Mode != enginephysics.CollisionModeTriangleMesh {
+		if shape.Mode != enginephysics.CollisionModeTriangleMesh {
 			return fmt.Errorf("triangle mesh collider requires this element's cooked model")
 		}
-		value := enginephysics.NewCollider3D(model.collision.TriangleMesh)
+		value := enginephysics.NewCollider3D(shape.TriangleMesh)
 		p.Collider3DSettingsSpec.applyColliderSettings3D(&value)
 		b.Put(value)
 	}
 	if p := c.ConvexHullCollider3D; p != nil {
-		if !model.hasCollision || model.collision.Mode != enginephysics.CollisionModeSingleConvex {
+		if shape.Mode != enginephysics.CollisionModeSingleConvex {
 			return fmt.Errorf("convex hull collider requires this element's cooked model")
 		}
-		value := enginephysics.NewCollider3D(model.collision.ConvexHull)
+		value := enginephysics.NewCollider3D(shape.ConvexHull)
 		p.Collider3DSettingsSpec.applyColliderSettings3D(&value)
 		b.Put(value)
 	}
 	if p := c.CompoundCollider3D; p != nil {
-		if !model.hasCollision || model.collision.Mode != enginephysics.CollisionModeConvexDecomposition {
+		if shape.Mode != enginephysics.CollisionModeConvexDecomposition {
 			return fmt.Errorf("compound collider requires this element's cooked model")
 		}
-		value := enginephysics.NewCollider3D(model.collision.Compound)
+		value := enginephysics.NewCollider3D(shape.Compound)
 		p.Collider3DSettingsSpec.applyColliderSettings3D(&value)
 		b.Put(value)
 	}
@@ -430,4 +485,20 @@ func (r *Resources) modEmitter(e EmitterSpec) (scene.ParticleEmitter2D, error) {
 	v.Normalize()
 	v.Reserve(v.Count)
 	return v, nil
+}
+
+func (r *Resources) moduleHTMLSurface(id string) (html.Surface, error) {
+	if htmlfeatures.Compiled {
+		p, ok := r.modHTMLPaths[id]
+		if !ok {
+			return html.Surface{}, fmt.Errorf("unknown html resource %q", id)
+		}
+		data, err := readProjectFile(r.source, p+html.CompiledDocumentSuffix)
+		if err != nil {
+			return html.Surface{}, err
+		}
+		return html.OpenCompiledDocument(data)
+	}
+	source, err := r.HTML(id)
+	return html.Surface{Value: source}, err
 }

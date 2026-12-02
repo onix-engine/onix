@@ -141,7 +141,7 @@ func (n Node) markAttributeDirty(name string) {
 	// These attributes only affect selector matching/cascade. Other attributes
 	// may also change native controls, image sources or intrinsic measurements.
 	switch name {
-	case "class", "style", "title":
+	case "class", "style", "title", "role":
 		n.markMutation(htmlMutationStyle)
 	case "id", "src", "alt", "hidden":
 		kind := htmlMutationAttribute
@@ -153,7 +153,9 @@ func (n Node) markAttributeDirty(name string) {
 		}
 		n.markMutation(kind)
 	default:
-		if strings.HasPrefix(name, "aria-") || strings.HasPrefix(name, "data-") {
+		if name == "type" && n.node.Data == "button" {
+			n.markMutation(htmlMutationAttribute)
+		} else if strings.HasPrefix(name, "aria-") || strings.HasPrefix(name, "data-") {
 			n.markMutation(htmlMutationStyle)
 		} else {
 			n.markMutation(htmlMutationContent)

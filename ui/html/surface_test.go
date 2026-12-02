@@ -1320,10 +1320,12 @@ func TestHTMLFormControlAppearanceDisablesNativeVisuals(t *testing.T) {
 			customMarks++
 		}
 	}
-	for _, access := range world.Query[htmlSelectIndicator]().All {
-		indicator := access.Get()
-
-		control, ok := world.Get[Control](indicator.Control)
+	for entity, access := range world.Query[htmlChild]().All {
+		if access.Ref().role != htmlRoleIndicator {
+			continue
+		}
+		parent, _ := world.Get[scene.Parent](entity)
+		control, ok := world.Get[Control](parent.Entity)
 		if !ok || control.Owner != owner {
 			continue
 		}
@@ -1428,5 +1430,37 @@ func TestHTMLContainerQuerySkipsEmptyContainerPass(t *testing.T) {
 	state, ok := world.Get[htmlRenderState](owner)
 	if !ok || len(state.Styles) == 0 || state.SyncStats.Styled != len(state.Styles) {
 		t.Fatalf("expected one style pass, got %d visits for %d nodes", state.SyncStats.Styled, len(state.Styles))
+	}
+}
+
+func TestHTMLStableContainerSkipsDocumentRecascade(t *testing.T) {
+	world := ecs.NewWorld()
+	bundle := ecs.NewBundle(1)
+	component := New(`<div id="row"><div id="container"><div id="child"></div></div><div id="sibling"></div></div>`)
+	component.Width, component.Height = 240, 120
+	component.CSS = `#row { display:flex; width:240px; } #container { flex:1 1 0px; container-type:inline-size; }
+		#sibling { width:40px; flex-shrink:0; } #child { height:10px; }
+		@container (min-width:150px) { #child.active { height:42px; } }`
+	bundle.Put(component)
+	owner := world.Spawn(bundle)
+	sync := func() *htmlRenderState {
+		t.Helper()
+		if err := Sync(world); err != nil {
+			t.Fatal(err)
+		}
+		return world.GetMut[htmlRenderState](owner)
+	}
+	sync()
+	child, _ := NodeByID(world, owner, "child")
+	child.SetAttribute("class", "active")
+	state := sync()
+	if state.Styles[child.node].Height != style.LengthPx(42) || state.SyncStats.Styled >= len(state.Styles) {
+		t.Fatalf("stable container: height=%v visits=%d/%d", state.Styles[child.node].Height, state.SyncStats.Styled, len(state.Styles))
+	}
+	sibling, _ := NodeByID(world, owner, "sibling")
+	sibling.SetAttribute("style", "width:160px")
+	state = sync()
+	if state.Styles[child.node].Height != style.LengthPx(10) {
+		t.Fatalf("container resized by sibling: child height=%v", state.Styles[child.node].Height)
 	}
 }

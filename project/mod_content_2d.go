@@ -21,11 +21,27 @@ func modContentSize(c ModComponents) (width, height float32) {
 }
 
 func (r *Resources) AppendModContent2D(b *ecs.Bundle, c ModComponents) error {
-	width, height := float32(0), float32(0)
-	if len(c.Size) == 2 {
-		width, height = c.Size[0], c.Size[1]
-		b.Put(scene.Size2D{Width: width, Height: height})
+	r.AppendModContentSize(b, c)
+	if err := r.AppendModContentSprite(b, c); err != nil {
+		return err
 	}
+	r.AppendModContentMaterial(b, c)
+	if err := r.AppendModContentShader2D(b, c); err != nil {
+		return err
+	}
+	if err := r.AppendModContentText(b, c); err != nil {
+		return err
+	}
+	return r.AppendModContentCamera2D(b, c)
+}
+
+func (*Resources) AppendModContentSize(b *ecs.Bundle, c ModComponents) {
+	if len(c.Size) == 2 {
+		b.Put(scene.Size2D{Width: c.Size[0], Height: c.Size[1]})
+	}
+}
+
+func (r *Resources) AppendModContentSprite(b *ecs.Bundle, c ModComponents) error {
 	if s := c.Sprite; s != nil {
 		tint := graphics.White
 		color := s.Color
@@ -61,9 +77,7 @@ func (r *Resources) AppendModContent2D(b *ecs.Bundle, c ModComponents) error {
 				value.Shape = scene.Shape2D{}
 			}
 		}
-		if len(s.Size) == 2 {
-			width, height = s.Size[0], s.Size[1]
-		}
+		width, height := modContentSize(c)
 		if width > 0 {
 			value.Width = width
 		}
@@ -75,15 +89,24 @@ func (r *Resources) AppendModContent2D(b *ecs.Bundle, c ModComponents) error {
 		}
 		b.Put(value)
 	}
+	return nil
+}
+
+func (*Resources) AppendModContentMaterial(b *ecs.Bundle, c ModComponents) {
 	if spec := c.Material; spec != nil {
 		material := &ModMaterial2D{Custom: spec.Custom}
 		b.Put(scene.MeshMaterial2D[ModMaterial2D]{Material: material})
 	}
+}
+
+func (r *Resources) AppendModContentShader2D(b *ecs.Bundle, c ModComponents) error {
 	if c.Shader != nil && c.Model == nil {
-		if err := appendModShader(r, b, c.Shader, (*modShaderResource).spriteProgram); err != nil {
-			return err
-		}
+		return appendModShader(r, b, c.Shader, (*modShaderResource).spriteProgram)
 	}
+	return nil
+}
+
+func (r *Resources) AppendModContentText(b *ecs.Bundle, c ModComponents) error {
 	if t := c.Text; t != nil {
 		value := scene.NewText2D(t.Value)
 		if t.Font != "" {
@@ -123,6 +146,10 @@ func (r *Resources) AppendModContent2D(b *ecs.Bundle, c ModComponents) error {
 		}
 		b.Put(value)
 	}
+	return nil
+}
+
+func (*Resources) AppendModContentCamera2D(b *ecs.Bundle, c ModComponents) error {
 	if spec := c.Camera2D; spec != nil {
 		camera := scene.NewCamera()
 		camera.Order, camera.Viewport = spec.Order, spec.Viewport

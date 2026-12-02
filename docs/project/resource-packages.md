@@ -10,6 +10,12 @@ Manifest decoding rejects unknown fields and invalid paths. Statically compilabl
 
 Tilemap RLE is used only if smaller. Spine skeletons/atlases link into one IR containing mipmap options; source atlases are omitted. TexturePacker metadata becomes `ONIXATL1`. Release PNG recompression must preserve pixels and reduce size. Pure Go `github.com/gogpu/naga` compiles WGSL into Vulkan, Metal or WebGL2 target forms without CGO or external tools. Android retains Vulkan and GLSL ES fallback artifacts; WebGPU retains WGSL. Package configuration is build-only. Encoded media and platform shaders retain their formats; Wasm Brotli compression is unrelated to `.dat`.
 
+Packaged module plans store the resolved scene instances, element hierarchy and typed slots once. Release builds select named font, video, HTML and audio loaders from the modules used by all registered scenes. Declare additional families used from Go in `resources/project.json` under `engine.resources`. Explicit `audio` enables the built-in audio formats for dynamic use. Otherwise the builder selects decoders from declared audio paths. JSON TexturePacker atlases referenced by components or named as atlas resources are compiled at their original logical paths.
+
+Set `"precompileHTML": true` in `resources/packages.json` to compile declared HTML pages into mutable DOM trees and parsed stylesheets for release. Source and compiled forms are published together by default. Add `"omitHTMLSource": true` to publish only the `.onix-dom` companion in the page's package. The module HTML component reads that companion. Projects that read markup with `Resources.HTML` or by file path should retain the source. Debug builds use the original pages.
+
+A release with only `base.dat` mounts a single indexed reader. Named packages and target Go dependencies using the default manager or dynamic package APIs select the full manager. Set `"dynamicPackages": true` to keep the full manager when a deployment supplies a different catalog through `ONIX_RESOURCE_DIR` or uses an indirect package-loading interface.
+
 ## Incremental builds
 
 Cache output is `<project>/dist/.onix-resource-cache/<platform>-<mode>/`. Fingerprints cover reachable input content, package rules, target, mode, pipeline version and catalog/package versions. Reuse verifies size and SHA-256 before skipping preprocessing and packaging. Cache metadata reports fingerprints, files and bytes per package, stored blobs, deduplication savings and format versions; it is excluded from published output.
@@ -21,6 +27,14 @@ Logical paths use `/`. Absolute paths, backslashes and escapes outside the repos
 Resources unmatched by named packages enter `base.dat`. Configure `resources/packages.json`, also editable through Project Settings → Resource Packages. `*`, `?` and character classes match one segment; `**` spans levels. Every include must match a file, and a file cannot belong to two named packages. Named packages automatically depend on `base`.
 
 `keep` retains untraceable dynamic paths. `name` accepts lowercase letters, digits, `-` and `_`. `include` is required and both collects files and assigns ownership; `exclude` subtracts matches. `dependencies` must load first. `required` defaults to false and marks startup packages. Dynamic files already included by a package need no duplicate keep rule. Startup manifests and package configuration are assigned to base.
+
+## Static scene rendering
+
+Add `"staticScene": {}` to `resources/packages.json` to let release builds omit unused cached text outputs and UI paint lists. Visual slots and declared font resources keep cached outputs. HTML components and the `ui-html` and `ui-markdown` engine features keep paint lists. The builder checks modules used by every registered scene, including their child elements.
+
+Declare any additional use from Go in the same object, for example `"staticScene": {"renderOutputs": true}` for a custom output consumer or font service, or `{"paintLists": true}` for hand-built UI paint lists. Projects that omit `staticScene`, and debug builds, include both capabilities. Standalone Go applications can select the same release configuration with the build tags `onix_release,onix_no_render_outputs,onix_no_paint_lists`, removing either omission tag when the application uses that feature.
+
+Set `"omitUnusedSpriteLayers": true` inside `staticScene` when all layered sprites are accounted for by the project. Release builds then omit the default layered-sprite renderer where possible. The builder retains it for authored layout, native controls, Markdown and HTML that can contain images. With `staticHTML`, packaged pages without images can omit it. Go code that creates `scene.SpriteLayers2D` can keep the default setting or explicitly call `scene.RegisterSpriteLayersRenderer2D(world)`. Standalone release builds can omit the default registration with the `onix_no_default_sprite_layers` tag.
 
 ## Runtime ownership
 

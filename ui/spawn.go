@@ -822,14 +822,7 @@ func BindSelector(world *ecs.World, entity ecs.Entity, opts SelectorOptions) err
 	_ = world.Insert(list, scene.ClipRect2D{Width: opts.Width, Height: opts.ListHeight})
 	_ = world.Insert(list, scene.Size2D{Width: opts.Width, Height: opts.ListHeight})
 	_ = world.Insert(list, scene.UIScroll{Position: mgl32.Vec2{0, -opts.ScrollY}, WheelStep: itemHeight, ConsumeWheel: true, Vertical: true})
-	panel := spawnSurfacePart[SelectorPanelPart](world, list, 0, 0, opts.Width, opts.ListHeight, theme.Surface, selectorPopupStackBase+1)
-	setCornerRadius(world, panel, opts.Radius)
-	track := spawnSurfacePart[SelectorScrollTrackPart](world, list, 0, 0, 0, 0, graphics.ColorRGBA{}, selectorPopupStackBase+3)
-	thumb := spawnSurfacePart[SelectorScrollThumbPart](world, list, 0, 0, 0, 0, graphics.ColorRGBA{}, selectorPopupStackBase+4)
-	border := spawnSurfacePart[SelectorPanelBorderPart](world, list, 0, 0, opts.Width, opts.ListHeight, graphics.ColorRGBA{}, selectorPopupStackBase+4)
-	setCornerRadius(world, track, opts.Radius)
-	setCornerRadius(world, thumb, opts.Radius)
-	setCornerRadius(world, border, opts.Radius)
+	spawnSelectorSurfaces(world, list, opts.Width, opts.ListHeight, theme.Surface, opts.Radius)
 	for i, label := range opts.Options {
 		item := spawnInteractiveBox(world, 0, float32(i)*itemHeight, opts.Width, itemHeight, selectorPopupStackBase+2, theme.Surface, false, opts.PassThrough)
 		setCornerRadius(world, item, opts.Radius)
@@ -840,6 +833,24 @@ func BindSelector(world *ecs.World, entity ecs.Entity, opts SelectorOptions) err
 	}
 	setVisible(world, list, false)
 	return nil
+}
+
+func spawnSelectorSurfaces(world *ecs.World, list ecs.Entity, width, height float32, fill graphics.ColorRGBA, radius CornerRadius) [4]ecs.Entity {
+	return [4]ecs.Entity{
+		spawnSelectorSurface[SelectorPanelPart](world, list, width, height, fill, radius, selectorPopupStackBase+1),
+		spawnSelectorSurface[SelectorPanelBorderPart](world, list, width, height, graphics.ColorRGBA{}, radius, selectorPopupStackBase+4),
+		spawnSelectorSurface[SelectorScrollTrackPart](world, list, 0, 0, graphics.ColorRGBA{}, radius, selectorPopupStackBase+3),
+		spawnSelectorSurface[SelectorScrollThumbPart](world, list, 0, 0, graphics.ColorRGBA{}, radius, selectorPopupStackBase+4),
+	}
+}
+
+func spawnSelectorSurface[P interface {
+	SelectorPanelPart | SelectorPanelBorderPart | SelectorScrollTrackPart | SelectorScrollThumbPart
+}](world *ecs.World, list ecs.Entity, width, height float32, fill graphics.ColorRGBA, radius CornerRadius, stack int) ecs.Entity {
+	shape := scene.RoundedRectShape2D(fill, radius.pixels(width, height))
+	bundle := newSurfacePartBundle[P](list, 0, 0, width, height, shape, stack, 1)
+	bundle.Put(radius)
+	return world.Spawn(bundle)
 }
 
 func SpawnTab(world *ecs.World, opts TabOptions) ecs.Entity {

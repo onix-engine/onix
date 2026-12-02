@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -52,6 +53,7 @@ const (
 	systemSetUIHTML
 	systemSetWebView
 	systemSetPhysicsTransforms
+	systemSetFocusedInput
 )
 
 type Transforms struct{}
@@ -141,7 +143,9 @@ func (Render2D) install(app *App) error {
 		return err
 	}
 	scene.RegisterSpriteRenderer2D(app.World)
-	scene.RegisterSpriteLayersRenderer2D(app.World)
+	if defaultSpriteLayers2D {
+		scene.RegisterSpriteLayersRenderer2D(app.World)
+	}
 	scene.RegisterUIRenderer2D(app.World)
 	app.installedSystemSets |= systemSetRender2D
 	return nil
@@ -526,7 +530,7 @@ func (app *App) ensureFocusedTextInput() error {
 	if app.hasSystemSet(systemSetUITextInput) {
 		return nil
 	}
-	if err := app.AddSystem(StageInputGUI, engineui.FocusedInputSystem("dispatch_focused_input")); err != nil {
+	if err := app.ensureFocusedInput(); err != nil {
 		return err
 	}
 	textInput := engineui.SyncTextInputSystem("sync_ui_text_input")
@@ -535,6 +539,17 @@ func (app *App) ensureFocusedTextInput() error {
 		return err
 	}
 	app.installedSystemSets |= systemSetUITextInput
+	return nil
+}
+
+func (app *App) ensureFocusedInput() error {
+	if app.hasSystemSet(systemSetFocusedInput) {
+		return nil
+	}
+	if err := app.AddSystem(StageInputGUI, engineui.FocusedInputSystem("dispatch_focused_input")); err != nil {
+		return err
+	}
+	app.installedSystemSets |= systemSetFocusedInput
 	return nil
 }
 
@@ -560,7 +575,11 @@ func (UIHTML) install(app *App) error {
 	if err := app.ensureUIRuntime(); err != nil {
 		return err
 	}
-	if err := app.ensureFocusedTextInput(); err != nil {
+	if htmlfeatures.TextEditing {
+		if err := app.ensureFocusedTextInput(); err != nil {
+			return err
+		}
+	} else if err := app.ensureFocusedInput(); err != nil {
 		return err
 	}
 	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](app.World)

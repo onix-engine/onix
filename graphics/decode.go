@@ -70,6 +70,8 @@ func decodedRGBA(src image.Image, premultipliedAlpha bool) *image.RGBA {
 		convertNRGBA(dst, source, premultipliedAlpha)
 	case *image.RGBA:
 		convertRGBA(dst, source, premultipliedAlpha)
+	case *image.Gray16:
+		convertGray16(dst, source)
 	case *image.Paletted:
 		convertPaletted(dst, source, premultipliedAlpha)
 	case *image.YCbCr:
@@ -112,6 +114,20 @@ func convertRGBA(dst *image.RGBA, src *image.RGBA, premultiply bool) {
 			target[offset+1] = unpremultiply(source[offset+1], a)
 			target[offset+2] = unpremultiply(source[offset+2], a)
 			target[offset+3] = a
+		}
+	}
+}
+
+func convertGray16(dst *image.RGBA, src *image.Gray16) {
+	width := src.Rect.Dx()
+	for y := range src.Rect.Dy() {
+		rowStart := y * src.Stride
+		target := dst.Pix[y*dst.Stride:]
+		for x := range width {
+			// Gray16 stores the high byte first and is always opaque.
+			gray := src.Pix[rowStart+2*x]
+			offset := 4 * x
+			target[offset], target[offset+1], target[offset+2], target[offset+3] = gray, gray, gray, 255
 		}
 	}
 }
@@ -186,6 +202,9 @@ func unpremultiplyRGBAInPlace(pixels []byte, bounds image.Rectangle, stride int)
 		for x := range bounds.Dx() {
 			offset := x * 4
 			alpha := row[offset+3]
+			if alpha == 255 {
+				continue
+			}
 			if alpha == 0 {
 				clear(row[offset : offset+4])
 				continue

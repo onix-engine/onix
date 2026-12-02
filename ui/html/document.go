@@ -10,6 +10,7 @@ import (
 	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/html/parse"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -67,6 +68,9 @@ func prepareHTMLDocument(value Surface, visit func(*uinode.Node)) (*uinode.Node,
 
 func readHTMLTree(value Surface) (*uinode.Node, error) {
 	if value.Document == nil {
+		if htmlfeatures.Compiled {
+			return nil, fmt.Errorf("html: loading source markup requires the runtime HTML parser")
+		}
 		return parse.ParseTree(value.Value)
 	}
 	if value.Document.Type != uinode.DocumentNode {
@@ -161,4 +165,20 @@ func htmlStylesheet(cssText string, embeddedCSS []string, fontSize float64) (*cs
 	parts := append(inline[:0], string(input), cssText)
 	parts = append(parts, embeddedCSS...)
 	return css.ParseParts(parts...)
+}
+
+// A page supplies its prepared cascade only when the application loads a
+// compiled resource. Source-only applications need no compiled sheet resolver.
+type documentStylesheet interface {
+	resolve(cssText string, fontSize float64) (*css.Stylesheet, error)
+}
+
+func (value Surface) stylesheet(embeddedCSS []string, fontSize float64) (*css.Stylesheet, error) {
+	if value.compiledSheet != nil {
+		return value.compiledSheet.resolve(value.CSS, fontSize)
+	}
+	if htmlfeatures.Compiled {
+		return nil, fmt.Errorf("html: surface needs a compiled stylesheet")
+	}
+	return htmlStylesheet(value.CSS, embeddedCSS, fontSize)
 }

@@ -56,6 +56,10 @@ func (style StateStyle[T]) WithDisabled(value T) StateStyle[T] {
 }
 
 func (style StateStyle[T]) Resolve(state ControlState) T {
+	return style.resolveOr(state, &style.Normal)
+}
+
+func (style *StateStyle[T]) resolveOr(state ControlState, normal *T) T {
 	var override *T
 	switch {
 	case state.Disabled:
@@ -72,7 +76,7 @@ func (style StateStyle[T]) Resolve(state ControlState) T {
 	if override != nil {
 		return *override
 	}
-	return style.Normal
+	return *normal
 }
 
 // ToggleStyle contains input styles for off/on or unselected/selected states.

@@ -3,6 +3,7 @@ package project
 import (
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/resource"
@@ -16,11 +17,28 @@ func MarshalModulePlan(plan *ProjectPlan) ([]byte, error) {
 	if plan == nil {
 		return nil, fmt.Errorf("module project plan is nil")
 	}
-	return typedbin.Marshal(*plan)
+	// Project compilation also serves the editor, which needs the source
+	// trees. Only copy the slices whose headers we change for publication.
+	runtime := *plan
+	runtime.Scenes = slices.Clone(plan.Scenes)
+	for i := range runtime.Scenes {
+		runtime.Scenes[i].Spec.Modules = nil
+	}
+	runtime.Mods = slices.Clone(plan.Mods)
+	for i := range runtime.Mods {
+		runtime.Mods[i].Spec.Elements = nil
+		runtime.Mods[i].Spec.Slots = nil
+	}
+	return typedbin.Marshal(runtime)
 }
 
 func ReadModulePlan(source fs.FS) (*ProjectPlan, error) {
-	data, err := fs.ReadFile(source, ModulePlanFile)
+	blob, err := openProjectBlob(source, ModulePlanFile)
+	if err != nil {
+		return nil, fmt.Errorf("load module plan: %w", err)
+	}
+	defer blob.Close()
+	data, err := blob.Bytes()
 	if err != nil {
 		return nil, fmt.Errorf("load module plan: %w", err)
 	}
@@ -28,7 +46,7 @@ func ReadModulePlan(source fs.FS) (*ProjectPlan, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", ModulePlanFile, err)
 	}
-	if int(plan.Entry) >= len(plan.Scenes) || plan.Scenes[plan.Entry].ID != plan.Spec.Entry {
+	if uint64(plan.Entry) >= uint64(len(plan.Scenes)) || plan.Scenes[plan.Entry].ID != plan.Spec.Entry {
 		return nil, fmt.Errorf("%s: invalid entry index", ModulePlanFile)
 	}
 	return &plan, nil

@@ -75,6 +75,44 @@ func BenchmarkQueryAccess2TenThousand(b *testing.B) {
 
 var benchmarkTotal float32
 
+func BenchmarkQueryEntityIDs(b *testing.B) {
+	world := NewWorld()
+	spawner := world.NewSpawner2[benchmarkPosition, benchmarkVelocity]()
+	spawner.Reserve(10_000)
+	var want Entity
+	for range 10_000 {
+		want += spawner.Spawn(benchmarkPosition{}, benchmarkVelocity{})
+	}
+	typed := world.Query2[benchmarkPosition, benchmarkVelocity]()
+	ids := world.QueryEntities(Type[benchmarkPosition](), With[benchmarkVelocity]())
+	for range ids.All {
+	}
+	b.Run("Query2", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var sum Entity
+			for entity := range typed.All {
+				sum += entity
+			}
+			if sum != want {
+				b.Fatal("typed query missed entities")
+			}
+		}
+	})
+	b.Run("QueryEntities", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var sum Entity
+			for entity := range ids.All {
+				sum += entity
+			}
+			if sum != want {
+				b.Fatal("entity query missed entities")
+			}
+		}
+	})
+}
+
 func BenchmarkSpawnBundle2OneThousand(b *testing.B) {
 	b.ReportAllocs()
 	for range b.N {

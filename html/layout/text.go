@@ -14,6 +14,7 @@ import (
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/resource"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -1304,6 +1305,9 @@ func layoutControlTextFragments(node *uinode.Node, computed *style.ComputedStyle
 }
 
 func selectedOptionText(node *uinode.Node) string {
+	if !htmlfeatures.Select {
+		return ""
+	}
 	if selected := selectedOption(node); selected != nil {
 		return strings.TrimSpace(descendantText(selected))
 	}
@@ -1730,6 +1734,9 @@ func resolveInlineImageSize(node *uinode.Node, computed *style.ComputedStyle, ct
 }
 
 func resourceImageSize(ctx *layoutContext, source string) (float64, float64, bool) {
+	if !htmlfeatures.ImageSize {
+		return 0, 0, false
+	}
 	if ctx != nil {
 		if size, ok := ctx.imageSizes[source]; ok {
 			return size.width, size.height, size.valid

@@ -120,7 +120,7 @@ func (state *RenderWorld) RegisterMaterial2D[T graphics.Material2D]() {
 	}, structure: (*ecs.World).ComponentStructureVersion[MeshMaterial2D[T]], poll: func(world *ecs.World, cache *renderTree2D) {
 		// Material pointers may be edited without replacing their ECS component.
 		// Inspect only entities using this type, preserving the static scene cache.
-		for entity := range world.Query[MeshMaterial2D[T]]().All {
+		for entity := range world.QueryEntities(ecs.Type[MeshMaterial2D[T]]()).All {
 			if node := cache.nodes[entity]; node != nil && node.dirty == 0 {
 				material := material2DForEntity(world, entity)
 				for position := range node.positions {

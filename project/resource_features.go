@@ -135,11 +135,11 @@ func (context ResourceLoadContext) RegisterNamedResource[T any](kind, id string,
 	if kind == "" || id == "" || registration.Load == nil {
 		return fmt.Errorf("named resource requires kind, id, and loader")
 	}
+	context.resources.namedMu.Lock()
+	defer context.resources.namedMu.Unlock()
 	if context.resources.named == nil {
 		context.resources.named = make(map[string]any)
 	}
-	context.resources.namedMu.Lock()
-	defer context.resources.namedMu.Unlock()
 	table, ok := context.resources.named[kind]
 	if !ok {
 		values := &namedResourceTable[T]{cache: newResourceCache[string, T](0)}

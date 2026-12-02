@@ -144,10 +144,39 @@ func (world *World) resolveChangeFilter(typ reflect.Type, context *SystemContext
 	return rowFilter{component: world.identifyComponent(typ), kind: kind, window: newTickWindow(context.lastRun, context.thisRun)}
 }
 
+// EntityQuery visits entity IDs matching a set of component and change filters.
+type EntityQuery struct {
+	world    *World
+	plan     *queryPlan
+	entities []Entity
+	filters  queryFilters
+	limited  bool
+	unscoped bool
+}
+
+// QueryEntities visits entities with component in the current query scope.
+// Options apply the same filters as Query. A zero ComponentType matches nothing.
+func (world *World) QueryEntities(component ComponentType, options ...QueryOption) (result EntityQuery) {
+	if component.typ == nil {
+		return result
+	}
+	id := world.identifyComponent(component.typ)
+	result.initPlan(world, simpleQueryKey{count: 1, ids: [7]componentID{id}}, options)
+	return result
+}
+
+// In uses a borrowed entity list in place of the current scope. It preserves
+// order and duplicates. A nil list visits no entities.
+func (q EntityQuery) In(entities []Entity) EntityQuery {
+	q.entities = entities
+	q.limited = true
+	return q
+}
+
 // ChangedEntityQuery visits entity IDs whose component was written during a
 // system's change window. It shares the table and tick indexes of typed queries.
 type ChangedEntityQuery struct {
-	view queryView
+	view EntityQuery
 }
 
 // ChangedEntities snapshots the current change window for one component type.
@@ -157,7 +186,8 @@ func (context *SystemContext) ChangedEntities(component ComponentType) (result C
 	}
 	world := context.World
 	filter := world.resolveChangeFilter(component.typ, context, filterChanged)
-	result.view.init(world, []componentID{filter.component}, nil)
+	result.view.world = world
+	result.view.plan = world.simpleQueryPlan(simpleQueryKey{count: 1, ids: [7]componentID{filter.component}})
 	result.view.filters.append(filter)
 	return result
 }
@@ -168,31 +198,36 @@ func (q ChangedEntityQuery) Unscoped() ChangedEntityQuery {
 	return q
 }
 
-// All visits matching entity IDs in the same order as a typed component query.
+// All visits entity IDs within the saved change window.
 func (q ChangedEntityQuery) All(yield func(Entity) bool) {
-	cursor := queryCursor{view: q.view}
+	q.view.All(yield)
+}
+
+// All visits matching entity IDs in the same order as a typed component query.
+func (view EntityQuery) All(yield func(Entity) bool) {
+	cursor := queryCursor{view: view}
 	if cursor.open(yield != nil) == 0 {
 		return
 	}
 	defer cursor.close()
+	filters := view.filters.count
 	for start, end := cursor.nextRows(0); start < end; start, end = cursor.nextRows(end) {
-		filter := cursor.inline[0]
 		entities := cursor.archetype.entities
+		if filters == 0 {
+			for _, entity := range entities[start:end] {
+				if !yield(entity) {
+					return
+				}
+			}
+			continue
+		}
+		first := cursor.inline[0]
 		for row := start; row < end; row++ {
-			if filter.matches(row) && !yield(entities[row]) {
+			if first.matches(row) && (filters == 1 || cursor.remainingFiltersMatch(row)) && !yield(entities[row]) {
 				return
 			}
 		}
 	}
-}
-
-type queryView struct {
-	world    *World
-	plan     *queryPlan
-	entities []Entity
-	filters  queryFilters
-	limited  bool
-	unscoped bool
 }
 
 // filterBinding resolves one change filter against one bound table: its tick
@@ -212,7 +247,7 @@ type queryCursor struct {
 	scopeTable     *scopeTable
 	scope          *QueryScope
 	inline         [inlineQueryFilterCount]filterBinding
-	view           queryView
+	view           EntityQuery
 	entityIndex    int
 	row            int
 	scopeBlock     int
@@ -418,12 +453,13 @@ func (cursor *queryCursor) close() {
 	cursor.view.world.activeQueryIterators--
 }
 
-func (view *queryView) init(world *World, ids []componentID, options []QueryOption) {
-	view.world = world
+func (view *EntityQuery) init(world *World, ids []componentID, types []reflect.Type, options []QueryOption) {
 	// Insert the at most seven IDs in sorted order for the cache. Accessors
 	// retain the original order supplied by the caller.
 	key := simpleQueryKey{count: uint8(len(ids))}
-	for i, id := range ids {
+	for i, typ := range types {
+		id := world.identifyComponent(typ)
+		ids[i] = id
 		j := i
 		for j > 0 && key.ids[j-1] > id {
 			key.ids[j] = key.ids[j-1]
@@ -434,6 +470,11 @@ func (view *queryView) init(world *World, ids []componentID, options []QueryOpti
 		}
 		key.ids[j] = id
 	}
+	view.initPlan(world, key, options)
+}
+
+func (view *EntityQuery) initPlan(world *World, key simpleQueryKey, options []QueryOption) {
+	view.world = world
 	if len(options) == 0 {
 		view.plan = world.simpleQueryPlan(key)
 		return

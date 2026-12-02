@@ -87,6 +87,28 @@ type Capture struct {
 	StartByte, EndByte uint32
 }
 
+// TokenRange indexes a shared lexical category by its UTF-8 byte range.
+type TokenRange struct {
+	Start, End, Kind uint32
+}
+
+// TokenSet borrows the ranges and category dictionary until the next document update or paint.
+type TokenSet struct {
+	Ranges []TokenRange
+	Kinds  []Token
+}
+
+// AppendTo expands tokens for consumers that require an owned slice.
+func (s TokenSet) AppendTo(dst []Token) []Token {
+	dst = slices.Grow(dst, len(s.Ranges))
+	for _, r := range s.Ranges {
+		token := s.Kinds[r.Kind]
+		token.Start, token.End = int(r.Start), int(r.End)
+		dst = append(dst, token)
+	}
+	return dst
+}
+
 type lexicalLine struct {
 	endState          *textmate.StateStack
 	start, tokenStart int
@@ -97,12 +119,15 @@ type lexicalLine struct {
 // Its buffers are reused; a Document belongs to one worker.
 type Document struct {
 	grammar            *textmate.Grammar
-	scopes             map[*textmate.ScopeStack]tokenKey
+	scopes             map[*textmate.ScopeStack]uint32
+	kindIDs            map[tokenKey]uint32
 	filename, language string
 	source             piecetree.Snapshot
 	painter            Painter
 	lineScratch        []lexicalLine
-	ranges, scratch    []Capture
+	ranges, scratch    []TokenRange
+	captures           []Capture
+	kinds              []Token
 	lines              []lexicalLine
 	tokens             []Token
 	retokenized        int
@@ -149,6 +174,9 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 			}
 			d.grammar = grammar
 			clear(d.scopes)
+			clear(d.kindIDs)
+			clear(d.kinds)
+			d.kinds = d.kinds[:0]
 		}
 		d.language, d.filename = language, filename
 		clear(d.lines)
@@ -167,10 +195,12 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 	}
 	d.ranges = trimBuffer(d.ranges, len(d.ranges))
 	d.lines = trimBuffer(d.lines, len(d.lines))
+	clear(d.captures)
+	d.captures = trimBuffer(d.captures[:0], len(d.ranges))
 	clear(d.tokens)
 	d.tokens = trimBuffer(d.tokens[:0], len(d.ranges))
 	clear(d.painter.tokens)
-	d.painter.tokens = trimBuffer(d.painter.tokens[:0], len(d.ranges))
+	d.painter.tokens = trimBuffer(d.painter.tokens[:0], len(d.kinds))
 	d.source, d.initialized = source, true
 	return nil
 }
@@ -263,14 +293,21 @@ func (d *Document) tokenize(source piecetree.Snapshot, start, oldEnd, newEnd int
 				continue
 			}
 			if d.scopes == nil {
-				d.scopes = make(map[*textmate.ScopeStack]tokenKey)
+				d.scopes = make(map[*textmate.ScopeStack]uint32)
+				d.kindIDs = make(map[tokenKey]uint32)
 			}
-			key, ok := d.scopes[token.ScopeStack]
+			kind, ok := d.scopes[token.ScopeStack]
 			if !ok {
-				key = tokenKey{capture: lexicalCategory(token), scopes: strings.Join(token.Scopes, " ")}
-				d.scopes[token.ScopeStack] = key
+				key := tokenKey{capture: lexicalCategory(token), scopes: strings.Join(token.Scopes, " ")}
+				kind, ok = d.kindIDs[key]
+				if !ok {
+					kind = uint32(len(d.kinds))
+					d.kindIDs[key] = kind
+					d.kinds = append(d.kinds, Token{Capture: key.capture, Scopes: key.scopes})
+				}
+				d.scopes[token.ScopeStack] = kind
 			}
-			ranges = append(ranges, Capture{StartByte: uint32(pos + begin), EndByte: uint32(pos + finish), Capture: key.capture, Scopes: key.scopes})
+			ranges = append(ranges, TokenRange{Start: uint32(pos + begin), End: uint32(pos + finish), Kind: kind})
 		}
 		state = result.RuleStack
 		lines = append(lines, lexicalLine{start: pos, tokenStart: tokenStart, endState: state})
@@ -286,8 +323,8 @@ func (d *Document) tokenize(source piecetree.Snapshot, start, oldEnd, newEnd int
 	tokenShift := prefix + len(ranges) - lastToken
 	if shift != 0 {
 		for i := prefix + len(ranges); i < len(d.ranges); i++ {
-			d.ranges[i].StartByte = uint32(int(d.ranges[i].StartByte) + shift)
-			d.ranges[i].EndByte = uint32(int(d.ranges[i].EndByte) + shift)
+			d.ranges[i].Start = uint32(int(d.ranges[i].Start) + shift)
+			d.ranges[i].End = uint32(int(d.ranges[i].End) + shift)
 		}
 	}
 	if shift != 0 || tokenShift != 0 {
@@ -350,28 +387,42 @@ func scopePrefix(scope, prefix string) bool {
 	return scope == prefix || strings.HasPrefix(scope, prefix+".")
 }
 
-// Captures borrows the current ranges until the next update or Close.
-func (d *Document) Captures() []Capture { return d.ranges }
+// CaptureSet borrows the unstyled ranges and category dictionary.
+func (d *Document) CaptureSet() TokenSet { return TokenSet{d.ranges, d.kinds} }
 
-// Tokens recolors cached scopes. Neither theme changes nor identical updates
-// invoke the tokenizer. The unchanged source/theme path allocates no memory.
-func (d *Document) Tokens(theme *Theme, definitions *Definitions) []Token {
+// Captures borrows the expanded ranges until the next update or Close.
+func (d *Document) Captures() []Capture {
+	if len(d.captures) != len(d.ranges) {
+		d.captures = slices.Grow(d.captures[:0], len(d.ranges))
+		for _, r := range d.ranges {
+			kind := d.kinds[r.Kind]
+			d.captures = append(d.captures, Capture{Capture: kind.Capture, Scopes: kind.Scopes, StartByte: r.Start, EndByte: r.End})
+		}
+	}
+	return d.captures
+}
+
+// PaintedTokens resolves the palette once per category, retaining the compact ranges.
+func (d *Document) PaintedTokens(theme *Theme, definitions *Definitions) TokenSet {
 	if definitions == nil {
 		definitions = DefaultDefinitions()
 	}
 	if d.styled && d.painter.theme == theme && d.painter.definitions == definitions {
-		return d.painter.tokens
+		return TokenSet{d.ranges, d.painter.tokens}
 	}
-	if !d.styled {
-		clear(d.tokens)
-		d.tokens = d.tokens[:0]
-		for _, c := range d.ranges {
-			d.tokens = append(d.tokens, Token{Start: int(c.StartByte), End: int(c.EndByte), Capture: c.Capture, Scopes: c.Scopes})
-		}
-	}
-	result := d.painter.Tokens(d.language, d.tokens, theme, definitions)
+	d.tokens = d.tokens[:0]
+	palette := d.painter.Tokens(d.language, d.kinds, theme, definitions)
 	d.styled = true
-	return result
+	return TokenSet{d.ranges, palette}
+}
+
+// Tokens borrows the expanded paint results until the next update or recolor.
+func (d *Document) Tokens(theme *Theme, definitions *Definitions) []Token {
+	paint := d.PaintedTokens(theme, definitions)
+	if len(d.tokens) != len(d.ranges) {
+		d.tokens = paint.AppendTo(d.tokens[:0])
+	}
+	return d.tokens
 }
 
 // Painter resolves lexical scopes locally, independent of the tokenizer.

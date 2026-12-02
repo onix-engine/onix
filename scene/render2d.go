@@ -577,6 +577,9 @@ func collectSpines2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSn
 func collectText2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
 	items = snapshots.appendTextRenderItems2D[GlobalTransform](c, world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
 	items = snapshots.appendTextRenderItems2D[UIGlobalTransform](c, world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+	if !renderOutputsEnabled2D {
+		return items
+	}
 	items = snapshots.appendOutputRenderItems2D[GlobalTransform](c, world, hierarchy, items, cull, false)
 	return snapshots.appendOutputRenderItems2D[UIGlobalTransform](c, world, hierarchy, items, cull, true)
 }
@@ -1736,12 +1739,19 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 			records = 0 // Grow from the visible glyphs only.
 		}
 	}
-	lineSpan := t.layoutLineSpan(layoutValue)
 	previousLines := t.lines
 	reuseWidths := t.WrapMode == t.lastWrapMode && t.WrapWidth == t.lastWrapWidth &&
 		t.MaxWidth <= 0 && t.lastMaxWidth <= 0 && len(objects) == 0 && len(t.lastInlineObjects) == 0 &&
 		t.Font == t.lastFont && t.FontSize == t.lastFontSize && t.DPI == t.lastDPI && rasterScale == t.lastRasterScale &&
 		t.LetterSpacing == t.lastLetterSpacing && t.TabWidth == t.lastTabWidth
+	var rangeBuffer [16]textWrapRange2D
+	var edited []textWrapRange2D
+	var first, suffix int
+	if reuseWidths && t.lastValue != layoutValue && len(previousLines) > 1 && (!withGlyphs || t.glyphBand.valid) &&
+		t.LineLayout == nil && t.lastLineLayout == nil && t.LineHeight == t.lastLineHeight &&
+		t.TextAlignment == TextAlignLeft && t.lastTextAlignment == TextAlignLeft && t.WrapMode != TextWrapWords {
+		first, suffix, edited = t.editedLineRanges(layoutValue, rangeBuffer[:0])
+	}
 	t.glyphs = resetLayoutBuffer(t.glyphs, records)
 	if validOutlineWidth(t.OutlineWidth) {
 		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, records)
@@ -1749,7 +1759,9 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		t.outlineGlyphs = nil
 	}
 	t.inlineObjectLayouts = resetLayoutBuffer(t.inlineObjectLayouts, len(objects))
-	t.lines = resetLayoutBuffer(t.lines, lineSpan)
+	if edited == nil {
+		t.lines = resetLayoutBuffer(t.lines, t.layoutLineSpan(layoutValue))
+	}
 	t.glyphlessLayout = !withGlyphs
 
 	metrics := t.face.Metrics()
@@ -1768,6 +1780,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	lineVisualWidth := float32(0)
 	lineHasItem := false
 	lineStart, lineEnd := 0, 0
+	previousWidth, previousHeight := t.layoutWidth, t.layoutHeight
 	t.layoutWidth, t.layoutHeight = 0, 0
 	finishLine := func() {
 		naturalHeight := lineAscent + lineDescent
@@ -1798,7 +1811,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		if t.LineLayout != nil && line < len(t.LineLayout.Offsets) {
 			lineTop = max(lineTop, t.LineLayout.Offsets[line])
 		}
-		shapeGlyphs := withGlyphs && t.inGlyphBand(lineTop)
+		shapeGlyphs := withGlyphs && edited == nil && t.inGlyphBand(lineTop)
 		if shapeGlyphs && t.glyphBand.valid {
 			// Current line bytes bound its glyph count. Old document offsets
 			// cannot predict a replacement line's density.
@@ -1929,21 +1942,79 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 			layoutRange(textRange)
 		}
 	}
-	wrapWidth := t.WrapWidth
-	if t.WrapMode == TextWrapWords && wrapWidth > 0 {
-		layoutRanges(t.wrapRanges(layoutValue, objects))
-	} else if (t.WrapMode == TextWrapCharacters || t.WrapMode == TextWrapTokens) && wrapWidth > 0 {
-		layoutRanges(t.wrapPreservedRanges(layoutValue, objects, wrapWidth, reuseWidths))
-	} else {
-		for start, end := range t.visibleHardLines(layoutValue) {
-			if start > 0 {
-				finishLine()
+	if edited != nil {
+		line, lineTop = first, previousLines[first].y
+		removedWidest := false
+		for _, row := range previousLines[first:suffix] {
+			if row.width == previousWidth {
+				removedWidest = true
+				break
 			}
-			layoutRange(textWrapRange2D{start: start, end: end})
 		}
+		count := first + len(edited) + len(previousLines) - suffix
+		storage := slices.Grow(previousLines, max(0, count-len(previousLines)))[:count]
+		copy(storage[first+len(edited):], previousLines[suffix:])
+		t.lines = storage[:first]
+		reuseWidths = false
+		for _, row := range edited {
+			layoutRange(row)
+			finishLine()
+		}
+		t.lines = storage
+		wrapped := t.WrapWidth > 0 && (t.WrapMode == TextWrapTokens || t.WrapMode == TextWrapCharacters)
+		if wrapped {
+			t.wrapRangeCache = slices.Replace(t.wrapRangeCache, first, suffix, edited...)
+		}
+		shift := layoutValue.Len() - t.lastValue.Len()
+		next := first + len(edited)
+		if next != suffix || shift != 0 {
+			for index := next; index < count; index++ {
+				row := &storage[index]
+				row.start += shift
+				row.end += shift
+				if wrapped {
+					t.wrapRangeCache[index] = textWrapRange2D{row.start, row.end}
+				}
+				if next != suffix {
+					// Accumulate the same float32 steps as a full layout.
+					row.y = lineTop
+					row.baseline = lineTop + fontBaseline + (row.height-(fontBaseline+fontDescent))*.5
+					lineTop += row.height
+				}
+			}
+		}
+		if next == suffix {
+			lineTop = previousHeight
+		}
+		if !removedWidest {
+			t.layoutWidth = max(t.layoutWidth, previousWidth)
+		} else if t.layoutWidth < previousWidth {
+			for _, row := range storage {
+				t.layoutWidth = max(t.layoutWidth, row.width)
+				if t.layoutWidth == previousWidth {
+					break
+				}
+			}
+		}
+		t.lines = trimLayoutBuffer(storage)
+		t.wrapRangeCache = trimLayoutBuffer(t.wrapRangeCache)
+	} else {
+		wrapWidth := t.WrapWidth
+		if t.WrapMode == TextWrapWords && wrapWidth > 0 {
+			layoutRanges(t.wrapRanges(layoutValue, objects))
+		} else if (t.WrapMode == TextWrapCharacters || t.WrapMode == TextWrapTokens) && wrapWidth > 0 {
+			layoutRanges(t.wrapPreservedRanges(layoutValue, objects, wrapWidth, reuseWidths))
+		} else {
+			for start, end := range t.visibleHardLines(layoutValue) {
+				if start > 0 {
+					finishLine()
+				}
+				layoutRange(textWrapRange2D{start: start, end: end})
+			}
+		}
+		finishLine()
 	}
-	finishLine()
-	if withGlyphs && t.glyphBand.valid {
+	if edited == nil && withGlyphs && t.glyphBand.valid {
 		t.glyphs = trimLayoutBuffer(t.glyphs)
 		t.outlineGlyphs = trimLayoutBuffer(t.outlineGlyphs)
 	}
@@ -1974,10 +2045,13 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		t.layoutWidth = max(t.layoutWidth, t.LineLayout.Width)
 		t.layoutHeight = max(t.layoutHeight, t.LineLayout.Height)
 	}
-	t.cache.FlushUploads()
-
-	t.changed = false
 	t.layoutValue = layoutValue
+	if edited != nil && withGlyphs {
+		t.rebuildGlyphWindow()
+	} else {
+		t.cache.FlushUploads()
+	}
+	t.changed = false
 	t.lastValue = t.Text()
 	t.lastFont = t.Font
 	t.lastFontSize = t.FontSize
@@ -1995,6 +2069,40 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	t.lastGlyphBand = t.glyphBand
 	t.lastInlineObjects = append(resetLayoutBuffer(t.lastInlineObjects, len(t.InlineObjects)), t.InlineObjects...)
 	return true
+}
+
+// A hard newline isolates wrap decisions. Recompute complete edited hard lines
+// and retain the visual rows on either side, including soft wraps.
+func (t *Text2D) editedLineRanges(value piecetree.Snapshot, ranges []textWrapRange2D) (first, suffix int, edited []textWrapRange2D) {
+	old := t.lastValue
+	start, oldEnd, newEnd := old.ChangedRange(value)
+	first = sort.Search(len(t.lines), func(i int) bool { return t.lines[i].end >= start })
+	for first > 0 && old.ByteAt(t.lines[first].start-1) != '\n' {
+		first--
+	}
+	suffix = len(t.lines)
+	stop := value.Len() + 1
+	if newline := old.IndexByte(oldEnd, '\n'); newline >= 0 {
+		suffix = sort.Search(len(t.lines), func(i int) bool { return t.lines[i].start > newline })
+		stop = newline + 1 + (newEnd - oldEnd)
+	}
+	if first == 0 && suffix == len(t.lines) {
+		return 0, 0, nil
+	}
+	objectIndex := 0
+	for pos := t.lines[first].start; pos < stop; {
+		end := value.IndexByte(pos, '\n')
+		if end < 0 {
+			end = value.Len()
+		}
+		if t.WrapWidth > 0 && (t.WrapMode == TextWrapTokens || t.WrapMode == TextWrapCharacters) {
+			ranges = t.appendPreservedLine(ranges, value, pos, end, t.WrapWidth, nil, &objectIndex)
+		} else {
+			ranges = append(ranges, textWrapRange2D{start: pos, end: end})
+		}
+		pos = end + 1
+	}
+	return first, suffix, ranges
 }
 
 func (t *Text2D) canUsePrelayout() bool {
@@ -2112,64 +2220,71 @@ func (t *Text2D) wrapPreservedRanges(value piecetree.Snapshot, objects []TextInl
 			}
 		}
 		rangeStart := len(result)
-		lineStart := start
-		advance := textAdvance2D{previous: -1}
-		cursor := value.Cursor(start, end)
-		for cursor.Offset() < end {
-			position := cursor.Offset()
-			character, size := cursor.DecodeRune()
-			next := position + size
-			for objectIndex < len(objects) && objects[objectIndex].Start < position {
-				objectIndex++
-			}
-			var object *TextInlineObject2D
-			if objectIndex < len(objects) && objects[objectIndex].Start == position && objects[objectIndex].End <= end {
-				object = &objects[objectIndex]
-				next = object.End
-			}
-			cursor.Advance(next - position)
-			candidate := advance
-			candidate.add(t.face, character, object, t.LetterSpacing, t.TabWidth)
-			token := t.WrapMode == TextWrapTokens && object == nil && isTextWrapTokenRune(character)
-			if token {
-				for next < end && (objectIndex >= len(objects) || next < objects[objectIndex].Start) {
-					following, size := cursor.DecodeRune()
-					if !isTextWrapTokenRune(following) {
-						break
-					}
-					candidate.add(t.face, following, nil, t.LetterSpacing, t.TabWidth)
-					next += size
-					cursor.Advance(size)
-				}
-			}
-			canBreak := t.WrapMode != TextWrapTokens || character != ' ' && character != '\t' && character != '\r' && character != '\n'
-			if canBreak && position > lineStart && candidate.width > width {
-				result = append(result, textWrapRange2D{start: lineStart, end: position})
-				lineStart = position
-				if token {
-					// Remove only the prefix and inter-token spacing/kerning; the
-					// measured token can move intact without another traversal.
-					candidate.width -= advance.width
-					if advance.hasItem {
-						candidate.width -= t.LetterSpacing
-					}
-					if advance.previous >= 0 {
-						candidate.width -= fixed26_6ToFloat32(t.face.Kern(advance.previous, character))
-					}
-				} else {
-					candidate = textAdvance2D{previous: -1}
-					candidate.add(t.face, character, object, t.LetterSpacing, t.TabWidth)
-				}
-			}
-			advance = candidate
-		}
-		result = append(result, textWrapRange2D{start: lineStart, end: end})
+		result = t.appendPreservedLine(result, value, start, end, width, objects, &objectIndex)
 		// Multiple new ranges may overwrite unread old slots in shared storage.
 		if len(result)-rangeStart > 1 {
 			reuseMetrics = false
 		}
 	}
 	t.wrapRangeCache = result
+	return result
+}
+
+func (t *Text2D) appendPreservedLine(result []textWrapRange2D, value piecetree.Snapshot, start, end int, width float32, objects []TextInlineObject2D, objectIndex *int) []textWrapRange2D {
+	index := *objectIndex
+	lineStart := start
+	advance := textAdvance2D{previous: -1}
+	cursor := value.Cursor(start, end)
+	for cursor.Offset() < end {
+		position := cursor.Offset()
+		character, size := cursor.DecodeRune()
+		next := position + size
+		for index < len(objects) && objects[index].Start < position {
+			index++
+		}
+		var object *TextInlineObject2D
+		if index < len(objects) && objects[index].Start == position && objects[index].End <= end {
+			object = &objects[index]
+			next = object.End
+		}
+		cursor.Advance(next - position)
+		candidate := advance
+		candidate.add(t.face, character, object, t.LetterSpacing, t.TabWidth)
+		token := t.WrapMode == TextWrapTokens && object == nil && isTextWrapTokenRune(character)
+		if token {
+			for next < end && (index >= len(objects) || next < objects[index].Start) {
+				following, size := cursor.DecodeRune()
+				if !isTextWrapTokenRune(following) {
+					break
+				}
+				candidate.add(t.face, following, nil, t.LetterSpacing, t.TabWidth)
+				next += size
+				cursor.Advance(size)
+			}
+		}
+		canBreak := t.WrapMode != TextWrapTokens || character != ' ' && character != '\t' && character != '\r' && character != '\n'
+		if canBreak && position > lineStart && candidate.width > width {
+			result = append(result, textWrapRange2D{start: lineStart, end: position})
+			lineStart = position
+			if token {
+				// Remove only the prefix and inter-token spacing/kerning; the
+				// measured token can move intact without another traversal.
+				candidate.width -= advance.width
+				if advance.hasItem {
+					candidate.width -= t.LetterSpacing
+				}
+				if advance.previous >= 0 {
+					candidate.width -= fixed26_6ToFloat32(t.face.Kern(advance.previous, character))
+				}
+			} else {
+				candidate = textAdvance2D{previous: -1}
+				candidate.add(t.face, character, object, t.LetterSpacing, t.TabWidth)
+			}
+		}
+		advance = candidate
+	}
+	result = append(result, textWrapRange2D{start: lineStart, end: end})
+	*objectIndex = index
 	return result
 }
 

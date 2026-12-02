@@ -172,7 +172,7 @@ func syncLists[T any](context *ecs.SystemContext) error {
 		return nil
 	}
 	entities := world.FrameScratch[listEntitiesScratch[T], ecs.Entity]()
-	for entity, _ := range world.Query[List[T]]().All {
+	for entity := range world.QueryEntities(ecs.Type[List[T]]()).All {
 		entities.Values = append(entities.Values, entity)
 	}
 	for _, entity := range entities.Values {

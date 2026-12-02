@@ -129,7 +129,7 @@ func TestTraversalMenuMetricsSharedLabelsAndChanges(t *testing.T) {
 	changes := observeComponentChanges[scene.Text2D](t, world)
 	metrics := collectSyncMetrics(world)
 	want := itemMetrics{count: 1, width: expected}
-	if metrics.menus[owner] != want || metrics.contextMenus[owner] != want || metrics.selectors[owner] != want {
+	if metrics.menus[owner] != want || metrics.contextMenus[owner] != want || metrics.selectors[owner].itemMetrics != want {
 		t.Fatalf("shared label metrics: %v %v %v, want %v", metrics.menus[owner], metrics.contextMenus[owner], metrics.selectors[owner], want)
 	}
 	if changes() != 0 {
@@ -142,5 +142,28 @@ func TestTraversalMenuMetricsSharedLabelsAndChanges(t *testing.T) {
 	metrics = collectSyncMetrics(world)
 	if metrics.menus[owner].width != 0 || metrics.contextMenus[owner].width != 0 || metrics.selectors[owner].width != 0 {
 		t.Fatal("removed label width retained")
+	}
+}
+
+func TestSelectorItemLayoutWithHiddenAndRemovedList(t *testing.T) {
+	world := ecs.NewWorld()
+	selectors := world.NewSpawner3[Selector, Control, scene.InputTarget2D]()
+	owner := selectors.Spawn(Selector{ItemHeight: 20}, Control{}, scene.InputTarget2D{})
+	lists := world.NewSpawner3[SelectorList, scene.Size2D, scene.Visibility]()
+	list := lists.Spawn(SelectorList{Selector: owner}, scene.Size2D{Width: 100, Height: 20}, scene.Visibility{})
+	items := world.NewSpawner4[SelectorItem, scene.UITransform, scene.Visibility, scene.Size2D]()
+	item := items.Spawn(SelectorItem{Owner: owner}, scene.NewUITransform(), scene.Visibility{Visible: true}, scene.Size2D{})
+
+	syncSelectors(world, collectSelectorCounts(world), false)
+	if size := world.GetRef[scene.Size2D](item); size.Width != 100 || size.Height != 20 || world.GetRef[scene.Visibility](item).Visible {
+		t.Fatalf("closed list should lay out its hidden option, got size %+v and visibility %+v", size, world.GetRef[scene.Visibility](item))
+	}
+	world.Despawn(list)
+	world.GetMut[scene.Visibility](item).Visible = true
+	previous := scene.Size2D{Width: 90, Height: 15}
+	world.SetIfChanged(item, previous)
+	syncSelectors(world, collectSelectorCounts(world), false)
+	if size := world.GetRef[scene.Size2D](item); *size != previous || world.GetRef[scene.Visibility](item).Visible {
+		t.Fatalf("removed list should only hide its option, got size %+v and visibility %+v", size, world.GetRef[scene.Visibility](item))
 	}
 }

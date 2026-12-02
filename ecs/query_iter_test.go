@@ -220,3 +220,98 @@ func TestMustMutRejectsStaleEmptyAndMissingComponents(t *testing.T) {
 		}()
 	}
 }
+
+func TestQueryEntitiesMatchesTypedQuery(t *testing.T) {
+	w := NewWorld()
+	spawn := w.NewSpawner2[testPosition, testVelocity]()
+	a := spawn.Spawn(testPosition{}, testVelocity{})
+	b := spawn.Spawn(testPosition{}, testVelocity{})
+	stale := spawn.Spawn(testPosition{}, testVelocity{})
+	w.Despawn(stale)
+	tick := w.ChangeTick()
+	tagged := w.NewSpawner3[testPosition, testVelocity, int]()
+	c := tagged.Spawn(testPosition{}, testVelocity{}, 1)
+	w.GetMut[testPosition](a)
+	w.GetMut[testVelocity](a)
+	w.GetMut[testPosition](b)
+	window := w.ChangesSince(tick)
+	var scope QueryScope
+	scope.Reset([]Entity{c, a})
+	w.SetQueryScope(&scope)
+
+	cases := [][]QueryOption{
+		nil,
+		{Unscoped()},
+		{With[int]()},
+		{Without[int]()},
+		{window.Added[testPosition]()},
+		{window.Changed[testPosition](), window.Changed[testVelocity]()},
+	}
+	for i, options := range cases {
+		for _, list := range [][]Entity{nil, {}, {b, stale, a, a, 0, c}} {
+			typed := w.Query[testPosition](options...)
+			ids := w.QueryEntities(Type[testPosition](), options...)
+			if list != nil {
+				typed = typed.In(list)
+				ids = ids.In(list)
+			}
+			var want []Entity
+			for entity := range typed.All {
+				want = append(want, entity)
+			}
+			if got := slices.Collect(ids.All); !slices.Equal(got, want) {
+				t.Fatalf("case %d, list %v: got %v, want %v", i, list, got, want)
+			}
+		}
+	}
+
+	// An earlier callback can move a later row outside the saved change window.
+	query := w.QueryEntities(Type[testPosition](), window.Changed[testPosition]())
+	var visited []Entity
+	for entity := range query.In([]Entity{a, b}).All {
+		visited = append(visited, entity)
+		w.GetMut[testPosition](b)
+	}
+	if !slices.Equal(visited, []Entity{a}) {
+		t.Fatalf("visited %v after the second row changed", visited)
+	}
+}
+
+func TestQueryEntitiesIteratorLifetime(t *testing.T) {
+	w := NewWorld()
+	spawn := w.NewSpawner1[int]()
+	spawn.Spawn(1)
+	window := w.ChangesSince(0)
+	query := w.QueryEntities(Type[int](), window.Changed[int]())
+	for _, empty := range []EntityQuery{{}, query.In(nil), w.QueryEntities(ComponentType{})} {
+		empty.All(nil)
+		for range empty.All {
+			t.Fatal("empty query yielded an entity")
+		}
+	}
+	for range query.All {
+		break
+	}
+	if w.activeQueryIterators != 0 {
+		t.Fatal("iterator left open after break")
+	}
+	func() {
+		defer func() {
+			if got := recover(); got != "stop" {
+				t.Fatalf("callback panic = %v", got)
+			}
+		}()
+		for range query.All {
+			panic("stop")
+		}
+	}()
+	if w.activeQueryIterators != 0 {
+		t.Fatal("iterator left open after panic")
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		for range w.QueryEntities(Type[int](), window.Changed[int]()).All {
+		}
+	}); n != 0 {
+		t.Fatalf("warmed query allocated %v", n)
+	}
+}

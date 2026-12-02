@@ -84,3 +84,40 @@ func TestRenderText2DUpgradesToFullRendering(t *testing.T) {
 	}
 	check(true)
 }
+
+func TestRender2DSpriteLayerRegistration(t *testing.T) {
+	app := NewApp()
+	defer app.Destroy()
+	if err := app.InstallSystems[Render2D](); err != nil {
+		t.Fatal(err)
+	}
+	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 320, 160)
+	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
+	graphics.BindFrame(app.World, canvas)
+	sprite := scene.Sprite2D{Shape: scene.RoundedRectShape2D(graphics.White, 1), Width: 8, Height: 8, Alpha: 1}
+	layers := scene.SpriteLayers2D{Layers: []scene.SpriteLayer2D{{Sprite: sprite, Visible: true}}}
+	spawner := app.World.NewSpawner3[scene.SpriteLayers2D, scene.UIGlobalTransform, scene.Visibility]()
+	entity := spawner.Spawn(layers, scene.UIGlobalTransform{Matrix: mgl32.Ident4()}, scene.Visibility{Visible: true})
+	check := func(want int) {
+		t.Helper()
+		if err := scene.ExtractRender2DSystem("").Run(app.World); err != nil {
+			t.Fatal(err)
+		}
+		var got int
+		for _, item := range scene.RenderWorldFor(app.World).Items2D {
+			if item.Entity() == entity {
+				got++
+			}
+		}
+		if got != want {
+			t.Fatalf("extracted %d sprite layers, want %d", got, want)
+		}
+	}
+	if defaultSpriteLayers2D {
+		check(1)
+	} else {
+		check(0)
+	}
+	scene.RegisterSpriteLayersRenderer2D(app.World)
+	check(1)
+}

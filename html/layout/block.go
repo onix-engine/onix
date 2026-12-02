@@ -2,6 +2,7 @@ package layout
 
 import (
 	"github.com/onix-engine/onix/html/element"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"math"
 	"strconv"
 	"strings"
@@ -124,7 +125,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		box.ScrollbarGutter.Bottom = min(box.ScrollbarGutter.Bottom, max(contentHeight, 0))
 	}
 	box.Content = Rect{X: contentX, Y: contentY, Width: max(contentWidth-box.ScrollbarGutter.Right, 0), Height: max(contentHeight-box.ScrollbarGutter.Bottom, 0)}
-	if box.Style.Display.Kind == style.ValueKeyword && box.Style.Display.Keyword == "table" {
+	if htmlfeatures.Table && box.Style.Display.Kind == style.ValueKeyword && box.Style.Display.Keyword == "table" {
 		layoutTableContainer(box, width, height, layoutContaining, absoluteContaining, face, styles, ctx)
 		return
 	}
@@ -140,7 +141,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		layoutFlexContainer(box, height, layoutContaining, absoluteContaining, face, styles, ctx)
 		return
 	}
-	if isGridContainer(box) {
+	if htmlfeatures.Grid && isGridContainer(box) {
 		clear(box.TextFragments)
 		box.TextFragments = box.TextFragments[:0]
 		clear(box.ImageFragments)
@@ -871,6 +872,9 @@ func buttonLabelWidth(box *Box, face *font.Face, fontSize float64, ctx *layoutCo
 }
 
 func intrinsicSelectTextWidth(node *uinode.Node, face *font.Face, fontSize, letterSpacing float64, ctx *layoutContext) float64 {
+	if !htmlfeatures.Select {
+		return 0
+	}
 	width := 0.0
 	for _, child := range node.Children {
 		if child == nil || child.Type != uinode.ElementNode {

@@ -334,6 +334,12 @@ func TestComposite2DIneligibleOutputsAndReleasedText(t *testing.T) {
 		t.Fatal(err)
 	}
 	incrementalFrame(t, world, canvas)
+	if !renderOutputsEnabled2D {
+		if count != len(entities) || state.Preparation2D.Extracted != 0 || state.Preparation2D.Reused != len(entities) {
+			t.Fatalf("omitted output invalidated sprites: %d items, %+v", count, state.Preparation2D)
+		}
+		return
+	}
 	if len(state.Items2D) >= count || state.Preparation2D.Extracted == 0 {
 		t.Fatal("released immutable text retained")
 	}

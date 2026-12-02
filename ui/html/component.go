@@ -1802,7 +1802,15 @@ func clearHTMLComponentAttributes(world *ecs.World, owner ecs.Entity, node *uino
 }
 
 func addHTMLComponentScopeClass(node *uinode.Node, scopeClass string) {
-	prepareHTMLComponentSubtree(node, scopeClass, nil)
+	if scopeClass == "" {
+		return
+	}
+	value := node.AttrValue("class")
+	if value == "" {
+		node.SetAttr("class", scopeClass)
+	} else if !htmlClassContains(value, scopeClass) {
+		node.SetAttr("class", value+" "+scopeClass)
+	}
 }
 
 func prepareHTMLComponentSubtree(node *uinode.Node, scopeClass string, refs map[string]*uinode.Node) {
@@ -1814,19 +1822,13 @@ func prepareHTMLComponentSubtree(node *uinode.Node, scopeClass string, refs map[
 			return
 		}
 		if node.Type == uinode.ElementNode && scopeClass != "" {
-			classValue := node.AttrValue("class")
 			if node.AttrCount() == 0 {
 				if scopeAttributes.AttrCount() == 0 {
 					scopeAttributes.SetAttr("class", scopeClass)
 				}
 				node.ShareAttributes(&scopeAttributes)
-			} else if !htmlClassContains(classValue, scopeClass) {
-				if classValue == "" {
-					classValue = scopeClass
-				} else {
-					classValue += " " + scopeClass
-				}
-				node.SetAttr("class", classValue)
+			} else {
+				addHTMLComponentScopeClass(node, scopeClass)
 			}
 		}
 		if refs != nil {
@@ -1862,6 +1864,12 @@ func setHTMLComponentAttributeWithScope(world *ecs.World, owner ecs.Entity, node
 		if value == "" {
 			value = scopeClass
 		} else {
+			// Reconciliation carries the authored classes, while the DOM also
+			// carries the scope. Compare the stored value before allocating it.
+			suffix, ok := strings.CutPrefix(node.AttrValue("class"), value)
+			if ok && strings.HasPrefix(suffix, " ") && suffix[1:] == scopeClass {
+				return
+			}
 			value += " " + scopeClass
 		}
 	}

@@ -3,6 +3,7 @@ package style
 import (
 	"fmt"
 	"github.com/onix-engine/onix/html/element"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"iter"
 	"maps"
 	"math"
@@ -326,31 +327,33 @@ func resolveComputedStyle(node *uinode.Node, computed *ComputedStyle, parent *Co
 		return err
 	}
 	resolvePaintColors(computed, parent, hasParent, node, specified)
-	computed.motion = scratch.internIndex().resolveMotion(computed.motion)
-	// A matching zero-duration declaration may replace the configuration of
-	// a still-running transition. Keep paint topology until the property stops matching.
-	computed.AnimatedOpacity = computed.TransitionFor(1).Enabled
-	for i := range AnimatedColorCount {
-		transition := computed.TransitionFor(i + 2)
-		if transition.Enabled {
-			computed.AnimatedPaint |= AnimatedColor << i
-		}
-	}
-	for _, animation := range computed.Animations() {
-		if animation.Name == "" || stylesheet == nil {
-			continue
-		}
-		properties := scratch.compiled.keyframes[animation.Name].properties &^ computed.AnimationImportant
-		computed.AnimatedOpacity = computed.AnimatedOpacity || properties&AnimatedOpacity != 0
-		computed.AnimatedPaint |= properties & AnimatedColors
-	}
-	if hasParent && computed.ColorInherited {
-		computed.AnimatedPaint |= parent.AnimatedPaint & AnimatedColor
-	}
-	if computed.AnimatedPaint&AnimatedColor != 0 {
-		for i, value := range paintColorFields(computed) {
-			if value.Keyword == "currentcolor" {
+	if htmlfeatures.Motion {
+		computed.motion = scratch.internIndex().resolveMotion(computed.motion)
+		// A matching zero-duration declaration may replace the configuration of
+		// a still-running transition. Keep paint topology until the property stops matching.
+		computed.AnimatedOpacity = computed.TransitionFor(1).Enabled
+		for i := range AnimatedColorCount {
+			transition := computed.TransitionFor(i + 2)
+			if transition.Enabled {
 				computed.AnimatedPaint |= AnimatedColor << i
+			}
+		}
+		for _, animation := range computed.Animations() {
+			if animation.Name == "" || stylesheet == nil {
+				continue
+			}
+			properties := scratch.compiled.keyframes[animation.Name].properties &^ computed.AnimationImportant
+			computed.AnimatedOpacity = computed.AnimatedOpacity || properties&AnimatedOpacity != 0
+			computed.AnimatedPaint |= properties & AnimatedColors
+		}
+		if hasParent && computed.ColorInherited {
+			computed.AnimatedPaint |= parent.AnimatedPaint & AnimatedColor
+		}
+		if computed.AnimatedPaint&AnimatedColor != 0 {
+			for i, value := range paintColorFields(computed) {
+				if value.Keyword == "currentcolor" {
+					computed.AnimatedPaint |= AnimatedColor << i
+				}
 			}
 		}
 	}
@@ -971,8 +974,13 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 		if parsed := entry.parsed; parsed != nil {
 			if parsed.motion != nil {
 				applyPreparedMotion(computed, id, parsed.motion)
+			} else if id == propertyBackground {
+				computed.BackgroundColor = parsed.value
+				computed.Background, computed.ExtraBackgroundLayers = initialBackgroundLayer(), nil
+			} else if field := compiledValueField(computed, id); field != nil {
+				*field = parsed.value
 			} else {
-				*compiledValueField(computed, id) = parsed.value
+				return fmt.Errorf("style: invalid packed scalar for %s", cascadePropertyNames[id])
 			}
 			markAnimationImportance(computed, entry)
 			continue
@@ -1057,10 +1065,10 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		}
 		return err
 	}
-	if property.isTransition() {
+	if htmlfeatures.Motion && property.isTransition() {
 		return applyTransitionProperty(style, property, raw)
 	}
-	if property.isAnimation() {
+	if htmlfeatures.Motion && property.isAnimation() {
 		return applyAnimationProperty(style, property, raw)
 	}
 	switch property {
@@ -1162,7 +1170,8 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			*compiledValueField(style, property) = value
 		}
 		return err
-	case propertyFlexBasis, propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth,
+	case propertyMarginTop, propertyMarginRight, propertyMarginBottom, propertyMarginLeft,
+		propertyFlexBasis, propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth,
 		propertyMaxHeight, propertyTop, propertyRight, propertyBottom, propertyLeft:
 		value, err := parseLengthOrAuto(raw, true, ctx)
 		if err == nil {
@@ -1176,7 +1185,9 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		}
 		style.RowGap = rowGap
 		style.ColumnGap = columnGap
-	case propertyRowGap, propertyColumnGap, propertyTextIndent:
+	case propertyRowGap, propertyColumnGap, propertyTextIndent,
+		propertyPaddingTop, propertyPaddingRight, propertyPaddingBottom, propertyPaddingLeft,
+		propertyBorderTopWidth, propertyBorderRightWidth, propertyBorderBottomWidth, propertyBorderLeftWidth:
 		value, err := parseLength(raw, ctx)
 		if err == nil {
 			*compiledValueField(style, property) = value
@@ -1275,60 +1286,12 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			return err
 		}
 		style.Margin = edges
-	case propertyMarginTop:
-		value, err := parseLengthOrAuto(raw, true, ctx)
-		if err != nil {
-			return err
-		}
-		style.Margin.Top = value
-	case propertyMarginRight:
-		value, err := parseLengthOrAuto(raw, true, ctx)
-		if err != nil {
-			return err
-		}
-		style.Margin.Right = value
-	case propertyMarginBottom:
-		value, err := parseLengthOrAuto(raw, true, ctx)
-		if err != nil {
-			return err
-		}
-		style.Margin.Bottom = value
-	case propertyMarginLeft:
-		value, err := parseLengthOrAuto(raw, true, ctx)
-		if err != nil {
-			return err
-		}
-		style.Margin.Left = value
 	case propertyPadding:
 		edges, err := parseBoxValues(raw, false, ctx)
 		if err != nil {
 			return err
 		}
 		style.Padding = edges
-	case propertyPaddingTop:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.Padding.Top = value
-	case propertyPaddingRight:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.Padding.Right = value
-	case propertyPaddingBottom:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.Padding.Bottom = value
-	case propertyPaddingLeft:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.Padding.Left = value
 	case propertyBorder:
 		widths, borderStyle, colors, err := parseBorder(raw, ctx)
 		if err != nil {
@@ -1370,69 +1333,6 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			return err
 		}
 		style.BorderColor = colors
-	case propertyBorderTopStyle, propertyBorderRightStyle, propertyBorderBottomStyle, propertyBorderLeftStyle:
-		value, err := parseKeyword(raw, "none", "solid")
-		if err != nil {
-			return err
-		}
-		switch property {
-		case propertyBorderTopStyle:
-			style.BorderStyle.Top = value
-		case propertyBorderRightStyle:
-			style.BorderStyle.Right = value
-		case propertyBorderBottomStyle:
-			style.BorderStyle.Bottom = value
-		case propertyBorderLeftStyle:
-			style.BorderStyle.Left = value
-		}
-	case propertyBorderTopWidth:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.BorderWidth.Top = value
-	case propertyBorderRightWidth:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.BorderWidth.Right = value
-	case propertyBorderBottomWidth:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.BorderWidth.Bottom = value
-	case propertyBorderLeftWidth:
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.BorderWidth.Left = value
-	case propertyBorderTopColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
-		}
-		style.BorderColor.Top = color
-	case propertyBorderRightColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
-		}
-		style.BorderColor.Right = color
-	case propertyBorderBottomColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
-		}
-		style.BorderColor.Bottom = color
-	case propertyBorderLeftColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
-		}
-		style.BorderColor.Left = color
 	case propertyBorderRadius:
 		corners, err := parseCornerValues(raw, ctx)
 		if err != nil {
@@ -1464,12 +1364,18 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		}
 		style.BorderRadius.BottomLeft = radius
 	case propertyBoxShadow:
+		if !htmlfeatures.BoxShadow {
+			return nil
+		}
 		shadow, err := parseBoxShadow(raw, ctx)
 		if err != nil {
 			return err
 		}
 		style.BoxShadow = shadow
 	case propertyFilter:
+		if !htmlfeatures.Filter {
+			return nil
+		}
 		filters, err := parseFilter(raw, definitions, ctx)
 		if err != nil {
 			return err
@@ -1484,12 +1390,6 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			style.BackgroundColor = color
 		}
 		style.Background, style.ExtraBackgroundLayers = first, extra
-	case propertyBackgroundColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
-		}
-		style.BackgroundColor = color
 	case propertyBackgroundImage:
 		images, err := parseBackgroundImageList(raw)
 		if err != nil {
@@ -1558,18 +1458,13 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		for i, attachment := range attachments {
 			style.BackgroundLayer(i).Attachment = attachment
 		}
-	case propertyColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
+	case propertyColor, propertyPlaceholderColor, propertyBackgroundColor,
+		propertyBorderTopColor, propertyBorderRightColor, propertyBorderBottomColor, propertyBorderLeftColor:
+		value, err := parseColorValue(raw)
+		if err == nil {
+			*compiledValueField(style, property) = value
 		}
-		style.Color = color
-	case propertyPlaceholderColor:
-		color, err := parseColorValue(raw)
-		if err != nil {
-			return err
-		}
-		style.PlaceholderColor = color
+		return err
 	case propertyLetterSpacing:
 		if strings.EqualFold(strings.TrimSpace(raw), "normal") {
 			style.LetterSpacing = LengthPx(0)
@@ -3054,6 +2949,9 @@ func parseAngleDegrees(input string) (float64, error) {
 }
 
 func collectFilterDefinitions(root *uinode.Node) (filterDefinitions, error) {
+	if !htmlfeatures.Filter {
+		return nil, nil
+	}
 	var definitions filterDefinitions
 	if err := collectFilterDefinitionsInto(root, &definitions); err != nil {
 		return nil, err
@@ -3104,7 +3002,7 @@ func collectFilterDefinitionsInto(node *uinode.Node, definitions *filterDefiniti
 }
 
 func collectFilterDefinition(node *uinode.Node, definitions *filterDefinitions) error {
-	if node.Type != uinode.ElementNode || !strings.EqualFold(node.Data, "filter") {
+	if !htmlfeatures.Filter || node.Type != uinode.ElementNode || !strings.EqualFold(node.Data, "filter") {
 		return nil
 	}
 	id, ok := node.Attr("id")

@@ -20,13 +20,13 @@ func TestMutationDependenciesSeparateLocalSiblingRules(t *testing.T) {
 	}
 }
 
-func TestMutationDependenciesKeepConditionalRulesDocumentWide(t *testing.T) {
+func TestContainerQueriesUseMeasuredLayoutInvalidation(t *testing.T) {
 	stylesheet, err := css.Parse(`@container (min-width: 200px) { .target { color: red; } }`)
 	if err != nil {
 		t.Fatalf("parse css: %v", err)
 	}
 	cache := MutationCache{}
-	if !cache.NeedsDocumentStyle(stylesheet) {
-		t.Fatal("conditional rules must retain conservative document invalidation")
+	if cache.NeedsDocumentStyle(stylesheet) {
+		t.Fatal("container queries should use measured layout invalidation")
 	}
 }

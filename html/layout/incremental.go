@@ -319,7 +319,7 @@ func (cache *Cache) reconcileLayoutChild(node *uinode.Node, parent *Box, old, ch
 	if !ok {
 		return children, shiftable
 	}
-	if computed.Display.Kind == style.ValueKeyword && computed.Display.Keyword == "contents" {
+	if flattensLayoutChildren(node, computed, styles) {
 		for _, child := range node.Children {
 			children, shiftable = cache.reconcileLayoutChild(child, parent, old, children, childIndex, shiftable, styles, force)
 		}

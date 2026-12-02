@@ -69,7 +69,7 @@ func appendLayoutChildren(parent *Box, node *uinode.Node, styles style.Map, next
 		if !ok {
 			continue
 		}
-		if computed.Display.Kind == style.ValueKeyword && computed.Display.Keyword == "contents" {
+		if flattensLayoutChildren(child, computed, styles) {
 			appendLayoutChildren(parent, child, styles, nextID)
 			continue
 		}
@@ -80,6 +80,14 @@ func appendLayoutChildren(parent *Box, node *uinode.Node, styles style.Map, next
 			parent.hasFloats = parent.hasFloats || isFloated(childBox) || childBox.hasFloats && !establishesFloatContext(childBox)
 		}
 	}
+}
+
+// Inline formatting is rendered by the enclosing box. Atomic descendants still
+// need their own boxes there so text layout can place them among the fragments.
+func flattensLayoutChildren(node *uinode.Node, computed *style.ComputedStyle, styles style.Map) bool {
+	return computed.Display == style.Keyword("contents") ||
+		computed.Display == style.Keyword("inline") && len(node.Children) != 0 &&
+			!shouldInlineRenderControl(node, computed) && !nodeCreatesBox(node, styles)
 }
 
 func isFlexItem(node *uinode.Node, styles style.Map) bool {

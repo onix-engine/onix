@@ -1,0 +1,6 @@
+{
+  "staticScene": {"omitUnusedSpriteLayers": true},
+  "staticHTML": true,
+  "precompileHTML": true,
+  "omitHTMLSource": true
+}

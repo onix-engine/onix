@@ -1,0 +1,115 @@
+package editor
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"testing"
+
+	"github.com/onix-engine/onix/resource"
+	htmlui "github.com/onix-engine/onix/ui/html"
+)
+
+func TestStaticHTMLFeatureDetection(t *testing.T) {
+	for _, tc := range []struct {
+		page string
+		used htmlFeatures
+	}{
+		{`<button style="display:flex">Move</button><input type="checkbox">`, 0},
+		{`<select multiple hidden><option>One</option></select>`, htmlSelect},
+		{`<picture><img hidden></picture>`, htmlImageSize},
+		{`<input type="unknown">`, htmlTextEditing},
+		{`<textarea hidden></textarea><div contenteditable></div>`, htmlTextEditing},
+		{`<table hidden><tr><td>1</td></tr></table>`, htmlTable},
+		{`<section style="display:inline-gr&#x69;d"></section>`, htmlGrid},
+		{`<style>@media (width > 1200px) { .later { display: inline-grid; transition: transform 1s } }</style>`, htmlGrid | htmlMotion},
+		{`<style>@keyframes fade { to {opacity: 0} } .later { display:table }</style>`, htmlTable | htmlMotion},
+		{`<style>div {display: var(--layout)}</style>`, htmlCSSFeatures},
+		{`<div style="background:LINEAR-GRADIENT(red,blue)"></div>`, htmlGradient},
+		{`<style>@media (width > 800px) { .later:hover { box-shadow: 0 1px 2px black } }</style>`, htmlBoxShadow},
+		{`<button style="filter:drop-shadow(0 2px 1px red)">Go</button>`, htmlFilter},
+		{`<svg><defs><filter id="blur"><feGaussianBlur stdDeviation="2"/></filter></defs></svg>`, htmlFilter},
+		{`<link rel="stylesheet" href="https://example.org/theme.css">`, allHTMLFeatures},
+	} {
+		omitted := allHTMLFeatures
+		omitted.inspectDocument(tc.page)
+		if used := allHTMLFeatures &^ omitted; used != tc.used {
+			t.Errorf("%s: detected %04b, want %04b", tc.page, used, tc.used)
+		}
+	}
+}
+
+func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	moduleBuildFile(t, dir, "asset/mod.json", `{"resources":{"page":{"kind":"html","path":"page.html"}}}`)
+	moduleBuildFile(t, dir, "asset/page.html", "<button>play</button>")
+	moduleBuildFile(t, dir, "asset/theme.css", ".alternate {display:grid}")
+	output := filepath.Join(t.TempDir(), "resources")
+	build := func(mode BuildMode, want htmlFeatures) {
+		t.Helper()
+		var omitted buildOmissions
+		_, _, err := writeModuleResourcePackages(dir, dir, output, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if omitted.html != want {
+			t.Fatalf("%s: omitted %04b, want %04b", mode, omitted.html, want)
+		}
+	}
+	build(BuildModeRelease, 0)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticHTML":true,"keep":["asset/theme.css"]}`)
+	build(BuildModeDebug, 0)
+	build(BuildModeRelease, allHTMLFeatures&^htmlGrid)
+	build(BuildModeRelease, allHTMLFeatures&^htmlGrid)
+	moduleBuildFile(t, dir, "asset/page.html", "<textarea></textarea><select><option>One</option></select>")
+	moduleBuildFile(t, dir, "asset/theme.css", ".later {display:grid; background:linear-gradient(red, blue); filter:blur(1px)}")
+	build(BuildModeRelease, allHTMLFeatures&^(htmlGrid|htmlTextEditing|htmlSelect|htmlGradient|htmlFilter))
+}
+
+func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	moduleBuildFile(t, dir, "asset/mod.json", `{"resources":{"page":{"kind":"html","path":"page.ui"}}}`)
+	moduleBuildFile(t, dir, "asset/page.ui", `<style>p {display:flex}</style><p>Hello</p>`)
+	out := t.TempDir()
+	for _, run := range []struct {
+		mode BuildMode
+		omit bool
+	}{{BuildModeRelease, false}, {BuildModeRelease, true}, {BuildModeRelease, true}, {BuildModeDebug, true}, {BuildModeRelease, false}} {
+		mode := run.mode
+		moduleBuildFile(t, dir, "resources/packages.json", fmt.Sprintf(`{"precompileHTML":true,"omitHTMLSource":%t,"packages":[{"name":"pages","include":["asset/page.ui"]}]}`, run.omit))
+		var omitted buildOmissions
+		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Mode: mode, Platform: BuildPlatformLinux, omitted: &omitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager, err := resource.OpenManager(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.Load("pages"); err != nil {
+			t.Fatal(err)
+		}
+		source, sourceErr := manager.ReadFile("asset/page.ui")
+		wantOmitted := run.omit && mode == BuildModeRelease
+		if omitted.omitHTMLSource != wantOmitted || wantOmitted && !errors.Is(sourceErr, fs.ErrNotExist) || !wantOmitted && (sourceErr != nil || len(source) == 0) {
+			t.Fatalf("mode %s omit=%t: source %q, %v, tags %+v", mode, run.omit, source, sourceErr, omitted)
+		}
+		packed, err := manager.ReadFile("asset/page.ui" + htmlui.CompiledDocumentSuffix)
+		if mode == BuildModeDebug {
+			if !errors.Is(err, fs.ErrNotExist) || omitted.html != 0 {
+				t.Fatalf("debug companion: %v, tags %v", err, omitted)
+			}
+		} else {
+			if err != nil || omitted.html&htmlSourceParser == 0 {
+				t.Fatalf("release companion: %v, tags %v", err, omitted)
+			}
+			if _, err := htmlui.OpenCompiledDocument(packed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := manager.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

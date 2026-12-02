@@ -7,7 +7,9 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -49,12 +51,6 @@ type htmlSelectorRuntime struct {
 type htmlSelectorRetirements struct {
 	entities []ecs.Entity
 	bound    bool
-}
-type htmlSelectorElement struct {
-	Owner ecs.Entity
-}
-type htmlSelectorPopup struct {
-	Radius float32
 }
 type htmlAutofocusApplied struct{}
 
@@ -299,7 +295,7 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 	readers := context.Local[htmlEventReadersTag, htmlEventReaders]()
 	for event := range readers.Events.All(world) {
 		syncHTMLInputState(world, event)
-		if event.Kind == scene.InputEventCancel {
+		if htmlfeatures.Select && event.Kind == scene.InputEventCancel {
 			readers.PressedSelector = 0
 		}
 		if event.Handled || !isHTMLActivationTarget(world, event.Entity) || !scene.IsInteractive(world, event.Entity) {
@@ -307,6 +303,9 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 		}
 		switch event.Kind {
 		case scene.InputEventPress:
+			if !htmlfeatures.Select {
+				continue
+			}
 			if control := world.GetRef[htmlui.Control](event.Entity); control != nil && control.Tag == "select" && !control.Disabled {
 				readers.PressedSelector = event.Entity
 				SetHTMLSelectOpen(world, event.Entity, !control.Open)
@@ -319,10 +318,12 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			continue
 		}
 		pressed := readers.PressedSelector
-		readers.PressedSelector = 0
-		if item, ok := world.Get[SelectorItem](event.Entity); ok {
-			handleHTMLSelectTap(world, item)
-			continue
+		if htmlfeatures.Select {
+			readers.PressedSelector = 0
+			if item, ok := world.Get[SelectorItem](event.Entity); ok {
+				handleHTMLSelectTap(world, item)
+				continue
+			}
 		}
 		control, ok := world.Get[htmlui.Control](event.Entity)
 		if !ok || control.Disabled {
@@ -343,7 +344,7 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			}
 			continue
 		}
-		if control.Tag == "select" && pressed != event.Entity {
+		if htmlfeatures.Select && control.Tag == "select" && pressed != event.Entity {
 			SetHTMLSelectOpen(world, event.Entity, !control.Open)
 		}
 		writeHTMLEvent(world, event.Entity, control, htmlui.EventClick)
@@ -378,7 +379,7 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			world.WriteMessage(htmlui.Event{Entity: focusable.Owner, Target: event.Entity, ID: focusable.ID, Kind: kind})
 			continue
 		}
-		if !event.Focused && control.Tag == "select" {
+		if htmlfeatures.Select && !event.Focused && control.Tag == "select" {
 			SetHTMLSelectOpen(world, event.Entity, false)
 		}
 		if event.Focused {
@@ -403,14 +404,12 @@ func syncHTMLControlsAfterReset(world *ecs.World, owner ecs.Entity) {
 	if world == nil || owner == 0 {
 		return
 	}
-	for entity, access := range world.Query[htmlui.Control]().All {
-		control := access.Get()
-
-		if control.Owner != owner {
-			continue
-		}
-		if control.Tag == "select" && !control.Open {
-			setHTMLSelectorVisibility(world, entity, false)
+	if htmlfeatures.Select {
+		for entity, access := range world.Query[htmlui.Control]().All {
+			control := access.Ref()
+			if control.Owner == owner && control.Tag == "select" && !control.Open {
+				setHTMLSelectorVisibility(world, entity, false)
+			}
 		}
 	}
 	for _, access := range world.Query2[htmlui.ControlText, scene.Text2D]().All {
@@ -460,8 +459,12 @@ func syncHTMLInputState(world *ecs.World, event *scene.InputEvent) {
 }
 
 func isHTMLActivationTarget(world *ecs.World, entity ecs.Entity) bool {
-	if world.Has[htmlui.Control](entity) {
-		return true
+	return world.Has[htmlui.Control](entity) || isHTMLSelectorItem(world, entity)
+}
+
+func isHTMLSelectorItem(world *ecs.World, entity ecs.Entity) bool {
+	if !htmlfeatures.Select {
+		return false
 	}
 	item := world.GetRef[SelectorItem](entity)
 	return item != nil && world.Has[htmlui.Control](item.Owner)
@@ -469,6 +472,9 @@ func isHTMLActivationTarget(world *ecs.World, entity ecs.Entity) bool {
 
 // SetHTMLSelectOpen opens or closes the picker for an HTML select.
 func SetHTMLSelectOpen(world *ecs.World, entity ecs.Entity, open bool) {
+	if !htmlfeatures.Select {
+		return
+	}
 	control := world.GetRef[htmlui.Control](entity)
 	if control != nil && control.Tag == "select" && control.Open != open {
 		world.GetMut[htmlui.Control](entity).Open = open
@@ -477,8 +483,9 @@ func SetHTMLSelectOpen(world *ecs.World, entity ecs.Entity, open bool) {
 }
 
 func handleHTMLSelectTap(world *ecs.World, item SelectorItem) {
-	entity, control, exists := htmlSelectControlFor(world, item.Owner)
-	if !exists || control.Disabled || item.Disabled {
+	entity := item.Owner
+	control := world.GetRef[htmlui.Control](entity)
+	if control == nil || control.Tag != "select" || control.Disabled || item.Disabled {
 		return
 	}
 	if control.Multiple {
@@ -499,8 +506,8 @@ func handleHTMLSelectInput(context *scene.FocusedInputContext) {
 		return
 	}
 	world, entity := context.World, context.Entity
-	control, ok := world.Get[htmlui.Control](entity)
-	if !ok || control.Tag != "select" || !control.Multiple || control.Disabled || len(control.Options) == 0 {
+	control := world.GetRef[htmlui.Control](entity)
+	if control == nil || control.Tag != "select" || !control.Multiple || control.Disabled || len(control.Options) == 0 {
 		return
 	}
 	shift, shortcut := htmlSelectionModifiers(world)
@@ -529,8 +536,8 @@ func handleHTMLSelectInput(context *scene.FocusedInputContext) {
 		if current < 0 {
 			return
 		}
-		changed := htmlui.SetControlOptionSelected(world, entity, current, !control.Options[current].Selected())
 		anchor := control.SelectionAnchor
+		changed := htmlui.SetControlOptionSelected(world, entity, current, !control.Options[current].Selected())
 		if anchor < 0 {
 			anchor = current
 		}
@@ -590,7 +597,7 @@ func enabledHTMLOption(options []htmlui.SelectOption, current, direction int) in
 	return -1
 }
 
-func updateHTMLMultipleSelection(world *ecs.World, entity ecs.Entity, control htmlui.Control, target int, extend, shortcut, selectAll bool) bool {
+func updateHTMLMultipleSelection(world *ecs.World, entity ecs.Entity, control *htmlui.Control, target int, extend, shortcut, selectAll bool) bool {
 	if target < 0 || target >= len(control.Options) || control.Options[target].Disabled {
 		return false
 	}
@@ -609,7 +616,6 @@ func updateHTMLMultipleSelection(world *ecs.World, entity ecs.Entity, control ht
 			return false
 		}
 		htmlui.SetControlSelectionFocus(world, entity, target, target)
-		syncHTMLSelectorState(world, entity)
 		return true
 	}
 	anchor := control.SelectionAnchor
@@ -639,11 +645,7 @@ func updateHTMLMultipleSelection(world *ecs.World, entity ecs.Entity, control ht
 		htmlui.SetControlSelectionFocus(world, entity, anchor, target)
 		return false
 	}
-	if !htmlui.SetControlSelectionRange(world, entity, anchor, target) {
-		return false
-	}
-	syncHTMLSelectorState(world, entity)
-	return true
+	return htmlui.SetControlSelectionRange(world, entity, anchor, target)
 }
 
 func syncHTMLSelectorState(world *ecs.World, entity ecs.Entity) {
@@ -655,18 +657,20 @@ func syncHTMLSelectorState(world *ecs.World, entity ecs.Entity) {
 }
 
 func publishHTMLSelectChange(world *ecs.World, entity ecs.Entity) {
-	syncHTMLSelectorState(world, entity)
 	control, ok := world.Get[htmlui.Control](entity)
 	if !ok {
 		return
 	}
+	refreshHTMLControlText(world, entity, control)
 	writeHTMLEvent(world, entity, control, htmlui.EventInput)
 	writeHTMLEvent(world, entity, control, htmlui.EventChange)
 }
 
 func enrichHTMLControls(world *ecs.World) {
 	enrichHTMLControlStates(world)
-	cleanupHTMLSelectorElements(world)
+	if htmlfeatures.Select {
+		cleanupHTMLSelectorElements(world)
+	}
 	enrichHTMLParts(world)
 }
 
@@ -688,7 +692,7 @@ func enrichHTMLControlStates(world *ecs.World) {
 		state, exists := world.Get[htmlControlState](entity)
 		// Structural HTML updates can change order without changing authored
 		// control data. Keep the selector bridge current without rebuilding it.
-		if exists && control.Tag == "select" {
+		if htmlfeatures.Select && exists && control.Tag == "select" {
 			if selector := world.GetRef[Selector](entity); selector != nil {
 				stack := htmlControlStackIndex(world, entity)
 				if selector.StackIndex != stack {
@@ -732,9 +736,13 @@ func enrichHTMLControlStates(world *ecs.World) {
 			}
 		case control.Tag == "button" || control.Tag == "input":
 			_ = world.Insert3(entity, Control{}, runtime, Button{})
-		case control.Tag == "select":
-			selector := Selector{ItemHeight: selectorHTMLItemHeight(control), ListHeight: selectorHTMLListHeight(control), StackIndex: htmlControlStackIndex(world, entity)}
-			_ = world.Insert4(entity, Control{}, runtime, selector, scene.FocusedInputHandler{Handle: handleHTMLSelectInput})
+		case htmlfeatures.Select && control.Tag == "select":
+			selector := Selector{ItemHeight: htmlSelectorDefaultItemHeight, ListHeight: float32(len(control.Options)) * htmlSelectorDefaultItemHeight, StackIndex: htmlControlStackIndex(world, entity)}
+			// Reuse the common control patch on mount. A select-specific four-type
+			// patch would also link its generated ECS command machinery.
+			_ = world.Insert2(entity, Control{}, runtime)
+			_ = world.Insert(entity, selector)
+			_ = world.Insert(entity, scene.FocusedInputHandler{Handle: handleHTMLSelectInput})
 			bindHTMLSelector(world, entity, control, mgl32.Vec2{})
 			syncHTMLSelectorState(world, entity)
 			setHTMLSelectorVisibility(world, entity, control.Open)
@@ -766,19 +774,6 @@ func htmlSelectStyleFor(world *ecs.World, selector ecs.Entity) *HTMLSelectStyle 
 	return world.GetRef[HTMLSelectStyle](control.Owner)
 }
 
-func selectorHTMLItemHeight(control htmlui.Control) float32 {
-	_ = control
-	return htmlSelectorDefaultItemHeight
-}
-
-func selectorHTMLListHeight(control htmlui.Control) float32 {
-	count := len(control.Options)
-	if count < 1 {
-		return 0
-	}
-	return float32(count) * htmlSelectorDefaultItemHeight
-}
-
 func htmlControlStackIndex(world *ecs.World, entity ecs.Entity) int {
 	if stack, ok := world.Get[scene.UIStackIndex](entity); ok {
 		return int(stack)
@@ -799,10 +794,10 @@ func bindHTMLSelector(world *ecs.World, owner ecs.Entity, control htmlui.Control
 	if !ok {
 		return
 	}
-	itemHeight := selectorHTMLItemHeight(control)
-	listHeight := selectorHTMLListHeight(control)
-	theme := themeForWorld(world, Theme{})
-	if html, htmlOK := world.Get[htmlui.Surface](control.Owner); htmlOK {
+	itemHeight := htmlSelectorDefaultItemHeight
+	listHeight := float32(len(control.Options)) * htmlSelectorDefaultItemHeight
+	theme := controlTheme(world)
+	if html := world.GetRef[htmlui.Surface](control.Owner); html != nil {
 		if html.Font != nil {
 			theme.Font = html.Font
 		}
@@ -819,113 +814,67 @@ func bindHTMLSelector(world *ecs.World, owner ecs.Entity, control htmlui.Control
 		}
 		theme.FontSize, theme.DPI = text.FontSize, text.DPI
 	}
+	sprite, _ := world.Get[scene.Sprite2D](owner)
 	popupFill := theme.Surface
-	popupRadius := float32(0)
-	if sprite, spriteOK := world.Get[scene.Sprite2D](owner); spriteOK {
-		if sprite.Shape.Fill.A > 0 {
-			popupFill = sprite.Shape.Fill
-		}
-		popupRadius = sprite.Shape.Radius
+	if sprite.Shape.Fill.A > 0 {
+		popupFill = sprite.Shape.Fill
 	}
-	// The native select picker is a separate surface below (or above) the control.
-	list := spawnAnchor(world, 0, controlView.Height+htmlSelectorPopupGap)
-	_ = world.Insert(list, scene.Parent{Entity: owner})
-	// The select control clips its text and indicator; the popup must escape
-	// that clip while retaining its own viewport clip below.
-	_ = world.Insert(list, scene.ClipExempt2D{})
-	_ = world.Insert(list, SelectorList{Selector: owner})
-	_ = world.Insert(list, htmlSelectorPopup{Radius: popupRadius})
-	_ = world.Insert(list, htmlSelectorElement{Owner: owner})
-	_ = world.Insert(list, scene.Size2D{Width: controlView.Width, Height: listHeight})
-	_ = world.Insert(list, scene.ClipRect2D{Width: controlView.Width, Height: listHeight})
-	_ = world.Insert(list, scene.RoundedClip2D{Width: controlView.Width, Height: listHeight, Radius: popupRadius})
-	_ = world.Insert(list, scene.UIScroll{Position: position, ViewportSize: mgl32.Vec2{controlView.Width, listHeight}, ContentSize: mgl32.Vec2{controlView.Width, itemHeight * float32(len(control.Options))}, WheelStep: itemHeight, Vertical: true, ConsumeWheel: true, DisableInput: true})
-	setUIStackIndex(world, list, selectorPopupStackBase)
-	setVisible(world, list, false)
-	// HTML controls are styled by the authored page, so keep the generated
-	// selector popup on the same surface instead of falling back to the world theme.
-	selectorStyle := formSkinFor(world, theme).Selector
-	var popupBorder graphics.ColorRGBA
-	if sprite, spriteOK := world.Get[scene.Sprite2D](owner); spriteOK && sprite.Shape.Border.A > 0 {
-		popupBorder = sprite.Shape.Border
-	} else {
+	popupBorder := sprite.Shape.Border
+	if popupBorder.A <= 0 {
 		popupBorder = alphaColor(theme.Muted, 0.48)
 	}
+
+	// The popup escapes the control's clip and clips its own scrolling options.
+	viewport := mgl32.Vec2{controlView.Width, listHeight}
+	bundle := newUIBundle(scene.UITransformFromXY(0, controlView.Height+htmlSelectorPopupGap), selectorPopupStackBase, 12)
+	bundle.Put(scene.Parent{Entity: owner})
+	bundle.Put(scene.ClipExempt2D{})
+	bundle.Put(SelectorList{Selector: owner})
+	bundle.Put(scene.Size2D{Width: controlView.Width, Height: listHeight})
+	bundle.Put(scene.ClipRect2D{Width: controlView.Width, Height: listHeight})
+	bundle.Put(scene.RoundedClip2D{Width: controlView.Width, Height: listHeight, Radius: sprite.Shape.Radius})
+	bundle.Put(scene.UIScroll{Position: position, ViewportSize: viewport, ContentSize: viewport, WheelStep: itemHeight, Vertical: true, ConsumeWheel: true, DisableInput: true})
+	list := world.Spawn(bundle)
+	selectorStyle := formSkinFor(world, theme).Selector
 	selectorStyle.Popup = ColorSurface(popupFill).WithBorder(
 		scene.OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, popupBorder, 0, 1),
 	)
 	selectorStyle.Item.Normal = ColorSurface(popupFill)
 	_ = world.Insert(owner, StyleOverride[SelectorStyle]{Value: selectorStyle})
-	elements := make([]ecs.Entity, 0, len(control.Options)*3+5)
-	elements = append(elements, list)
-	panel := spawnSurfacePart[SelectorPanelPart](world, list, 0, 0, controlView.Width, listHeight, popupFill, selectorPopupStackBase+1)
-	elements = append(elements, panel)
-	setCornerRadius(world, panel, CornerRadius(popupRadius))
-	_ = world.Insert(panel, htmlSelectorElement{Owner: owner})
-	setVisible(world, panel, false)
-	border := spawnSurfacePart[SelectorPanelBorderPart](world, list, 0, 0, controlView.Width, listHeight, graphics.ColorRGBA{}, selectorPopupStackBase+4)
-	elements = append(elements, border)
-	setCornerRadius(world, border, CornerRadius(popupRadius))
-	_ = world.Insert(border, htmlSelectorElement{Owner: owner})
-	setVisible(world, border, false)
-	track := spawnSurfacePart[SelectorScrollTrackPart](world, list, 0, 0, 0, 0, graphics.ColorRGBA{}, selectorPopupStackBase+3)
-	thumb := spawnSurfacePart[SelectorScrollThumbPart](world, list, 0, 0, 0, 0, graphics.ColorRGBA{}, selectorPopupStackBase+4)
-	for _, part := range [...]ecs.Entity{track, thumb} {
-		elements = append(elements, part)
-		setCornerRadius(world, part, CornerRadius(popupRadius))
-		_ = world.Insert(part, htmlSelectorElement{Owner: owner})
-		setVisible(world, part, false)
-	}
-	items := make([]ecs.Entity, 0, len(control.Options))
+	parts := spawnSelectorSurfaces(world, list, controlView.Width, listHeight, popupFill, CornerRadius(sprite.Shape.Radius))
+	// Items share the first segment of the teardown list.
+	items := make([]ecs.Entity, len(control.Options), len(control.Options)*3+len(parts)+1)
+	elements := append(items, list)
+	elements = append(elements, parts[:]...)
 	for index, option := range control.Options {
-		item := spawnInteractiveAnchor(world, 0, float32(index)*itemHeight, controlView.Width, itemHeight, selectorPopupStackBase+2, option.Disabled, false)
-		// Track the option background with its anchor and label: resizing a
-		// retained select must retire all three before rebuilding the popup.
-		body := spawnSurfacePart[BodyPart](world, item, 0, 0, controlView.Width, itemHeight, popupFill, selectorPopupStackBase+2)
-		elements = append(elements, item, body)
-		_ = world.Insert(body, htmlSelectorElement{Owner: owner})
-		_ = world.Insert(item, scene.Parent{Entity: list})
-		_ = world.Insert(item, htmlui.FocusOwner{Entity: owner})
-		_ = world.Insert(item, SelectorItem{Owner: owner, Index: index, Label: option.Label, Disabled: option.Disabled})
-		_ = world.Insert(item, htmlSelectorElement{Owner: owner})
+		const stack = selectorPopupStackBase + 2
+		anchor := newInteractiveBundle(ControlOptions{
+			Y: float32(index) * itemHeight, Width: controlView.Width, Height: itemHeight,
+			StackIndex: stack, Disabled: option.Disabled,
+		}, 3)
+		anchor.Put(scene.Parent{Entity: list})
+		anchor.Put(htmlui.FocusOwner{Entity: owner})
+		anchor.Put(SelectorItem{Owner: owner, Index: index, Label: option.Label, Disabled: option.Disabled})
+		item := world.Spawn(anchor)
+		items[index] = item
+		body := spawnSurfacePart[BodyPart](world, item, 0, 0, controlView.Width, itemHeight, popupFill, stack)
+		// The authored label keeps the HTML font and sits above the option background.
 		text := spawnText[ItemPart](world, item, 12, 0, option.Label, theme)
-		elements = append(elements, text)
-		_ = world.Insert(text, htmlSelectorElement{Owner: owner})
-		// HTML popup text is marked as authored below so the HTML font and color
-		// survive the generic text sync. Keep it above the popup panel explicitly;
-		// authored text skips syncItemText, which normally assigns this layer.
-		setUIStackIndex(world, text, selectorPopupStackBase+3)
-		// Mark popup text as authored so the generic text sync keeps the HTML
-		// surface's font instead of replacing it with the world theme font.
 		_ = world.Insert(text, Relation[Control]{Owner: item})
+		setUIStackIndex(world, text, stack+1)
 		centerTextVertically(world, text, itemHeight)
-		setVisible(world, item, false)
-		setVisible(world, body, false)
-		setVisible(world, text, false)
-		items = append(items, item)
+		elements = append(elements, body, text)
 	}
-	sprite, _ := world.Get[scene.Sprite2D](owner)
-	_ = world.Insert(owner, htmlSelectorRuntime{List: list, Items: items, Elements: elements, Options: control.Options, Width: controlView.Width, Height: controlView.Height, Shape: sprite.Shape})
-}
-
-func htmlSelectControlFor(world *ecs.World, selector ecs.Entity) (ecs.Entity, htmlui.Control, bool) {
-	if selector == 0 {
-		return 0, htmlui.Control{}, false
-	}
-	value, ok := world.Get[htmlui.Control](selector)
-	return selector, value, ok && value.Tag == "select"
+	_ = world.Insert(owner, htmlSelectorRuntime{List: list, Items: items[:len(items):len(items)], Elements: elements, Options: control.Options, Width: controlView.Width, Height: controlView.Height, Shape: sprite.Shape})
 }
 
 func setHTMLSelectorVisibility(world *ecs.World, selector ecs.Entity, visible bool) {
-	runtime, ok := world.Get[htmlSelectorRuntime](selector)
-	if !ok {
+	runtime := world.GetRef[htmlSelectorRuntime](selector)
+	if runtime == nil {
 		return
 	}
-	setVisible(world, runtime.List, visible)
 	for _, entity := range runtime.Elements {
-		if world.IsAlive(entity) {
-			setVisible(world, entity, visible)
-		}
+		setVisible(world, entity, visible)
 	}
 }
 
@@ -964,18 +913,7 @@ func syncHTMLControlText(text ecs.ComponentAccess[scene.Text2D], control *htmlui
 }
 
 func isHTMLTextControl(control htmlui.Control) bool {
-	if control.Tag == "textarea" {
-		return true
-	}
-	if control.Tag != "input" {
-		return false
-	}
-	switch htmlControlType(control) {
-	case "button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit":
-		return false
-	default:
-		return true
-	}
+	return htmlfeatures.TextEditing && element.IsTextControl(control.Tag, control.Type)
 }
 
 func htmlControlType(control htmlui.Control) string {
@@ -1063,7 +1001,7 @@ func updateHTMLKeyboard(world *ecs.World, entity ecs.Entity, inputState *input.S
 		return
 	}
 	kind := htmlControlType(c)
-	if c.Tag == "select" && !c.Multiple {
+	if htmlfeatures.Select && c.Tag == "select" && !c.Multiple {
 		index := -1
 		switch {
 		case inputState.KeyPressed(input.KeyDown):
@@ -1119,7 +1057,7 @@ func refreshRetainedHTMLControl(world *ecs.World, entity ecs.Entity, control htm
 			applyHTMLScrollColors(world, entity, computed)
 		}
 	}
-	if control.Tag != "select" {
+	if !htmlfeatures.Select || control.Tag != "select" {
 		return
 	}
 	target, _ := world.Get[scene.InputTarget2D](entity)
@@ -1132,7 +1070,7 @@ func refreshRetainedHTMLControl(world *ecs.World, entity ecs.Entity, control htm
 		world.Discard(entity, ecs.Type[htmlSelectorRuntime]())
 	}
 	if selector := world.GetMut[Selector](entity); selector != nil {
-		selector.ItemHeight, selector.ListHeight = selectorHTMLItemHeight(control), selectorHTMLListHeight(control)
+		selector.ItemHeight, selector.ListHeight = htmlSelectorDefaultItemHeight, float32(len(control.Options))*htmlSelectorDefaultItemHeight
 		selector.StackIndex = htmlControlStackIndex(world, entity)
 	}
 	bindHTMLSelector(world, entity, control, scrollPosition)

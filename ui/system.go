@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/text/piecetree"
@@ -41,7 +42,16 @@ type tabHierarchy struct {
 type iconWidthsScratch struct{}
 type menuWidthsScratch struct{}
 type contextMenuWidthsScratch struct{}
-type selectorListsScratch struct{}
+type selectorItemLayout struct {
+	size    scene.Size2D
+	scrollY float32
+	visible bool
+	hasList bool
+}
+type selectorMetrics struct {
+	itemMetrics
+	layout selectorItemLayout
+}
 type itemMetricsControl interface{ Menu | ContextMenu | Selector }
 type itemMetricsScratch[K itemMetricsControl] struct{}
 type focusedInputReaderTag struct{}
@@ -66,7 +76,7 @@ type itemMetrics struct {
 type syncMetrics struct {
 	menus        map[ecs.Entity]itemMetrics
 	contextMenus map[ecs.Entity]itemMetrics
-	selectors    map[ecs.Entity]itemMetrics
+	selectors    map[ecs.Entity]selectorMetrics
 	labelWidths  map[ecs.Entity]float32
 }
 
@@ -131,14 +141,17 @@ type widgetInputHandlers struct {
 }
 
 func update(context *ecs.SystemContext) error {
-	return updateControlInput(context, &widgetInputHandlers{
+	return updateControlInput(context, &textEditingInput, &widgetInputHandlers{
 		reset: resetWidgetFrameState, press: dismissContextMenus,
 		pointer: updateWidgetPointer, wheel: updateFocusedNumberInputWheel,
 	})
 }
 
 func updateForms(context *ecs.SystemContext) error {
-	return updateControlInput(context, nil)
+	if htmlfeatures.TextEditing {
+		return updateControlInput(context, &textEditingInput, nil)
+	}
+	return updateControlInput(context, nil, nil)
 }
 
 func dismissContextMenus(world *ecs.World, picked ecs.Entity) {
@@ -169,12 +182,25 @@ func updateWidgetPointer(world *ecs.World, state *uiEventState, event *scene.Inp
 	}
 }
 
-func updateControlInput(context *ecs.SystemContext, widgets *widgetInputHandlers) error {
+type textEditingHandlers struct {
+	press  func(*ecs.World, *uiEventState, *scene.InputEvent, *input.State)
+	move   func(*ecs.World, *uiEventState, float32, float32)
+	wheel  func(*ecs.World, ecs.Entity, float32, float32) bool
+	finish func(*ecs.World, *uiEventState, *input.State, bool)
+}
+
+var textEditingInput = textEditingHandlers{
+	press: pressTextField, move: moveTextSelection, wheel: updateTextareaWheel, finish: finishTextEditing,
+}
+
+func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers, widgets *widgetInputHandlers) error {
 	world := context.World
 	if world == nil {
 		return nil
 	}
-	ensureTextFieldCaches(world)
+	if editing != nil {
+		ensureTextFieldCaches(world)
+	}
 	uiInputState, ok := world.GetResource[*input.State]()
 	if !ok || uiInputState == nil {
 		return nil
@@ -189,7 +215,9 @@ func updateControlInput(context *ecs.SystemContext, widgets *widgetInputHandlers
 		focus(world, state, 0)
 	}
 
-	resetTextFieldFrameState(world)
+	if editing != nil {
+		resetTextFieldFrameState(world)
+	}
 	if widgets != nil {
 		widgets.reset(world)
 	}
@@ -221,7 +249,7 @@ func updateControlInput(context *ecs.SystemContext, widgets *widgetInputHandlers
 		}
 		switch event.Kind {
 		case scene.InputEventWheel:
-			handled := updateTextareaWheel(world, event.Entity, event.WheelX, event.WheelY)
+			handled := editing != nil && editing.wheel(world, event.Entity, event.WheelX, event.WheelY)
 			if !handled && widgets != nil {
 				handled = widgets.wheel(world, state.Focused, event.WheelY)
 			}
@@ -229,36 +257,19 @@ func updateControlInput(context *ecs.SystemContext, widgets *widgetInputHandlers
 				uiInputState.ConsumePointerWheel()
 			}
 		case scene.InputEventPress:
-			focused := focusTarget(world, event.Entity)
-			selected := false
-			scrolling := focused != 0 && world.Has[Textarea](focused) && beginTextareaScrollDrag(world, focused, event.X, event.Y)
-			if !scrolling {
-				focus(world, state, focused)
-			}
-			if scrolling {
-				resetInputClick(state)
-				setSelecting(world, focused, false)
-			} else if uiInputState.Pointer().Device == input.PointerDeviceMouse && !world.Has[NumberInputStep](event.Entity) {
-				selected = selectOnInputDoubleClick(world, state, focused, event.X, event.Y, time.Now())
+			if editing != nil {
+				editing.press(world, state, event, uiInputState)
 			} else {
-				resetInputClick(state)
-			}
-			if focused != 0 && !scrolling {
-				if selected {
-					field, _ := world.Get[TextField](focused)
-					uiInputState.SetTextInputSelection(field.Anchor, field.Caret)
-					setSelecting(world, focused, false)
-				} else {
-					setCaretFromInput(world, focused, event.X, event.Y, false)
-					setSelecting(world, focused, true)
-				}
+				focus(world, state, focusTarget(world, event.Entity))
 			}
 		case scene.InputEventMove:
-			if state.Focused != 0 && textFieldSelecting(world, state.Focused) {
-				setCaretFromInput(world, state.Focused, event.X, event.Y, true)
+			if editing != nil {
+				editing.move(world, state, event.X, event.Y)
 			}
 		case scene.InputEventRelease, scene.InputEventCancel:
-			setSelecting(world, state.Focused, false)
+			if editing != nil {
+				setSelecting(world, state.Focused, false)
+			}
 		}
 		if uiTarget && !((event.Kind == scene.InputEventTap || event.Kind == scene.InputEventPress && isSelectorPick(world, event.Entity)) && isHTMLActivationTarget(world, event.Entity)) {
 			event.Handled = true
@@ -279,14 +290,66 @@ func updateControlInput(context *ecs.SystemContext, widgets *widgetInputHandlers
 		}
 		closeOtherSelectors(world, 0)
 	}
+	if editing != nil {
+		editing.finish(world, state, uiInputState, keyboardHandled)
+	} else if !keyboardHandled && state.Focused != 0 && scene.IsInteractive(world, state.Focused) {
+		blurredByEscape(world, uiInputState)
+	}
+	return nil
+}
+
+func blurredByEscape(world *ecs.World, inputState *input.State) bool {
+	if !inputState.KeyPressed(input.KeyEscape) || inputState.KeyPressedDuringComposition(input.KeyEscape) {
+		return false
+	}
+	if state, ok := world.GetResource[*uiEventState](); ok && state != nil {
+		focus(world, state, 0)
+	}
+	return true
+}
+
+func pressTextField(world *ecs.World, state *uiEventState, event *scene.InputEvent, uiInputState *input.State) {
+	focused := focusTarget(world, event.Entity)
+	selected := false
+	scrolling := focused != 0 && world.Has[Textarea](focused) && beginTextareaScrollDrag(world, focused, event.X, event.Y)
+	if !scrolling {
+		focus(world, state, focused)
+	}
+	if scrolling {
+		resetInputClick(state)
+		setSelecting(world, focused, false)
+	} else if uiInputState.Pointer().Device == input.PointerDeviceMouse && !world.Has[NumberInputStep](event.Entity) {
+		selected = selectOnInputDoubleClick(world, state, focused, event.X, event.Y, time.Now())
+	} else {
+		resetInputClick(state)
+	}
+	if focused != 0 && !scrolling {
+		if selected {
+			field, _ := world.Get[TextField](focused)
+			uiInputState.SetTextInputSelection(field.Anchor, field.Caret)
+			setSelecting(world, focused, false)
+		} else {
+			setCaretFromInput(world, focused, event.X, event.Y, false)
+			setSelecting(world, focused, true)
+		}
+	}
+}
+
+func moveTextSelection(world *ecs.World, state *uiEventState, x, y float32) {
+	if state.Focused != 0 && textFieldSelecting(world, state.Focused) {
+		setCaretFromInput(world, state.Focused, x, y, true)
+	}
+}
+
+func finishTextEditing(world *ecs.World, state *uiEventState, uiInputState *input.State, keyboardHandled bool) {
 	updateTextareaScrollDrags(world, uiInputState)
 	if !keyboardHandled {
 		editFocused(world, state.Focused, uiInputState)
 	}
-	if pointer.Down && (pointer.DeltaX != 0 || pointer.DeltaY != 0) && state.Focused != 0 && textFieldSelecting(world, state.Focused) {
-		setCaretFromInput(world, state.Focused, pointer.X, pointer.Y, true)
+	pointer := uiInputState.Pointer()
+	if pointer.Down && (pointer.DeltaX != 0 || pointer.DeltaY != 0) {
+		moveTextSelection(world, state, pointer.X, pointer.Y)
 	}
-	return nil
 }
 
 func updateTextareaWheel(world *ecs.World, entity ecs.Entity, wheelX, wheelY float32) bool {
@@ -381,9 +444,8 @@ func syncWidgets(context *ecs.SystemContext) error {
 	metrics.labelWidths = labelWidths
 	syncMenus(world, metrics)
 	syncContextMenus(world, metrics)
-	prepareSelectors(world, metrics)
 	syncTabs(world, skin)
-	syncSelectorItems(world, metrics)
+	syncSelectors(world, metrics.selectors, true)
 	applyUISyncVisuals(world, skin, metrics)
 	return nil
 }
@@ -398,7 +460,7 @@ func syncAfterLayout(context *ecs.SystemContext) error {
 	finalizeScrollAreas(world)
 	metrics := collectSyncMetrics(world)
 	metrics.labelWidths = collectButtonLabelWidths(world)
-	syncSelectorItems(world, metrics)
+	syncSelectors(world, metrics.selectors, false)
 	applyUISyncVisuals(world, skin, metrics)
 	return nil
 }
@@ -910,9 +972,7 @@ func controlSurface(world *ecs.World, entity ecs.Entity, control *controlView, s
 func selectorItemSurface(world *ecs.World, owner ecs.Entity, skin *Skin, state ControlState) SurfaceStyle {
 	style := styleFor(world, owner, &skin.Selector)
 	if authored := htmlSelectStyleFor(world, owner); authored != nil {
-		palette := authored.Item
-		palette.Normal = style.Item.Normal
-		return palette.Resolve(state)
+		return authored.Item.resolveOr(state, &style.Item.Normal)
 	}
 	return style.Item.Resolve(state)
 }
@@ -1024,9 +1084,7 @@ func syncAuthoredTextContent(world *ecs.World, entity, owner ecs.Entity, text *s
 				text.Color = color
 				if state, exists := controlViewFor(world, owner); exists {
 					if authored := htmlSelectStyleFor(world, item.Owner); authored != nil {
-						palette := authored.Text
-						palette.Normal = color
-						text.Color = palette.Resolve(controlState(&state, false))
+						text.Color = authored.Text.resolveOr(controlState(&state, false), &color)
 					} else if (state.Selected || state.Hovered || state.Pressed) && !state.Disabled {
 						text.Color = graphics.White
 					}
@@ -1606,7 +1664,7 @@ func syncItemText(world *ecs.World, entity, owner ecs.Entity, text *scene.Text2D
 }
 
 func syncMenuIndicators(world *ecs.World, skin *Skin) {
-	for entity, _ := range world.Query[Menu]().All {
+	for entity := range world.QueryEntities(ecs.Type[Menu]()).All {
 		if icon := world.GetRef[IconContent](entity); icon != nil {
 			indicator := styleFor(world, entity, &skin.Menu).Indicator
 			if icon.Value != indicator {
@@ -1736,115 +1794,100 @@ func syncContextMenus(world *ecs.World, metrics syncMetrics) {
 	}
 }
 
-func prepareSelectors(world *ecs.World, metrics syncMetrics) {
-	for entity, access := range world.Query3[SelectorList, scene.UITransform, scene.Visibility]().All {
-		if !func(entity ecs.Entity, listAccess ecs.ComponentAccess[SelectorList], transformAccess ecs.ComponentAccess[scene.UITransform], visibilityAccess ecs.ComponentAccess[scene.Visibility]) bool {
-			list := listAccess.Ref()
-			nextTransform, nextVisibility := transformAccess.Get(), visibilityAccess.Get()
-			transform, visibility := &nextTransform, &nextVisibility
-			defer func() {
-				ecs.CommitComponent(transformAccess, nextTransform)
-				ecs.CommitComponent(visibilityAccess, nextVisibility)
-			}()
-			selector := world.GetRef[Selector](list.Selector)
-			control, controlOK := controlViewFor(world, list.Selector)
-			if selector == nil || !controlOK {
-				visibility.Visible = false
-				return true
-			}
-			itemHeight := selectorItemHeight(selector, &control)
-			metric := metrics.selectors[list.Selector]
-			count := metric.count
-			listHeight, upward := selectorListLayout(world, list.Selector, selector, &control, count)
-			listWidth := max(control.Width, metric.width+24)
-			if itemHeight*float32(count) > listHeight {
-				listWidth = max(listWidth, metric.width+24+selectorScrollBarSize)
-			}
-			listWidth, listX := selectorListHorizontalLayout(world, list.Selector, listWidth)
-			world.SetIfChanged(entity, scene.Size2D{Width: listWidth, Height: listHeight})
-			if scroll, ok := world.Get[scene.UIScroll](entity); ok {
-				scroll.ViewportSize = mgl32.Vec2{listWidth, listHeight}
-				scroll.ContentSize = mgl32.Vec2{listWidth, itemHeight * float32(count)}
-				scroll.Position[1] = min(max(scroll.Position[1], -max(scroll.ContentSize[1]-listHeight, 0)), 0)
-				scroll.WheelStep = itemHeight
-				scroll.DisableInput = !selectorIsOpen(world, list.Selector, selector)
-				scroll.Vertical = true
-				world.SetIfChanged(entity, scroll)
-			}
-			transform.Translation.X.Value = listX
-			gap := selectorPopupGap(world, list.Selector)
-			transform.Translation.Y.Value = control.Height + gap
-			if popup, popupOK := world.Get[htmlSelectorPopup](entity); popupOK {
-				world.SetIfChanged(entity, scene.RoundedClip2D{Width: listWidth, Height: listHeight, Radius: popup.Radius})
-			}
-			if upward {
-				transform.Translation.Y.Value = -listHeight - gap
-			}
-			visibility.Visible = selectorIsOpen(world, list.Selector, selector) && hierarchyVisible(world, list.Selector)
-			world.SetIfChanged(entity, scene.UIStackIndex(selectorPopupStackBase))
-			if clip, ok := world.Get[scene.ClipRect2D](entity); ok {
-				clip.Width, clip.Height = listWidth, listHeight
-				world.SetIfChanged(entity, clip)
-			}
-			return true
-		}(entity, access.A, access.B, access.C) {
-			break
+// Resolve each list once so all its options share the same viewport and scroll position.
+func syncSelectors(world *ecs.World, metrics map[ecs.Entity]selectorMetrics, prepare bool) {
+	for entity := range world.QueryEntities(ecs.Type[SelectorList]()).All {
+		owner := world.GetRef[SelectorList](entity).Selector
+		metric := metrics[owner]
+		metric.layout = resolveSelectorList(world, entity, owner, metric.itemMetrics, prepare)
+		metrics[owner] = metric
+	}
+	for entity, row := range world.Query[SelectorItem](ecs.With[scene.UITransform](), ecs.With[scene.Visibility]()).All {
+		item := row.Ref()
+		layout := metrics[item.Owner].layout
+		setVisible(world, entity, layout.visible)
+		if !layout.hasList {
+			continue
 		}
+		setUIPosition(world, entity, 0, float32(item.Index)*layout.size.Height+layout.scrollY)
+		SetControlBounds(world, entity, layout.size.Width, layout.size.Height)
+		world.SetIfChanged(entity, layout.size)
+		world.SetIfChanged(entity, scene.UIStackIndex(selectorPopupStackBase+2))
 	}
 }
 
-func syncSelectorItems(world *ecs.World, metrics syncMetrics) {
-	lists := world.FrameScratchMap[selectorListsScratch, ecs.Entity, ecs.Entity]()
-	for entity, access := range world.Query[SelectorList]().All {
-		list := access.Get()
-
-		lists[list.Selector] = entity
-	}
-	for entity, access := range world.Query3[SelectorItem, scene.UITransform, scene.Visibility]().All {
-		if !func(entity ecs.Entity, itemAccess ecs.ComponentAccess[SelectorItem], transformAccess ecs.ComponentAccess[scene.UITransform], visibilityAccess ecs.ComponentAccess[scene.Visibility]) bool {
-			item := itemAccess.Ref()
-			nextTransform, nextVisibility := *transformAccess.Ref(), *visibilityAccess.Ref()
-			transform, visibility := &nextTransform, &nextVisibility
-			defer func() {
-				ecs.CommitComponent(transformAccess, nextTransform)
-				ecs.CommitComponent(visibilityAccess, nextVisibility)
-			}()
-			selector := world.GetRef[Selector](item.Owner)
-			control, controlOK := controlViewFor(world, item.Owner)
-			listVisibility := world.GetRef[scene.Visibility](lists[item.Owner])
-			if (selector == nil) || (!controlOK) || (listVisibility == nil) {
-				visibility.Visible = false
-				return true
-			}
-			itemHeight := selectorItemHeight(selector, &control)
-			listSize := world.GetRef[scene.Size2D](lists[item.Owner])
-			listHeight := listSize.Height
-			itemWidth := listSize.Width
-			if itemHeight*float32(metrics.selectors[item.Owner].count) > listHeight {
-				itemWidth = max(itemWidth-selectorScrollBarSize, 0)
-			}
-			transform.Translation.X.Value = 0
-			scrollY := float32(0)
-			if listEntity, ok := lists[item.Owner]; ok {
-				if scroll, exists := world.Get[scene.UIScroll](listEntity); exists {
-					scrollY = -scroll.Position.Y()
-				}
-			}
-			transform.Translation.Y.Value = float32(item.Index)*itemHeight - scrollY
-			visibility.Visible = listVisibility.Visible
-			SetControlBounds(world, entity, itemWidth, itemHeight)
-			world.SetIfChanged(entity, scene.Size2D{Width: itemWidth, Height: itemHeight})
-			setUIStackIndex(world, entity, selectorPopupStackBase+2)
-			return true
-		}(entity, access.A, access.B, access.C) {
-			break
+func resolveSelectorList(world *ecs.World, entity, owner ecs.Entity, metric itemMetrics, prepare bool) selectorItemLayout {
+	selector := world.GetRef[Selector](owner)
+	control := world.GetRef[scene.InputTarget2D](owner)
+	if selector == nil || control == nil || !world.Has[Control](owner) {
+		if prepare {
+			setVisible(world, entity, false)
 		}
+		return selectorItemLayout{}
+	}
+	itemHeight := selectorItemHeight(selector, control)
+	if prepare && world.Has[scene.UITransform](entity) && world.Has[scene.Visibility](entity) {
+		prepareSelectorList(world, entity, owner, selector, control, metric, itemHeight)
+	}
+	size := world.GetRef[scene.Size2D](entity)
+	visibility := world.GetRef[scene.Visibility](entity)
+	if size == nil || visibility == nil {
+		return selectorItemLayout{}
+	}
+	layout := selectorItemLayout{size: scene.Size2D{Width: size.Width, Height: itemHeight}, visible: visibility.Visible, hasList: true}
+	if itemHeight*float32(metric.count) > size.Height {
+		layout.size.Width = max(size.Width-selectorScrollBarSize, 0)
+	}
+	if scroll := world.GetRef[scene.UIScroll](entity); scroll != nil {
+		layout.scrollY = scroll.Position.Y()
+	}
+	return layout
+}
+
+func prepareSelectorList(world *ecs.World, entity, owner ecs.Entity, selector *Selector, control *scene.InputTarget2D, metric itemMetrics, itemHeight float32) {
+	contentHeight := itemHeight * float32(metric.count)
+	height := contentHeight
+	if selector.ListHeight > 0 {
+		height = min(height, selector.ListHeight)
+	}
+	viewport := world.GetResourceRef[scene.ViewportSize]()
+	transform := world.GetRef[scene.UIGlobalTransform](owner)
+	gap := selectorPopupGap(world, owner)
+	height, upward := selectorListVerticalLayout(viewport, transform, control, height, gap, selector.Upward)
+	width := metric.width + 24
+	if contentHeight > height {
+		width += selectorScrollBarSize
+	}
+	width, x := selectorListHorizontalLayout(viewport, transform, max(control.Width, width))
+	world.SetIfChanged(entity, scene.Size2D{Width: width, Height: height})
+	open := selectorIsOpen(world, owner, selector)
+	if scroll, ok := world.Get[scene.UIScroll](entity); ok {
+		scroll.ViewportSize = mgl32.Vec2{width, height}
+		scroll.ContentSize = mgl32.Vec2{width, contentHeight}
+		scroll.Position[1] = min(max(scroll.Position[1], -max(contentHeight-height, 0)), 0)
+		scroll.WheelStep, scroll.DisableInput, scroll.Vertical = itemHeight, !open, true
+		world.SetIfChanged(entity, scroll)
+	}
+	y := control.Height + gap
+	if upward {
+		y = -height - gap
+	}
+	setUIPosition(world, entity, x, y)
+	setVisible(world, entity, open && hierarchyVisible(world, owner))
+	world.SetIfChanged(entity, scene.UIStackIndex(selectorPopupStackBase))
+	if clip, ok := world.Get[scene.ClipRect2D](entity); ok {
+		clip.Width, clip.Height = width, height
+		world.SetIfChanged(entity, clip)
+	}
+	if clip, ok := world.Get[scene.RoundedClip2D](entity); ok {
+		clip.Width, clip.Height = width, height
+		world.SetIfChanged(entity, clip)
 	}
 }
 
 func syncTabs(world *ecs.World, skin *Skin) {
 	hasTabs := false
-	for range world.Query2[Tab, scene.Size2D]().All {
+	for range world.QueryEntities(ecs.Type[Tab](), ecs.With[scene.Size2D]()).All {
 		hasTabs = true
 		break
 	}
@@ -2119,23 +2162,15 @@ func syncImageGridSurfaces(world *ecs.World, skin *Skin) {
 }
 
 func syncTextVisibility(world *ecs.World) {
-	for entity, access := range world.Query2[Relation[scene.Text2D], scene.Visibility]().All {
-		if !func(entity ecs.Entity, visualAccess ecs.ComponentAccess[Relation[scene.Text2D]], visibilityAccess ecs.ComponentAccess[scene.Visibility]) bool {
-			// Generated picker text follows its option, while DOM text retains
-			// the visibility computed by the HTML renderer.
-			if world.Has[Relation[Control]](entity) && !world.Has[htmlSelectorElement](entity) {
-				return true
-			}
-			visual := visualAccess.Ref()
-			nextVisibility := *visibilityAccess.Ref()
-			visibility := &nextVisibility
-			defer func() { ecs.CommitComponent(visibilityAccess, nextVisibility) }()
-			ownerVisibility := world.GetRef[scene.Visibility](visual.Owner)
-			visibility.Visible = ownerVisibility == nil || ownerVisibility.Visible
-			return true
-		}(entity, access.A, access.B) {
-			break
+	for entity, row := range world.Query2[Relation[scene.Text2D], scene.Visibility]().All {
+		owner := row.A.Ref().Owner
+		// Authored text has its own visibility. The popup label uses the
+		// authored font but follows its option's visibility.
+		if world.Has[Relation[Control]](entity) && !(world.Has[Part[ItemPart]](entity) && isHTMLSelectorItem(world, owner)) {
+			continue
 		}
+		visibility := world.GetRef[scene.Visibility](owner)
+		ecs.CommitComponent(row.B, scene.Visibility{Visible: visibility == nil || visibility.Visible})
 	}
 }
 
@@ -2180,6 +2215,22 @@ func syncSurfaceElementVisibility(world *ecs.World) {
 
 type controlPartSync func(*ecs.World, ecs.Entity, ecs.Entity, scene.UITransform, scene.Size2D, *Skin, syncMetrics) (scene.UITransform, bool)
 
+func syncSelectorPopupPart(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin, metrics syncMetrics) bool {
+	switch {
+	case world.Has[Part[SelectorPanelPart]](entity):
+		syncSelectorPanel(world, entity, owner, false, transform, skin)
+	case world.Has[Part[SelectorPanelBorderPart]](entity):
+		syncSelectorPanel(world, entity, owner, true, transform, skin)
+	case world.Has[Part[SelectorScrollTrackPart]](entity):
+		syncSelectorScrollElement(world, entity, owner, false, transform, size, skin, metrics.selectors)
+	case world.Has[Part[SelectorScrollThumbPart]](entity):
+		syncSelectorScrollElement(world, entity, owner, true, transform, size, skin, metrics.selectors)
+	default:
+		return false
+	}
+	return true
+}
+
 func syncWidgetPart(world *ecs.World, entity, owner ecs.Entity, transform scene.UITransform, size scene.Size2D, skin *Skin, metrics syncMetrics) (scene.UITransform, bool) {
 	switch {
 	case world.Has[Part[BodyPart]](entity):
@@ -2216,7 +2267,8 @@ func syncWidgetPart(world *ecs.World, entity, owner ecs.Entity, transform scene.
 	case world.Has[Part[ContextMenuPanelPart]](entity):
 		syncContextMenuPanelElement(world, entity, owner, &transform, &size, skin, metrics.contextMenus)
 	default:
-		return transform, false
+		handled := syncSelectorPopupPart(world, entity, owner, &transform, &size, skin, metrics)
+		return transform, handled
 	}
 	return transform, true
 }
@@ -2240,14 +2292,6 @@ func syncControlSurfaces(world *ecs.World, skin *Skin, metrics syncMetrics, sync
 				return true
 			}
 			switch {
-			case world.Has[Part[SelectorPanelPart]](entity):
-				syncSelectorPanel(world, entity, visual.Owner, transform, size, skin)
-			case world.Has[Part[SelectorPanelBorderPart]](entity):
-				syncSelectorPanelBorder(world, entity, visual.Owner, transform, size, skin)
-			case world.Has[Part[SelectorScrollTrackPart]](entity):
-				syncSelectorScrollElement(world, entity, visual.Owner, false, transform, size, skin, metrics.selectors)
-			case world.Has[Part[SelectorScrollThumbPart]](entity):
-				syncSelectorScrollElement(world, entity, visual.Owner, true, transform, size, skin, metrics.selectors)
 			case isScrollPart(world, entity):
 				if scrollTexts == nil {
 					scrollTexts = world.FrameScratchMap[textareaScrollMetrics, ecs.Entity, textareaScrollMetrics]()
@@ -2628,31 +2672,56 @@ func collectSyncMetrics(world *ecs.World) syncMetrics {
 	metrics := syncMetrics{
 		menus:        collectItemMetricCounts[Menu](world),
 		contextMenus: collectItemMetricCounts[ContextMenu](world),
-		selectors:    collectItemMetricCounts[Selector](world),
+		selectors:    collectSelectorCounts(world),
 	}
 	for entity, access := range world.Query2[Relation[scene.Text2D], scene.Text2D]().All {
 		visual := access.A.Ref()
 		text := access.B.Ref()
 
-		itemPart := world.Has[Part[ItemPart]](entity)
-		menuOwner := itemMetricOwner[Menu](world, entity, visual.Owner, itemPart, true, metrics.menus)
-		contextOwner := itemMetricOwner[ContextMenu](world, entity, visual.Owner, itemPart, false, metrics.contextMenus)
-		selectorOwner := itemMetricOwner[Selector](world, entity, visual.Owner, itemPart, false, metrics.selectors)
+		var menuOwner, contextOwner, selectorOwner ecs.Entity
+		if world.Has[Part[ItemPart]](entity) {
+			menuOwner = itemMetricOwner[Menu](world, visual.Owner)
+			contextOwner = itemMetricOwner[ContextMenu](world, visual.Owner)
+			selectorOwner = itemMetricOwner[Selector](world, visual.Owner)
+		} else if world.Has[Part[LabelPart]](entity) {
+			if _, ok := metrics.menus[visual.Owner]; ok {
+				menuOwner = visual.Owner
+			}
+		}
 		if menuOwner != 0 || contextOwner != 0 || selectorOwner != 0 {
 			// Measurement may refresh Text2D's internal cache; it is not a semantic edit.
 			if width, _, ok := scene.MeasureTextValue2D(text, text.Text()); ok {
 				updateItemMetricWidth(metrics.menus, menuOwner, width)
 				updateItemMetricWidth(metrics.contextMenus, contextOwner, width)
-				updateItemMetricWidth(metrics.selectors, selectorOwner, width)
+				updateSelectorWidth(metrics.selectors, selectorOwner, width)
 			}
 		}
 	}
 	return metrics
 }
 
-func collectItemMetricCounts[K itemMetricsControl](world *ecs.World) map[ecs.Entity]itemMetrics {
+func collectSelectorCounts(world *ecs.World) map[ecs.Entity]selectorMetrics {
+	metrics := world.FrameScratchMap[Selector, ecs.Entity, selectorMetrics]()
+	for _, row := range world.Query[SelectorItem]().All {
+		owner := row.Ref().Owner
+		metric := metrics[owner]
+		metric.count++
+		metrics[owner] = metric
+	}
+	return metrics
+}
+
+func updateSelectorWidth(metrics map[ecs.Entity]selectorMetrics, owner ecs.Entity, width float32) {
+	if owner != 0 {
+		metric := metrics[owner]
+		metric.width = max(metric.width, width)
+		metrics[owner] = metric
+	}
+}
+
+func collectItemMetricCounts[K interface{ Menu | ContextMenu }](world *ecs.World) map[ecs.Entity]itemMetrics {
 	metrics := world.FrameScratchMap[itemMetricsScratch[K], ecs.Entity, itemMetrics]()
-	for entity, _ := range world.Query[K]().All {
+	for entity := range world.QueryEntities(ecs.Type[K]()).All {
 		metrics[entity] = itemMetrics{}
 	}
 	for _, access := range world.Query[Item[K]]().All {
@@ -2665,15 +2734,9 @@ func collectItemMetricCounts[K itemMetricsControl](world *ecs.World) map[ecs.Ent
 	return metrics
 }
 
-func itemMetricOwner[K itemMetricsControl](world *ecs.World, entity, owner ecs.Entity, itemPart, includeOwnerLabel bool, metrics map[ecs.Entity]itemMetrics) ecs.Entity {
-	if itemPart {
-		if item := world.GetRef[Item[K]](owner); item != nil {
-			return item.Owner
-		}
-	} else if includeOwnerLabel && world.Has[Part[LabelPart]](entity) {
-		if _, ok := metrics[owner]; ok {
-			return owner
-		}
+func itemMetricOwner[K itemMetricsControl](world *ecs.World, entity ecs.Entity) ecs.Entity {
+	if item := world.GetRef[Item[K]](entity); item != nil {
+		return item.Owner
 	}
 	return 0
 }

@@ -23,6 +23,38 @@ func TestInlineBlockWidthConstraintsUseContainingBlock(t *testing.T) {
 	}
 }
 
+func TestInlineBlockInsideInlineFormatting(t *testing.T) {
+	root, styles, face := retainedFixture(t, `<p id="message"><strong>初阳果（<em><code id="number" style="display:inline-block;padding:1px 6px">61041</code></em>）现在要求 2 级。<span hidden><code id="hidden" style="display:inline-block">00000</code></span></strong></p>`)
+	t.Cleanup(func() { _ = face.Close() })
+	message := retainedNode(root, "message")
+	number := retainedNode(root, "number")
+	check := func(t *testing.T, box *Box, digits string) {
+		t.Helper()
+		if box == nil || box.Node != message || len(box.Children) != 1 || box.Children[0].Node != number {
+			t.Fatal("expected the visible inline block inside the paragraph")
+		}
+		code := box.Children[0]
+		if len(code.TextFragments) != 1 || code.TextFragments[0].Text != digits || len(code.TextFragments[0].Glyphs) != len(digits) {
+			t.Fatal("the inline block's digits did not reach the text layout")
+		}
+	}
+	t.Run("initial", func(t *testing.T) {
+		box, err := Build(root, styles, face, 320, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, box.Children[0], "61041")
+	})
+	t.Run("retained", func(t *testing.T) {
+		var cache Cache
+		updateRetained(t, &cache, root, styles, face, nil, true)
+		check(t, cache.BoxForNode(message), "61041")
+		number.Children[0].Data = "61042"
+		updateRetained(t, &cache, root, styles, face, number.Children, false)
+		check(t, cache.BoxForNode(message), "61042")
+	})
+}
+
 func TestInlineBlockPaddedReflowDoesNotAllocate(t *testing.T) {
 	root, styles, face := retainedFixture(t, `<p style="width:240px"><code id="code" style="display:inline-block;max-width:100%;box-sizing:border-box;padding:2px 6px;white-space:pre-wrap;overflow-wrap:break-word">`+strings.Repeat("game-common/app/", 8)+`</code> after</p>`)
 	t.Cleanup(func() { _ = face.Close() })

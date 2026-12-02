@@ -35,12 +35,12 @@ func main() {
 		}
 		fmt.Fprintf(&source, "\n// %s iterates matching entities. Get and Ref do not mark changes; Mut does.\n", name)
 		fmt.Fprintln(&source, "// Access values and component pointers must not outlive the iteration.")
-		fmt.Fprintf(&source, "func (world *World) %s[%s any](options ...QueryOption) (result QueryView%d[%s]) {\nresult.ids = [%d]componentID{", name, params, count, params, count)
+		fmt.Fprintf(&source, "func (world *World) %s[%s any](options ...QueryOption) (result QueryView%d[%s]) {\nresult.view.init(world, result.ids[:], []reflect.Type{", name, params, count, params)
 		for _, letter := range letters {
-			fmt.Fprintf(&source, "world.identifyComponent(reflect.TypeFor[%s]()),", letter)
+			fmt.Fprintf(&source, "reflect.TypeFor[%s](),", letter)
 		}
-		fmt.Fprintln(&source, "}\nresult.view.init(world, result.ids[:], options)\nreturn result\n}")
-		fmt.Fprintf(&source, "\n// QueryView%d retains a query plan and its filter snapshot. Range over All to iterate.\ntype QueryView%d[%s any] struct {\nview queryView\nids [%d]componentID\n}\n", count, count, params, count)
+		fmt.Fprintln(&source, "}, options)\nreturn result\n}")
+		fmt.Fprintf(&source, "\n// QueryView%d retains a query plan and its filter snapshot. Range over All to iterate.\ntype QueryView%d[%s any] struct {\nview EntityQuery\nids [%d]componentID\n}\n", count, count, params, count)
 		fmt.Fprintln(&source, "\n// In limits traversal to the supplied entities, preserving their order.")
 		fmt.Fprintln(&source, "// The list is borrowed and must not change during iteration. Nil visits none.")
 		fmt.Fprintf(&source, "func (v QueryView%d[%s]) In(entities []Entity) QueryView%d[%s] {\nv.view.entities = entities\nv.view.limited = true\nreturn v\n}\n", count, params, count, params)

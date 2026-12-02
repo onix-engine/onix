@@ -89,15 +89,11 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 		}
 	}
 	var behaviors []moduleBehavior
-	used := make(map[project.ModID]bool)
-	for _, s := range plan.Scenes {
-		for _, i := range s.Instances {
-			used[plan.Mods[i.Mod].ID] = true
-		}
-	}
-	for _, mod := range plan.Mods {
+	profile := plan.RuntimeProfile()
+	for index := range plan.Mods {
+		mod := &plan.Mods[index]
 		if mod.Spec.Behavior != "" {
-			behaviors = append(behaviors, moduleBehavior{id: string(mod.ID), file: path.Join(string(mod.ID), "mod.json"), typeName: mod.Spec.Behavior, used: used[mod.ID], pkg: packages[string(mod.ID)]})
+			behaviors = append(behaviors, moduleBehavior{id: string(mod.ID), file: path.Join(string(mod.ID), "mod.json"), typeName: mod.Spec.Behavior, used: profile.UsedMods[index], pkg: packages[string(mod.ID)]})
 		}
 	}
 	for _, scene := range plan.Scenes {
@@ -135,7 +131,7 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 	if err := validateResourcePackageConfig(config); err != nil {
 		return nil, err
 	}
-	assets, err := collectModuleAssets(directory, plan, config)
+	assets, err := collectModuleAssets(directory, plan, profile, config, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -184,11 +180,13 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 		body.WriteString("}); err != nil { return r, err }\n")
 	}
 	body.WriteString("return r, nil\n}\n\nfunc OnixInstallSystems(app *onix.App) error {\n")
-	features := plan.RuntimeFeatures()
-	contentProfile := "module.Render2D"
+	var writer strings.Builder
+	contentProfile := generateBaseContent2D(&writer, imports, profile.Content&project.ModContent2D)
 	contentCapabilities := make(map[string]bool)
 	for _, f := range projectRuntimeFeatureDescriptors {
-		if !slices.Contains(features, f.ID) {
+		install := slices.Contains(profile.Systems, f.ID)
+		// A model can request cooked geometry without installing a physics system.
+		if !install && !(f.ID == project.FeaturePhysics3D && profile.Content&project.ModContentPhysics3D != 0) {
 			continue
 		}
 		for _, capability := range f.Content {
@@ -196,6 +194,9 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 				contentProfile = fmt.Sprintf("module.WithContent[%s, module.%s]", contentProfile, capability)
 				contentCapabilities[capability] = true
 			}
+		}
+		if !install {
+			continue
 		}
 		if f.ImportPath != "" {
 			imports[f.ImportName] = f.ImportPath
@@ -209,6 +210,7 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 	}
 	body.WriteString("return nil\n}\n")
 	fmt.Fprintf(&body, "\ntype OnixContentProfile = %s\n", contentProfile)
+	body.WriteString(writer.String())
 	// Decoder types are selected at generation time. Unused formats do not enter
 	// the game's import graph; private content installers can use this decoder.
 	decoderIDs := slices.Clone(plan.Spec.Engine.ImageDecoders)
@@ -258,39 +260,27 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 	imports["project"] = "github.com/onix-engine/onix/project"
 	imports["iofs"] = "io/fs"
 	resourceType := "project.ImageFeature[OnixImageDecoder]"
-	audioTypes := []string{"audio.NoDecoder", "audio.NoDecoder", "audio.NoDecoder", "audio.NoDecoder"}
-	audioUsed := false
-	for _, mod := range plan.Mods {
-		for _, resource := range mod.Resources {
-			if resource.Kind != "audio" {
-				continue
-			}
-			if _, used := assets[resource.Path]; !used {
-				continue
-			}
-			name := resource.Path
-			index, alias := -1, ""
-			switch strings.ToLower(path.Ext(name)) {
-			case ".wav":
-				index, alias = 0, "wav"
-			case ".mp3":
-				index, alias = 1, "mp3"
-			case ".ogg":
-				index, alias = 2, "vorbis"
-			case ".flac":
-				index, alias = 3, "flac"
-			}
-			if index >= 0 {
-				audioUsed = true
-				imports["audio"+alias] = "github.com/onix-engine/onix/audio/codec/" + alias
-				audioTypes[index] = "audio" + alias + ".Decoder"
-			}
-		}
-	}
-	if audioUsed {
-		imports["audio"] = "github.com/onix-engine/onix/audio"
+	if profile.NamedResources&project.NamedAudio != 0 {
 		imports["projectaudio"] = "github.com/onix-engine/onix/project/audio"
-		resourceType = "project.ResourceFeatureSet[" + resourceType + ", projectaudio.Feature[audio.DecoderSet[" + strings.Join(audioTypes, ",") + "]]]"
+		decoder := "audiocodec.DefaultDecoder"
+		if plan.Spec.Engine.HasResource(project.ResourceAudio) {
+			imports["audiocodec"] = "github.com/onix-engine/onix/audio/codec"
+		} else {
+			imports["audio"] = "github.com/onix-engine/onix/audio"
+			var formats [4]string
+			for i, format := range [...]struct{ extension, codec string }{
+				{".wav", "wav"}, {".mp3", "mp3"}, {".ogg", "vorbis"}, {".flac", "flac"},
+			} {
+				formats[i] = "audio.NoDecoder"
+				if slices.Contains(profile.AudioExtensions, format.extension) {
+					alias := "audio" + format.codec
+					imports[alias] = "github.com/onix-engine/onix/audio/codec/" + format.codec
+					formats[i] = alias + ".Decoder"
+				}
+			}
+			decoder = "audio.DecoderSet[" + strings.Join(formats[:], ",") + "]"
+		}
+		resourceType = "project.ResourceFeatureSet[" + resourceType + ", projectaudio.Feature[" + decoder + "]]"
 	}
 	fmt.Fprintf(&body, "\nfunc OnixModuleOptions(source iofs.FS) module.Options { return module.Options{Source: source, Resources: %s{}} }\n", resourceType)
 	iconDecoder := "nil"
@@ -759,4 +749,44 @@ func CreateModuleProject(directory string, options project.CreateProjectOptions)
 		}
 	}
 	return project.CreateProjectDirectory(directory, options)
+}
+
+// Emit direct calls into one bundle so additional 2D families do not add
+// per-instance state, nested closures or another traversal of the scene.
+func generateBaseContent2D(body *strings.Builder, imports map[string]string, selected project.ModContentFeatures) string {
+	switch selected {
+	case 0:
+		return "module.BaseContent"
+	case project.ModContent2D:
+		return "module.Render2D"
+	}
+	imports["ecs"] = "github.com/onix-engine/onix/ecs"
+	body.WriteString("\ntype onixContent2D struct{}\n\n")
+	body.WriteString("func (onixContent2D) Content2D() (project.ModContentFeatures, module.ContentWriter) {\n")
+	var flags []string
+	var calls strings.Builder
+	calls.WriteString("r.AppendModContentSize(b, c)\n")
+	for _, writer := range [...]struct {
+		name    string
+		feature project.ModContentFeatures
+	}{
+		{"Sprite", project.ModContentSprite},
+		{"Material", project.ModContentMaterial},
+		{"Shader2D", project.ModContentShader2D},
+		{"Text", project.ModContentText},
+		{"Camera2D", project.ModContentCamera2D},
+	} {
+		if selected&writer.feature == 0 {
+			continue
+		}
+		flags = append(flags, "project.ModContent"+writer.name)
+		if writer.feature == project.ModContentMaterial {
+			calls.WriteString("r.AppendModContentMaterial(b, c)\n")
+		} else {
+			fmt.Fprintf(&calls, "if err := r.AppendModContent%s(b, c); err != nil { return err }\n", writer.name)
+		}
+	}
+	fmt.Fprintf(body, "return %s, onixAppendContent2D\n}\n", strings.Join(flags, " | "))
+	fmt.Fprintf(body, "\nfunc onixAppendContent2D(r *project.Resources, b *ecs.Bundle, c project.ModComponents) error {\n%sreturn nil\n}\n", calls.String())
+	return "module.Selected2D[onixContent2D]"
 }

@@ -1,6 +1,10 @@
 package ecs
 
-import "github.com/onix-engine/onix/internal/reuse"
+import (
+	"reflect"
+
+	"github.com/onix-engine/onix/internal/reuse"
+)
 
 // Maintain releases caches after sustained underuse. Call once at the end of a
 // frame, after all borrowed component accesses and drawing snapshots are done.
@@ -56,21 +60,17 @@ func (w *World) Maintain() {
 	w.storageCandidates = kept
 }
 
-func (c *typedColumn[T]) compactValues(capacity int) {
-	if isMarker[T]() {
-		return
-	}
-	if capacity == 0 {
-		c.values = nil
-	} else {
-		values := make([]T, len(c.values), capacity)
-		copy(values, c.values)
-		c.values = values
-	}
-}
-
 func (c *columnState) compact(capacity int) {
-	c.storage.compactValues(capacity)
+	if ptr := c.storage.sliceForResize(); ptr != nil {
+		column := reflect.ValueOf(ptr).Elem()
+		if capacity == 0 {
+			column.SetZero()
+		} else {
+			values := reflect.MakeSlice(column.Type(), column.Len(), capacity)
+			reflect.Copy(values, column)
+			column.Set(values)
+		}
+	}
 	if capacity == 0 {
 		c.added = nil
 		c.changed = nil

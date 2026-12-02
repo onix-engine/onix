@@ -158,8 +158,8 @@ func SyncScrollContent(world *ecs.World) {
 	contents, _ := world.ComponentValueRevision[ScrollContent]()
 	transformWrites, transforms := world.ComponentValueRevision[scene.UITransform]()
 	if index.rebuild(world, [7]uint64{contents, transforms}, work.revision) {
-		for entity, access := range world.Query2[ScrollContent, scene.UITransform]().All {
-			content := access.A.Get()
+		for entity, access := range world.Query[ScrollContent](ecs.With[scene.UITransform]()).All {
+			content := access.Get()
 			entry := len(index.entries)
 			index.entries = append(index.entries, htmlScrollEntry[ScrollContent]{entity: entity, value: content})
 			index.add(content.Area, entry)
@@ -170,7 +170,7 @@ func SyncScrollContent(world *ecs.World) {
 		index.trim()
 	} else {
 		index.context = world.ChangesSince(index.lastRun - 1)
-		index.dirtyOutput[scene.UITransform](world, transformWrites, 0, htmlScrollContentArea)
+		index.dirtyOutput(world, transformWrites, 0, index.context.Changed[scene.UITransform](), htmlScrollContentArea)
 	}
 	index.generation++
 	work.generation++

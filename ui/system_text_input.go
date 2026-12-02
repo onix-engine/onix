@@ -140,10 +140,7 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 	if entity == 0 || uiInputState == nil || !scene.IsInteractive(world, entity) {
 		return
 	}
-	if uiInputState.KeyPressed(input.KeyEscape) && !uiInputState.KeyPressedDuringComposition(input.KeyEscape) {
-		if state, ok := world.GetResource[*uiEventState](); ok && state != nil {
-			focus(world, state, 0)
-		}
+	if blurredByEscape(world, uiInputState) {
 		return
 	}
 	field := world.GetMut[TextField](entity)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/ui/html"
 )
@@ -11,13 +12,17 @@ func syncForms(context *ecs.SystemContext) error {
 	if world == nil {
 		return nil
 	}
-	ensureTextFieldCaches(world)
-	syncCaretBlink(world)
+	if htmlfeatures.TextEditing {
+		ensureTextFieldCaches(world)
+		syncCaretBlink(world)
+	}
 	prepareScrollAreas(world)
 	theme := controlTheme(world)
 	syncHTMLFormText(world)
-	metrics := formSelectorMetrics(world)
-	prepareSelectors(world, metrics)
+	metrics := formSelectorMetrics(world, true)
+	if htmlfeatures.Select {
+		syncSelectors(world, metrics.selectors, true)
+	}
 	syncFormVisuals(world, formSkinFor(world, theme), metrics)
 	return nil
 }
@@ -25,15 +30,20 @@ func syncForms(context *ecs.SystemContext) error {
 func syncFormsAfterLayout(context *ecs.SystemContext) error {
 	if world := context.World; world != nil {
 		finalizeScrollAreas(world)
-		syncFormVisuals(world, formSkinFor(world, controlTheme(world)), formSelectorMetrics(world))
+		metrics := formSelectorMetrics(world, false)
+		if htmlfeatures.Select {
+			syncSelectors(world, metrics.selectors, false)
+		}
+		syncFormVisuals(world, formSkinFor(world, controlTheme(world)), metrics)
 	}
 	return nil
 }
 
 func syncFormVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
-	syncSelectorItems(world, metrics)
 	syncControls(world)
-	syncAuthoredTextPositions(world)
+	if htmlfeatures.TextEditing {
+		syncAuthoredTextPositions(world)
+	}
 	syncControlSurfaces(world, skin, metrics, syncFormPart)
 	syncTextVisibility(world)
 	syncSurfaceElementVisibility(world)
@@ -41,23 +51,33 @@ func syncFormVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
 	syncCornerRadii(world)
 }
 
-func formSelectorMetrics(world *ecs.World) syncMetrics {
-	counts := collectItemMetricCounts[Selector](world)
+func formSelectorMetrics(world *ecs.World, measureWidth bool) syncMetrics {
+	if !htmlfeatures.Select {
+		return syncMetrics{}
+	}
+	counts := collectSelectorCounts(world)
+	if !measureWidth {
+		return syncMetrics{selectors: counts}
+	}
 	for _, row := range world.Query2[Relation[scene.Text2D], scene.Text2D](ecs.With[Part[ItemPart]]()).All {
 		owner := row.A.Ref().Owner
 		if item := world.GetRef[SelectorItem](owner); item != nil {
 			text := row.B.Ref()
 			if width, _, ok := scene.MeasureTextValue2D(text, text.Text()); ok {
-				updateItemMetricWidth(counts, item.Owner, width)
+				updateSelectorWidth(counts, item.Owner, width)
 			}
 		}
 	}
 	return syncMetrics{selectors: counts}
 }
 
-func syncFormPart(world *ecs.World, entity, owner ecs.Entity, transform scene.UITransform, _ scene.Size2D, skin *Skin, _ syncMetrics) (scene.UITransform, bool) {
-	if !world.Has[Part[BodyPart]](entity) {
+func syncFormPart(world *ecs.World, entity, owner ecs.Entity, transform scene.UITransform, size scene.Size2D, skin *Skin, metrics syncMetrics) (scene.UITransform, bool) {
+	if !htmlfeatures.Select {
 		return transform, false
+	}
+	if !world.Has[Part[BodyPart]](entity) {
+		handled := syncSelectorPopupPart(world, entity, owner, &transform, &size, skin, metrics)
+		return transform, handled
 	}
 	item := world.GetRef[SelectorItem](owner)
 	control, ok := controlViewFor(world, owner)
@@ -78,7 +98,7 @@ func syncHTMLFormText(world *ecs.World) {
 		next := row.B.Get()
 		syncAuthoredTextContent(world, entity, owner, &next, nil)
 		commitControlText(row.B, next)
-		if !world.Has[html.ControlText](entity) || !world.Has[TextField](owner) || world.Has[html.Editable](owner) {
+		if !htmlfeatures.TextEditing || !world.Has[html.ControlText](entity) || !world.Has[TextField](owner) || world.Has[html.Editable](owner) {
 			continue
 		}
 		transform, ok := world.Get[scene.UITransform](entity)

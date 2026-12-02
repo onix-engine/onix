@@ -47,6 +47,24 @@ func TestDecodedRGBAHandlesNonZeroBounds(t *testing.T) {
 	}
 }
 
+func TestDecodedGray16SubImage(t *testing.T) {
+	parent := image.NewGray16(image.Rect(0, 0, 4, 4))
+	src := parent.SubImage(image.Rect(1, 1, 3, 3)).(*image.Gray16)
+	src.SetGray16(1, 1, color.Gray16{Y: 0x00ff})
+	src.SetGray16(2, 1, color.Gray16{Y: 0x1201})
+	src.SetGray16(1, 2, color.Gray16{Y: 0x80fe})
+	src.SetGray16(2, 2, color.Gray16{Y: 0xff00})
+	want := []byte{0, 0, 0, 255, 0x12, 0x12, 0x12, 255, 0x80, 0x80, 0x80, 255, 255, 255, 255, 255}
+	if got := StraightRGBA8(src).Pix; !slices.Equal(got, want) {
+		t.Fatalf("straight pixels = %v, want %v", got, want)
+	}
+	texture := TextureFromOwnedDecodedImage(src, TextureOptions{Usage: ResourceUsageCPU, PremultiplyAlpha: true})
+	defer texture.Dispose()
+	if !slices.Equal(texture.pix, want) {
+		t.Fatalf("premultiplied pixels = %v, want %v", texture.pix, want)
+	}
+}
+
 func TestOwnedImagePixelsAreTransferredToTexture(t *testing.T) {
 	im := image.NewRGBA(image.Rect(0, 0, 2, 1))
 	texture := createTextureByOwnedImageWithUsage(im, false, ResourceUsageCPU)
@@ -109,12 +127,14 @@ func TestOwnedNRGBAPixelsPremultiplyInPlace(t *testing.T) {
 }
 
 func TestOwnedRGBAPixelsBecomeStraightAlphaWhenRequested(t *testing.T) {
-	im := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	im := image.NewRGBA(image.Rect(0, 0, 3, 1))
 	im.SetRGBA(0, 0, color.RGBA{R: 100, G: 50, B: 25, A: 128})
+	im.SetRGBA(1, 0, color.RGBA{R: 5, G: 127, B: 250, A: 255})
+	im.SetRGBA(2, 0, color.RGBA{R: 20, A: 0})
 	texture := TextureFromOwnedImage(im, TextureOptions{Usage: ResourceUsageCPU})
 	defer texture.Dispose()
 
-	if got, want := texture.pix, []byte{199, 100, 50, 128}; !slices.Equal(got, want) {
+	if got, want := texture.pix, []byte{199, 100, 50, 128, 5, 127, 250, 255, 0, 0, 0, 0}; !slices.Equal(got, want) {
 		t.Fatalf("straight pixels = %v, want %v", got, want)
 	}
 	if texture.PremultipliedAlpha() {

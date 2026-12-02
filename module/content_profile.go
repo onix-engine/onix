@@ -31,6 +31,29 @@ type contentSupport struct {
 	features      project.ModContentFeatures
 }
 
+// BaseContent constructs dimensions and supports pointer input and 2D uploads.
+type BaseContent struct{}
+
+func (BaseContent) contentSupport() contentSupport {
+	return contentSupport{append: func(r *project.Resources, b *ecs.Bundle, c project.ModComponents) error {
+		r.AppendModContentSize(b, c)
+		return nil
+	}, queueUploads: project.Queue2DEntityUploads}
+}
+
+// Selected2D uses one generated writer for the project's authored 2D families.
+type Selected2D[W interface {
+	Content2D() (project.ModContentFeatures, ContentWriter)
+}] struct{}
+
+type ContentWriter func(*project.Resources, *ecs.Bundle, project.ModComponents) error
+
+func (Selected2D[W]) contentSupport() contentSupport {
+	var writer W
+	features, appendContent := writer.Content2D()
+	return contentSupport{features: features, append: appendContent, queueUploads: project.Queue2DEntityUploads}
+}
+
 // Render2D supports sprites, text, cameras, materials and pointer input.
 type Render2D struct{}
 
@@ -38,7 +61,7 @@ type Render2D struct{}
 type FullContent struct{}
 
 func (Render2D) contentSupport() contentSupport {
-	return contentSupport{append: (*project.Resources).AppendModContent2D, queueUploads: project.Queue2DEntityUploads}
+	return contentSupport{features: project.ModContent2D, append: (*project.Resources).AppendModContent2D, queueUploads: project.Queue2DEntityUploads}
 }
 
 func (FullContent) contentSupport() contentSupport {
@@ -78,6 +101,11 @@ func (base contentSupport) with(extra contentSupport) contentSupport {
 		return base
 	}
 	before, after := base.append, extra.append
+	// Mesh-backed colliders consume the render writer's mesh in this bundle,
+	// including when a host composes Physics3DContent first.
+	if extra.features == project.ModContentRender3D {
+		before, after = after, before
+	}
 	base.append = func(r *project.Resources, b *ecs.Bundle, c project.ModComponents) error {
 		if err := before(r, b, c); err != nil {
 			return err
@@ -172,14 +200,20 @@ func (SpineContent) contentFeature() contentSupport {
 	return contentSupport{features: project.ModContentSpine, append: (*project.Resources).AppendModContentSpine, queueUploads: project.QueueSpineEntityUploads}
 }
 
-type SpatialContent struct{}
+type Render3DContent struct{}
 
-func (SpatialContent) contentFeature() contentSupport {
-	return contentSupport{features: project.ModContentSpatial, append: (*project.Resources).AppendModContentSpatial, deform: func(w *ecs.World) error { return render3d.UpdateDeformationsSystem("").Run(w) }, queueUploads: project.QueueSpatialEntityUploads, collision3D: &collisionBridge3D}
+func (Render3DContent) contentFeature() contentSupport {
+	return contentSupport{features: project.ModContentRender3D, append: (*project.Resources).AppendModContentRender3D, deform: func(w *ecs.World) error { return render3d.UpdateDeformationsSystem("").Run(w) }, queueUploads: project.QueueSpatialEntityUploads}
 }
 
 type Physics2DContent struct{}
 
 func (Physics2DContent) contentFeature() contentSupport {
 	return contentSupport{features: project.ModContentPhysics2D, append: (*project.Resources).AppendModContentPhysics2D, collision2D: &collisionBridge2D}
+}
+
+type Physics3DContent struct{}
+
+func (Physics3DContent) contentFeature() contentSupport {
+	return contentSupport{features: project.ModContentPhysics3D, append: (*project.Resources).AppendModContentPhysics3D, collision3D: &collisionBridge3D}
 }

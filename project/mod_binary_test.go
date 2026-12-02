@@ -12,7 +12,7 @@ func TestModuleBinaryPlanRoundTripAndRejectsInvalidData(t *testing.T) {
 	source := fstest.MapFS{
 		"resources/project.json":     {Data: []byte(`{"entry":"main.json","scenes":["main.json"]}`)},
 		"resources/scenes/main.json": {Data: []byte(`{"modules":[{"id":"first","mod":"empty"},{"id":"second","mod":"empty"}]}`)},
-		"empty/mod.json":             {Data: []byte(`{"slots":{"value":{"type":"number","default":12}}}`)},
+		"empty/mod.json":             {Data: []byte(`{"slots":{"value":{"type":"number","default":12}},"elements":[{"id":"child","components":{"size":[10,10]}}]}`)},
 	}
 	plan, err := CompileProject(source, ".")
 	if err != nil {
@@ -29,6 +29,15 @@ func TestModuleBinaryPlanRoundTripAndRejectsInvalidData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(plan.Scenes[0].Spec.Modules) != 2 || len(plan.Mods[0].Spec.Elements) != 1 || len(plan.Mods[0].Spec.Slots) != 1 {
+		t.Fatal("marshaling modified the authoring plan")
+	}
+	if decoded.Scenes[0].Spec.Modules != nil || decoded.Mods[0].Spec.Elements != nil || decoded.Mods[0].Spec.Slots != nil {
+		t.Fatal("binary plan contains duplicate authoring data")
+	}
+	plan.Scenes[0].Spec.Modules = nil
+	plan.Mods[0].Spec.Elements = nil
+	plan.Mods[0].Spec.Slots = nil
 	if !reflect.DeepEqual(plan, decoded) {
 		t.Fatal("resolved plan changed")
 	}

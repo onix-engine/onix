@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -165,6 +166,9 @@ func deactivateHTMLAnimation(state *htmlRenderState, animation *htmlNodeAnimatio
 }
 
 func removeHTMLNodeAnimation(state *htmlRenderState, node *uinode.Node) {
+	if !htmlfeatures.Motion {
+		return
+	}
 	if animation := state.Animations[node]; animation != nil {
 		deactivateHTMLAnimation(state, animation)
 		delete(state.Animations, node)
@@ -199,6 +203,9 @@ func syncHTMLAnimationTracks(state *htmlRenderState, animation *htmlNodeAnimatio
 }
 
 func syncHTMLAnimations(state *htmlRenderState) {
+	if !htmlfeatures.Motion {
+		return
+	}
 	// A full sync already visits the tree. Pass display:none down once so each
 	// descendant can discard stale animation state without an ancestor lookup.
 	var visit func(*uinode.Node, bool)
@@ -267,6 +274,9 @@ func sampleHTMLNodeAnimation(animation *htmlNodeAnimation, delta float64) bool {
 }
 
 func advanceHTMLAnimations(world *ecs.World, state *htmlRenderState, delta float64) {
+	if !htmlfeatures.Motion {
+		return
+	}
 	if delta <= 0 {
 		return
 	}
@@ -330,9 +340,11 @@ func syncHTMLNodeTransform(world *ecs.World, state *htmlRenderState, entity ecs.
 	if state == nil || computed == nil || node == nil {
 		return
 	}
-	for current := node; current != nil; current = current.Parent {
-		if value := state.Styles[current]; value != nil && current.Type == uinode.ElementNode {
-			prepareHTMLNodeAnimation(state, current, value)
+	if htmlfeatures.Motion {
+		for current := node; current != nil; current = current.Parent {
+			if value := state.Styles[current]; value != nil && current.Type == uinode.ElementNode {
+				prepareHTMLNodeAnimation(state, current, value)
+			}
 		}
 	}
 	applyHTMLAnimatedVisual(world, state, entity, node)
@@ -459,6 +471,9 @@ func applyHTMLAnimatedVisual(world *ecs.World, state *htmlRenderState, entity ec
 			updated.Alpha, updated.LCD = float32(opacity), lcd
 		}
 	}
+	if !htmlfeatures.Motion {
+		return
+	}
 	if baseline, ok := state.AnimationBaselines[ownNode]; ok && baseline.Foreground != foreground {
 		baseline.Foreground = foreground
 		state.AnimationBaselines[ownNode] = baseline
@@ -474,6 +489,9 @@ func htmlAnimationActiveDuration(definition style.CSSAnimation) float64 {
 }
 
 func syncHTMLAnimationChanges(state *htmlRenderState) {
+	if !htmlfeatures.Motion {
+		return
+	}
 	for _, change := range state.StyleChanges {
 		if change.Tree {
 			syncHTMLAnimations(state)

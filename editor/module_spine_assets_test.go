@@ -18,7 +18,7 @@ func TestModuleBuildSpineCollectsDeclaredFilesWithoutExportMetadata(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := collectModuleAssets(directory, plan, resourcePackageConfig{})
+	files, err := collectModuleAssets(directory, plan, plan.RuntimeProfile(), resourcePackageConfig{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

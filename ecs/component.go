@@ -43,9 +43,8 @@ type componentInfo struct {
 
 // columnValues only dispatches operations that copy or allocate values of T.
 type columnValues interface {
-	reserveValues(int)
-	compactValues(int)
-	removeValue(row int, destination columnValues)
+	sliceForResize() any
+	removeValue(row int, destination *columnState)
 }
 
 // Keep state named so its methods do not enter every component type's method set.
@@ -146,17 +145,22 @@ func isMarker[T any]() bool {
 	return unsafe.Sizeof(value) == 0
 }
 
-func (c *typedColumn[T]) reserveValues(additional int) {
-	if !isMarker[T]() {
-		c.values = slices.Grow(c.values, additional)
+// Capacity changes use the typed slice header so reflection preserves GC
+// write barriers. Marker columns keep a fixed zero-byte backing store.
+func (c *typedColumn[T]) sliceForResize() any {
+	if isMarker[T]() {
+		return nil
 	}
+	return &c.values
 }
 
 func (c *columnState) reserve(additional int) {
 	if additional <= 0 {
 		return
 	}
-	c.storage.reserveValues(additional)
+	if values := c.storage.sliceForResize(); values != nil {
+		reflect.ValueOf(values).Elem().Grow(additional)
+	}
 	c.added = slices.Grow(c.added, additional)
 	c.changed = slices.Grow(c.changed, additional)
 	c.addedRanges = growTickRanges(c.addedRanges, len(c.added), len(c.added)+additional)
@@ -168,6 +172,9 @@ func (c *typedColumn[T]) append(value T, tick Tick) {
 	c.state.appendNewTicks(tick)
 }
 
+// Share the typed growth and write barrier across inserts and migrations.
+//
+//go:noinline
 func (c *typedColumn[T]) appendValue(value T) {
 	if !isMarker[T]() {
 		c.values = append(c.values, value)
@@ -207,7 +214,7 @@ func (c *typedColumn[T]) replace(row int, value T, tick Tick) {
 // moveTo transfers one row into target and drops it from the source. Change
 // ticks are preserved; both tables record the migration.
 func (c *columnState) moveTo(target *columnState, row int) {
-	c.storage.removeValue(row, target.storage)
+	c.storage.removeValue(row, target)
 	target.appendTicks(c.added[row], c.changed[row])
 	c.removeTicks(row)
 }
@@ -225,13 +232,13 @@ func (c *columnState) removeRow(row int) {
 
 // Migrations keep the removed value in a destination column. Despawns and
 // component removals pass nil. Both paths swap out and clear the source row.
-func (c *typedColumn[T]) removeValue(row int, destination columnValues) {
+func (c *typedColumn[T]) removeValue(row int, destination *columnState) {
 	if isMarker[T]() {
 		return
 	}
 	if destination != nil {
-		dst := destination.(*typedColumn[T])
-		dst.values = append(dst.values, c.values[row])
+		dst := destination.typed[T]()
+		dst.appendValue(c.values[row])
 	}
 	last := len(c.values) - 1
 	if row != last {

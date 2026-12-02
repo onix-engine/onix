@@ -10,6 +10,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -72,6 +73,9 @@ func htmlPaintTextureFor(state *htmlRenderState, node *uinode.Node, computed *st
 }
 
 func prepareHTMLRasterGradients(reuse []htmlRasterGradient, computed *style.ComputedStyle) []htmlRasterGradient {
+	if !htmlfeatures.Gradient {
+		return nil
+	}
 	count := computed.BackgroundLayerCount()
 	if count == 1 && computed.Background.Image == "" {
 		count = 0
@@ -123,7 +127,7 @@ func rasterHTMLBoxPaintPrepared(dst *image.RGBA, computed *style.ComputedStyle, 
 				continue
 			}
 			value := background
-			for index := len(layers) - 1; index >= 0; index-- {
+			for index := len(layers) - 1; htmlfeatures.Gradient && index >= 0; index-- {
 				layer := &layers[index]
 				if len(layer.stops) < 2 {
 					continue

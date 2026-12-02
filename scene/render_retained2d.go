@@ -158,18 +158,20 @@ func (node *retainedEntity2D) captureCamera(world *ecs.World, entity ecs.Entity,
 	}
 	first := &items[node.first]
 	node.renderLayers, node.renderScene, node.renderTarget = first.layers, first.scene, first.target
-	binding := world.GetRef[*UIPaintList2D](entity)
-	if binding != nil && *binding != nil {
-		if node.paintList == nil {
-			node.paintList = new(retainedPaintList2D)
+	if paintListsEnabled2D {
+		binding := world.GetRef[*UIPaintList2D](entity)
+		if binding != nil && *binding != nil {
+			if node.paintList == nil {
+				node.paintList = new(retainedPaintList2D)
+			}
+			node.paintList.reset(*binding)
+		} else {
+			node.paintList = nil
 		}
-		node.paintList.reset(*binding)
-	} else {
-		node.paintList = nil
 	}
 	for position := range node.positions {
 		item := &items[position]
-		if item.paintSlot != 0 {
+		if paintListsEnabled2D && item.paintSlot != 0 {
 			node.paintList.record(item, position)
 		}
 		if !sameRenderCamera2D(item, first) {
@@ -425,7 +427,12 @@ func dynamicRetainedInput2D[T any](kind renderCollector2DKind, drawable func(*T,
 
 // Inherited metadata changes invalidate the shared property cache. Geometry
 // and paint changes can instead extract only the affected entity set.
-const baseRenderInputCount2D = 22
+const (
+	commonRenderInputCount2D = 20
+	renderOutputsEnabled2D   = renderOutputInputCount2D != 0
+	paintListsEnabled2D      = paintListInputCount2D != 0
+	baseRenderInputCount2D   = commonRenderInputCount2D + renderOutputInputCount2D + paintListInputCount2D
+)
 
 var baseRetainedInputs2D = [baseRenderInputCount2D]renderInput2D{
 	inheritedRetainedInput2D[PainterGroup2D](), inheritedRetainedInput2D[Parent](), inheritedRetainedInput2D[SceneLayer](),
@@ -436,10 +443,20 @@ var baseRetainedInputs2D = [baseRenderInputCount2D]renderInput2D{
 	retainedInput2D[Visibility](renderNodeDirtyVisibility2D), retainedInput2D[Anchor](renderNodeDirtyContent2D),
 	retainedInput2D[Size2D](renderNodeDirtyContent2D), retainedInput2D[UIBackground2D](renderNodeDirtyContent2D),
 	retainedInput2D[UIImage2D](renderNodeDirtyContent2D), retainedInput2D[UIBorder2D](renderNodeDirtyContent2D),
-	retainedInput2D[RenderOutput2D](renderNodeDirtyContent2D), retainedInput2D[Shader[graphics.Material2DShader]](renderNodeDirtyContent2D),
+	retainedInput2D[Shader[graphics.Material2DShader]](renderNodeDirtyContent2D),
 	retainedInput2D[UIPaint2D](renderNodeDirtyContent2D),
 	retainedInput2D[UIVisualRects2D](renderNodeDirtyContent2D),
-	retainedInput2D[*UIPaintList2D](renderNodeDirtyPaintList2D),
+}
+
+func init() {
+	i := commonRenderInputCount2D
+	if renderOutputsEnabled2D {
+		baseRetainedInputs2D[i] = retainedInput2D[RenderOutput2D](renderNodeDirtyContent2D)
+		i++
+	}
+	if paintListsEnabled2D {
+		baseRetainedInputs2D[i] = retainedInput2D[*UIPaintList2D](renderNodeDirtyPaintList2D)
+	}
 }
 
 const inheritedRenderInputs2D = 6
@@ -550,7 +567,7 @@ type RenderPreparation2D struct {
 }
 
 func (node *retainedEntity2D) captureProperties(world *ecs.World, entity ecs.Entity, items []renderItem2D) {
-	node.properties = node.positionCount() != 0 && !world.Has[RenderOutput2D](entity)
+	node.properties = node.positionCount() != 0 && (!renderOutputsEnabled2D || !world.Has[RenderOutput2D](entity))
 	if !node.properties {
 		return
 	}
@@ -616,7 +633,7 @@ func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.
 			if window.valid && (!text.glyphBand.valid || window.top < text.glyphBand.top || window.bottom > text.glyphBand.bottom) {
 				return false
 			}
-		} else if !world.Has[*UIPaintList2D](entity) {
+		} else if !paintListsEnabled2D || !world.Has[*UIPaintList2D](entity) {
 			return false
 		}
 	}
@@ -656,7 +673,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	versions, structures := state.revisions2D(world)
 	width, height := c.Size()
 	scope, scopeVersion := world.QueryScopeKey()
-	full := !cache.initialized || cache.structures != structures || cache.registry != state.registry2D || cache.width != width || cache.height != height || cache.rasterScale != c.RasterScale() || cache.device != c.Device() || cache.queryScope != scope || cache.scopeVersion != scopeVersion || cache.outputRevision != renderOutputRevision2D
+	full := !cache.initialized || cache.structures != structures || cache.registry != state.registry2D || cache.width != width || cache.height != height || cache.rasterScale != c.RasterScale() || cache.device != c.Device() || cache.queryScope != scope || cache.scopeVersion != scopeVersion || (renderOutputsEnabled2D && cache.outputRevision != renderOutputRevision2D)
 	materialStructure := uint64(0)
 	for _, material := range state.materials2D {
 		materialStructure += material.structure(world)
@@ -755,7 +772,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		}
 		// Consume slot journals before deciding density by ECS entity count.
 		// One surface can own thousands of independently retained items.
-		if paintListsChanged && !cache.direct && !cache.missing {
+		if paintListsEnabled2D && paintListsChanged && !cache.direct && !cache.missing {
 			pending := cache.dirty[:0]
 			for _, entity := range cache.dirty {
 				node := cache.nodes[entity]
@@ -997,7 +1014,9 @@ func (cache *renderTree2D) capture(c *graphics.Canvas2D, world *ecs.World, state
 	cache.rasterScale, cache.device = c.RasterScale(), c.Device()
 	cache.registry, cache.textureRevision = state.registry2D, graphics.TextureRevision()
 	cache.queryScope, cache.scopeVersion = world.QueryScopeKey()
-	cache.outputRevision = renderOutputRevision2D
+	if renderOutputsEnabled2D {
+		cache.outputRevision = renderOutputRevision2D
+	}
 	cache.materialStructure = 0
 	for _, material := range state.materials2D {
 		cache.materialStructure += material.structure(world)

@@ -62,7 +62,7 @@ func buildLinuxPackage(root string, options BuildOptions) (string, error) {
 			if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
 				return "", fmt.Errorf("create Linux package directory: %w", err)
 			}
-			args := appendBuildFlags([]string{"build", "-buildvcs=false", "-trimpath", "-overlay", layout.OverlayPath}, options.Mode, layout.Backend.BuildTag())
+			args := appendBuildFlags([]string{"build", "-buildvcs=false", "-trimpath", "-overlay", layout.OverlayPath}, options.Mode, layout.omitted.buildTags(layout.Backend)...)
 			args = append(args, "-o", executable, layout.ProjectImportPath)
 			env, err := linuxBuildEnvironment()
 			if err != nil {
@@ -125,7 +125,7 @@ func buildWindowsPackage(root string, options BuildOptions) (string, error) {
 			if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
 				return "", fmt.Errorf("create Windows package directory: %w", err)
 			}
-			args := windowsBuildArgs(options.Mode, resourceFile, layout.Backend.BuildTag())
+			args := windowsBuildArgs(options.Mode, resourceFile, layout.omitted.buildTags(layout.Backend)...)
 			args = append(args, "-overlay", layout.OverlayPath, "-o", executable, layout.ProjectImportPath)
 			env, err = nativeReleaseEnvironment(env, BuildPlatformWindows, options.Mode)
 			if err != nil {
@@ -284,7 +284,7 @@ func buildMacOSExecutableWith(
 			return err
 		}
 		reportBuildActivity(options.Progress, "Compiling macOS "+string(architecture)+"...", .65)
-		args := macOSBuildArgs(options.Mode, backend.BuildTag())
+		args := macOSBuildArgs(options.Mode, layout.omitted.buildTags(backend)...)
 		args = append(args, "-overlay", layout.OverlayPath, "-o", output, layout.ProjectImportPath)
 		env, err = nativeReleaseEnvironment(env, BuildPlatformMacOS, options.Mode)
 		if err != nil {

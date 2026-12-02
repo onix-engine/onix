@@ -157,24 +157,8 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.ScrollbarThumbHoverColor = parent.ScrollbarThumbHoverColor
 	case propertyMargin:
 		style.Margin = parent.Margin
-	case propertyMarginTop:
-		style.Margin.Top = parent.Margin.Top
-	case propertyMarginRight:
-		style.Margin.Right = parent.Margin.Right
-	case propertyMarginBottom:
-		style.Margin.Bottom = parent.Margin.Bottom
-	case propertyMarginLeft:
-		style.Margin.Left = parent.Margin.Left
 	case propertyPadding:
 		style.Padding = parent.Padding
-	case propertyPaddingTop:
-		style.Padding.Top = parent.Padding.Top
-	case propertyPaddingRight:
-		style.Padding.Right = parent.Padding.Right
-	case propertyPaddingBottom:
-		style.Padding.Bottom = parent.Padding.Bottom
-	case propertyPaddingLeft:
-		style.Padding.Left = parent.Padding.Left
 	case propertyBorder:
 		style.BorderWidth, style.BorderStyle, style.BorderColor = parent.BorderWidth, parent.BorderStyle, parent.BorderColor
 	case propertyBorderTop, propertyBorderRight, propertyBorderBottom, propertyBorderLeft:
@@ -185,12 +169,6 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.BorderStyle = parent.BorderStyle
 	case propertyBorderColor:
 		style.BorderColor = parent.BorderColor
-	case propertyBorderTopStyle, propertyBorderRightStyle, propertyBorderBottomStyle, propertyBorderLeftStyle:
-		copyBorderStyleSide(style, parent, property)
-	case propertyBorderTopWidth, propertyBorderRightWidth, propertyBorderBottomWidth, propertyBorderLeftWidth:
-		copyBorderWidthSide(style, parent, property)
-	case propertyBorderTopColor, propertyBorderRightColor, propertyBorderBottomColor, propertyBorderLeftColor:
-		copyBorderColorSide(style, parent, property)
 	case propertyBorderRadius:
 		style.BorderRadius = parent.BorderRadius
 	case propertyBorderTopLeftRadius:
@@ -207,20 +185,14 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.Filters = slices.Clone(parent.Filters)
 	case propertyBackground:
 		copyBackground(style, parent)
-	case propertyBackgroundColor:
-		style.BackgroundColor = parent.BackgroundColor
 	case propertyBackgroundImage:
 		copyBackgroundImages(style, parent)
 	case propertyBackgroundPosition, propertyBackgroundRepeat, propertyBackgroundSize, propertyBackgroundOrigin, propertyBackgroundClip, propertyBackgroundAttachment:
 		copyBackgroundLayerField(style, parent, property)
-	case propertyFontSize:
-		style.FontSize = parent.FontSize
 	case propertyLineHeight:
 		style.LineHeight, style.LineHeightNormal = parent.LineHeight, parent.LineHeightNormal
 	case propertyFontStyle:
 		style.FontStyle = parent.FontStyle
-	case propertyFontWeight:
-		style.FontWeight = parent.FontWeight
 	case propertyObjectPosition:
 		style.ObjectPosX, style.ObjectPosY = parent.ObjectPosX, parent.ObjectPosY
 		style.ObjectPosXOrigin, style.ObjectPosYOrigin = parent.ObjectPosXOrigin, parent.ObjectPosYOrigin
@@ -279,44 +251,5 @@ func copyBorderSide(style, parent *ComputedStyle, property propertyID) {
 		style.BorderWidth.Bottom, style.BorderStyle.Bottom, style.BorderColor.Bottom = parent.BorderWidth.Bottom, parent.BorderStyle.Bottom, parent.BorderColor.Bottom
 	case propertyBorderLeft:
 		style.BorderWidth.Left, style.BorderStyle.Left, style.BorderColor.Left = parent.BorderWidth.Left, parent.BorderStyle.Left, parent.BorderColor.Left
-	}
-}
-
-func copyBorderStyleSide(style, parent *ComputedStyle, property propertyID) {
-	switch property {
-	case propertyBorderTopStyle:
-		style.BorderStyle.Top = parent.BorderStyle.Top
-	case propertyBorderRightStyle:
-		style.BorderStyle.Right = parent.BorderStyle.Right
-	case propertyBorderBottomStyle:
-		style.BorderStyle.Bottom = parent.BorderStyle.Bottom
-	case propertyBorderLeftStyle:
-		style.BorderStyle.Left = parent.BorderStyle.Left
-	}
-}
-
-func copyBorderWidthSide(style, parent *ComputedStyle, property propertyID) {
-	switch property {
-	case propertyBorderTopWidth:
-		style.BorderWidth.Top = parent.BorderWidth.Top
-	case propertyBorderRightWidth:
-		style.BorderWidth.Right = parent.BorderWidth.Right
-	case propertyBorderBottomWidth:
-		style.BorderWidth.Bottom = parent.BorderWidth.Bottom
-	case propertyBorderLeftWidth:
-		style.BorderWidth.Left = parent.BorderWidth.Left
-	}
-}
-
-func copyBorderColorSide(style, parent *ComputedStyle, property propertyID) {
-	switch property {
-	case propertyBorderTopColor:
-		style.BorderColor.Top = parent.BorderColor.Top
-	case propertyBorderRightColor:
-		style.BorderColor.Right = parent.BorderColor.Right
-	case propertyBorderBottomColor:
-		style.BorderColor.Bottom = parent.BorderColor.Bottom
-	case propertyBorderLeftColor:
-		style.BorderColor.Left = parent.BorderColor.Left
 	}
 }

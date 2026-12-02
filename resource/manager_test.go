@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -259,4 +261,88 @@ func testPackage(t *testing.T, name string, required bool, dependencies []string
 		Dependencies: dependencies,
 		Assets:       result.Assets,
 	}, output.Bytes()
+}
+
+func TestBasePackageReaderPinsAndValidates(t *testing.T) {
+	info, data := testPackage(t, BasePackage, true, nil, map[string][]byte{"a/b": []byte("payload")})
+	catalog, err := MarshalCatalog(Catalog{Version: CatalogVersion, Packages: []PackageInfo{info}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, CatalogFile), catalog, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, info.File), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenBasePackage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := reader.OpenBlob("a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.OpenBlob("a/b"); !errors.Is(err, fs.ErrClosed) {
+		t.Fatal(err)
+	}
+	got, err := blob.Bytes()
+	if err != nil || string(got) != "payload" {
+		t.Fatalf("pinned bytes %q, %v", got, err)
+	}
+	if err := blob.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reader.closer != nil {
+		t.Fatal("backing file still open")
+	}
+	data[len(data)-1] ^= 0xff
+	reader, err = NewMemoryBasePackage(catalog, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if _, err := reader.ReadFile("a/b"); err == nil {
+		t.Fatal("corrupt bytes accepted")
+	}
+	if _, err := NewMemoryBasePackage(catalog, data[:len(data)-1]); err == nil {
+		t.Fatal("truncated package accepted")
+	}
+}
+
+func TestBaseCatalogRejectsConflictingPaths(t *testing.T) {
+	info, data := testPackage(t, BasePackage, true, nil, map[string][]byte{"a": {}, "a.b": {}, "b/x": {}})
+	raw, err := MarshalCatalog(Catalog{Version: CatalogVersion, Packages: []PackageInfo{info}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.Replace(raw, []byte("b/x"), []byte("a/x"), 1)
+	if _, err := NewMemoryBasePackage(raw, data); err == nil {
+		t.Fatal("file/directory collision accepted")
+	}
+}
+
+func TestManagerKeepsCallerCatalogIndependent(t *testing.T) {
+	catalog := testCatalog()
+	m, err := NewManager(catalog, func(context.Context, PackageInfo) (PackageSource, error) { return PackageSource{}, fs.ErrNotExist })
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog.Packages[0].Assets[0].Path = "changed"
+	catalog.Packages[1].Dependencies[0] = "changed"
+	catalog.Packages[1].Name = "changed"
+	if _, ok := m.findAsset("resources/project.json"); !ok {
+		t.Fatal("caller mutation changed manager index")
+	}
+	if got := m.Catalog().Packages[1]; got.Name != "chapter" || got.Dependencies[0] != BasePackage {
+		t.Fatalf("caller mutation leaked: %+v", got)
+	}
+	entries, err := fs.ReadDir(m, "resources")
+	if err != nil || len(entries) != 2 || entries[0].Name() != "chapter" || entries[1].Name() != "project.json" {
+		t.Fatalf("merged directory %v, %v", entries, err)
+	}
 }

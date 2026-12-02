@@ -217,7 +217,7 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 			}
 		}
 		workspace.nodes.Prune(func(entity ecs.Entity, _ *uiTransformNode) bool { return world.Has[UITransform](entity) })
-		for entity, _ := range world.Query[UITransform]().All {
+		for entity := range world.QueryEntities(ecs.Type[UITransform]()).All {
 			workspace.refresh(world, entity, viewport, scaleFactor, !workspace.initialized || viewportChanged)
 		}
 	} else if viewportChanged {
@@ -305,7 +305,7 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 }
 
 func collectUITransformChanges(world *ecs.World, changed ecs.QueryOption, refresh func(ecs.Entity)) {
-	for entity := range world.Query[UITransform](changed).All {
+	for entity := range world.QueryEntities(ecs.Type[UITransform](), changed).All {
 		refresh(entity)
 	}
 }

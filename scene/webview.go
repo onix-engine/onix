@@ -283,7 +283,7 @@ func WebViewSystem(name string) ecs.SystemConfig {
 // Installing the feature without any browser surfaces does not prevent idle.
 func WebViewTaskCount(world *ecs.World) int {
 	count := 0
-	for range world.Query[WebView]().All {
+	for range world.QueryEntities(ecs.Type[WebView]()).All {
 		count++
 	}
 	return count

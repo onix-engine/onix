@@ -227,7 +227,7 @@ func TestGeneratedResourceSourcesParseForEveryPlatform(t *testing.T) {
 		{Name: resource.BasePackage, File: "base.dat", SHA256: [32]byte{1}, Size: 32, Required: true},
 		{Name: "chapter", File: "chapter.dat", SHA256: [32]byte{2}, Size: 32, Dependencies: []string{resource.BasePackage}},
 	}}
-	sources := generatedResourceSources("main", "example.com/onix/resource", "game", "resources", catalog)
+	sources := generatedResourceSources("main", "example.com/onix/resource", "game", "resources", catalog, false)
 	want := []string{"zz_generated_onix_resources_js.go", "zz_generated_onix_resources_mobile.go", "zz_generated_onix_resources_native.go"}
 	got := make([]string, 0, len(sources))
 	for name, source := range sources {
@@ -261,7 +261,7 @@ func TestGeneratedResourceSourcesParseForEveryPlatform(t *testing.T) {
 	if !strings.Contains(jsSource, "values.Delete(name)") {
 		t.Error("generated Web source does not release each copied package")
 	}
-	macSources := generatedResourceSources("main", "example.com/onix/resource", "game", "../Resources", catalog)
+	macSources := generatedResourceSources("main", "example.com/onix/resource", "game", "../Resources", catalog, false)
 	if native := macSources["zz_generated_onix_resources_native.go"]; !strings.Contains(native, `"../Resources"`) {
 		t.Fatalf("macOS generated source does not use app bundle resources:\n%s", native)
 	}
@@ -277,5 +277,36 @@ func TestProjectGoPackageNameDoesNotUseNumericDirectoryName(t *testing.T) {
 	}
 	if name != "main" {
 		t.Fatalf("project package name = %q, want main", name)
+	}
+}
+
+func TestResourceEntryFollowsTargetDependencies(t *testing.T) {
+	root := t.TempDir()
+	moduleBuildFile(t, root, "go.mod", "module github.com/onix-engine/onix\n\ngo 1.27\n")
+	moduleBuildFile(t, root, "resource/resource.go", "package resource\nfunc DefaultManager() {}\n")
+	moduleBuildFile(t, root, "app/main.go", "package main\nimport _ \"github.com/onix-engine/onix/lib\"\nfunc main() {}\n")
+	moduleBuildFile(t, root, "lib/lib.go", "package lib\n")
+	moduleBuildFile(t, root, "lib/browser_js.go", "package lib\nimport assets \"github.com/onix-engine/onix/resource\"\nvar Lookup = assets.DefaultManager\n")
+	base := resource.Catalog{Packages: []resource.PackageInfo{{Name: resource.BasePackage, File: "base.dat"}}}
+	layout := projectBuildLayout{ProjectDir: filepath.Join(root, "app"), Platform: BuildPlatformLinux}
+	if !layout.usesBasePackage(base, BuildModeRelease) {
+		t.Fatal("plain release should use the reader")
+	}
+	for file, src := range generatedResourceSources("main", runtimeResourceImport, "game", "resources", base, true) {
+		if _, err := parser.ParseFile(token.NewFileSet(), file, src, parser.AllErrors); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(src, "BasePackage(") || strings.Contains(src, "MemoryManager(") || strings.Contains(src, "OpenManager(") {
+			t.Fatalf("wrong reader entry for %s", file)
+		}
+	}
+	layout.Platform = BuildPlatformWeb
+	if layout.usesBasePackage(base, BuildModeRelease) {
+		t.Fatal("transitive JS default manager reference requires the general entry")
+	}
+	layout.Platform = BuildPlatformLinux
+	layout.omitted.dynamicPackages = true
+	if layout.usesBasePackage(base, BuildModeRelease) {
+		t.Fatal("dynamic deployment requires general entry")
 	}
 }

@@ -148,7 +148,7 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 					refreshParent(entity, node)
 				}
 			} else {
-				for entity := range world.Query[Transform](changes.Changed[Parent]()).All {
+				for entity := range world.QueryEntities(ecs.Type[Transform](), changes.Changed[Parent]()).All {
 					refreshParent(entity, workspace.node(entity))
 				}
 			}

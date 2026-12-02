@@ -47,6 +47,14 @@ func prepareDeclarations(declarations []css.Declaration) []preparedDeclaration {
 	for _, declaration := range declarations {
 		property := strings.ToLower(strings.TrimSpace(declaration.Property))
 		value := strings.TrimSpace(declaration.Value)
+		if constant := declaration.Constant; constant != nil {
+			if literal, ok := unpackConstant(constant); ok {
+				entry := preparedDeclaration{order: cascadePropertyIndex[property], value: value, important: declaration.Important}
+				entry.parsed = &preparedValue{value: literal}
+				prepared = append(prepared, entry)
+				continue
+			}
+		}
 		if entry, ok := prepareDeclaration(property, value, declaration.Important); ok {
 			prepared = append(prepared, entry)
 		}
@@ -107,10 +115,9 @@ func compileStylesheet(stylesheet *css.Stylesheet) *compiledStylesheet {
 	orderBase := 0
 	for ruleIndex, rule := range stylesheet.Rules {
 		for _, condition := range rule.Conditions {
-			// Media queries depend on the render environment, which already
-			// invalidates the whole document when it changes. Container queries
-			// can depend on geometry outside the mutated descendant branch.
-			if condition.Kind != css.RuleConditionMedia {
+			// Viewport changes invalidate media rules. Layout checks measured
+			// containers after every update, including changes outside this branch.
+			if condition.Kind != css.RuleConditionMedia && condition.Kind != css.RuleConditionContainer {
 				compiled.documentMutation = true
 			}
 		}

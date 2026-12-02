@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 )
 
 type htmlFilterScratch struct {
@@ -20,6 +21,9 @@ type htmlFilterScratch struct {
 }
 
 func htmlFilterBounds(filters []style.Filter, minX, minY, maxX, maxY float64) (float64, float64, float64, float64) {
+	if !htmlfeatures.Filter {
+		return minX, minY, maxX, maxY
+	}
 	for _, filter := range filters {
 		switch filter.Kind {
 		case style.FilterBlur:
@@ -35,6 +39,9 @@ func htmlFilterBounds(filters []style.Filter, minX, minY, maxX, maxY float64) (f
 }
 
 func applyHTMLFilters(dst *image.RGBA, filters []style.Filter, scratch *htmlFilterScratch) {
+	if !htmlfeatures.Filter {
+		return
+	}
 	for index := 0; index < len(filters); {
 		filter := filters[index]
 		switch filter.Kind {

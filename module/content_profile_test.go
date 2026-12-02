@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/physics"
+	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/scene/render3d"
 	"github.com/onix-engine/onix/ui"
 )
 
@@ -81,4 +83,48 @@ func TestContentAnimationsProfileSharesClipsAndKeepsPlaybackPrivate(t *testing.T
 	if r.world.EntityCount() != 0 || len(r.contentResources) != 0 {
 		t.Fatal("2D content was not released")
 	}
+}
+
+func TestMeshCollidersReuseGeometryInEitherProfileOrder(t *testing.T) {
+	const spec = `{"space":"world","components":{"model":{"id":"crate","mesh":{"primitive":"cube","size":2},"collision":"singleConvex"},"rigidBody3D":{},"convexHullCollider3D":{}}}`
+	plan, source := compileFixture(t, map[string]string{
+		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"body"},{"id":"b","mod":"body"}]}`,
+		"body/mod.json":              spec,
+	})
+	type renderFirst = WithContent[WithContent[BaseContent, Render3DContent], Physics3DContent]
+	type physicsFirst = WithContent[WithContent[BaseContent, Physics3DContent], Render3DContent]
+	for _, r := range []*Runtime{
+		newFixtureWith[renderFirst](t, plan, Registry{}, Options{Source: source}),
+		newFixtureWith[physicsFirst](t, plan, Registry{}, Options{Source: source}),
+		newFixtureWith[FullContent](t, plan, Registry{}, Options{Source: source}),
+	} {
+		s, err := r.Manager().Preload(ScenePreloadRequest{Scene: plan.Spec.Entry})
+		must(t, err)
+		a := r.world.GetRef[physics.ConvexHullCollider3D](s.modules[0].root)
+		b := r.world.GetRef[physics.ConvexHullCollider3D](s.modules[1].root)
+		if a == nil || b == nil || !a.Shape.Cooked() || &a.Shape.Vertices[0] != &b.Shape.Vertices[0] || !r.world.Has[render3d.Mesh](s.modules[0].root) {
+			t.Fatal("preload must build a visible mesh and share its cooked geometry across instances")
+		}
+	}
+}
+
+func TestCollisionFileOnlyNeedsPhysicsProfile(t *testing.T) {
+	plan, source := compileFixture(t, map[string]string{
+		"resources/scenes/main.json": `{"modules":[{"id":"body","mod":"body"}]}`,
+		"body/mod.json":              `{"space":"world","components":{"model":{"id":"hull","collisionPath":"body.collision.json","collision":"singleConvex"},"rigidBody3D":{},"convexHullCollider3D":{}}}`,
+		"body/body.collision.json":   `{"mode":"singleConvex","vertices":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]}`,
+	})
+	profile := plan.RuntimeProfile()
+	if profile.Content != project.ModContentPhysics3D || len(profile.Systems) != 1 || profile.Systems[0] != project.FeaturePhysics3D {
+		t.Fatalf("unexpected collision-only profile %+v", profile)
+	}
+	r := newFixtureWith[WithContent[BaseContent, Physics3DContent]](t, plan, Registry{}, Options{Source: source})
+	s, err := r.Manager().StartEntry()
+	must(t, err)
+	body := &s.modules[0]
+	if !r.world.Has[physics.ConvexHullCollider3D](body.root) || r.world.Has[render3d.Mesh](body.root) || r.content.deform != nil {
+		t.Fatal("expected only physics content")
+	}
+	_, err = body.Content().ModelRig("hull")
+	must(t, err)
 }

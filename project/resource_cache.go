@@ -62,6 +62,9 @@ func (c *resourceCache[K, T]) register(key K, load func() (T, error), dispose fu
 	if c.closed {
 		return iofs.ErrClosed
 	}
+	if c.entries == nil {
+		c.entries = make(map[K]*cacheEntry[T])
+	}
 	if _, exists := c.entries[key]; exists {
 		return iofs.ErrExist
 	}
@@ -103,6 +106,9 @@ func (c *resourceCache[K, T]) load(key K, load func() (T, error), dispose func(T
 	}
 	entry := c.entries[key]
 	if entry == nil {
+		if c.entries == nil {
+			c.entries = make(map[K]*cacheEntry[T])
+		}
 		entry = &cacheEntry[T]{load: load, dispose: dispose}
 		c.entries[key] = entry
 	}

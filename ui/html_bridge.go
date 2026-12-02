@@ -117,7 +117,7 @@ func enrichHTMLParts(world *ecs.World) {
 	work := world.FrameScratch[htmlPartScratch, htmlPartWork]()
 	defer work.ReleaseUnused()
 	if full || state.versions[htmlEditableOwnerInput] != versions[htmlEditableOwnerInput] {
-		for entity := range world.Query[htmlui.Editable](ecs.Without[Control]()).All {
+		for entity := range world.QueryEntities(ecs.Type[htmlui.Editable](), ecs.Without[Control]()).All {
 			work.Values = append(work.Values, htmlPartWork{entity: entity, kind: htmlBridgeEditable})
 		}
 	}

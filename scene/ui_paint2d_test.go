@@ -81,7 +81,17 @@ func TestRetainedPaintListTracksSlotDamageAndStructuralEdits(t *testing.T) {
 		incrementalFrame(t, world, canvas)
 		return world.ScopeValue[renderTree2D, renderTree2D]()
 	}
-	frame()
+	tree := frame()
+	if !paintListsEnabled2D {
+		if len(tree.items) != 32 {
+			t.Fatalf("paint list contributed to a stripped scene: %d items", len(tree.items))
+		}
+		(*world.GetMut[*UIPaintList2D](owner)).SetOrder(second, 1, 4)
+		if tree = frame(); tree.stats.Extracted != 0 || tree.stats.Reused != 32 {
+			t.Fatalf("omitted paint list invalidated sprites: %+v", tree.stats)
+		}
+		return
+	}
 	update := func(id uint32, value UIBoxPaint2D) {
 		binding := world.GetMut[*UIPaintList2D](owner)
 		(*binding).SetBox(id, value)
@@ -89,7 +99,7 @@ func TestRetainedPaintListTracksSlotDamageAndStructuralEdits(t *testing.T) {
 	box.Shape.Fill = graphics.White
 	box.X += 3
 	update(second, box)
-	tree := frame()
+	tree = frame()
 	if tree.stats.Extracted != 1 || tree.stats.Sorted || !tree.damageValid || len(tree.damage) != 1 {
 		t.Fatalf("sparse damage: %+v, %v", tree.stats, tree.damage)
 	}

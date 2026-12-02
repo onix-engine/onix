@@ -36,7 +36,17 @@ type Rule struct {
 	Conditions   []RuleCondition
 }
 
+// Constant stores a context-independent scalar from a packaged stylesheet.
+// Magnitude holds the numeric component for the encoded value kind.
+type Constant struct {
+	Keyword   string
+	Magnitude float64
+	Color     [4]byte
+	Kind      uint8
+}
+
 type Declaration struct {
+	Constant  *Constant
 	Property  string
 	Value     string
 	Important bool
@@ -64,9 +74,9 @@ type PseudoClass struct {
 	Name      string
 	Value     string
 	Selectors []Selector
-	nthA      int
-	nthB      int
-	nthParsed bool
+	NthA      int
+	NthB      int
+	NthParsed bool
 }
 
 // AttributeSelector matches an element that has the named content attribute.
@@ -83,7 +93,7 @@ type CompoundSelector struct {
 	Classes       []string
 	Attributes    []AttributeSelector
 	PseudoClasses []PseudoClass
-	combinator    combinator
+	Combinator    combinator
 }
 
 type Specificity struct {
@@ -224,11 +234,11 @@ func (s Selector) String() string {
 	var builder strings.Builder
 	for index, part := range s.Parts {
 		if index > 0 {
-			if part.combinator == combinatorChild {
+			if part.Combinator == combinatorChild {
 				builder.WriteString(" > ")
-			} else if part.combinator == combinatorAdjacent {
+			} else if part.Combinator == combinatorAdjacent {
 				builder.WriteString(" + ")
-			} else if part.combinator == combinatorSibling {
+			} else if part.Combinator == combinatorSibling {
 				builder.WriteString(" ~ ")
 			} else {
 				builder.WriteByte(' ')
@@ -289,7 +299,7 @@ func (c CompoundSelector) String() string {
 // HasSiblingCombinator reports whether changing one branch can affect another.
 func (s Selector) HasSiblingCombinator() bool {
 	for _, part := range s.Parts {
-		if part.combinator == combinatorAdjacent || part.combinator == combinatorSibling {
+		if part.Combinator == combinatorAdjacent || part.Combinator == combinatorSibling {
 			return true
 		}
 	}

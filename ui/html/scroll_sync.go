@@ -76,12 +76,12 @@ func (index *htmlScrollIndex[T, S]) trim() {
 
 // Reconciliation and embedding code can rewrite geometry without changing
 // scroll inputs. Replay just the containers with externally written outputs.
-func (index *htmlScrollIndex[T, S]) dirtyOutput[Output scene.UITransform | scene.Size2D | scene.Sprite2D | scene.ClipRect2D | scene.RoundedClip2D](world *ecs.World, version uint64, slot int, areaOf func(T) ecs.Entity) {
+func (index *htmlScrollIndex[T, S]) dirtyOutput(world *ecs.World, version uint64, slot int, changed ecs.QueryOption, areaOf func(T) ecs.Entity) {
 	if index.outputs[slot] == version {
 		return
 	}
-	for _, access := range world.Query2[T, Output](index.context.Changed[Output]()).All {
-		if group := index.groups[areaOf(access.A.Get())]; group != nil {
+	for _, access := range world.Query[T](changed).All {
+		if group := index.groups[areaOf(access.Get())]; group != nil {
 			group.dirty = true
 		}
 	}
@@ -142,8 +142,8 @@ func changedHTMLScrollbars(world *ecs.World) *htmlScrollIndex[ScrollbarPart, htm
 	_, clips := world.ComponentValueRevision[scene.ClipRect2D]()
 	_, rounded := world.ComponentValueRevision[scene.RoundedClip2D]()
 	if index.rebuild(world, [7]uint64{parts, transforms, sizes, sprites, exemptions, clips, rounded}, 0) {
-		for entity, access := range world.Query4[ScrollbarPart, scene.UITransform, scene.Size2D, scene.Sprite2D]().All {
-			part := access.A.Get()
+		for entity, access := range world.Query[ScrollbarPart](ecs.With[scene.UITransform](), ecs.With[scene.Size2D](), ecs.With[scene.Sprite2D]()).All {
+			part := access.Get()
 			index.add(part.Area, len(index.entries))
 			index.entries = append(index.entries, htmlScrollEntry[ScrollbarPart]{entity: entity, value: part})
 		}
@@ -153,11 +153,11 @@ func changedHTMLScrollbars(world *ecs.World) *htmlScrollIndex[ScrollbarPart, htm
 		// one within the same enclosing system invocation.
 		index.context = world.ChangesSince(index.lastRun - 1)
 		outputs := htmlScrollbarOutputVersions(world)
-		index.dirtyOutput[scene.UITransform](world, outputs[0], 0, htmlScrollbarArea)
-		index.dirtyOutput[scene.Size2D](world, outputs[1], 1, htmlScrollbarArea)
-		index.dirtyOutput[scene.Sprite2D](world, outputs[2], 2, htmlScrollbarArea)
-		index.dirtyOutput[scene.ClipRect2D](world, outputs[3], 3, htmlScrollbarArea)
-		index.dirtyOutput[scene.RoundedClip2D](world, outputs[4], 4, htmlScrollbarArea)
+		index.dirtyOutput(world, outputs[0], 0, index.context.Changed[scene.UITransform](), htmlScrollbarArea)
+		index.dirtyOutput(world, outputs[1], 1, index.context.Changed[scene.Size2D](), htmlScrollbarArea)
+		index.dirtyOutput(world, outputs[2], 2, index.context.Changed[scene.Sprite2D](), htmlScrollbarArea)
+		index.dirtyOutput(world, outputs[3], 3, index.context.Changed[scene.ClipRect2D](), htmlScrollbarArea)
+		index.dirtyOutput(world, outputs[4], 4, index.context.Changed[scene.RoundedClip2D](), htmlScrollbarArea)
 	}
 	index.pending = index.pending[:0]
 	for area, group := range index.groups {

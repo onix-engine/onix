@@ -11,6 +11,7 @@ import (
 	iofs "io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -356,12 +357,14 @@ type byteViewer interface {
 }
 
 type Reader struct {
+	closer     io.Closer
 	source     io.ReaderAt
 	viewer     byteViewer
 	assets     []AssetInfo
 	offsets    []uint64
 	verified   []atomic.Bool
 	dataOffset int64
+	pins       int
 	mu         sync.RWMutex
 }
 
@@ -485,10 +488,27 @@ func (r *Reader) Close() error {
 		return nil
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.source = nil
 	r.viewer = nil
-	r.mu.Unlock()
-	return nil
+	return r.closeBackingIfUnused()
+}
+
+// The reader lock serializes the final pin and Close in either order.
+func (r *Reader) closeBackingIfUnused() error {
+	if r.closer == nil || r.source != nil || r.pins != 0 {
+		return nil
+	}
+	closer := r.closer
+	r.closer = nil
+	return closer.Close()
+}
+
+func (r *Reader) releaseBlob(_ int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pins--
+	return r.closeBackingIfUnused()
 }
 
 func (r *Reader) ReadFile(name string) ([]byte, error) {
@@ -550,12 +570,21 @@ func (r *Reader) assetIndex(name string) (int, bool) {
 	if r == nil || validateReadPath(name) != nil || name == "." {
 		return 0, false
 	}
-	return sort.Find(len(r.assets), func(index int) int { return strings.Compare(name, r.assets[index].Path) })
+	return findAssetPath(r.assets, name)
+}
+
+func findAssetPath(assets []AssetInfo, name string) (int, bool) {
+	i := sort.Search(len(assets), func(i int) bool { return assets[i].Path >= name })
+	return i, i < len(assets) && assets[i].Path == name
 }
 
 func (r *Reader) blob(index int, release blobReleaser) *Blob {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return r.blobLocked(index, release)
+}
+
+func (r *Reader) blobLocked(index int, release blobReleaser) *Blob {
 	if r.source == nil || index < 0 || index >= len(r.assets) {
 		return nil
 	}
@@ -566,13 +595,25 @@ func (r *Reader) blob(index int, release blobReleaser) *Blob {
 }
 
 func (r *Reader) OpenBlob(name string) (*Blob, error) {
+	if err := validateReadPath(name); err != nil || name == "." {
+		if err == nil {
+			err = errors.New("is a directory")
+		}
+		return nil, &iofs.PathError{Op: "open", Path: name, Err: err}
+	}
 	index, ok := r.assetIndex(name)
 	if !ok {
 		return nil, &iofs.PathError{Op: "open", Path: name, Err: iofs.ErrNotExist}
 	}
-	blob := r.blob(index, nil)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	blob := r.blobLocked(index, nil)
 	if blob == nil {
 		return nil, &iofs.PathError{Op: "open", Path: name, Err: iofs.ErrClosed}
+	}
+	if r.closer != nil {
+		r.pins++
+		blob.release = r
 	}
 	return blob, nil
 }
@@ -589,6 +630,12 @@ func (r *Reader) Stat(name string) (iofs.FileInfo, error) {
 		return nil, &iofs.PathError{Op: "stat", Path: name, Err: err}
 	}
 	if index, ok := r.assetIndex(name); ok {
+		r.mu.RLock()
+		closed := r.source == nil
+		r.mu.RUnlock()
+		if closed {
+			return nil, &iofs.PathError{Op: "stat", Path: name, Err: iofs.ErrClosed}
+		}
 		return fileInfo{name: path.Base(name), size: r.assets[index].Size, mode: 0o444}, nil
 	}
 	if r.hasDirectory(name) {
@@ -601,36 +648,40 @@ func (r *Reader) hasDirectory(name string) bool {
 	if name == "." {
 		return true
 	}
-	prefix := name + "/"
-	index, _ := sort.Find(len(r.assets), func(index int) int {
-		if r.assets[index].Path < prefix {
-			return 1
-		}
-		return -1
-	})
-	return index < len(r.assets) && strings.HasPrefix(r.assets[index].Path, prefix)
+	return assetsHavePrefix(r.assets, name+"/")
+}
+
+func assetsHavePrefix(assets []AssetInfo, prefix string) bool {
+	index, _ := findAssetPath(assets, prefix)
+	return index < len(assets) && strings.HasPrefix(assets[index].Path, prefix)
 }
 
 func (r *Reader) ReadDir(name string) ([]iofs.DirEntry, error) {
 	if err := validateReadPath(name); err != nil {
 		return nil, &iofs.PathError{Op: "readdir", Path: name, Err: err}
 	}
-	if !r.hasDirectory(name) {
-		return nil, &iofs.PathError{Op: "readdir", Path: name, Err: iofs.ErrNotExist}
-	}
-	return directoryEntries(r.assets, name), nil
-}
-
-func directoryEntries(assets []AssetInfo, name string) []iofs.DirEntry {
 	prefix := ""
 	if name != "." {
 		prefix = name + "/"
 	}
-	result := make([]iofs.DirEntry, 0)
+	entries := appendDirectoryEntries(nil, r.assets, prefix)
+	if len(entries) == 0 && name != "." {
+		return nil, &iofs.PathError{Op: "readdir", Path: name, Err: iofs.ErrNotExist}
+	}
+	sortDirectoryEntries(entries)
+	return entries, nil
+}
+
+func sortDirectoryEntries(entries []iofs.DirEntry) {
+	slices.SortFunc(entries, func(a, b iofs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+}
+
+func appendDirectoryEntries(result []iofs.DirEntry, assets []AssetInfo, prefix string) []iofs.DirEntry {
+	start, _ := findAssetPath(assets, prefix)
 	previous := ""
-	for _, asset := range assets {
+	for _, asset := range assets[start:] {
 		if !strings.HasPrefix(asset.Path, prefix) {
-			continue
+			break
 		}
 		rest := strings.TrimPrefix(asset.Path, prefix)
 		if rest == "" {

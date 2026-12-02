@@ -139,41 +139,24 @@ func syncSelectorIcon(world *ecs.World, entity, owner ecs.Entity, transform *sce
 	applySurface(world, entity, visualSize.Width, visualSize.Height, SurfaceStyle{Image: image})
 }
 
-func syncSelectorPanel(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin) {
+func syncSelectorPanel(world *ecs.World, entity, owner ecs.Entity, border bool, transform *scene.UITransform, skin *Skin) {
 	list := world.GetRef[SelectorList](owner)
 	if list == nil {
 		return
 	}
-	selector := world.GetRef[Selector](list.Selector)
 	listSize := world.GetRef[scene.Size2D](owner)
-	if selector == nil || listSize == nil {
+	if !world.Has[Selector](list.Selector) || listSize == nil {
 		return
 	}
 	transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
-	*size = *listSize
-	setUIStackIndex(world, entity, selectorPopupStackBase+1)
-	style := styleFor(world, list.Selector, &skin.Selector)
-	applySurface(world, entity, size.Width, size.Height, style.Popup)
-}
-
-func syncSelectorPanelBorder(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin) {
-	list := world.GetRef[SelectorList](owner)
-	if list == nil {
-		return
+	surface := styleFor(world, list.Selector, &skin.Selector).Popup
+	stack := selectorPopupStackBase + 1
+	if border {
+		surface = SurfaceStyle{Background: scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0), Border: surface.Border}
+		stack = selectorPopupStackBase + 4
 	}
-	selector := world.GetRef[Selector](list.Selector)
-	listSize := world.GetRef[scene.Size2D](owner)
-	if selector == nil || listSize == nil {
-		return
-	}
-	transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
-	*size = *listSize
-	setUIStackIndex(world, entity, selectorPopupStackBase+4)
-	style := styleFor(world, list.Selector, &skin.Selector)
-	applySurface(world, entity, size.Width, size.Height, SurfaceStyle{
-		Background: scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0),
-		Border:     style.Popup.Border,
-	})
+	setUIStackIndex(world, entity, stack)
+	applySurface(world, entity, listSize.Width, listSize.Height, surface)
 }
 
 const (
@@ -182,18 +165,18 @@ const (
 	selectorScrollMinThumbSize float32 = 20
 )
 
-func syncSelectorScrollElement(world *ecs.World, entity, owner ecs.Entity, thumb bool, transform *scene.UITransform, size *scene.Size2D, skin *Skin, counts map[ecs.Entity]itemMetrics) {
+func syncSelectorScrollElement(world *ecs.World, entity, owner ecs.Entity, thumb bool, transform *scene.UITransform, size *scene.Size2D, skin *Skin, counts map[ecs.Entity]selectorMetrics) {
 	list := world.GetRef[SelectorList](owner)
 	if list == nil {
 		return
 	}
 	selector := world.GetRef[Selector](list.Selector)
-	control, controlOK := controlViewFor(world, list.Selector)
-	if selector == nil || !controlOK {
+	control := world.GetRef[scene.InputTarget2D](list.Selector)
+	listSize := world.GetRef[scene.Size2D](owner)
+	if selector == nil || control == nil || listSize == nil || !world.Has[Control](list.Selector) {
 		return
 	}
-	contentHeight := selectorItemHeight(selector, &control) * float32(counts[list.Selector].count)
-	listSize := world.GetRef[scene.Size2D](owner)
+	contentHeight := selectorItemHeight(selector, control) * float32(counts[list.Selector].count)
 	listHeight := listSize.Height
 	visible := contentHeight > listHeight && listHeight > 0
 	style := skin.Scroll

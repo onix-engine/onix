@@ -10,14 +10,13 @@ import (
 // Query iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query[A any](options ...QueryOption) (result QueryView1[A]) {
-	result.ids = [1]componentID{world.identifyComponent(reflect.TypeFor[A]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A]()}, options)
 	return result
 }
 
 // QueryView1 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView1[A any] struct {
-	view queryView
+	view EntityQuery
 	ids  [1]componentID
 }
 
@@ -76,14 +75,13 @@ type Components2[A, B any] struct {
 // Query2 iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query2[A, B any](options ...QueryOption) (result QueryView2[A, B]) {
-	result.ids = [2]componentID{world.identifyComponent(reflect.TypeFor[A]()), world.identifyComponent(reflect.TypeFor[B]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B]()}, options)
 	return result
 }
 
 // QueryView2 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView2[A, B any] struct {
-	view queryView
+	view EntityQuery
 	ids  [2]componentID
 }
 
@@ -148,14 +146,13 @@ type Components3[A, B, C any] struct {
 // Query3 iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query3[A, B, C any](options ...QueryOption) (result QueryView3[A, B, C]) {
-	result.ids = [3]componentID{world.identifyComponent(reflect.TypeFor[A]()), world.identifyComponent(reflect.TypeFor[B]()), world.identifyComponent(reflect.TypeFor[C]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B](), reflect.TypeFor[C]()}, options)
 	return result
 }
 
 // QueryView3 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView3[A, B, C any] struct {
-	view queryView
+	view EntityQuery
 	ids  [3]componentID
 }
 
@@ -224,14 +221,13 @@ type Components4[A, B, C, D any] struct {
 // Query4 iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query4[A, B, C, D any](options ...QueryOption) (result QueryView4[A, B, C, D]) {
-	result.ids = [4]componentID{world.identifyComponent(reflect.TypeFor[A]()), world.identifyComponent(reflect.TypeFor[B]()), world.identifyComponent(reflect.TypeFor[C]()), world.identifyComponent(reflect.TypeFor[D]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B](), reflect.TypeFor[C](), reflect.TypeFor[D]()}, options)
 	return result
 }
 
 // QueryView4 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView4[A, B, C, D any] struct {
-	view queryView
+	view EntityQuery
 	ids  [4]componentID
 }
 
@@ -304,14 +300,13 @@ type Components5[A, B, C, D, E any] struct {
 // Query5 iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query5[A, B, C, D, E any](options ...QueryOption) (result QueryView5[A, B, C, D, E]) {
-	result.ids = [5]componentID{world.identifyComponent(reflect.TypeFor[A]()), world.identifyComponent(reflect.TypeFor[B]()), world.identifyComponent(reflect.TypeFor[C]()), world.identifyComponent(reflect.TypeFor[D]()), world.identifyComponent(reflect.TypeFor[E]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B](), reflect.TypeFor[C](), reflect.TypeFor[D](), reflect.TypeFor[E]()}, options)
 	return result
 }
 
 // QueryView5 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView5[A, B, C, D, E any] struct {
-	view queryView
+	view EntityQuery
 	ids  [5]componentID
 }
 
@@ -388,14 +383,13 @@ type Components6[A, B, C, D, E, F any] struct {
 // Query6 iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query6[A, B, C, D, E, F any](options ...QueryOption) (result QueryView6[A, B, C, D, E, F]) {
-	result.ids = [6]componentID{world.identifyComponent(reflect.TypeFor[A]()), world.identifyComponent(reflect.TypeFor[B]()), world.identifyComponent(reflect.TypeFor[C]()), world.identifyComponent(reflect.TypeFor[D]()), world.identifyComponent(reflect.TypeFor[E]()), world.identifyComponent(reflect.TypeFor[F]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B](), reflect.TypeFor[C](), reflect.TypeFor[D](), reflect.TypeFor[E](), reflect.TypeFor[F]()}, options)
 	return result
 }
 
 // QueryView6 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView6[A, B, C, D, E, F any] struct {
-	view queryView
+	view EntityQuery
 	ids  [6]componentID
 }
 
@@ -476,14 +470,13 @@ type Components7[A, B, C, D, E, F, G any] struct {
 // Query7 iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query7[A, B, C, D, E, F, G any](options ...QueryOption) (result QueryView7[A, B, C, D, E, F, G]) {
-	result.ids = [7]componentID{world.identifyComponent(reflect.TypeFor[A]()), world.identifyComponent(reflect.TypeFor[B]()), world.identifyComponent(reflect.TypeFor[C]()), world.identifyComponent(reflect.TypeFor[D]()), world.identifyComponent(reflect.TypeFor[E]()), world.identifyComponent(reflect.TypeFor[F]()), world.identifyComponent(reflect.TypeFor[G]())}
-	result.view.init(world, result.ids[:], options)
+	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A](), reflect.TypeFor[B](), reflect.TypeFor[C](), reflect.TypeFor[D](), reflect.TypeFor[E](), reflect.TypeFor[F](), reflect.TypeFor[G]()}, options)
 	return result
 }
 
 // QueryView7 retains a query plan and its filter snapshot. Range over All to iterate.
 type QueryView7[A, B, C, D, E, F, G any] struct {
-	view queryView
+	view EntityQuery
 	ids  [7]componentID
 }
 

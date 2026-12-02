@@ -2619,6 +2619,32 @@ func TestSelectorListOpensUpwardWhenViewportSpaceBelowIsInsufficient(t *testing.
 	}
 }
 
+func TestSelectorListFitsAlongRotatedControlAxis(t *testing.T) {
+	world := newUIWorld(t)
+	world.InsertResource(scene.ViewportSize{Width: 200, Height: 100})
+	selector := SpawnSelector(world, SelectorOptions{Width: 30, Height: 10, ItemHeight: 30, Options: []string{"A", "B", "C"}})
+	world.GetMut[Selector](selector).Open = true
+	// Local Y points left at twice the scale. The control has 10 local
+	// units of space below it and 80 above it in the viewport.
+	world.SetIfChanged(selector, scene.UIGlobalTransform{Matrix: mgl32.Mat4{
+		0, 2, 0, 0, -2, 0, 0, 0, 0, 0, 1, 0, 40, 20, 0, 1,
+	}})
+	if err := Sync(world); err != nil {
+		t.Fatal(err)
+	}
+	for list, row := range world.Query[SelectorList]().All {
+		if row.Ref().Selector == selector {
+			height := world.GetRef[scene.ClipRect2D](list).Height
+			y := world.GetRef[scene.UITransform](list).Translation.Y.Value
+			if height != 80 || y != -80 {
+				t.Fatalf("rotated popup height=%v y=%v, want 80 and -80", height, y)
+			}
+			return
+		}
+	}
+	t.Fatal("missing selector list")
+}
+
 func TestSelectorListDefaultsToDownward(t *testing.T) {
 	world := newUIWorld(t)
 	world.InsertResource(scene.ViewportSize{Width: 200, Height: 200, ScaleFactor: 1})

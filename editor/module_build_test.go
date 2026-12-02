@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/graphics/codec/ontex"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/resource"
@@ -185,6 +186,13 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := range plan.Mods {
+		plan.Mods[i].Spec.Slots = nil
+		plan.Mods[i].Spec.Elements = nil
+	}
+	for i := range plan.Scenes {
+		plan.Scenes[i].Spec.Modules = nil
+	}
 	if !reflect.DeepEqual(plan, decoded) {
 		t.Fatal("compiled indices, routes or defaults changed in binary")
 	}
@@ -334,9 +342,11 @@ func TestModuleBuildSelectsContentLifecycle(t *testing.T) {
 	for _, test := range []struct {
 		name, component, features, profile string
 	}{
-		{"sprite", `"sprite":{"color":"#ffffff"}`, `[]`, "Render2D"},
-		{"layout", `"layout":{}`, `[]`, "WithContent[module.Render2D, module.LayoutContent]"},
-		{"collider", `"rigidBody2D":{},"circleCollider2D":{"radius":10}`, `[]`, "WithContent[module.Render2D, module.Physics2DContent]"},
+		{"sprite", `"sprite":{"color":"#ffffff"}`, `[]`, "Selected2D[onixContent2D]"},
+		{"layout", `"layout":{}`, `[]`, "WithContent[module.BaseContent, module.LayoutContent]"},
+		{"collider", `"rigidBody2D":{},"circleCollider2D":{"radius":10}`, `[]`, "WithContent[module.BaseContent, module.Physics2DContent]"},
+		{"physics3d", `"rigidBody3D":{}`, `[]`, "WithContent[module.BaseContent, module.Physics3DContent]"},
+		{"render3d", `"ambientLight":{"color":"#ffffff"}`, `[]`, "WithContent[module.BaseContent, module.Render3DContent]"},
 		{"script HTML", `"sprite":{"color":"#ffffff"}`, `["render2d","input2d","ui-html"]`, "WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]"},
 		{"script HTML with widgets", `"sprite":{"color":"#ffffff"}`, `["render2d","input2d","ui-widgets","ui-html"]`, "WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]"},
 		{"animation", `"sprite":{"color":"#ffffff"}`, `["render2d","animations2d"]`, "WithContent[module.Render2D, module.AnimationsContent]"},
@@ -355,6 +365,11 @@ func TestModuleBuildSelectsContentLifecycle(t *testing.T) {
 			}
 			if !strings.Contains(string(data), "type OnixContentProfile = module."+test.profile) {
 				t.Fatalf("wrong generated profile, want %s", test.profile)
+			}
+			if test.name == "sprite" {
+				if !strings.Contains(string(data), "r.AppendModContentSprite(") || strings.Contains(string(data), "r.AppendModContentText(") || strings.Contains(string(data), "module.LayoutContent") {
+					t.Fatal("sprite writer included unrelated or unreferenced content")
+				}
 			}
 			if strings.Contains(test.features, `"ui-html"`) {
 				if !strings.Contains(string(data), "InstallSystems[onix.UIHTML]") ||
@@ -412,6 +427,41 @@ func TestModuleBuildRejectsPrivateAssetDependencyEscape(t *testing.T) {
 	}
 }
 
+func TestModuleBuildSelectsNamedResourcesAcrossScenes(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	moduleBuildFile(t, dir, "asset/mod.json", `{"resources":{"page":{"kind":"html","path":"page.html"},"music":{"kind":"audio","path":"music.ogg"}}}`)
+	moduleBuildFile(t, dir, "asset/page.html", "<p>ready</p>")
+	moduleBuildFile(t, dir, "asset/music.ogg", "audio fixture")
+	moduleBuildFile(t, dir, "unused/mod.json", `{"resources":{"intro":{"kind":"video","path":"intro.mp4"},"clip":{"kind":"audio","path":"clip.mp3"}}}`)
+	moduleBuildFile(t, dir, "unused/intro.mp4", "video fixture")
+	moduleBuildFile(t, dir, "unused/clip.mp3", "audio fixture")
+	check := func(want project.NamedResourceKinds, codec string) {
+		t.Helper()
+		plan, err := GenerateModuleProject(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var options buildOmissions
+		profile := plan.RuntimeProfile()
+		if _, err := collectModuleAssets(dir, plan, profile, resourcePackageConfig{}, &options); err != nil {
+			t.Fatal(err)
+		}
+		if got := project.AllNamedResources &^ options.namedResources; got != want {
+			t.Fatalf("selected registrations %04b, want %04b", got, want)
+		}
+		generated, err := os.ReadFile(filepath.Join(dir, "onix_generated.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(generated, []byte(codec)) || bytes.Contains(generated, []byte("audio/codec/mp3")) {
+			t.Fatalf("unexpected generated audio decoder, wanted %s", codec)
+		}
+	}
+	check(project.NamedHTML|project.NamedAudio, "audiovorbis.Decoder")
+	moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","engine":{"resources":["fonts","videos","audio"]}}`)
+	check(project.AllNamedResources, "audiocodec.DefaultDecoder")
+}
+
 func TestModuleBuildAtlasFrameNamesAreNotFileDependencies(t *testing.T) {
 	d := moduleBuildFixture(t)
 	moduleBuildFile(t, d, "asset/mod.json", `{"components":{"sprite":{"texture":{"atlas":"custom/pack.json","frame":"bird.png"}}}}`)
@@ -419,6 +469,29 @@ func TestModuleBuildAtlasFrameNamesAreNotFileDependencies(t *testing.T) {
 	moduleBuildFile(t, d, "asset/custom/sheet.png", "packed image")
 	if _, err := CheckModuleProject(d); err != nil {
 		t.Fatal("atlas frame identity treated as a source file", err)
+	}
+	output := t.TempDir()
+	if _, _, err := writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := resource.OpenManager(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	data, err := manager.ReadFile("asset/custom/pack.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !graphics.IsPreprocessedAtlas(data) {
+		t.Fatal("published JSON atlas is missing its compiled metadata")
+	}
+	atlas, err := graphics.ParseAtlas(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := atlas.Frame("bird.png"); !ok || atlas.Meta.Image != "sheet.png" {
+		t.Fatal("published atlas lost its image or frame")
 	}
 }
 

@@ -22,6 +22,15 @@ func TestModuleEmitterCompilesAndInstantiatesMultipleParticles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, err := MarshalModulePlan(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source[ModulePlanFile] = &fstest.MapFile{Data: data}
+	plan, err = ReadModulePlan(source)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mod := &plan.Mods[plan.Scenes[0].Instances[0].Mod]
 	if !slices.Equal(mod.Spec.Components.Emitter.Particles, []string{"red", "blue"}) {
 		t.Fatal("compiled particle references changed")

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
 )
@@ -351,6 +352,53 @@ type projectBuildLayout struct {
 	OverlayPath       string
 	ResourceDir       string
 	NativeResourceDir string
+	omitted           buildOmissions
+}
+
+type buildOmissions struct {
+	html                htmlFeatures
+	namedResources      project.NamedResourceKinds
+	renderOutputs       bool
+	paintLists          bool
+	defaultSpriteLayers bool
+	omitHTMLSource      bool
+	dynamicPackages     bool
+}
+
+func (omitted buildOmissions) buildTags(backend render.Backend) []string {
+	tags := []string{backend.BuildTag()}
+	for _, family := range [...]struct {
+		tag  string
+		kind project.NamedResourceKinds
+	}{
+		{"onix_no_module_fonts", project.NamedFont}, {"onix_no_module_video", project.NamedVideo},
+		{"onix_no_module_html", project.NamedHTML}, {"onix_no_module_audio", project.NamedAudio},
+	} {
+		if omitted.namedResources&family.kind != 0 {
+			tags = append(tags, family.tag)
+		}
+	}
+	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size"} {
+		if omitted.html&(1<<i) != 0 {
+			tags = append(tags, "onix_no_html_"+name)
+		}
+	}
+	if omitted.html&htmlSourceParser != 0 {
+		tags = append(tags, "onix_compiled_html")
+	}
+	if omitted.omitHTMLSource {
+		tags = append(tags, "onix_no_html_source")
+	}
+	if omitted.renderOutputs {
+		tags = append(tags, "onix_no_render_outputs")
+	}
+	if omitted.defaultSpriteLayers {
+		tags = append(tags, "onix_no_default_sprite_layers")
+	}
+	if omitted.paintLists {
+		tags = append(tags, "onix_no_paint_lists")
+	}
+	return tags
 }
 
 func BuildProject(options BuildOptions) (artifact string, resultErr error) {
@@ -567,7 +615,7 @@ func buildWASM(root string, options BuildOptions) (string, error) {
 		if options.Platform == BuildPlatformWeb && options.Mode == BuildModeRelease {
 			args = append(args, "-trimpath")
 		}
-		tags := []string{layout.Backend.BuildTag()}
+		tags := layout.omitted.buildTags(layout.Backend)
 		if options.Platform == BuildPlatformWeChat {
 			tags = append(tags, "wechat")
 		}
@@ -699,7 +747,7 @@ func buildAndroid(root string, options BuildOptions) (string, error) {
 		return "", err
 	}
 	args := []string{"build", "-buildvcs=false", "-buildmode=c-shared", "-trimpath"}
-	args = appendBuildFlags(args, options.Mode, options.Backend.BuildTag())
+	args = appendBuildFlags(args, options.Mode, layout.omitted.buildTags(options.Backend)...)
 	args = append(args, "-o", libPath, layout.NativePkg)
 	if err := runCommandWithProgress(options.Progress, root, env, "go", args...); err != nil {
 		return "", err
@@ -748,7 +796,7 @@ func buildIOS(root string, options BuildOptions) (string, error) {
 	}
 	output := filepath.Join(layout.BaseDir, "libonix.a")
 	args := []string{"build", "-buildvcs=false", "-buildmode=c-archive", "-trimpath"}
-	args = appendBuildFlags(args, options.Mode, options.Backend.BuildTag())
+	args = appendBuildFlags(args, options.Mode, layout.omitted.buildTags(options.Backend)...)
 	args = append(args, "-o", output, layout.NativePkg)
 	env := append(append([]string{}, os.Environ()...), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1")
 	if err := runCommandWithProgress(options.Progress, root, env, "go", args...); err != nil {
@@ -966,7 +1014,7 @@ func stageWASMProject(root, project string, options BuildOptions, vectorIcon boo
 	return layout, nil
 }
 
-func generateProjectResourceOverlay(root string, layout *projectBuildLayout, catalog resource.Catalog) error {
+func generateProjectResourceOverlay(root string, layout *projectBuildLayout, catalog resource.Catalog, mode BuildMode) error {
 	packageName, err := projectGoPackageName(layout.ProjectDir)
 	if err != nil {
 		return err
@@ -974,7 +1022,7 @@ func generateProjectResourceOverlay(root string, layout *projectBuildLayout, cat
 	if err := os.MkdirAll(layout.AppDir, 0o755); err != nil {
 		return fmt.Errorf("create resource overlay directory: %w", err)
 	}
-	sources := generatedResourceSources(packageName, "github.com/onix-engine/onix/resource", layout.ProjectRelPath, layout.NativeResourceDir, catalog)
+	sources := generatedResourceSources(packageName, runtimeResourceImport, layout.ProjectRelPath, layout.NativeResourceDir, catalog, layout.usesBasePackage(catalog, mode))
 	replacements := make(map[string]string, len(sources))
 	for name, source := range sources {
 		generatedPath := filepath.Join(layout.AppDir, name)
@@ -1009,19 +1057,19 @@ func prepareExternalProjectResources(root string, layout *projectBuildLayout, mo
 			resultErr = errors.Join(resultErr, cleanupResourceOverlay(*layout))
 		}
 	}()
-	catalog, _, err := writeModuleResourcePackages(root, layout.ProjectDir, layout.ResourceDir, resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress})
+	catalog, _, err := writeModuleResourcePackages(root, layout.ProjectDir, layout.ResourceDir, resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
 	if err != nil {
 		return err
 	}
-	return generateProjectResourceOverlay(root, layout, catalog)
+	return generateProjectResourceOverlay(root, layout, catalog, mode)
 }
 
 func prepareEmbeddedProjectResources(root string, layout *projectBuildLayout, mode BuildMode, progress func(BuildProgress)) error {
-	catalog, _, err := writeModuleResourcePackages(root, layout.ProjectDir, filepath.Join(layout.AppDir, "zz_generated_resources"), resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress})
+	catalog, _, err := writeModuleResourcePackages(root, layout.ProjectDir, filepath.Join(layout.AppDir, "zz_generated_resources"), resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
 	if err != nil {
 		return err
 	}
-	for name, source := range generatedResourceSources(layout.PackageName, "github.com/onix-engine/onix/resource", layout.ProjectRelPath, layout.NativeResourceDir, catalog) {
+	for name, source := range generatedResourceSources(layout.PackageName, runtimeResourceImport, layout.ProjectRelPath, layout.NativeResourceDir, catalog, layout.usesBasePackage(catalog, mode)) {
 		if err := os.WriteFile(filepath.Join(layout.AppDir, name), []byte(source), 0o644); err != nil {
 			return fmt.Errorf("write embedded project resource source %s: %w", name, err)
 		}
@@ -1029,7 +1077,7 @@ func prepareEmbeddedProjectResources(root string, layout *projectBuildLayout, mo
 	return nil
 }
 
-func generatedResourceSources(packageName, resourceImportPath, projectRoot, nativeResourceDir string, catalog resource.Catalog) map[string]string {
+func generatedResourceSources(packageName, resourceImportPath, projectRoot, nativeResourceDir string, catalog resource.Catalog, baseOnly bool) map[string]string {
 	quotedImport := strconv.Quote(resourceImportPath)
 	quotedRoot := strconv.Quote(filepath.ToSlash(projectRoot))
 	quotedNativeResourceDir := strconv.Quote(filepath.ToSlash(nativeResourceDir))
@@ -1038,6 +1086,23 @@ func generatedResourceSources(packageName, resourceImportPath, projectRoot, nati
 		variable := fmt.Sprintf("onixPackageData%d", index)
 		fmt.Fprintf(&mobileEmbeds, "//go:embed zz_generated_resources/%s\nvar %s []byte\n\n", info.File, variable)
 		fmt.Fprintf(&mobilePackages, "\t\t%s: %s,\n", strconv.Quote(info.File), variable)
+	}
+	desktopOpen := "OpenManager"
+	mobileOpen := "onixresource.NewMemoryManager(onixCatalogData, map[string][]byte{\n" + mobilePackages.String() + "\t})"
+	webOpen := `	keys := js.Global().Get("Object").Call("keys", values)
+	packages := make(map[string][]byte, keys.Length())
+	for index := 0; index < keys.Length(); index++ {
+		name := keys.Index(index).String()
+		packages[name] = onixResourceBytes(values.Get(name))
+		values.Delete(name)
+	}
+	source, err := onixresource.NewMemoryManager(catalogData, packages)`
+	if baseOnly {
+		desktopOpen = "OpenBasePackage"
+		mobileOpen = "onixresource.NewMemoryBasePackage(onixCatalogData, onixPackageData0)"
+		webOpen = `	data := onixResourceBytes(values.Get("base.dat"))
+	values.Delete("base.dat")
+	source, err := onixresource.NewMemoryBasePackage(catalogData, data)`
 	}
 	return map[string]string{
 		"zz_generated_onix_resources_js.go": fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
@@ -1058,15 +1123,8 @@ func init() {
 	if values.IsUndefined() || values.IsNull() {
 		panic("Onix resource packages were not preloaded")
 	}
-	keys := js.Global().Get("Object").Call("keys", values)
-	packages := make(map[string][]byte, keys.Length())
-	for index := 0; index < keys.Length(); index++ {
-		name := keys.Index(index).String()
-		packages[name] = onixResourceBytes(values.Get(name))
-		values.Delete(name)
-	}
+%s
 	js.Global().Delete("__onixPackageData")
-	source, err := onixresource.NewMemoryManager(catalogData, packages)
 	if err != nil {
 		panic(err)
 	}
@@ -1083,7 +1141,7 @@ func onixResourceBytes(value js.Value) []byte {
 	js.CopyBytesToGo(data, value)
 	return data
 }
-`, packageName, quotedImport, quotedRoot),
+`, packageName, quotedImport, webOpen, quotedRoot),
 		"zz_generated_onix_resources_native.go": fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
 //go:build !js && !android && !ios
 
@@ -1105,7 +1163,7 @@ func init() {
 	if resourceDir == "" {
 		resourceDir = filepath.Clean(filepath.Join(filepath.Dir(executable), filepath.FromSlash(%s)))
 	}
-	source, err := onixresource.OpenManager(resourceDir)
+	source, err := onixresource.%s(resourceDir)
 	if err != nil {
 		panic(err)
 	}
@@ -1113,7 +1171,7 @@ func init() {
 		panic(err)
 	}
 }
-`, packageName, quotedImport, quotedNativeResourceDir, quotedRoot),
+`, packageName, quotedImport, quotedNativeResourceDir, desktopOpen, quotedRoot),
 		"zz_generated_onix_resources_mobile.go": fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
 //go:build android || ios
 
@@ -1131,8 +1189,7 @@ var onixCatalogData []byte
 %s
 
 func init() {
-	source, err := onixresource.NewMemoryManager(onixCatalogData, map[string][]byte{
-%s	})
+	source, err := %s
 	if err != nil {
 		panic(err)
 	}
@@ -1140,7 +1197,7 @@ func init() {
 		panic(err)
 	}
 }
-`, packageName, quotedImport, mobileEmbeds.String(), mobilePackages.String(), quotedRoot),
+`, packageName, quotedImport, mobileEmbeds.String(), mobileOpen, quotedRoot),
 	}
 }
 

@@ -32,7 +32,7 @@ func NeedsFrame(world *ecs.World) bool {
 	}
 	// Rendered owners above also include removed surfaces awaiting cleanup.
 	// Only new surfaces need a separate query; existing ones are visited once.
-	for entity := range world.Query[Surface](ecs.Without[htmlRenderState]()).All {
+	for entity := range world.QueryEntities(ecs.Type[Surface](), ecs.Without[htmlRenderState]()).All {
 		if scene.IsActive(world, entity) {
 			return true
 		}
