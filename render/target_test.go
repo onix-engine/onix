@@ -33,7 +33,7 @@ func TestR8RenderTargetReadbackUsesOneBytePerPixel(t *testing.T) {
 
 func TestRenderTargetDefersRealizationAndResize(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	activateRenderTargetTestDriver(t, driver)
+	device := activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 320, Height: 180, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestRenderTargetDefersRealizationAndResize(t *testing.T) {
 	if driver.created != 0 {
 		t.Fatal("new render target realized GPU resources eagerly")
 	}
-	first, err := target.ColorTexture()
+	first, err := target.ColorTextureFor(device)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestRenderTargetDefersRealizationAndResize(t *testing.T) {
 	if !target.Resize(640, 360) || driver.resized != 0 {
 		t.Fatal("resize did not remain deferred")
 	}
-	second, err := target.ColorTexture()
+	second, err := target.ColorTextureFor(device)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +65,13 @@ func TestRenderTargetDefersRealizationAndResize(t *testing.T) {
 
 func TestRenderTargetBeginReadAndDispose(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	activateRenderTargetTestDriver(t, driver)
+	device := activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 8, Height: 4, ColorFormat: RenderTargetUint32, Depth: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	clear := RenderTargetClear{Color: Color{R: 0.25, A: 1}, Depth: 0, ClearColor: true, ClearDepth: true}
-	if err := target.Begin(clear); err != nil {
+	if err := target.BeginFor(device, clear); err != nil {
 		t.Fatal(err)
 	}
 	if err := target.End(); err != nil {
@@ -95,23 +95,23 @@ func TestRenderTargetBeginReadAndDispose(t *testing.T) {
 	if driver.destroyed != 1 {
 		t.Fatalf("destroy calls = %d, want 1", driver.destroyed)
 	}
-	if _, err := target.ColorTexture(); err == nil {
+	if _, err := target.ColorTextureFor(device); err == nil {
 		t.Fatal("disposed render target was realized again")
 	}
 }
 
 func TestRealizedRenderTargetBeginDoesNotAllocate(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	activateRenderTargetTestDriver(t, driver)
+	device := activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 64, Height: 64, Depth: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target.ColorTexture(); err != nil {
+	if _, err := target.ColorTextureFor(device); err != nil {
 		t.Fatal(err)
 	}
 	allocations := testing.AllocsPerRun(100, func() {
-		if err := target.Begin(RenderTargetClear{ClearDepth: true}); err != nil {
+		if err := target.BeginFor(device, RenderTargetClear{ClearDepth: true}); err != nil {
 			t.Fatal(err)
 		}
 		if err := target.End(); err != nil {
@@ -130,14 +130,14 @@ func TestRenderTargetRecreatesForNewDeviceGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target.ColorTexture(); err != nil {
+	if _, err := target.ColorTextureFor(first); err != nil {
 		t.Fatal(err)
 	}
 
 	first.Destroy()
 	secondDriver := &renderTargetTestDriver{}
-	activateRenderTargetTestDriver(t, secondDriver)
-	if _, err := target.ColorTexture(); err != nil {
+	second := activateRenderTargetTestDriver(t, secondDriver)
+	if _, err := target.ColorTextureFor(second); err != nil {
 		t.Fatal(err)
 	}
 	if firstDriver.created != 1 || secondDriver.created != 1 || secondDriver.resized != 0 {
@@ -151,20 +151,12 @@ func TestRenderTargetRecreatesForNewDeviceGeneration(t *testing.T) {
 	}
 }
 
-func TestRenderViewKeepsTypedCameraAndTargetSize(t *testing.T) {
+func TestNewRenderViewDefaults(t *testing.T) {
 	type camera struct{ Entity uint32 }
-	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 512, Height: 256})
-	if err != nil {
-		t.Fatal(err)
-	}
 	view := NewRenderView(camera{Entity: 7})
-	view.Target = target
-	view.Viewport = Rect{Width: 100, Height: 50}
-	if view.Camera.Entity != 7 || !view.Enabled || view.Mode != RenderViewLit {
+	want := RenderTargetClear{ClearColor: true, ClearDepth: true}
+	if view.Camera.Entity != 7 || view.Mode != RenderViewLit || view.Clear != want {
 		t.Fatalf("unexpected typed render view: %+v", view)
-	}
-	if width, height := view.Size(Rect{Width: 800, Height: 600}); width != 512 || height != 256 {
-		t.Fatalf("target view size = %dx%d", width, height)
 	}
 }
 

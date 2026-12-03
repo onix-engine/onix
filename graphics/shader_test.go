@@ -11,7 +11,7 @@ func TestMeshShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create deferred mesh shader: %v", err)
 	}
-	if shader.RenderHandle().Valid() {
+	if shader.RenderHandleFor(nil).Valid() {
 		t.Fatal("deferred mesh shader unexpectedly has a GPU handle")
 	}
 	if err := shader.Dispose(); err != nil {
@@ -29,7 +29,7 @@ func TestMaterial2DShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create deferred Material2D shader: %v", err)
 	}
-	if shader.RenderHandle().Valid() {
+	if shader.RenderHandleFor(nil).Valid() {
 		t.Fatal("deferred Material2D shader unexpectedly has a GPU handle")
 	}
 	if err := shader.Dispose(); err != nil {

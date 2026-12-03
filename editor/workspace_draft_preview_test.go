@@ -21,7 +21,7 @@ func TestWorkspaceDetailsVisibilityLivePreview(t *testing.T) {
 			var context *ecs.SystemContext
 			id := "start"
 			if threeD {
-				a, context = workspace3DEditorFixture(t)
+				a, context = workspace3DEditorFixture(t, nil)
 				id = "model"
 				if err := a.Document.EditMod("button", "Use world coordinates", func(mod *project.ModSpec) error {
 					mod.Space = project.CoordinateSpaceWorld
@@ -160,7 +160,7 @@ func TestWorkspaceDetailsTransformsAndComponentsLivePreview(t *testing.T) {
 }
 
 func TestWorkspaceDetails3DDefinitionLivePreview(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	a.enterModuleEdit(a.Document.Active, "model")
 	a.selectElement("model", "parent")
 	if err := a.sync(context); err != nil {

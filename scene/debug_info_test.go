@@ -87,13 +87,11 @@ func TestDebugInfoSamplerMeasuresRenderRate(t *testing.T) {
 }
 
 func TestDebugInfoFrameDoesNotAllocateAfterWarmup(t *testing.T) {
-	ctx := graphics.Canvas2DContext(437, 239)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 437, 239)
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	SpawnDebugInfo(world)
 	context := ecs.SystemContext{World: world}
 	if err := renderDebugInfo(&context); err != nil {

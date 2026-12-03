@@ -20,7 +20,6 @@ type Texture struct {
 	renderTarget       *render.RenderTarget
 	source             *Texture
 	colorOwner         *colorTextureEntry
-	device             *render.Device
 	residencies        render.DeviceValues[render.TextureHandle]
 	updates            []render.TextureUpdate
 	pix                []byte
@@ -93,7 +92,8 @@ func CreateTextureFromExternal(descriptor render.ExternalTextureDescriptor) (*Te
 	if err := descriptor.Validate(); err != nil {
 		return nil, err
 	}
-	driver, ok := render.Current().(render.ExternalTextureDriver)
+	device := render.ActiveDevice()
+	driver, ok := device.Driver().(render.ExternalTextureDriver)
 	if !ok {
 		return nil, errors.New("graphics: active render driver cannot import external textures")
 	}
@@ -108,9 +108,9 @@ func CreateTextureFromExternal(descriptor render.ExternalTextureDescriptor) (*Te
 		Width: descriptor.Width, Height: descriptor.Height,
 		SourceWidth: descriptor.Width, SourceHeight: descriptor.Height,
 		MaxU: 1, MaxV: 1, batchKey: nextTextureBatchKey(),
-		usage: ResourceUsageGPU, handle: handle, device: render.ActiveDevice(), external: true, externalDevice: render.ActiveDevice(),
+		usage: ResourceUsageGPU, handle: handle, external: true, externalDevice: device,
 	}
-	texture.deviceValues().Set(texture.device, handle)
+	texture.deviceValues().Set(texture.externalDevice, handle)
 	return texture, nil
 }
 
@@ -159,7 +159,17 @@ func (t *Texture) RefreshExternal() error {
 }
 
 func CreateTextureByImageWithUsage(im *image.RGBA, mipmap bool, usage ResourceUsage) *Texture {
-	return createTextureByImageWithUsage(im, mipmap, usage, false)
+	if im == nil {
+		return &Texture{batchKey: nextTextureBatchKey(), usage: usage}
+	}
+	width, height := im.Bounds().Dx(), im.Bounds().Dy()
+	pixels := make([]byte, width*height*4)
+	for y := range height {
+		sourceOffset := im.PixOffset(im.Bounds().Min.X, im.Bounds().Min.Y+y)
+		source := im.Pix[sourceOffset : sourceOffset+width*4]
+		copy(pixels[y*width*4:], source)
+	}
+	return newTexture(width, height, mipmap, usage, pixels)
 }
 
 // CreateTextureBySharedImage shares a tightly packed image's pixels with the
@@ -200,23 +210,6 @@ func createTextureByOwnedImageWithUsage(im *image.RGBA, mipmap bool, usage Resou
 		return &Texture{batchKey: nextTextureBatchKey(), usage: usage}
 	}
 	return createTextureByOwnedPixels(im.Bounds(), im.Stride, im.Pix, mipmap, usage)
-}
-
-func createTextureByImageWithUsage(im *image.RGBA, mipmap bool, usage ResourceUsage, takeOwnership bool) *Texture {
-	if im == nil {
-		return &Texture{batchKey: nextTextureBatchKey(), usage: usage}
-	}
-	width, height := im.Bounds().Dx(), im.Bounds().Dy()
-	if takeOwnership {
-		return createTextureByOwnedPixels(im.Bounds(), im.Stride, im.Pix, mipmap, usage)
-	}
-	pixels := make([]byte, width*height*4)
-	for y := range height {
-		sourceOffset := im.PixOffset(im.Bounds().Min.X, im.Bounds().Min.Y+y)
-		source := im.Pix[sourceOffset : sourceOffset+width*4]
-		copy(pixels[y*width*4:], source)
-	}
-	return newTexture(width, height, mipmap, usage, pixels)
 }
 
 func createTextureByOwnedPixels(bounds image.Rectangle, stride int, source []byte, mipmap bool, usage ResourceUsage) *Texture {
@@ -276,7 +269,6 @@ func (t *Texture) Dispose() error {
 	if t.renderTarget != nil {
 		t.renderTarget = nil
 		t.handle = render.TextureHandle{}
-		t.device = nil
 		t.Width = 0
 		t.Height = 0
 		return nil
@@ -444,10 +436,6 @@ func (t *Texture) MipLevels() int {
 		return render.MipLevels(base.Width, base.Height)
 	}
 	return 1
-}
-
-func (t *Texture) RenderHandle() render.TextureHandle {
-	return t.RenderHandleFor(render.ActiveDevice())
 }
 
 func (t *Texture) RenderHandleFor(device *render.Device) render.TextureHandle {
@@ -623,14 +611,13 @@ func (t *Texture) ensureUploadedFor(device *render.Device) {
 	if t.renderTarget != nil {
 		t.syncTargetSize()
 		t.handle, t.err = t.renderTarget.ColorTextureFor(device)
-		t.device = device
 		return
 	}
 	if handle, ok := t.deviceValues().Get(device); ok {
-		t.device, t.handle, t.err = device, handle, nil
+		t.handle, t.err = handle, nil
 		return
 	}
-	t.device, t.handle = device, render.TextureHandle{}
+	t.handle = render.TextureHandle{}
 	if !t.usage.Has(ResourceUsageGPU) || t.Width <= 0 || t.Height <= 0 || !t.hasPixelPayload() {
 		if t.Width > 0 && t.usage.Has(ResourceUsageGPU) && len(t.pix) == 0 && device.Driver() != nil {
 			t.err = errTextureDevice
@@ -685,7 +672,6 @@ func (t *Texture) ensureUploadedFor(device *render.Device) {
 func (t *Texture) destroyHandle() error {
 	if t != nil && t.renderTarget != nil {
 		t.handle = render.TextureHandle{}
-		t.device = nil
 		return nil
 	}
 	if t == nil {
@@ -697,7 +683,6 @@ func (t *Texture) destroyHandle() error {
 		return err
 	}
 	t.handle = render.TextureHandle{}
-	t.device = nil
 	return nil
 }
 

@@ -161,14 +161,14 @@ func TestPanoramaBilinearSeamPolesAndAllocations(t *testing.T) {
 
 func TestEnvironmentBakeRestoresRadianceAboveAtlasRange(t *testing.T) {
 	data := flatHDR("-Y 1 +X 2", bytes.Repeat([]byte{128, 64, 32, 134}, 2))
-	atlas, err := BakeEnvironment(data, 16, 16)
+	images, err := ImportEnvironment(data, 16, 16)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for y := 0; y < 7*8; y++ {
 		for x := range 16 {
-			c := atlas.NRGBAAt(x, y)
+			c := images.Atlas.NRGBAAt(x, y)
 			for i, channel := range [3]byte{c.R, c.G, c.B} {
 				value := float32(channel) / 255 * float32(math.Exp2(float64(int(c.A)-128)))
 				want := [...]float32{32.125, 16.125, 8.125}[i]
@@ -178,7 +178,7 @@ func TestEnvironmentBakeRestoresRadianceAboveAtlasRange(t *testing.T) {
 			}
 		}
 	}
-	if _, err := BakeEnvironment(flatHDR("-Y 1 +X 1", []byte{128, 64, 32, 130}), 16, 16); err == nil || !strings.Contains(err.Error(), "2:1") {
+	if _, err := ImportEnvironment(flatHDR("-Y 1 +X 1", []byte{128, 64, 32, 130}), 16, 16); err == nil || !strings.Contains(err.Error(), "2:1") {
 		t.Fatalf("accepted non-panorama: %v", err)
 	}
 }

@@ -8,10 +8,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
 	"github.com/onix-engine/onix/text/piecetree"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestCharacterWrapPreservesMetricsAndInlineObjects(t *testing.T) {
@@ -57,7 +57,7 @@ func TestCharacterWrapPreservesMetricsAndInlineObjects(t *testing.T) {
 	if !text.ensureLayout() {
 		t.Fatal("layout failed")
 	}
-	if len(text.lines) != 3 || text.lines[1].start != 1 || text.lines[1].end != 4 || len(text.inlineObjectLayouts) != 1 {
+	if len(text.lines) != 3 || text.lines[1].start != 1 || text.lines[1].end != 4 || len(text.layoutObjects) != 1 {
 		t.Fatalf("inline object split across lines: %v", text.lines)
 	}
 }
@@ -76,13 +76,13 @@ func TestTextGlyphWindowReusesLineGeometry(t *testing.T) {
 					t.Fatal("layout failed")
 				}
 				lines := slices.Clone(text.lines)
-				objects := slices.Clone(text.inlineObjectLayouts)
+				objects := slices.Clone(text.layoutObjects)
 				for _, band := range []textGlyphBand{{top: lines[3].y, bottom: lines[6].y, valid: true}, {top: lines[8].y, bottom: lines[10].y, valid: true}, {}, {top: -50, bottom: 70, valid: true}} {
 					text.glyphBand = band
 					if !text.ensureLayout() {
 						t.Fatal("window layout failed")
 					}
-					if !slices.Equal(lines, text.lines) || !slices.Equal(objects, text.inlineObjectLayouts) {
+					if !slices.Equal(lines, text.lines) || !slices.Equal(objects, text.layoutObjects) {
 						t.Fatal("window changed line or inline object geometry")
 					}
 					glyphs := slices.Clone(text.glyphs)

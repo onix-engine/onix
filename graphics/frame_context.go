@@ -5,12 +5,9 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
-// FrameContext belongs to an ECS world/window. Engine systems obtain their
-// canvas, device and upload queue here; immediate-mode globals do not select
-// the destination of an ECS frame. BindFrame and uploads run on the render thread.
+// FrameContext holds the rendering destination for an ECS world.
 type FrameContext struct {
-	Canvas  *Canvas2D
-	Uploads UploadQueue
+	Canvas *Canvas2D
 }
 
 func (frame *FrameContext) Device() *render.Device {
@@ -44,7 +41,4 @@ func BindFrame(world *ecs.World, canvas *Canvas2D) *FrameContext {
 	}
 	frame.Canvas = canvas
 	return frame
-}
-func (frame *FrameContext) AdvanceUploads(budget UploadBudget) (bool, error) {
-	return frame.Uploads.Advance(frame.Device(), budget)
 }

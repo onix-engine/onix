@@ -97,7 +97,6 @@ func (trail *SpriteTrail2D) sampleForTransform[T renderGlobalTransform2D](world 
 	}
 
 	width, height := sprite.Size()
-	width, height = renderSize2D(world, entity, width, height)
 	if width <= 0 || height <= 0 || (sprite.Shape.Kind == 0 && (sprite.Texture == nil || !sprite.Texture.ValidFor(graphics.DeviceFor(world)))) {
 		return true
 	}

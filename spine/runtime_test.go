@@ -33,8 +33,8 @@ func TestAppendMeshBatchIntoPreservesGeometryAndMergesPlayers(t *testing.T) {
 	projection := mgl32.Ortho2D(0, 100, 100, 0)
 	model := mgl32.Translate3D(17, 29, 2).Mul4(mgl32.HomogRotate3DZ(.4)).Mul4(mgl32.Scale3D(2, 3, 1))
 	var local, shared render.MeshBatch3D
-	minX, minY, maxX, maxY, valid := player.MeshBatchInto(&local, projection, model)
-	x0, y0, x1, y1, appended := player.AppendMeshBatchInto(&shared, projection, model)
+	minX, minY, maxX, maxY, valid := player.MeshBatchInto(nil, &local, projection, model)
+	x0, y0, x1, y1, appended := player.AppendMeshBatchInto(nil, &shared, projection, model)
 	if !valid || !appended || [4]float32{minX, minY, maxX, maxY} != [4]float32{x0, y0, x1, y1} {
 		t.Fatal("shared submission changed local culling bounds")
 	}
@@ -47,7 +47,7 @@ func TestAppendMeshBatchIntoPreservesGeometryAndMergesPlayers(t *testing.T) {
 			t.Fatalf("vertex %d lost its transformed position, packed tint or UV", i)
 		}
 	}
-	player.AppendMeshBatchInto(&shared, projection, mgl32.Ident4())
+	player.AppendMeshBatchInto(nil, &shared, projection, mgl32.Ident4())
 	if len(shared.Draws) != 1 || shared.Draws[0].IndexCount != 12 || len(shared.Instances) != 1 {
 		t.Fatal("adjacent players did not share a draw and identity instance")
 	}
@@ -57,7 +57,7 @@ func TestAppendMeshBatchIntoPreservesGeometryAndMergesPlayers(t *testing.T) {
 		}
 	}
 	resource.slots[0].blend = render.MeshBlendAdditive
-	player.AppendMeshBatchInto(&shared, projection, model)
+	player.AppendMeshBatchInto(nil, &shared, projection, model)
 	if len(shared.Draws) != 2 || shared.Draws[1].BlendMode != render.MeshBlendAdditive || shared.Draws[1].FirstIndex != 12 || shared.Draws[1].IndexCount != 6 {
 		t.Fatal("additive geometry did not retain its separate draw range")
 	}
@@ -65,7 +65,7 @@ func TestAppendMeshBatchIntoPreservesGeometryAndMergesPlayers(t *testing.T) {
 		shared.Vertices, shared.Indices = shared.Vertices[:0], shared.Indices[:0]
 		shared.Instances, shared.Draws = shared.Instances[:0], shared.Draws[:0]
 		for range 3 {
-			player.AppendMeshBatchInto(&shared, projection, model)
+			player.AppendMeshBatchInto(nil, &shared, projection, model)
 		}
 	}
 	if allocations := testing.AllocsPerRun(100, frame); allocations != 0 {
@@ -123,13 +123,13 @@ func TestAnimationBoundsCoverCompleteAnimationWithoutChangingPose(t *testing.T) 
 	}
 	player.Update(.5)
 	beforeTime := player.time
-	before := player.MeshBatch(mgl32.Ident4(), mgl32.Ident4()).Vertices
+	before := player.MeshBatch(nil, mgl32.Ident4(), mgl32.Ident4()).Vertices
 
 	minX, minY, maxX, maxY, ok := player.AnimationBounds()
 	if !ok || math.Abs(float64(minX+5)) > 1e-5 || math.Abs(float64(maxX-105)) > 1e-5 || math.Abs(float64(minY+5)) > 1e-5 || math.Abs(float64(maxY-5)) > 1e-5 {
 		t.Fatalf("animation bounds = (%v,%v)-(%v,%v), want (-5,-5)-(105,5)", minX, minY, maxX, maxY)
 	}
-	if player.time != beforeTime || !slices.Equal(before, player.MeshBatch(mgl32.Ident4(), mgl32.Ident4()).Vertices) {
+	if player.time != beforeTime || !slices.Equal(before, player.MeshBatch(nil, mgl32.Ident4(), mgl32.Ident4()).Vertices) {
 		t.Fatal("calculating animation bounds changed the player's current pose")
 	}
 	if len(player.bounds) != 1 {

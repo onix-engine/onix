@@ -72,13 +72,13 @@ func (d *sharedRasterDriver) CreateTexture(descriptor render.TextureDescriptor, 
 
 func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 	driver := &sharedRasterDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	state := htmlRenderState{}
 	defer state.Textures.dispose()
 	computed := &style.ComputedStyle{BackgroundColor: style.ColorValue(style.Color{R: 231, A: 255}), Opacity: style.Number(.5)}
 	box := &layout.Box{Node: &uinode.Node{}, Style: computed, Content: layout.Rect{Width: 32, Height: 24}}
 	first := htmlOpacityTextureMode(&state, box, false)
-	if !first.RenderHandle().Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] {
+	if !first.RenderHandleFor(device).Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] {
 		t.Fatal("opacity texture copied its retained raster")
 	}
 	oldPixels := state.Textures.rasters[box.Node].image.Pix
@@ -89,7 +89,7 @@ func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 	if second == first || !bytes.Equal(oldPixels, want) {
 		t.Fatal("resizing overwrote the old texture's CPU pixels")
 	}
-	if !second.RenderHandle().Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] || bytes.Equal(driver.pixels, want) {
+	if !second.RenderHandleFor(device).Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] || bytes.Equal(driver.pixels, want) {
 		t.Fatal("replacement opacity texture lost its new pixels")
 	}
 	computed.Background.Image = "linear-gradient(red,blue)"
@@ -113,7 +113,7 @@ func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 			if shadow {
 				texture = htmlBoxShadowTextureFor(&state, box.Node, computed, 0, size, size, size-8, size-8, 4)
 			}
-			if !texture.RenderHandle().Valid() || driver.source != &pixels()[0] {
+			if !texture.RenderHandleFor(device).Valid() || driver.source != &pixels()[0] {
 				t.Fatal("paint texture copied its retained raster")
 			}
 		}

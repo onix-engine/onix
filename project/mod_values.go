@@ -118,14 +118,15 @@ func compileSlotValue(kind ValueType, data []byte, types map[ValueType]ValueSche
 	return result, nil
 }
 
-func cloneSlotValue(value SlotValue) SlotValue {
+// Clone copies the slot value and its nested fields.
+func (value SlotValue) Clone() SlotValue {
 	if len(value.Fields) == 0 {
 		return value
 	}
 	result := value
 	result.Fields = make([]SlotFieldValue, len(value.Fields))
 	for index, field := range value.Fields {
-		result.Fields[index] = SlotFieldValue{Name: field.Name, Value: cloneSlotValue(field.Value)}
+		result.Fields[index] = SlotFieldValue{Name: field.Name, Value: field.Value.Clone()}
 	}
 	return result
 }

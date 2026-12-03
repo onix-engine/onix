@@ -4,11 +4,11 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type testCameraSettings struct {
@@ -21,10 +21,9 @@ func testCameraOptions(settings *testCameraSettings) CameraRenderOptions {
 }
 
 func TestRegisteredCameraPipelinePreservesPrioritySnapshotAndErrors(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(200, 100))
-	t.Cleanup(restore)
+	canvas := graphics.NewCanvas2D(nil, 200, 100)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	var drawn ecs.Entity
 	drawError := errors.New("camera draw failed")
 	RenderWorldFor(world).RegisterCameraRenderer[testCameraSettings](CameraPipeline3D, testCameraOptions, func(_ *graphics.Canvas2D, _ *ecs.World, camera ExtractedCamera) error {

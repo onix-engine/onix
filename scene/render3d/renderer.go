@@ -566,7 +566,6 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		}
 		view.frame.Target = camera.Target
 		view.frame.Viewport = render.Rect{X: int32(viewport.X), Y: int32(viewport.Y), Width: int32(viewport.Width), Height: int32(viewport.Height)}
-		view.frame.Order = camera.Camera.Order
 		view.frame.Mode = camera.ViewMode
 		view.frame.Clear = render.RenderTargetClear{
 			Color: render.Color(camera.Camera.ClearColor), Depth: camera.DepthClear,
@@ -897,8 +896,8 @@ func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error 
 			return err
 		}
 	}
-	view.appendPhase(view.opaque.items, state.white, picking)
-	view.appendPhase(view.transparent.items, state.white, picking)
+	view.appendPhase(view.opaque.items, picking)
+	view.appendPhase(view.transparent.items, picking)
 	if len(view.draws) == 0 && view.frame.Target == nil {
 		return nil
 	}
@@ -930,7 +929,7 @@ func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error 
 	return c.DrawMeshes(batch)
 }
 
-func (view *renderView3D) appendPhase(items []extractedMesh3D, white *graphics.Texture, picking bool) {
+func (view *renderView3D) appendPhase(items []extractedMesh3D, picking bool) {
 	pass := view.lighting.Params[1]
 	for _, item := range items {
 		material := item.material

@@ -822,7 +822,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	if !full {
 		cache.scope.Reset(cache.dirty)
 		previous := world.SetQueryScope(&cache.scope)
-		items := collectRenderSnapshots2D(c, world, false, true)
+		items := collectRenderSnapshots2D(c, world, true)
 		world.SetQueryScope(previous)
 		for _, entity := range cache.dirty {
 			cache.recordDamage(cache.nodes[entity])
@@ -865,7 +865,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	if full {
 		cache.damageValid = false
 		previousLen := len(cache.items)
-		cache.items = collectRenderSnapshotsInto2D(c, world, cache.items[:0], false, true)
+		cache.items = collectRenderSnapshotsInto2D(c, world, cache.items[:0], true)
 		clearSnapshotTail(cache.items, previousLen)
 		items := cache.items
 		cache.paints = reuse.Resize(cache.paints, len(items))
@@ -942,7 +942,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 }
 
 func (cache *renderTree2D) extractDirect(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld) []renderItem2D {
-	items := collectRenderItems2D(c, world, false)
+	items := collectRenderItems2D(c, world)
 	for _, entity := range cache.dirty {
 		if node := cache.nodes[entity]; node != nil {
 			node.dirty = 0

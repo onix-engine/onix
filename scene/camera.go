@@ -3,9 +3,9 @@ package scene
 import (
 	"slices"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type Camera struct {
@@ -228,7 +228,7 @@ func PrimaryCamera2D(world *ecs.World) (ecs.Entity, bool) {
 	return primary, primary != 0
 }
 
-func primaryCamera2DComponents(world *ecs.World) (Camera, Projection, GlobalTransform, bool) {
+func PrimaryCamera2DView(world *ecs.World) (Camera, Projection, GlobalTransform, bool) {
 	entity, ok := PrimaryCamera2D(world)
 	if !ok {
 		return Camera{}, Projection{}, GlobalTransform{}, false
@@ -239,12 +239,8 @@ func primaryCamera2DComponents(world *ecs.World) (Camera, Projection, GlobalTran
 	return camera, projection, transform, cameraOK && projectionOK && transformOK
 }
 
-func PrimaryCamera2DView(world *ecs.World) (Camera, Projection, GlobalTransform, bool) {
-	return primaryCamera2DComponents(world)
-}
-
 func ViewportToWorld2D(world *ecs.World, viewportPosition mgl32.Vec2) (mgl32.Vec2, bool) {
-	camera, projection, transform, ok := primaryCamera2DComponents(world)
+	camera, projection, transform, ok := PrimaryCamera2DView(world)
 	if !ok {
 		return mgl32.Vec2{}, false
 	}
@@ -252,7 +248,7 @@ func ViewportToWorld2D(world *ecs.World, viewportPosition mgl32.Vec2) (mgl32.Vec
 }
 
 func WorldToViewport2D(world *ecs.World, worldPosition mgl32.Vec2) (mgl32.Vec2, bool) {
-	camera, projection, transform, ok := primaryCamera2DComponents(world)
+	camera, projection, transform, ok := PrimaryCamera2DView(world)
 	if !ok {
 		return mgl32.Vec2{}, false
 	}

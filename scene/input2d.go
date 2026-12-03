@@ -588,7 +588,7 @@ func (hierarchy *renderHierarchy2DCache) collectInputBlockersWithTransform2D[T r
 		transform := access.B.Ref()
 		visibility := access.C.Ref()
 
-		width, height := renderSize2D(world, entity, blocker.Width, blocker.Height)
+		width, height := blocker.Width, blocker.Height
 		if !visibility.Visible || blocker.PassThrough || blocker.InputFilter != InputFilterStop || width <= 0 || height <= 0 {
 			continue
 		}

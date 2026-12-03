@@ -1,5 +1,3 @@
-//go:build !js
-
 package render
 
 func boolInt(value bool) int {

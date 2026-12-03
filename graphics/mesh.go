@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/render"
 )
 
 // Mesh is indexed triangle geometry using the same position/normal/UV/tangent layout
@@ -93,10 +93,6 @@ func newMeshOwned(vertices []render.Vertex3D, indices []uint32) *Mesh {
 	return mesh
 }
 
-func (m *Mesh) RenderHandle() render.MeshHandle {
-	return m.RenderHandleFor(render.ActiveDevice())
-}
-
 func (m *Mesh) RenderHandleFor(device *render.Device) render.MeshHandle {
 	if m == nil {
 		return render.MeshHandle{}
@@ -180,10 +176,6 @@ func (m *Mesh) GPUDeformationData() ([]render.MeshSkinVertex, []render.MeshMorph
 		m.gpuMorph = nil
 	}
 	return m.gpuSkin, m.gpuMorph, nil
-}
-
-func (m *Mesh) ensureUploaded() {
-	m.ensureUploadedFor(render.ActiveDevice())
 }
 
 func (m *Mesh) ensureUploadedFor(device *render.Device) {

@@ -485,14 +485,8 @@ import (
 	"unsafe"
 )
 
-//go:embed shaders/gles_sprite.vert
-var glesSpriteVertex string
-
 //go:embed shaders/gles_sprite.frag
 var glesSpriteFragment string
-
-//go:embed shaders/gles_shape.vert
-var glesShapeVertex string
 
 //go:embed shaders/gles_shape.frag
 var glesShapeFragment string
@@ -511,12 +505,6 @@ var glesMeshDepthFragment string
 
 //go:embed shaders/gles_mesh_basic.frag
 var glesMeshBasicFragment string
-
-//go:embed shaders/gles_picking.vert
-var glesPickingVertex string
-
-//go:embed shaders/gles_picking.frag
-var glesPickingFragment string
 
 const glesFramesInFlight = 3
 
@@ -716,7 +704,7 @@ func (d *openGLESDriver) ensureSurfaceDepth(preserveColor bool) error {
 		return err
 	}
 	if preserveColor {
-		C.onix_gl_blit_surface(d.surfaceFramebuffer(), target.framebuffer, C.GLsizei(d.width), C.GLsizei(d.height), C.int(glesInt(d.scissorEnabled)))
+		C.onix_gl_blit_surface(d.surfaceFramebuffer(), target.framebuffer, C.GLsizei(d.width), C.GLsizei(d.height), C.int(boolInt(d.scissorEnabled)))
 		if d.scissorEnabled {
 			C.glDisable(C.GL_SCISSOR_TEST)
 		}
@@ -736,8 +724,6 @@ func (d *openGLESDriver) ensureSurfaceDepth(preserveColor bool) error {
 func (d *openGLESDriver) RendererInfo() RendererInfo {
 	return RendererInfo{Backend: "OpenGL ES 3", Device: d.deviceName, RenderTargetBottomLeft: true}
 }
-
-func (d *openGLESDriver) SurfaceSize() (int, int) { return d.width, d.height }
 
 func (d *openGLESDriver) Activate() { d.makeContextCurrent() }
 
@@ -767,7 +753,7 @@ func (d *openGLESDriver) BeginFrame(clear Color) error {
 	}
 	values := [4]C.GLfloat{C.GLfloat(clear.R), C.GLfloat(clear.G), C.GLfloat(clear.B), C.GLfloat(clear.A)}
 	C.onix_gl_begin_frame(
-		d.surfaceFramebuffer(), &values[0], C.int(glesInt(setClear)), C.int(glesInt(restoreScissor)), C.int(glesInt(d.scissorSet)),
+		d.surfaceFramebuffer(), &values[0], C.int(boolInt(setClear)), C.int(boolInt(restoreScissor)), C.int(boolInt(d.scissorSet)),
 		C.GLint(d.scissor.X), C.GLint(d.scissor.Y), C.GLsizei(d.scissor.Width), C.GLsizei(d.scissor.Height), C.GLsizei(d.height),
 	)
 	if restoreScissor {
@@ -857,7 +843,7 @@ func (d *openGLESDriver) CreateTexture(descriptor TextureDescriptor, pixels []by
 	texture := C.onix_gl_create_texture(
 		C.GLsizei(descriptor.Width), C.GLsizei(descriptor.Height), internalFormat, format, C.GL_UNSIGNED_BYTE,
 		minFilter, C.GLint(descriptor.WrapU.glValue()), C.GLint(descriptor.WrapV.glValue()),
-		C.int(glesInt(descriptor.Format == TextureFormatR8)), C.int(glesInt(descriptor.Filter == TextureFilterLinearMipmapLinear)),
+		C.int(boolInt(descriptor.Format == TextureFormatR8)), C.int(boolInt(descriptor.Filter == TextureFilterLinearMipmapLinear)),
 		C.int(compressedInternal), C.int(levels), C.size_t(len(pixels)), sliceData(pixels),
 	)
 	if texture == 0 {
@@ -900,7 +886,7 @@ func (d *openGLESDriver) UpdateTextures(updates []TextureUpdate) error {
 		d.updates = append(d.updates, C.OnixGLESTextureUpdate{
 			texture: texture.value, x: C.GLint(region.X), y: C.GLint(region.Y),
 			width: C.GLsizei(region.Width), height: C.GLsizei(region.Height), format: format,
-			mipmap: C.int(glesInt(texture.filter == TextureFilterLinearMipmapLinear)), data_offset: C.size_t(offset),
+			mipmap: C.int(boolInt(texture.filter == TextureFilterLinearMipmapLinear)), data_offset: C.size_t(offset),
 		})
 	}
 	if len(updates) > 1 {
@@ -996,8 +982,8 @@ func (d *openGLESDriver) BeginRenderTarget(handle RenderTargetHandle, clear Rend
 		}
 	}
 	C.onix_gl_begin_render_target(
-		target.framebuffer, C.int(glesInt(clear.ClearColor)), C.int(glesInt(uintColor)), &d.uintClear[0], &values[0],
-		C.int(glesInt(clear.ClearDepth)), C.GLfloat(clear.Depth), C.int(glesInt(target.descriptor.Depth)), C.int(glesInt(restoreScissor)), C.int(glesInt(d.scissorSet)),
+		target.framebuffer, C.int(boolInt(clear.ClearColor)), C.int(boolInt(uintColor)), &d.uintClear[0], &values[0],
+		C.int(boolInt(clear.ClearDepth)), C.GLfloat(clear.Depth), C.int(boolInt(target.descriptor.Depth)), C.int(boolInt(restoreScissor)), C.int(boolInt(d.scissorSet)),
 		C.GLint(d.scissor.X), C.GLint(d.scissor.Y), C.GLsizei(d.scissor.Width), C.GLsizei(d.scissor.Height), C.GLsizei(target.descriptor.Height),
 	)
 	if restoreScissor {
@@ -1010,7 +996,7 @@ func (d *openGLESDriver) EndRenderTarget() error {
 	if !d.activeTarget.Valid() {
 		return errors.New("render: no OpenGL ES render target is active")
 	}
-	C.onix_gl_end_render_target(d.surfaceFramebuffer(), C.int(glesInt(d.scissorEnabled)), C.int(glesInt(d.scissorSet)),
+	C.onix_gl_end_render_target(d.surfaceFramebuffer(), C.int(boolInt(d.scissorEnabled)), C.int(boolInt(d.scissorSet)),
 		C.GLint(d.scissor.X), C.GLint(d.scissor.Y), C.GLsizei(d.scissor.Width), C.GLsizei(d.scissor.Height), C.GLsizei(d.height))
 	d.activeTarget = RenderTargetHandle{}
 	return glError("end render target")
@@ -1192,7 +1178,7 @@ func (d *openGLESDriver) DrawSprites(batch SpriteBatch) error {
 			texture, _ := d.textures.Get(draw.Texture)
 			packedOffset = uintptr(spriteInstanceOffset(uint64(packedOffset), draw))
 			nativeDraw := C.OnixGLESSpriteDraw{
-				texture: texture.value, bind_additional: C.int(glesInt(!draw.Shader.Valid())),
+				texture: texture.value, bind_additional: C.int(boolInt(!draw.Shader.Valid())),
 				base: C.uintptr_t(base + packedOffset), instances: C.GLsizei(draw.InstanceCount),
 			}
 			for slot := 1; slot < SpriteTextureSlots; slot++ {
@@ -1575,7 +1561,7 @@ func (d *openGLESDriver) Present() error {
 		return errors.New("render: cannot present while an OpenGL ES render target is active")
 	}
 	if framebuffer := d.surfaceFramebuffer(); framebuffer != 0 {
-		C.onix_gl_blit_surface(framebuffer, 0, C.GLsizei(d.width), C.GLsizei(d.height), C.int(glesInt(d.scissorEnabled)))
+		C.onix_gl_blit_surface(framebuffer, 0, C.GLsizei(d.width), C.GLsizei(d.height), C.int(boolInt(d.scissorEnabled)))
 		C.glBindFramebuffer(C.GL_FRAMEBUFFER, framebuffer)
 	}
 	if C.onix_gl_finish_uploads(&d.uploads[d.frameIndex]) == 0 {
@@ -1798,7 +1784,7 @@ func (d *openGLESDriver) useProgram(program *glesProgram) {
 	C.onix_gl_use_program(
 		program.value, program.texture, program.normalTexture, program.metallicRoughnessTexture,
 		&program.extraTextures[0], C.size_t(len(program.extraTextures)), &program.additionalTextures[0], C.size_t(len(program.additionalTextures)),
-		program.generatedTextureV, program.generatedTextureF, C.int(glesInt(program == &d.programs[PipelineSprite])), C.int(glesInt(program.generatedWGSL)),
+		program.generatedTextureV, program.generatedTextureF, C.int(boolInt(program == &d.programs[PipelineSprite])), C.int(boolInt(program.generatedWGSL)),
 	)
 }
 
@@ -1834,7 +1820,7 @@ func (d *openGLESDriver) setProjection(program *glesProgram, projection [16]floa
 		return
 	}
 	program.projectionValue = projection
-	C.onix_gl_set_projection(program.projection, program.generatedProjectionV, program.generatedProjectionF, (*C.GLfloat)(unsafe.Pointer(&program.projectionValue[0])), C.int(glesInt(program.generatedWGSL)))
+	C.onix_gl_set_projection(program.projection, program.generatedProjectionV, program.generatedProjectionF, (*C.GLfloat)(unsafe.Pointer(&program.projectionValue[0])), C.int(boolInt(program.generatedWGSL)))
 	program.projectionSet = true
 }
 
@@ -2075,13 +2061,6 @@ func glesBoolean(value bool) C.GLboolean {
 		return C.GL_TRUE
 	}
 	return C.GL_FALSE
-}
-
-func glesInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }
 
 func sliceData[T gpuUploadElement](values []T) unsafe.Pointer {

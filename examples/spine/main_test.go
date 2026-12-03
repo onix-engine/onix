@@ -9,6 +9,7 @@ import (
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
@@ -115,7 +116,7 @@ func TestSpineModuleLoadsAndFitsAllExportsAndAnimations(t *testing.T) {
 				}
 				f.assertSelected(t, index)
 				component.Player.Update(.25)
-				if len(component.Player.MeshBatch(mgl32.Ident4(), mgl32.Ident4()).Draws) == 0 {
+				if len(component.Player.MeshBatch(graphics.DeviceFor(f.app.World), mgl32.Ident4(), mgl32.Ident4()).Draws) == 0 {
 					t.Fatal("animation produced no mesh")
 				}
 			}

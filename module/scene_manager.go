@@ -156,7 +156,7 @@ func (m *SceneManager) enqueue(source *Scene, request SceneSwitchRequest) error 
 		return ErrCommandFull
 	}
 	// Startup slices must outlive the batch: copy once at the cold switch edge.
-	request.Startup = cloneValue(request.Startup)
+	request.Startup = request.Startup.Clone()
 	m.switches = append(m.switches, switchCommand{source: source, request: request})
 	if m.runtime.options.Wake != nil {
 		m.runtime.options.Wake()
@@ -360,7 +360,6 @@ func (m *SceneManager) visibility(s *Scene, active bool) {
 			if active {
 				if v, ok := c.pausedVisibility[e]; ok {
 					_ = m.runtime.world.Insert(e, v)
-					delete(c.pausedVisibility, e)
 				}
 			} else if _, saved := c.pausedVisibility[e]; !saved {
 				c.pausedVisibility[e], _ = m.runtime.world.Get[scene.Visibility](e)

@@ -57,8 +57,7 @@ func TestHiddenLinesKeepWrappedSourceCoordinates(t *testing.T) {
 		value := text.Text()
 		start, end := value.LineStart(1), value.LineStart(2)
 		text.LineLayout = &TextLineLayout2D{Hidden: []TextHiddenLines2D{{start, end}, {value.Len(), value.Len() + 1}}}
-		rows := TextLineCount2D(&text)
-		if rows < 2 || !text.ensureLayout() {
+		if !text.ensureLayout() || len(text.lines) < 2 {
 			t.Fatal("missing visible lines")
 		}
 		for _, line := range text.lines {
@@ -79,8 +78,9 @@ func TestHiddenLinesKeepWrappedSourceCoordinates(t *testing.T) {
 		for range TextSelectionRects2D(&text, value, value.RuneOffset(start), value.RuneOffset(end), 0, 0) {
 			t.Fatalf("mode %v painted hidden selection", mode)
 		}
+		rows := len(text.lines)
 		text.LineLayout = nil
-		if TextLineCount2D(&text) <= rows {
+		if !text.ensureMeasuredLayout() || len(text.lines) <= rows {
 			t.Fatalf("mode %v did not expand", mode)
 		}
 	}

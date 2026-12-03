@@ -4,12 +4,13 @@ import (
 	"image"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/spine"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type spineBatchTestDriver struct {
@@ -28,14 +29,9 @@ func (d *spineBatchTestDriver) DrawMeshes(batch render.MeshBatch3D) error {
 
 func TestSpineSharedBatchRollsBackCulledDrawsAndReclaimsCapacity(t *testing.T) {
 	driver := &spineBatchTestDriver{canvasTestDriver: canvasTestDriver{viewport: render.Rect{Width: 100, Height: 80}}}
-	previous := render.ActiveDevice()
-	device, err := render.NewDevice(driver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	device.Activate()
+	device := rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(device, 100, 80)
-	t.Cleanup(func() { _ = canvas.FinishFrame(); device.Destroy(); previous.Activate() })
+	t.Cleanup(func() { _ = canvas.FinishFrame() })
 	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 10, 10)))
 	t.Cleanup(func() { _ = texture.Dispose() })
 	skeleton := []byte(`{"bones":[{"name":"root"}],"slots":[{"name":"slot","bone":"root","attachment":"region"}],"skins":{"default":{"slot":{"region":{"width":10,"height":10}}}}}`)
@@ -57,11 +53,16 @@ func TestSpineSharedBatchRollsBackCulledDrawsAndReclaimsCapacity(t *testing.T) {
 	scratch.batch.Instances = make([]render.Instance3D, 0, 128)
 	scratch.batch.Draws = make([]render.MeshDraw3D, 0, 128)
 	viewport := renderViewport2D{clipFromLayer: canvas.ProjectionMatrix(), active: true}
+	other := &canvasTestDriver{}
+	rendertest.Activate(t, other)
 	for _, count := range []int{2, 3} {
 		drawSpineRenderBatch2D(canvas, world, renderItemList2D{items: items, count: count}, viewport)
 		batch := &scratch.batch
 		if len(batch.Vertices) != (count-1)*4 || len(batch.Indices) != (count-1)*6 || len(batch.Draws) != 1 || batch.Draws[0].IndexCount != uint32(len(batch.Indices)) || len(batch.Instances) != 1 {
 			t.Fatalf("culled append corrupted the visible draw range: vertices=%d indices=%d draws=%v", len(batch.Vertices), len(batch.Indices), batch.Draws)
+		}
+		if other.nextID != 0 || !batch.Draws[0].Texture.Valid() || batch.Draws[0].Texture != texture.RenderHandleFor(device) {
+			t.Fatal("Spine draw did not use the canvas device for its texture")
 		}
 		for _, index := range batch.Indices {
 			if int(index) >= len(batch.Vertices) {

@@ -71,7 +71,7 @@ func (r *Runtime) publishCollisions2D() error {
 	var result error
 	for event := range r.collisions2D.All(r.world) {
 		binding := r.world.GetRef[collisionEmitter[Collision2D]](event.Entity)
-		if binding == nil || !collisionSourceActive(binding.emit.context) {
+		if binding == nil || !binding.emit.context.Active() {
 			continue
 		}
 		result = joinError(result, binding.emit.Emit(Collision2D{Element: binding.element, Phase: event.Phase, Type: event.CollisionType, OtherType: event.OtherType, Normal: [2]float32{float32(event.Normal.X), float32(event.Normal.Y)}, Point: [2]float32{float32(event.Point.X), float32(event.Point.Y)}, Penetration: float32(event.Penetration)}))
@@ -83,14 +83,10 @@ func (r *Runtime) publishCollisions3D() error {
 	var result error
 	for event := range r.collisions3D.All(r.world) {
 		binding := r.world.GetRef[collisionEmitter[Collision3D]](event.Entity)
-		if binding == nil || !collisionSourceActive(binding.emit.context) {
+		if binding == nil || !binding.emit.context.Active() {
 			continue
 		}
 		result = joinError(result, binding.emit.Emit(Collision3D{Element: binding.element, Phase: event.Phase, Type: event.CollisionType, OtherType: event.OtherType, Normal: [3]float32{float32(event.Normal.X), float32(event.Normal.Y), float32(event.Normal.Z)}, Point: [3]float32{float32(event.Point.X), float32(event.Point.Y), float32(event.Point.Z)}, Penetration: float32(event.Penetration)}))
 	}
 	return result
-}
-
-func collisionSourceActive(c *Context) bool {
-	return c.usable() && c.enabled && c.scene.state == SceneActive
 }

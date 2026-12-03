@@ -76,7 +76,7 @@ func TestTokenWrapKeepsInlineObjectsAtomic(t *testing.T) {
 	text.Font = notosanssc.NotoSansSCRegular
 	text.WrapMode, text.WrapWidth = TextWrapTokens, 1
 	text.InlineObjects = []TextInlineObject2D{{Start: 4, End: 7, Width: 30, Height: 20, Baseline: 15}}
-	if !text.ensureMeasuredLayout() || len(text.lines) != 3 || len(text.inlineObjectLayouts) != 1 {
+	if !text.ensureMeasuredLayout() || len(text.lines) != 3 || len(text.layoutObjects) != 1 {
 		t.Fatalf("inline object layout failed: %v", text.lines)
 	}
 	if text.lines[1].start != 4 || text.lines[1].end != 7 {

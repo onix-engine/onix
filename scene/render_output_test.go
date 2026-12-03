@@ -93,10 +93,9 @@ func TestRenderOutputFreezesLayoutAndComposesConsumerTransform(t *testing.T) {
 	b.Put(Visibility{Visible: true})
 	b.Put(AnchorTopLeft)
 	e := world.Spawn(b)
-	c := graphics.Canvas2DContext(320, 240)
 	snapshots := renderSnapshots2D{}
 	hierarchy := frameRenderHierarchy2DCachePtr(world)
-	items := snapshots.appendOutputRenderItems2D[UIGlobalTransform](c, world, hierarchy, nil, false, true)
+	items := snapshots.appendOutputRenderItems2D[UIGlobalTransform](world, hierarchy, nil, true)
 	if len(items) == 0 || items[0].entity != e || items[0].transform[12] != 123 || items[0].transform[13] != 45 {
 		t.Fatalf("output did not use consumer coordinates: %+v", items)
 	}
@@ -105,7 +104,7 @@ func TestRenderOutputFreezesLayoutAndComposesConsumerTransform(t *testing.T) {
 	}
 	step := func() {
 		snapshots.reset()
-		items = snapshots.appendOutputRenderItems2D[UIGlobalTransform](c, world, hierarchy, items[:0], false, true)
+		items = snapshots.appendOutputRenderItems2D[UIGlobalTransform](world, hierarchy, items[:0], true)
 	}
 	for range 8 {
 		step()

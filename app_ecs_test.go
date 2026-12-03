@@ -95,12 +95,11 @@ func TestInputHandlerConsumesLaterPhases(t *testing.T) {
 }
 
 func TestAppFrameRunsStartupOnceAndOrderedStages(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 
 	app := NewApp()
 
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	app.SetTargetFPS(DefaultTargetTPS)
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
@@ -228,12 +227,11 @@ func TestWebViewInstallDefersBackendUntilWindowContext(t *testing.T) {
 }
 
 func TestAppFrameRunsFixedLoopBetweenPreUpdateAndUpdate(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 
 	app := NewApp()
 
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	app.SetTargetFPS(DefaultTargetTPS)
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
@@ -293,12 +291,11 @@ func TestAppFrameRunsFixedLoopBetweenPreUpdateAndUpdate(t *testing.T) {
 }
 
 func TestAppFixedUpdateUsesFixedTimeAndUpdateUsesFrameTime(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 
 	app := NewApp()
 
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	app.SetTargetFPS(DefaultTargetTPS)
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
@@ -347,12 +344,11 @@ func TestAppFixedUpdateUsesFixedTimeAndUpdateUsesFrameTime(t *testing.T) {
 }
 
 func TestAppFrameRunsFixedUpdateIndependentOfRender(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 
 	app := NewApp()
 
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	app.SetTargetFPS(30)
 	app.SetTargetTPS(60)
 	now := time.Unix(0, 0)
@@ -392,12 +388,11 @@ func TestAppFrameRunsFixedUpdateIndependentOfRender(t *testing.T) {
 }
 
 func TestAppFrameRunsRenderIndependentOfFixedUpdate(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 
 	app := NewApp()
 
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	app.SetTargetFPS(120)
 	app.SetTargetTPS(20)
 	now := time.Unix(0, 0)

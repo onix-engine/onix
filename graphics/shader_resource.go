@@ -50,10 +50,6 @@ func (s *shaderResource[R]) BatchKey() uint64 {
 	return s.batchKey
 }
 
-func (s *shaderResource[R]) RenderHandle() render.Handle[R] {
-	return s.RenderHandleFor(render.ActiveDevice())
-}
-
 func (s *shaderResource[R]) RenderHandleFor(device *render.Device) render.Handle[R] {
 	if s == nil {
 		return render.Handle[R]{}
@@ -67,10 +63,6 @@ func (s *shaderResource[R]) UploadError() error {
 		return nil
 	}
 	return s.err
-}
-
-func (s *shaderResource[R]) ensureUploaded() {
-	s.ensureUploadedFor(render.ActiveDevice())
 }
 
 func (s *shaderResource[R]) ensureUploadedFor(device *render.Device) {

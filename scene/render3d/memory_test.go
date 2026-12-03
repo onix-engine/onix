@@ -65,11 +65,10 @@ func TestExtractionReclaimsCandidateScratch(t *testing.T) {
 func memoryPreparationFixture(t testing.TB, count int) (*ecs.World, *renderView3D) {
 	t.Helper()
 
-	rendertest.Activate(t, &meshTestDriver{})
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(800, 600))
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, &meshTestDriver{})
+	canvas := graphics.NewCanvas2D(device, 800, 600)
 	w := ecs.NewWorld()
-	graphics.BindFrame(w, graphics.CurrentContext())
+	graphics.BindFrame(w, canvas)
 	Register(w)
 	state := WorldFor(w)
 	t.Cleanup(func() { _ = state.Dispose() })
@@ -224,7 +223,7 @@ func TestRenderViewReleasesUnusedDeformationData(t *testing.T) {
 	w, view := memoryPreparationFixture(t, 0)
 	view.frame.Camera.viewport = scene.CameraViewport{Width: 800, Height: 600}
 	view.deformations = []render.MeshDeformationData{{JointMatrices: make([]mgl32.Mat4, 64), MorphWeights: []float32{1}}}
-	if err := render3DView(graphics.CurrentContext(), WorldFor(w), view); err != nil {
+	if err := render3DView(graphics.CanvasFor(w), WorldFor(w), view); err != nil {
 		t.Fatal(err)
 	}
 	for _, deformation := range view.deformations[:cap(view.deformations)] {

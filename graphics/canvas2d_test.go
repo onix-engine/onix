@@ -29,7 +29,7 @@ func TestMultiplyAffineMatchesMatrixComposition(t *testing.T) {
 }
 
 func TestCanvasRasterScaleDefaultsAndNormalizes(t *testing.T) {
-	canvas := Canvas2DContext(321, 181)
+	canvas := NewCanvas2D(nil, 321, 181)
 	canvas.SetRasterScale(1)
 	if got := canvas.RasterScale(); got != 1 {
 		t.Fatalf("default raster scale = %v, want 1", got)
@@ -173,7 +173,7 @@ func TestTextureChangeSharesSpriteDraw(t *testing.T) {
 		t.Fatalf("unexpected sprite batches: %+v", driver.spriteBatches)
 	}
 	draw := driver.spriteBatches[0].Draws[0]
-	if draw.TextureAt(0) != first.RenderHandle() || draw.TextureAt(1) != second.RenderHandle() || draw.InstanceCount != 2 {
+	if draw.TextureAt(0) != first.RenderHandleFor(context.Device()) || draw.TextureAt(1) != second.RenderHandleFor(context.Device()) || draw.InstanceCount != 2 {
 		t.Fatalf("unexpected texture slots: %+v", draw)
 	}
 }

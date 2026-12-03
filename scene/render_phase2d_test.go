@@ -22,7 +22,7 @@ func buildRenderPhase2DBatches(items []renderItem2D) []materialBatch2D {
 }
 
 func TestStreamRenderPhase2DExplicitViewsCullInCanvasSpace(t *testing.T) {
-	canvas := graphics.Canvas2DContext(400, 300)
+	canvas := graphics.NewCanvas2D(nil, 400, 300)
 	world := ecs.NewWorld()
 	items := []renderItem2D{{}, {ui: true}}
 	views := DrawViews2D{World: mgl32.Translate3D(200, 150, 0).Mul4(mgl32.Scale3D(2, -2, 1)), UI: mgl32.Translate3D(200, 150, 0)}
@@ -82,7 +82,7 @@ func TestStreamRenderPhase2DPreservesMixedBatchBoundaries(t *testing.T) {
 		{order: 7, kind: renderItemSprite2D, material: renderMaterialKey{textureID: 1}},
 	}
 	world := ecs.NewWorld()
-	canvas := graphics.Canvas2DContext(320, 180)
+	canvas := graphics.NewCanvas2D(nil, 320, 180)
 	batched := func(item *renderItem2D) bool { return item.kind == renderItemSpine2D }
 	var orders []uint64
 	var begins []uint64
@@ -122,7 +122,7 @@ func TestIndexedRenderPhase2DPreservesFilteredBatches(t *testing.T) {
 	}
 	indices := []uint32{0, 2, 4, 5, 6}
 	filtered := renderItemList2D{items: items, indices: indices, count: len(indices)}
-	world, canvas := ecs.NewWorld(), graphics.Canvas2DContext(320, 180)
+	world, canvas := ecs.NewWorld(), graphics.NewCanvas2D(nil, 320, 180)
 	var orders []uint64
 	var sizes []int
 	batched := func(item *renderItem2D) bool { return item.kind == renderItemSpine2D }
@@ -163,7 +163,7 @@ func BenchmarkRenderPhase2DTraversal(b *testing.B) {
 					items[i].material.textureID = uint64(i % 2)
 				}
 			}
-			canvas, world := graphics.Canvas2DContext(320, 180), ecs.NewWorld()
+			canvas, world := graphics.NewCanvas2D(nil, 320, 180), ecs.NewWorld()
 			var total uint64
 			b.Run("materialized", func(b *testing.B) {
 				batches := buildRenderPhase2DBatches(items)

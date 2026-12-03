@@ -122,23 +122,6 @@ func BenchmarkText2DLayoutFromHTMLGlyphs(b *testing.B) {
 	}
 }
 
-func TestEntityInSubtree2DResolvesAncestorsWithoutAllocating(t *testing.T) {
-	world := ecs.NewWorld()
-	root := world.Spawn(ecs.NewBundle(0))
-	child := world.Spawn(ecs.NewBundle(0))
-	grandchild := world.Spawn(ecs.NewBundle(0))
-	other := world.Spawn(ecs.NewBundle(0))
-	if err := world.Insert(child, Parent{Entity: root}); err != nil {
-		t.Fatal(err)
-	}
-	if err := world.Insert(grandchild, Parent{Entity: child}); err != nil {
-		t.Fatal(err)
-	}
-	if entityInSubtree2D(world, root, root) != true || entityInSubtree2D(world, grandchild, root) != true || entityInSubtree2D(world, other, root) {
-		t.Fatal("subtree ancestry was resolved incorrectly")
-	}
-}
-
 func TestText2DMaxWidthEllipsizesLongLines(t *testing.T) {
 	text := NewText2D("The quick brown fox jumps")
 	text.Font = notosanssc.NotoSansSCRegular
@@ -194,7 +177,7 @@ func TestText2DRasterScalePreservesLogicalLayout(t *testing.T) {
 func TestText2DClayWordWrapping(t *testing.T) {
 	text := NewText2D("alpha beta gamma")
 	text.Font = notosanssc.NotoSansSCRegular
-	wordWidth, ok := MeasureTextMinimumWidth2D(&text)
+	wordWidth, _, ok := MeasureTextValue2D(&text, "gamma")
 	if !ok {
 		t.Fatal("expected word to be measurable")
 	}
@@ -252,9 +235,9 @@ func TestText2DClayLetterSpacingAndLineHeight(t *testing.T) {
 	text.Value = "AB\nCD"
 	text.LineHeight = 40
 	_, height, ok := MeasureText2D(&text)
-	lines, linesOK := TextLineRects2D(&text)
-	if !ok || !linesOK || height != 80 || len(lines) != 2 || lines[0].Height != 40 || lines[1].Y != 40 {
-		t.Fatalf("line-height layout height=%v lines=%#v ok=%v/%v", height, lines, ok, linesOK)
+	lines := text.lines
+	if !ok || height != 80 || len(lines) != 2 || lines[0].height != 40 || lines[1].y != 40 {
+		t.Fatalf("line-height layout height=%v lines=%#v ok=%v", height, lines, ok)
 	}
 }
 
@@ -267,18 +250,18 @@ func TestText2DClayLineAlignmentAndCaretGeometry(t *testing.T) {
 	text.LetterSpacing = 2
 
 	width, _, ok := MeasureText2D(&text)
-	lines, linesOK := TextLineRects2D(&text)
-	if !ok || !linesOK || width != 160 || len(lines) != 2 || lines[0].X <= 0 || lines[1].X <= lines[0].X {
-		t.Fatalf("centered text width=%v lines=%#v ok=%v/%v", width, lines, ok, linesOK)
+	lines := text.lines
+	if !ok || width != 160 || len(lines) != 2 || lines[0].x <= 0 || lines[1].x <= lines[0].x {
+		t.Fatalf("centered text width=%v lines=%#v ok=%v", width, lines, ok)
 	}
-	if index := TextCaretIndex2D(&text, text.Value, lines[1].X-1, lines[1].Y+1); index != 6 {
+	if index := TextCaretIndex2D(&text, text.Value, lines[1].x-1, lines[1].y+1); index != 6 {
 		t.Fatalf("caret before centered second line=%d, want 6", index)
 	}
 
+	centered := [2]float32{lines[0].x, lines[1].x}
 	text.TextAlignment = TextAlignRight
-	rightLines, rightOK := TextLineRects2D(&text)
-	if !rightOK || rightLines[0].X <= lines[0].X || rightLines[1].X <= lines[1].X {
-		t.Fatalf("right-aligned lines=%#v centered=%#v", rightLines, lines)
+	if !text.ensureMeasuredLayout() || len(text.lines) != 2 || text.lines[0].x <= centered[0] || text.lines[1].x <= centered[1] {
+		t.Fatalf("right-aligned lines=%#v centered=%v", text.lines, centered)
 	}
 }
 
@@ -325,7 +308,7 @@ func TestText2DEllipsizedValueDoesNotAllocateWhenTextFits(t *testing.T) {
 }
 
 func TestDrawScreenText2DDoesNotAllocateAfterWarmup(t *testing.T) {
-	ctx := graphics.Canvas2DContext(321, 181)
+	ctx := graphics.NewCanvas2D(nil, 321, 181)
 	text := NewText2D("Immediate")
 	text.Font = notosanssc.NotoSansSCRegular
 	if !DrawScreenText2D(ctx, &text, mgl32.Ident4(), AnchorTopLeft) {
@@ -384,20 +367,18 @@ func TestTextCaretIndex2DHandlesUnicodeAndMultipleLines(t *testing.T) {
 	}
 }
 
-func TestMeasureTextRangeRects2DSplitsUTF8RangeAcrossLines(t *testing.T) {
+func TestTextSelectionSpansUTF8AcrossLines(t *testing.T) {
 	text := NewText2D("prefix 你好\nworld link")
 	text.Font = notosanssc.NotoSansSCRegular
 	start := strings.Index(text.Value, "你好")
 	end := strings.Index(text.Value, "link") + len("link")
-	rects, ok := MeasureTextRangeRects2D(&text, start, end)
-	if !ok || len(rects) != 2 {
-		t.Fatalf("range rectangles = %#v ok=%v", rects, ok)
+	value := text.Text()
+	rects := slices.Collect(TextSelectionRects2D(&text, value, value.RuneOffset(start), value.RuneOffset(end), 0, 0))
+	if len(rects) != 2 {
+		t.Fatalf("selection rectangles = %#v", rects)
 	}
 	if rects[0].Width <= 0 || rects[1].Width <= 0 || rects[1].Y <= rects[0].Y || rects[0].Height != rects[1].Height {
 		t.Fatalf("invalid range rectangles: %#v", rects)
-	}
-	if _, ok := MeasureTextRangeRects2D(&text, -1, end); ok {
-		t.Fatal("accepted an invalid text range")
 	}
 }
 
@@ -425,27 +406,24 @@ func TestText2DInlineObjectsReserveWidthAndExpandLines(t *testing.T) {
 	if len(text.glyphs) != 4 {
 		t.Fatalf("placeholder glyphs were rendered: %#v", text.glyphs)
 	}
-	rects, ok := TextInlineObjectRects2D(&text)
-	if !ok || len(rects) != 2 {
-		t.Fatalf("inline object rects = %#v ok=%v", rects, ok)
+	lines := text.lines
+	if len(lines) != 2 || lines[0].height < 30 || lines[1].y != lines[0].height || lines[1].height < 24 {
+		t.Fatalf("inline line geometry = %+v", lines)
 	}
-	if rects[0].Rect.Width != 52 || rects[0].Rect.Height != 30 || rects[1].Rect.Y <= rects[0].Rect.Y || rects[1].Rect.Width != 34 {
-		t.Fatalf("inline object geometry = %#v", rects)
-	}
-	firstRect := rects[0].Rect
-	if index := TextCaretIndex2D(&text, text.Value, firstRect.X+firstRect.Width*0.25, firstRect.Y+firstRect.Height/2); index != 1 {
-		t.Fatalf("caret before inline object midpoint = %d; want 1", index)
-	}
-	if index := TextCaretIndex2D(&text, text.Value, firstRect.X+firstRect.Width*0.75, firstRect.Y+firstRect.Height/2); index != 2 {
-		t.Fatalf("caret after inline object midpoint = %d; want 2", index)
-	}
-	lineRects, ok := TextLineRects2D(&text)
-	if !ok || len(lineRects) != 2 || lineRects[0].Height < 30 || lineRects[1].Y != lineRects[0].Height || lineRects[1].Height < 24 {
-		t.Fatalf("dynamic line rects = %#v ok=%v", lineRects, ok)
-	}
-	rangeRects, ok := MeasureTextRangeRects2D(&text, first, second+len("\ufffc"))
-	if !ok || len(rangeRects) != 2 || rangeRects[0].Width < 52 || rangeRects[1].Width < 34 {
-		t.Fatalf("inline range rects = %#v ok=%v", rangeRects, ok)
+	source := text.Text()
+	for _, object := range text.InlineObjects {
+		start, end := source.RuneOffset(object.Start), source.RuneOffset(object.End)
+		rects := slices.Collect(TextSelectionRects2D(&text, source, start, end, 0, 0))
+		if len(rects) != 1 || rects[0].Width != object.Width {
+			t.Fatalf("inline selection = %+v, want width %v", rects, object.Width)
+		}
+		rect := rects[0]
+		if index := TextCaretIndex2D(&text, source, rect.X+rect.Width*.25, rect.Y+rect.Height/2); index != start {
+			t.Fatalf("caret before midpoint = %d, want %d", index, start)
+		}
+		if index := TextCaretIndex2D(&text, source, rect.X+rect.Width*.75, rect.Y+rect.Height/2); index != end {
+			t.Fatalf("caret after midpoint = %d, want %d", index, end)
+		}
 	}
 
 	previousWidth := width
@@ -643,64 +621,42 @@ func registerTestRenderers2D(world *ecs.World) {
 	RegisterSpineRenderer2D(world)
 }
 
-func TestCollectRenderItems2DCullsBeforeSorting(t *testing.T) {
+func TestRender2DCullsQuadsAtDrawTime(t *testing.T) {
+	driver := &canvasTestDriver{viewport: render.Rect{Width: 103, Height: 83}}
+	device := rendertest.Activate(t, driver)
+	ctx := graphics.NewCanvas2D(device, 103, 83)
+
 	world := ecs.NewWorld()
-	registerTestRenderers2D(world)
-	cameraEntity := SpawnCamera2D(world)
-	camera := world.GetMut[Camera](cameraEntity)
-	camera.UpdateViewport(100, 80)
+
+	graphics.BindFrame(world, ctx)
+	RegisterSpriteRenderer2D(world)
+	RegisterCameraRenderer2D(world)
+	SpawnCamera2D(world)
+	world.InsertResource(CompositeSettings2D{MaxCacheBytes: -1})
 	if err := SyncGlobalTransformSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	for _, x := range []float32{10, 500} {
-		bundle := ecs.NewBundle(3)
-		bundle.Put(Sprite2D{
-			Shape:  RoundedRectShape2D(graphics.White, 4),
-			Width:  20,
-			Height: 20,
-			Alpha:  1,
-		})
-		bundle.Put(GlobalTransform{Matrix: mgl32.Translate3D(x, 10, 0)})
-		bundle.Put(Visibility{Visible: true})
-		world.Spawn(bundle)
-	}
-
-	items := collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, true)
-	if len(items) != 1 || items[0].transform[12] != 10 {
-		t.Fatalf("unexpected visible render items: %+v", items)
-	}
-}
-
-func TestRender2DCullsQuadsAtDrawTime(t *testing.T) {
-	driver := &canvasTestDriver{viewport: render.Rect{Width: 103, Height: 83}}
-	rendertest.Activate(t, driver)
-	ctx := graphics.Canvas2DContext(103, 83)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
-
-	world := ecs.NewWorld()
-
-	graphics.BindFrame(world, graphics.CurrentContext())
-	RegisterSpriteRenderer2D(world)
 	texture := graphics.CreateTextureByColor(graphics.White)
+	sprites := world.NewSpawner3[Sprite2D, GlobalTransform, Visibility]()
+	shapes := world.NewSpawner3[Sprite2D, UIGlobalTransform, Visibility]()
 	for _, x := range []float32{10, 500} {
-		for _, sprite := range []Sprite2D{
-			Sprite2DFromTexture(texture),
-			{Shape: RoundedRectShape2D(graphics.White, 2), Width: 20, Height: 20, Alpha: 1},
-		} {
-			bundle := ecs.NewBundle(3)
-			bundle.Put(sprite)
-			bundle.Put(UIGlobalTransform{Matrix: mgl32.Translate3D(x, 10, 0)})
-			bundle.Put(Visibility{Visible: true})
-			world.Spawn(bundle)
-		}
+		matrix := mgl32.Translate3D(x, 10, 0)
+		sprites.Spawn(Sprite2DFromTexture(texture), GlobalTransform{Matrix: matrix}, Visibility{Visible: true})
+		shapes.Spawn(Sprite2D{Shape: RoundedRectShape2D(graphics.White, 2), Width: 20, Height: 20, Alpha: 1}, UIGlobalTransform{Matrix: matrix}, Visibility{Visible: true})
 	}
 
-	items := collectRenderItems2D(ctx, world, false)
-	if len(items) != 4 {
-		t.Fatalf("extracted render items = %d, want 4 before per-camera culling", len(items))
+	if err := ExtractCamerasSystem("").Run(world); err != nil {
+		t.Fatal(err)
 	}
-	drawRenderItems2D(ctx, world, items, DrawViews2D{}, true)
+	if err := ExtractRender2DSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	if count := len(RenderWorldFor(world).Items2D); count != 4 {
+		t.Fatalf("extracted render items = %d, want 4 before per-camera culling", count)
+	}
+	if err := RenderCamerasSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
 	if err := ctx.FinishFrame(); err != nil {
 		t.Fatal(err)
 	}
@@ -762,7 +718,7 @@ func TestCollectRenderItems2DSkipsZeroAlphaVisuals(t *testing.T) {
 		world.Spawn(bundle)
 	}
 
-	items := collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
 	if len(items) != 0 {
 		t.Fatalf("zero-alpha render items = %d, want 0", len(items))
 	}
@@ -782,11 +738,9 @@ func TestText2DRenderItemsSkipTransparentColorRuns(t *testing.T) {
 }
 
 func TestExtractRender2DCopiesSimulationComponents(t *testing.T) {
-	ctx := graphics.Canvas2DContext(100, 80)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 100, 80)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	RegisterSpriteRenderer2D(world)
 	bundle := ecs.NewBundle(3)
 	bundle.Put(Sprite2D{Shape: RoundedRectShape2D(graphics.White, 2), Width: 20, Height: 10, Alpha: 1})
@@ -832,7 +786,7 @@ func TestUIVisualLayersExtractBackgroundImageAndBorder(t *testing.T) {
 	bundle.Put(NewUIBorder2D(OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, graphics.White, 4, 2)))
 	entity := world.Spawn(bundle)
 
-	items := collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
 	buildRenderPhase2DBatches(items)
 	if len(items) != 3 {
 		t.Fatalf("UI visual render items = %d, want 3", len(items))
@@ -850,7 +804,7 @@ func TestUIVisualLayersExtractBackgroundImageAndBorder(t *testing.T) {
 	if err := world.Insert(entity, rects); err != nil {
 		t.Fatal(err)
 	}
-	items = collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, false)
+	items = collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
 	if len(items) != 6 {
 		t.Fatalf("repeated surface emitted %d items", len(items))
 	}
@@ -879,7 +833,7 @@ func TestUIImageAutoFitsInsideNode(t *testing.T) {
 	bundle.Put(NewUIImage2D(texture))
 	world.Spawn(bundle)
 
-	items := collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
 	if len(items) != 1 || items[0].width != 30 || items[0].height != 15 || items[0].transform[13] != 7.5 {
 		t.Fatalf("auto-fitted UI image = %+v", items)
 	}
@@ -910,7 +864,7 @@ func TestRegisteredMaterial2DIsExtractedWithSprite(t *testing.T) {
 	bundle.Put(Visibility{Visible: true})
 	world.Spawn(bundle)
 
-	items := collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
 	if len(items) != 1 || items[0].materialData().Shader != shader || items[0].materialData().Custom[0][0] != material.value {
 		t.Fatalf("unexpected extracted Material2D: %+v", items)
 	}
@@ -920,7 +874,7 @@ func TestRegisteredMaterial2DIsExtractedWithSprite(t *testing.T) {
 }
 
 func TestRender2DCoordinateSpaceComesFromTransformType(t *testing.T) {
-	ctx := graphics.Canvas2DContext(100, 80)
+	ctx := graphics.NewCanvas2D(nil, 100, 80)
 	world := ecs.NewWorld()
 	RegisterSpriteRenderer2D(world)
 	for _, ui := range []bool{false, true} {
@@ -939,7 +893,7 @@ func TestRender2DCoordinateSpaceComesFromTransformType(t *testing.T) {
 		bundle.Put(Visibility{Visible: true})
 		world.Spawn(bundle)
 	}
-	items := collectRenderItems2D(ctx, world, false)
+	items := collectRenderItems2D(ctx, world)
 	if len(items) != 2 || items[0].ui || !items[1].ui {
 		t.Fatalf("coordinate spaces were inferred from layer values: %+v", items)
 	}
@@ -960,7 +914,7 @@ func TestCollectRenderItemsExpandsSpriteLayers(t *testing.T) {
 	}}
 	spawner := world.NewSpawner5[Sprite2D, SpriteLayers2D, GlobalTransform, Visibility, RenderOrder2D]()
 	spawner.Spawn(NewSprite2D(), layers, GlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, 10)
-	items := collectRenderItems2D(graphics.Canvas2DContext(64, 64), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
 	if len(items) != 2 || items[0].sortIndex != 11 || items[1].sortIndex != 12 || items[0].texture != first || items[1].texture != second {
 		t.Fatalf("layer render items = %+v", items)
 	}
@@ -976,7 +930,7 @@ func TestCollectRenderItemsExpandsUISpriteLayers(t *testing.T) {
 	}}}
 	spawner := world.NewSpawner5[Sprite2D, SpriteLayers2D, UIGlobalTransform, Visibility, UIStackIndex]()
 	spawner.Spawn(NewSprite2D(), layers, UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, 8)
-	items := collectRenderItems2D(graphics.Canvas2DContext(64, 64), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
 	if len(items) != 1 || !items[0].ui || items[0].sortIndex != 11 || items[0].texture != texture {
 		t.Fatalf("UI layer render items = %+v", items)
 	}
@@ -996,7 +950,7 @@ func TestCollectRenderItemsExpandsShapeLayers(t *testing.T) {
 	}}
 	spawner := world.NewSpawner4[SpriteLayers2D, UIGlobalTransform, Visibility, UIStackIndex]()
 	spawner.Spawn(layers, UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, 10)
-	items := collectRenderItems2D(graphics.Canvas2DContext(64, 64), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
 	if len(items) != 2 || items[0].kind != renderItemShape2D || items[1].kind != renderItemShape2D || items[0].sortIndex != 10 || items[1].transform[13] != 8 {
 		t.Fatalf("shape paint list = %+v", items)
 	}
@@ -1068,8 +1022,8 @@ func BenchmarkCollectRenderItems2D10000(b *testing.B) {
 		bundle.Put(Visibility{Visible: true})
 		world.Spawn(bundle)
 	}
-	context := graphics.Canvas2DContext(1280, 720)
-	items := collectRenderItems2D(context, world, false)
+	context := graphics.NewCanvas2D(nil, 1280, 720)
+	items := collectRenderItems2D(context, world)
 	if len(items) != 10000 {
 		b.Fatalf("collected %d render items, want 10000", len(items))
 	}
@@ -1077,7 +1031,7 @@ func BenchmarkCollectRenderItems2D10000(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		items = collectRenderItems2D(context, world, false)
+		items = collectRenderItems2D(context, world)
 		drawRenderPhase2D(context, world, items, DrawViews2D{}, false, nil, func(renderBatch2D, renderViewport2D, bool) {})
 	}
 }
@@ -1135,7 +1089,7 @@ func TestCollectRenderItemsIncludesMountedTilemap(t *testing.T) {
 		t.Fatalf("sync transforms: %v", err)
 	}
 
-	items := collectRenderItems2D(graphics.Canvas2DContext(64, 64), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
 	if len(items) != 1 || items[0].kind != renderItemTilemap2D || items[0].order != uint64(entity) {
 		t.Fatalf("unexpected tilemap render items: %+v", items)
 	}
@@ -1345,7 +1299,7 @@ func BenchmarkTextCaretIndex2DLongLine(b *testing.B) {
 }
 
 func TestDrawRenderPhase2DBatchesUsesWorldAndCameraViews(t *testing.T) {
-	ctx := graphics.Canvas2DContext(320, 180)
+	ctx := graphics.NewCanvas2D(nil, 320, 180)
 	world := ecs.NewWorld()
 	cameraEntity := SpawnCamera2D(world)
 	camera := world.GetMut[Camera](cameraEntity)
@@ -1485,7 +1439,7 @@ func (s *graphicsTextureStub) texture() *graphics.Texture {
 }
 
 func TestDrawScreenLCDTextDoesNotAllocateAfterWarmup(t *testing.T) {
-	ctx := graphics.Canvas2DContext(323, 183)
+	ctx := graphics.NewCanvas2D(nil, 323, 183)
 	value := NewText2D("AV 中文")
 	value.Font = notosanssc.NotoSansSCRegular
 	value.LCD = true

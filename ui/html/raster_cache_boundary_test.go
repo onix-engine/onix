@@ -97,7 +97,7 @@ func TestHTMLOpacityDescendantWarmAllocations(t *testing.T) {
 
 func TestHTMLFormerCompositeRootReleasesImageWithoutOverwritingTexture(t *testing.T) {
 	driver := &sharedRasterDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	state := htmlRenderState{}
 	defer state.Textures.dispose()
 	root := roundTwoOpacityTree(8)
@@ -111,7 +111,7 @@ func TestHTMLFormerCompositeRootReleasesImageWithoutOverwritingTexture(t *testin
 		t.Fatal("adopting a former root retained its image or overwrote live texture pixels")
 	}
 	replacement := htmlOpacityTextureMode(&state, previousRoot, false)
-	if replacement == texture || !replacement.RenderHandle().Valid() || driver.source != &raster.image.Pix[0] {
+	if replacement == texture || !replacement.RenderHandleFor(device).Valid() || driver.source != &raster.image.Pix[0] {
 		t.Fatal("restoring a composite root did not share its new raster pixels")
 	}
 }

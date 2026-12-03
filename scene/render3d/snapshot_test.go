@@ -22,9 +22,8 @@ func TestSharedSnapshotsKeepPerViewCPUAndGPUChoices(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			base := &meshTestDriver{}
 
-			rendertest.Activate(t, &gpuMeshTestDriver{meshTestDriver: base})
-			canvas := graphics.Canvas2DContext(800, 600)
-			t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
+			device := rendertest.Activate(t, &gpuMeshTestDriver{meshTestDriver: base})
+			canvas := graphics.NewCanvas2D(device, 800, 600)
 			w := ecs.NewWorld()
 			graphics.BindFrame(w, canvas)
 			Register(w)
@@ -84,7 +83,7 @@ func TestSharedSnapshotsKeepPerViewCPUAndGPUChoices(t *testing.T) {
 				t.Fatal("fixture lost its shadow caster")
 			}
 			for _, view := range []*renderView3D{cpu, gpu} {
-				view.appendPhase(view.opaque.items, nil, false)
+				view.appendPhase(view.opaque.items, false)
 				if len(view.draws) != 1 || view.draws[0].Mesh.Valid() != (view == gpu) {
 					t.Fatal("shared payload changed CPU/GPU draw submission")
 				}

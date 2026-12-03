@@ -188,9 +188,9 @@ func TestNextPowerOfTwo(t *testing.T) {
 
 func TestGlyphAtlasFlushesPendingRegionsAsOneBatch(t *testing.T) {
 	driver := &glyphUploadDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	atlas := newGlyphAtlas(32)
-	atlas.texture.RenderHandle()
+	atlas.texture.RenderHandleFor(device)
 	atlas.upload(0, 0, image.NewRGBA(image.Rect(0, 0, 4, 5)))
 	atlas.upload(8, 0, image.NewRGBA(image.Rect(0, 0, 3, 6)))
 
@@ -211,8 +211,8 @@ func TestGlyphAtlasSurvivesRenderDeviceReplacement(t *testing.T) {
 	atlas.flushUploads()
 
 	second := &glyphUploadDriver{}
-	rendertest.Activate(t, second)
-	if handle := atlas.texture.RenderHandle(); !handle.Valid() {
+	secondDevice := rendertest.Activate(t, second)
+	if handle := atlas.texture.RenderHandleFor(secondDevice); !handle.Valid() {
 		t.Fatal("expected glyph atlas to upload to the replacement render device")
 	}
 	if second.createCalls != 1 {

@@ -135,10 +135,6 @@ func (target *RenderTarget) Resize(width, height int) bool {
 	return true
 }
 
-func (target *RenderTarget) ColorTexture() (TextureHandle, error) {
-	return target.ColorTextureFor(ActiveDevice())
-}
-
 func (target *RenderTarget) ColorTextureFor(device *Device) (TextureHandle, error) {
 	if target != nil && target.descriptor.ColorFormat == RenderTargetDepth {
 		return TextureHandle{}, errors.New("render: depth-only target has no color attachment")
@@ -159,10 +155,6 @@ func (target *RenderTarget) sampledTextureFor(device *Device) (TextureHandle, er
 		return TextureHandle{}, err
 	}
 	return target.color, nil
-}
-
-func (target *RenderTarget) Begin(clear RenderTargetClear) error {
-	return target.BeginFor(ActiveDevice(), clear)
 }
 
 func (target *RenderTarget) BeginFor(device *Device, clear RenderTargetClear) error {

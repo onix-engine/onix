@@ -14,14 +14,14 @@ func newSpriteBrowserDriver(t *testing.T, canvas js.Value) (Driver, [2]ShaderDes
 		t.Fatal(err)
 	}
 	return driver, [2]ShaderDescriptor{
-			{WebGL2VertexSource: webGLSpriteVertex},
-			{WebGL2FragmentSource: "#version 300 es\nprecision mediump float;\nflat in vec4 _vs2fs_location2;\nout vec4 color;\nvoid main() { color = _vs2fs_location2; }"},
-		}, func() {
-			t.Helper()
-			if code := context.Call("getError").Int(); code != 0 {
-				t.Fatalf("WebGL error: 0x%x", code)
-			}
+		{WebGL2VertexSource: glesSpriteVertex},
+		{WebGL2FragmentSource: "#version 300 es\nprecision mediump float;\nflat in vec4 _vs2fs_location2;\nout vec4 color;\nvoid main() { color = _vs2fs_location2; }"},
+	}, func() {
+		t.Helper()
+		if code := context.Call("getError").Int(); code != 0 {
+			t.Fatalf("WebGL error: 0x%x", code)
 		}
+	}
 }
 
 func meshBrowserFragment() ShaderDescriptor {

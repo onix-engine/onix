@@ -1,6 +1,7 @@
 package module
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"reflect"
@@ -281,7 +282,7 @@ func (c *Context) OpenResource(name string) (fs.File, error) {
 	if c.runtime.options.Source == nil {
 		return nil, fmt.Errorf("module: resource source is not configured")
 	}
-	index, ok := slices.BinarySearchFunc(c.definition.Resources, name, func(p project.ModResourcePlan, name string) int { return compareName(p.Name, name) })
+	index, ok := slices.BinarySearchFunc(c.definition.Resources, name, func(p project.ModResourcePlan, name string) int { return cmp.Compare(p.Name, name) })
 	if !ok {
 		return nil, fmt.Errorf("module: resource %q is not declared", name)
 	}
@@ -302,16 +303,6 @@ func (c *Context) OpenFile(name string) (fs.File, error) {
 		return nil, err
 	}
 	return c.runtime.options.Source.Open(path)
-}
-
-func compareName(a, b string) int {
-	if a < b {
-		return -1
-	}
-	if a > b {
-		return 1
-	}
-	return 0
 }
 
 // Input removes raw cross-module ECS identities from the engine input event.

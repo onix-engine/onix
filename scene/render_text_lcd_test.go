@@ -40,8 +40,8 @@ func lcdBatchFixture(t testing.TB, value string) (*graphics.Canvas2D, *Text2D, *
 	t.Helper()
 
 	driver := &lcdBatchDriver{}
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(20000, 100)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 20000, 100)
 	text := NewText2D(value)
 	text.Font, text.LCD = notosanssc.NotoSansSCRegular, true
 	text.Color = graphics.ColorFromRGBA(40, 100, 200, 255)

@@ -15,11 +15,10 @@ import (
 func BenchmarkRender3DPreparedFrame(b *testing.B) {
 	for _, count := range []int{100, 1000} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
-			rendertest.Activate(b, &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}})
-			restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(800, 600))
-			b.Cleanup(restore)
+			device := rendertest.Activate(b, &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}})
+			canvas := graphics.NewCanvas2D(device, 800, 600)
 			world := ecs.NewWorld()
-			graphics.BindFrame(world, graphics.CurrentContext())
+			graphics.BindFrame(world, canvas)
 			Register(world)
 			state := WorldFor(world)
 			b.Cleanup(func() { _ = state.Dispose() })
@@ -45,7 +44,7 @@ func BenchmarkRender3DPreparedFrame(b *testing.B) {
 				for _, entity := range state.viewOrder {
 					view := state.views[entity]
 					view.instances, view.draws = view.instances[:0], view.draws[:0]
-					view.appendPhase(view.opaque.items, state.white, false)
+					view.appendPhase(view.opaque.items, false)
 				}
 			}
 			for range 5 {

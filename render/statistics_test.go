@@ -4,8 +4,6 @@ import "testing"
 
 func TestFrameStatisticsAccumulateSubmittedWork(t *testing.T) {
 	device := &Device{statistics: &driverStatistics{}}
-	device.Activate()
-	t.Cleanup(device.Destroy)
 	state := device.statistics
 	state.beginFrameStatistics(1920, 1080)
 	state.recordSpriteStatistics(SpriteBatch{
@@ -27,7 +25,7 @@ func TestFrameStatisticsAccumulateSubmittedWork(t *testing.T) {
 	}, meshDrawStatistics{instances: 3, vertices: 15, triangles: 5})
 	state.recordTextureUploadStatistics(2, 128)
 
-	got := Statistics()
+	got := device.Statistics()
 	want := FrameStatistics{
 		SurfaceWidth:           1920,
 		SurfaceHeight:          1080,
@@ -52,16 +50,14 @@ func TestFrameStatisticsAccumulateSubmittedWork(t *testing.T) {
 		t.Fatalf("statistics = %+v, want %+v", got, want)
 	}
 
-	ResetStatistics()
-	if got := Statistics(); got != (FrameStatistics{}) {
+	device.ResetStatistics()
+	if got := device.Statistics(); got != (FrameStatistics{}) {
 		t.Fatalf("statistics after reset = %+v", got)
 	}
 }
 
 func TestFrameStatisticsRecordingDoesNotAllocate(t *testing.T) {
 	device := &Device{statistics: &driverStatistics{}}
-	device.Activate()
-	t.Cleanup(device.Destroy)
 	state := device.statistics
 	sprite := SpriteBatch{
 		Instances: make([]Instance2D, 4),
@@ -80,7 +76,7 @@ func TestFrameStatisticsRecordingDoesNotAllocate(t *testing.T) {
 		state.recordShapeStatistics(shape)
 		state.recordMeshStatistics(mesh, meshDrawStatistics{instances: 1, vertices: 3, triangles: 1})
 		state.recordTextureUploadStatistics(1, 16)
-		_ = Statistics()
+		_ = device.Statistics()
 	})
 	if allocations != 0 {
 		t.Fatalf("statistics recording allocated %.0f objects, want 0", allocations)

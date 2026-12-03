@@ -814,7 +814,7 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (ScenePlan
 			}
 			for slotIndex, slot := range definition.Slots {
 				if slots[slotIndex].Type == "" {
-					slots[slotIndex] = cloneSlotValue(slot.Default)
+					slots[slotIndex] = slot.Default.Clone()
 				}
 			}
 			matrix := parentMatrix.Mul4(modWorldMatrix(placement))

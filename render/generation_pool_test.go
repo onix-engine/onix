@@ -59,9 +59,6 @@ func TestGenerationPoolRefKeepsHandleAndRejectsStaleLookups(t *testing.T) {
 	first := pool.Insert(nativeMesh{native: 11})
 	value := pool.getRef(first)
 	value.deformation = meshDeformationLayout{skinOffset: 1, morphOffset: 9, vertexCount: 32, targetCount: 4, requiredJoints: 64}
-	if pool.Len() != 1 {
-		t.Fatal("updating a live slot changed its residency")
-	}
 	if got, ok := pool.Get(first); !ok || got != *value {
 		t.Fatalf("updated metadata was not persisted: %+v, %v", got, ok)
 	}
@@ -117,8 +114,8 @@ func TestGenerationPoolFirstReleaseDoesNotAllocate(t *testing.T) {
 		t.Fatalf("first scene unload allocated %g times", allocations)
 	}
 	for i := range pools {
-		if pools[i].Len() != 0 || pools[i].freeCount != 128 {
-			t.Fatal("free-list count is incorrect")
+		for value := range pools[i].Range {
+			t.Fatalf("pool %d retained resource %d after release", i, value)
 		}
 	}
 }
@@ -147,15 +144,14 @@ func TestGenerationPoolEmbeddedFreeListPreservesHandlesAndReferences(t *testing.
 		}
 	}
 	visited := 0
-	pool.Range(func(value *int) bool {
+	for value := range pool.Range {
 		if value == nil {
 			t.Fatal("Range visited an empty slot")
 		}
 		visited++
-		return true
-	})
-	if visited != len(values)-len(removed) || visited != pool.Len() {
-		t.Fatal("Range and live count disagree")
+	}
+	if want := len(values) - len(removed); visited != want {
+		t.Fatalf("Range visited %d resources, want %d", visited, want)
 	}
 	for i := len(removed) - 1; i >= 0; i-- {
 		old := handles[removed[i]]
@@ -167,7 +163,7 @@ func TestGenerationPoolEmbeddedFreeListPreservesHandlesAndReferences(t *testing.
 			t.Fatal("stale handle reached reused storage")
 		}
 	}
-	if pool.Len() != len(values) || len(pool.slots) != len(values) || pool.free != 0 {
+	if len(pool.slots) != len(values) || pool.free != 0 {
 		t.Fatal("reuse grew slots or lost a free-list node")
 	}
 	// Generation overflow must still skip the reserved zero generation.
@@ -178,7 +174,7 @@ func TestGenerationPoolEmbeddedFreeListPreservesHandlesAndReferences(t *testing.
 		t.Fatal("wrapped generation was not reset")
 	}
 	pool.Clear()
-	if pool.Len() != 0 || pool.slots != nil || pool.free != 0 || pool.freeCount != 0 {
+	if pool.slots != nil || pool.free != 0 {
 		t.Fatal("Clear retained pool state")
 	}
 }

@@ -1874,9 +1874,9 @@ func TestTextareaCanWrapLongLinesByCharacters(t *testing.T) {
 		t.Fatalf("textarea wrap mode = %#v", text)
 	}
 	width, height, ok := scene.MeasureText2D(text)
-	lines, linesOK := scene.TextLineRects2D(text)
-	if !ok || !linesOK || len(lines) < 2 || width > 77.5 || height <= 20 {
-		t.Fatalf("wrapped textarea layout = width %.2f height %.2f lines %d ok %v/%v", width, height, len(lines), ok, linesOK)
+	_, lastY, _, _, caretOK := scene.TextCaretRect2D(text, text.Text(), text.Text().Runes())
+	if !ok || !caretOK || lastY <= 0 || width > 77.5 || height <= 20 {
+		t.Fatalf("wrapped textarea layout = width %.2f height %.2f last row y %.2f ok %v/%v", width, height, lastY, ok, caretOK)
 	}
 }
 

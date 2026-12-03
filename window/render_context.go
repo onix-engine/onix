@@ -37,16 +37,12 @@ func (c *Context) Canvas2D(width, height int) *graphics.Canvas2D {
 	} else {
 		c.canvas2D.Resize(width, height)
 	}
-	graphics.SetCurrentContext(c.canvas2D)
 	return c.canvas2D
 }
 
 func (c *renderContext) destroyRenderer() {
 	if c.canvas2D != nil {
 		_ = c.canvas2D.FinishFrame()
-		if graphics.CurrentContext() == c.canvas2D {
-			graphics.SetCurrentContext(nil)
-		}
 		c.canvas2D = nil
 	}
 	c.Device.Destroy()

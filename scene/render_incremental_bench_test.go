@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // This driver measures engine CPU submission work, not GPU execution time.
@@ -45,10 +45,9 @@ func incrementalRenderFixture(tb testing.TB, count int, covered bool) (*ecs.Worl
 	}
 	device.Activate()
 	canvas := graphics.NewCanvas2D(device, 1280, 720)
-	restore := graphics.SetCurrentContextForTesting(canvas)
-	tb.Cleanup(func() { _ = canvas.FinishFrame(); device.Destroy(); previous.Activate(); restore() })
+	tb.Cleanup(func() { _ = canvas.FinishFrame(); device.Destroy(); previous.Activate() })
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	RegisterSpriteRenderer2D(world)
 	RegisterCameraRenderer2D(world)
 	state := RenderWorldFor(world)

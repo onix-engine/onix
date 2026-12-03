@@ -283,7 +283,6 @@ func (app *App) Destroy() {
 		app.Context.Destroy()
 	}
 	if frame := graphics.FrameFor(app.World); frame != nil {
-		frame.Uploads.Reset()
 		frame.Canvas = nil
 	}
 }

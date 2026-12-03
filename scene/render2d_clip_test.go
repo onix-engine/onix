@@ -33,8 +33,8 @@ func TestSolidShapeRoundedClipIgnoresInvisibleBorder(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := &roundedClipDrawDriver{}
-			rendertest.Activate(t, driver)
-			canvas := graphics.Canvas2DContext(100, 80)
+			device := rendertest.Activate(t, driver)
+			canvas := graphics.NewCanvas2D(device, 100, 80)
 			rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 			sprite := Sprite2D{
 				Shape: OutlinedRoundedRectShape2D(graphics.Black, test.color, 0, test.width),
@@ -61,8 +61,8 @@ func TestSolidShapeRoundedClipIgnoresInvisibleBorder(t *testing.T) {
 
 func TestRoundedClipColorsReuseWhiteTextureAndPreserveRGBA8(t *testing.T) {
 	driver := &roundedClipDrawDriver{}
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(100, 80)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 100, 80)
 	rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Width: 98, Height: 78, Alpha: .7}
 	item := newSpriteRenderItem2D(0, 0, &sprite, nil, AnchorTopLeft,

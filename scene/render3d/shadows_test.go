@@ -100,12 +100,10 @@ const clipTolerance3D = 1.00001
 func TestMixedShadowAtlasRenderingAndReuse(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(320, 240)
-	restore := graphics.SetCurrentContextForTesting(canvas)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 320, 240)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	Register(world)
 	state := WorldFor(world)
 	t.Cleanup(func() { _ = state.Dispose() })
@@ -191,7 +189,7 @@ func TestMixedShadowAtlasRenderingAndReuse(t *testing.T) {
 		}
 		for _, shadow := range view.shadow.views[:view.shadow.count] {
 			shadow.instances, shadow.draws = shadow.instances[:0], shadow.draws[:0]
-			shadow.appendPhase(shadow.extracted, state.white, false)
+			shadow.appendPhase(shadow.extracted, false)
 		}
 	}
 	for range 5 {

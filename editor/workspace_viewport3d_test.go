@@ -17,7 +17,7 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-func workspace3DEditorFixture(t *testing.T) (*ModuleEditor, *ecs.SystemContext) {
+func workspace3DEditorFixture(t *testing.T, canvas *graphics.Canvas2D) (*ModuleEditor, *ecs.SystemContext) {
 	t.Helper()
 	a := workspaceEditorFixture(t)
 	t.Cleanup(a.dispose)
@@ -40,7 +40,7 @@ func workspace3DEditorFixture(t *testing.T) (*ModuleEditor, *ecs.SystemContext) 
 	}
 	context := &ecs.SystemContext{World: ecs.NewWorld()}
 	a.action("toggle-dimension")
-	graphics.BindFrame(context.World, graphics.CurrentContext())
+	graphics.BindFrame(context.World, canvas)
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func workspace3DEditorFixture(t *testing.T) (*ModuleEditor, *ecs.SystemContext) 
 }
 
 func TestWorkspace3DModelsPrivateTransformsAndRetainedEntities(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	v := &a.viewport3D
 	row := &v.rows[len(v.rows)-1]
 	root, child := row.parts[0].entity, row.parts[2].entity
@@ -70,7 +70,6 @@ func TestWorkspace3DModelsPrivateTransformsAndRetainedEntities(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.changed()
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +81,6 @@ func TestWorkspace3DModelsPrivateTransformsAndRetainedEntities(t *testing.T) {
 		if err := a.syncViewport3D(); err != nil {
 			panic(err)
 		}
-		graphics.BindFrame(context.World, graphics.CurrentContext())
 		if err := a.sync(context); err != nil {
 			panic(err)
 		}
@@ -90,7 +88,6 @@ func TestWorkspace3DModelsPrivateTransformsAndRetainedEntities(t *testing.T) {
 		t.Fatalf("stable 3D preview allocated %g", allocs)
 	}
 	a.action("toggle-dimension")
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -137,8 +134,7 @@ func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 
 	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 960)
-	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, canvas)
 	// Include the origin guides and the translated scene in the same frustum.
 	a.viewport3D.view.target, a.viewport3D.view.distance = mgl32.Vec3{0, 10, 0}, 70
 	if err := a.render(context); err != nil {
@@ -160,7 +156,7 @@ func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 	}
 	count, index := 0, 0
 	for i, texture := range driver.spriteTextures {
-		if texture == a.viewport3D.view.colorTexture.RenderHandle() {
+		if texture == a.viewport3D.view.colorTexture.RenderHandleFor(canvas.Device()) {
 			count, index = count+1, i
 		}
 	}
@@ -193,7 +189,7 @@ func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 		if err := canvas.FinishFrame(); err != nil {
 			t.Fatal(err)
 		}
-		if len(driver.clears) != want || !slices.Contains(driver.spriteTextures, a.viewport3D.view.colorTexture.RenderHandle()) {
+		if len(driver.clears) != want || !slices.Contains(driver.spriteTextures, a.viewport3D.view.colorTexture.RenderHandleFor(canvas.Device())) {
 			t.Fatalf("3D viewport expected scene composite and %d offscreen passes, got %d passes", want, len(driver.clears))
 		}
 	}
@@ -209,7 +205,7 @@ func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 }
 
 func TestWorkspace3DNavigationDoesNotEditDocument(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	in := input.NewState()
 	bounds := a.canvasBounds()
 	x, y := float64(bounds.X+bounds.W/2), float64(bounds.Y+bounds.H/2)
@@ -224,7 +220,6 @@ func TestWorkspace3DNavigationDoesNotEditDocument(t *testing.T) {
 	}
 	in.ReleaseMouse(input.MouseRight, x+30, y+10)
 	a.updateViewport3DInput(in)
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +239,6 @@ func TestWorkspace3DEmptyCanvasSkipsModuleResources(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	context := &ecs.SystemContext{World: ecs.NewWorld()}
 	a.action("toggle-dimension")
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +268,7 @@ func TestWorkspace3DEmptyCanvasSkipsModuleResources(t *testing.T) {
 
 func TestWorkspace3DOrientationAndProjectionStayPrivate(t *testing.T) {
 	for action := 1; action <= 6; action++ {
-		a, _ := workspace3DEditorFixture(t)
+		a, _ := workspace3DEditorFixture(t, nil)
 		v := &a.viewport3D.view
 		v.yaw, v.pitch = .7, .5
 		revision, history := a.Document.Revision, len(a.Document.undo)
@@ -314,7 +308,7 @@ func TestWorkspace3DOrientationAndProjectionStayPrivate(t *testing.T) {
 }
 
 func TestWorkspace3DOrthographicDragAndFixedSnap(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	a.selectInstance("model")
 	a.viewport3D.view.orthographic = true
 	a.focusViewport3D()
@@ -332,7 +326,6 @@ func TestWorkspace3DOrthographicDragAndFixedSnap(t *testing.T) {
 		t.Fatal("orthographic drag used perspective rays", a.canvasDrag.WorldDelta, original)
 	}
 	a.cancelPlacementDrag()
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +343,7 @@ func TestWorkspace3DOrthographicDragAndFixedSnap(t *testing.T) {
 }
 
 func TestWorkspace3DStudioAndSceneAppearanceIsolation(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	v := &a.viewport3D
 	if err := a.syncViewport3DEnvironment(); err != nil {
 		t.Fatal(err)
@@ -367,7 +360,6 @@ func TestWorkspace3DStudioAndSceneAppearanceIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.changed()
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -403,8 +395,7 @@ func TestWorkspace3DGuideDrawingDoesNotAllocate(t *testing.T) {
 
 	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
-	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, canvas)
 	a.viewport3D.view.yaw, a.viewport3D.view.pitch = -.6, .45
 	frame := func() {
 		a.viewport3D.view.renderedOn = nil // Measure guide drawing with the same warmed geometry.

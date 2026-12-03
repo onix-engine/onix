@@ -71,7 +71,7 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 	for id := range r.contentResources {
 		existing[id] = true
 	}
-	request.Startup = cloneValue(request.Startup)
+	request.Startup = request.Startup.Clone()
 	p := &ScenePreloader{manager: m, request: request}
 	p.cpu = resource.BeginPreparation(func(ctx context.Context) (*preparedSceneContent, error) {
 		content := &preparedSceneContent{stores: make(map[project.ModID]*privateResources)}

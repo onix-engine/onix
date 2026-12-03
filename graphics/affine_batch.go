@@ -2,10 +2,6 @@ package graphics
 
 import "github.com/onix-engine/onix/render"
 
-func applyViewAffineBatch(instances []render.Instance2D, view [6]float32) {
-	applyViewAffineBatchArch(instances, view)
-}
-
 func applyViewAffineBatchGo(instances []render.Instance2D, view [6]float32) {
 	for index := range instances {
 		model := instances[index].Model

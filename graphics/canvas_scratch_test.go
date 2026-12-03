@@ -6,7 +6,7 @@ type scratchValueTestTag struct{}
 type otherScratchValueTestTag struct{}
 
 func TestScratchValueRetainsTypedStateWithoutAllocating(t *testing.T) {
-	ctx := Canvas2DContext(323, 183)
+	ctx := NewCanvas2D(nil, 323, 183)
 	value := ctx.ScratchValue[scratchValueTestTag, int]()
 	*value = 42
 	if got := ctx.ScratchValue[scratchValueTestTag, int](); got != value || *got != 42 {

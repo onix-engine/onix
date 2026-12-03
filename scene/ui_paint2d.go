@@ -57,8 +57,7 @@ func SetUIShapeFragmentFill2D(world *ecs.World, entity ecs.Entity, index int, co
 	}
 }
 
-func collectUIPaint2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	viewport := renderViewport2DForSpace(c, world, true)
+func collectUIPaint2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
 	for entity, access := range world.Query3[UIPaint2D, UIGlobalTransform, Visibility]().All {
 		transform := access.B.Ref()
 		if !access.C.Ref().Visible {
@@ -82,9 +81,6 @@ func collectUIPaint2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderS
 			matrix := transform.Matrix.Mul4(mgl32.Translate3D(fragment.X, fragment.Y, 0))
 			// Retained fragments stay addressable when fully clipped. A scroll
 			// can expose them via a transform-only update.
-			if cull && !renderItemVisible2D(viewport, matrix, AnchorTopLeft, width, height, true, transform.clip, true) {
-				continue
-			}
 			sprite := snapshots.addSprite(Sprite2D{Shape: shape, Width: width, Height: height, Alpha: alpha})
 			item := newSpriteRenderItem2D(uint32(len(items)), entity, sprite, nil, AnchorTopLeft, matrix, transform.clip, width, height, true, info.sortIndex+fragment.StackOffset)
 			item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group

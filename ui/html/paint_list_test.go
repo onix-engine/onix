@@ -71,7 +71,7 @@ func TestHTMLPaintListMatchesECSSubmission(t *testing.T) {
 		t.Helper()
 		driver.shapes, driver.glyphs = driver.shapes[:0], driver.glyphs[:0]
 		view := mgl32.Ident4()
-		scene.Draw2DSubtree(canvas, world, owner, scene.DrawViews2D{UI: view, World: view})
+		scene.Draw2D(canvas, world, scene.DrawViews2D{UI: view, World: view})
 		if err := canvas.FinishFrame(); err != nil {
 			t.Fatal(err)
 		}

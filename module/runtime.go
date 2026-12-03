@@ -323,7 +323,7 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 			entity := r.spawnTransform(plan.Placement, c.ui, c.root, j+1, instance.Visible)
 			_ = r.world.Insert(entity, entityOwner{context: c})
 			c.entities = append(c.entities, entity)
-			c.slots[j] = slotState{value: cloneValue(instance.Slots[j]), revision: 1, entity: entity}
+			c.slots[j] = slotState{value: instance.Slots[j].Clone(), revision: 1, entity: entity}
 			if err := initVisualSlot(r.world, &c.slots[j]); err != nil {
 				return fail(err)
 			}

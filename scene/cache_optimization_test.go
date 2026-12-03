@@ -213,7 +213,7 @@ func TestRetainedRenderSkipsIntermediateComponentCopies(t *testing.T) {
 		}
 	}
 	retained := RenderWorldFor(world).Items2D[0].snapshot[Sprite2D]()
-	direct := collectRenderItems2D(canvas, world, false)[0].snapshot[Sprite2D]()
+	direct := collectRenderItems2D(canvas, world)[0].snapshot[Sprite2D]()
 	source := world.GetMut[Sprite2D](entities[0])
 	source.Alpha = .25
 	if retained == source || direct == source || retained.Alpha != 1 || direct.Alpha != 1 {
@@ -232,7 +232,7 @@ func TestRetainedTextPreservesCollectorState(t *testing.T) {
 	if err := world.Insert(entities[0], GlobalTransform{Matrix: mgl32.Ident4()}); err != nil {
 		t.Fatal(err)
 	}
-	items := collectRenderSnapshots2D(canvas, world, false, true)
+	items := collectRenderSnapshots2D(canvas, world, true)
 	source := world.GetRef[Text2D](entities[0])
 	var worldText, uiText *textPaint2D
 	for _, item := range items {

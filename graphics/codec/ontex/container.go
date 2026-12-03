@@ -19,8 +19,6 @@ import (
 const (
 	// Extension is the suffix the build pipeline writes.
 	Extension = ".ontex"
-	// Version is the container revision carried by the magic.
-	Version = 1
 
 	magicSize  = texcontainer.MagicSize
 	headerSize = texcontainer.HeaderSize

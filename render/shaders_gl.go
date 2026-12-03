@@ -9,3 +9,15 @@ var spriteMultiVertexGLSL string
 
 //go:embed shaders/gles_sprite_multi.frag
 var spriteMultiFragmentGLSL string
+
+//go:embed shaders/gles_sprite.vert
+var glesSpriteVertex string
+
+//go:embed shaders/gles_shape.vert
+var glesShapeVertex string
+
+//go:embed shaders/gles_picking.vert
+var glesPickingVertex string
+
+//go:embed shaders/gles_picking.frag
+var glesPickingFragment string

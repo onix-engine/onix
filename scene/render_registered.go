@@ -10,7 +10,7 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
-type renderCollector2D func(*graphics.Canvas2D, *ecs.World, *renderSnapshots2D, *renderHierarchy2DCache, []renderItem2D, bool) []renderItem2D
+type renderCollector2D func(*graphics.Canvas2D, *ecs.World, *renderSnapshots2D, *renderHierarchy2DCache, []renderItem2D) []renderItem2D
 type renderItemDrawer2D func(*graphics.Canvas2D, *renderItem2D, renderViewport2D)
 type renderBatchDrawer2D func(*graphics.Canvas2D, *ecs.World, renderItemList2D, renderViewport2D)
 type registeredCameraRenderer func(*graphics.Canvas2D, *ecs.World, *RenderWorld, ExtractedCamera, ecs.Entity) error
@@ -158,18 +158,18 @@ func extractRender2D(context *ecs.SystemContext) error {
 	return nil
 }
 
-func collectRenderItems2D(c *graphics.Canvas2D, world *ecs.World, cull bool) []renderItem2D {
-	return collectRenderSnapshots2D(c, world, cull, false)
+func collectRenderItems2D(c *graphics.Canvas2D, world *ecs.World) []renderItem2D {
+	return collectRenderSnapshots2D(c, world, false)
 }
 
-func collectRenderSnapshots2D(c *graphics.Canvas2D, world *ecs.World, cull, borrow bool) []renderItem2D {
+func collectRenderSnapshots2D(c *graphics.Canvas2D, world *ecs.World, borrow bool) []renderItem2D {
 	scratch := world.FrameScratch[renderItems2DScratch, renderItem2D]()
-	scratch.Values = collectRenderSnapshotsInto2D(c, world, scratch.Values, cull, borrow)
+	scratch.Values = collectRenderSnapshotsInto2D(c, world, scratch.Values, borrow)
 	scratch.ReleaseUnused()
 	return scratch.Values
 }
 
-func collectRenderSnapshotsInto2D(c *graphics.Canvas2D, world *ecs.World, items []renderItem2D, cull, borrow bool) []renderItem2D {
+func collectRenderSnapshotsInto2D(c *graphics.Canvas2D, world *ecs.World, items []renderItem2D, borrow bool) []renderItem2D {
 	state := RenderWorldFor(world)
 	snapshots := world.FrameValue[renderSnapshots2DScratch, renderSnapshots2D]()
 	snapshots.reset()
@@ -177,7 +177,7 @@ func collectRenderSnapshotsInto2D(c *graphics.Canvas2D, world *ecs.World, items 
 	hierarchy := frameRenderHierarchy2DCachePtr(world)
 	for _, collect := range state.collectors2D {
 		if collect != nil {
-			items = collect(c, world, snapshots, hierarchy, items, cull)
+			items = collect(c, world, snapshots, hierarchy, items)
 		}
 	}
 	smallsort.SortFunc(items, compareRenderPhaseItem2D)
@@ -318,45 +318,8 @@ func Draw2D(c *graphics.Canvas2D, world *ecs.World, views DrawViews2D) {
 	if c == nil || world == nil {
 		return
 	}
-	drawRenderItems2D(c, world, collectRenderItems2D(c, world, false), views, false)
-}
-
-// Draw2DSubtree draws registered 2D render items owned by root or one of its
-// descendants. Filtering reuses the frame render-item buffer.
-func Draw2DSubtree(c *graphics.Canvas2D, world *ecs.World, root ecs.Entity, views DrawViews2D) {
-	if c == nil || world == nil || root == 0 {
-		return
-	}
-	items := collectRenderItems2D(c, world, false)
-	filtered := items[:0]
-	for _, item := range items {
-		if entityInSubtree2D(world, item.entity, root) {
-			filtered = append(filtered, item)
-		}
-	}
-	clear(items[len(filtered):])
-	drawRenderItems2D(c, world, filtered, views, false)
-}
-
-func entityInSubtree2D(world *ecs.World, entity, root ecs.Entity) bool {
-	if world == nil || entity == 0 || root == 0 {
-		return false
-	}
-	for remaining := world.EntityCount() + 1; entity != 0 && remaining > 0; remaining-- {
-		if entity == root {
-			return true
-		}
-		parent, ok := world.Get[Parent](entity)
-		if !ok || parent.Entity == entity {
-			return false
-		}
-		entity = parent.Entity
-	}
-	return false
-}
-
-func drawRenderItems2D(c *graphics.Canvas2D, world *ecs.World, items []renderItem2D, views DrawViews2D, cull bool) {
-	drawRenderItemList2D(c, world, renderItemList2D{items: items, count: len(items)}, views, cull)
+	items := collectRenderItems2D(c, world)
+	drawRenderItemList2D(c, world, renderItemList2D{items: items, count: len(items)}, views, false)
 }
 
 func drawRenderItemList2D(c *graphics.Canvas2D, world *ecs.World, items renderItemList2D, views DrawViews2D, cull bool) {

@@ -76,10 +76,9 @@ func TestAppModuleFrameUpdateCanIdleAndRunsOncePerWake(t *testing.T) {
 }
 
 func TestAppSceneScopesSeparateSimulationAndOverlayRendering(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 	app := NewApp()
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
 	plan := appModulePlan(t, `{"components":{"sprite":{"color":"#ffffff","size":[10,10]}}}`)
 	game := plan.Scenes[0]
@@ -213,10 +212,9 @@ func TestAppModuleClearColorAppliesToFallbackCamera(t *testing.T) {
 }
 
 func TestAppModulesDispatchPerFixedTickAndDestroy(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 	app := NewApp()
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
@@ -313,10 +311,9 @@ func TestAppModulesDispatchPerFixedTickAndDestroy(t *testing.T) {
 }
 
 func TestAppModuleColorContentInputAndStableFrames(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 	app := NewApp()
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
@@ -472,10 +469,9 @@ func TestAppModulePendingRequestsPreventIdleUntilTimeout(t *testing.T) {
 }
 
 func TestAppModuleFailedMountCanRetryWithNewCapabilities(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 240))
-	defer restore()
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
 	app := NewApp()
-	graphics.BindFrame(app.World, graphics.CurrentContext())
+	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
 	invalid := appModulePlan(t, `{}`)
 	badRegistry := module.Registry{}

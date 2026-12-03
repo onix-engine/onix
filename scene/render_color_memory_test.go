@@ -12,8 +12,8 @@ var roundTwoClipColor uint32
 
 func BenchmarkRoundedClipChangingColor(b *testing.B) {
 	driver := &canvasTestDriver{}
-	rendertest.Activate(b, driver)
-	canvas := graphics.Canvas2DContext(100, 80)
+	device := rendertest.Activate(b, driver)
+	canvas := graphics.NewCanvas2D(device, 100, 80)
 	rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Width: 98, Height: 78, Alpha: .7}
 	item := newSpriteRenderItem2D(0, 0, &sprite, nil, AnchorTopLeft,

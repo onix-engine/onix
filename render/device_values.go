@@ -70,12 +70,6 @@ func (values *DeviceValues[T]) Each(visit func(*Device, T) error) error {
 	return nil
 }
 
-func (values *DeviceValues[T]) Clear() {
-	values.first = deviceValue[T]{}
-	clear(values.others)
-	values.others = values.others[:0]
-}
-
 // Remove transfers one device's value to the caller, including values whose
 // device has already been destroyed. Other device residencies remain intact.
 func (values *DeviceValues[T]) Remove(device *Device) (T, bool) {

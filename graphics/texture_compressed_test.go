@@ -1,6 +1,7 @@
 package graphics
 
 import (
+	"github.com/onix-engine/onix/internal/rendertest"
 	"testing"
 
 	"github.com/onix-engine/onix/render"
@@ -12,7 +13,7 @@ import (
 // would be lost, so both are asserted here rather than assumed.
 func TestTextureFromCompressedReportsChainToDriver(t *testing.T) {
 	driver := &canvasTestDriver{}
-	installCanvasTestDriver(t, driver)
+	device := rendertest.Activate(t, driver)
 
 	width, height := 40, 24
 	levels := render.MipLevels(width, height)
@@ -31,7 +32,7 @@ func TestTextureFromCompressedReportsChainToDriver(t *testing.T) {
 	if len(driver.createdTextures) != 0 {
 		t.Fatal("CPU construction called the render driver")
 	}
-	if !texture.RenderHandle().Valid() {
+	if !texture.RenderHandleFor(device).Valid() {
 		t.Fatal("explicit upload failed", texture.UploadError())
 	}
 
@@ -105,7 +106,7 @@ func TestWebTextureSelectsOneResidentMipChain(t *testing.T) {
 	const width, height, levels = 7, 5, 3
 	for _, f := range []render.TextureFormat{render.TextureFormatBC3SRGB, render.TextureFormatASTC4x4SRGB, render.TextureFormatSRGBA8} {
 		driver := &variantTextureTestDriver{supported: f}
-		installCanvasTestDriver(t, driver)
+		device := rendertest.Activate(t, driver)
 		n := render.TextureFormatBC3.ChainSize(width, height, levels)
 		data := make([]byte, n+render.TextureFormatASTC4x4.ChainSize(width, height, levels))
 		for i := 0; i < n; i += 16 {
@@ -137,7 +138,7 @@ func TestWebTextureSelectsOneResidentMipChain(t *testing.T) {
 				t.Fatal("wrong BC offset")
 			}
 		}
-		if !tex.RenderHandle().Valid() || tex.Format() != f || len(tex.pix) != 0 || driver.createdBytes[0] != f.ChainSize(width, height, levels) || driver.createdTextures[0].Levels != levels {
+		if !tex.RenderHandleFor(device).Valid() || tex.Format() != f || len(tex.pix) != 0 || driver.createdBytes[0] != f.ChainSize(width, height, levels) || driver.createdTextures[0].Levels != levels {
 			t.Fatalf("upload %s: descriptors %v, error %v", f.Name(), driver.createdTextures, tex.UploadError())
 		}
 		if err := tex.Dispose(); err != nil {

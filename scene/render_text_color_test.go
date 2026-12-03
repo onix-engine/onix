@@ -36,8 +36,8 @@ func TestColorEmojiRetainsColorAndAlphaAcrossTextRendering(t *testing.T) {
 	}
 
 	driver := &colorTextDriver{}
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(200, 100)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 200, 100)
 	text := NewText2D("🙂\ufe0f")
 	text.Font, text.LCD, text.FontSize = font, true, 18
 	text.Color = graphics.ColorFromRGBA(40, 100, 200, 255)

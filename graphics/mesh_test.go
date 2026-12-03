@@ -109,26 +109,26 @@ func TestNewMeshOwnedTakesSliceOwnership(t *testing.T) {
 func TestMeshUploadsLazilyOncePerDeviceAndDisposes(t *testing.T) {
 	mesh := CubeMesh(1)
 	first := &meshLifecycleDriver{}
-	rendertest.Activate(t, first)
-	firstHandle := mesh.RenderHandle()
+	firstDevice := rendertest.Activate(t, first)
+	firstHandle := mesh.RenderHandleFor(firstDevice)
 	if !firstHandle.Valid() || mesh.UploadError() != nil || first.created != 1 {
 		t.Fatalf("first upload = handle %s, error %v, creates %d", firstHandle, mesh.UploadError(), first.created)
 	}
-	if handle := mesh.RenderHandle(); handle != firstHandle || first.created != 1 {
+	if handle := mesh.RenderHandleFor(firstDevice); handle != firstHandle || first.created != 1 {
 		t.Fatalf("same-device upload repeated: handle %s, creates %d", handle, first.created)
 	}
 
 	second := &meshLifecycleDriver{}
-	rendertest.Activate(t, second)
-	secondHandle := mesh.RenderHandle()
+	secondDevice := rendertest.Activate(t, second)
+	secondHandle := mesh.RenderHandleFor(secondDevice)
 	if !secondHandle.Valid() || mesh.UploadError() != nil || second.created != 1 {
 		t.Fatalf("replacement-device upload = handle %s, error %v, creates %d", secondHandle, mesh.UploadError(), second.created)
 	}
 	if err := mesh.Dispose(); err != nil {
 		t.Fatal(err)
 	}
-	if second.destroyed != 1 || mesh.RenderHandle().Valid() || mesh.UploadError() == nil {
-		t.Fatalf("disposed mesh = destroys %d, handle %s, error %v", second.destroyed, mesh.RenderHandle(), mesh.UploadError())
+	if second.destroyed != 1 || mesh.RenderHandleFor(secondDevice).Valid() || mesh.UploadError() == nil {
+		t.Fatalf("disposed mesh = destroys %d, handle %s, error %v", second.destroyed, mesh.RenderHandleFor(secondDevice), mesh.UploadError())
 	}
 }
 

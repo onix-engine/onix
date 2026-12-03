@@ -340,7 +340,6 @@ func TestHTMLTextareaSelectionPaintsWrappedRows(t *testing.T) {
 	}
 	valueText := world.GetRef[scene.Text2D](textEntity)
 	textTransform, _ := world.Get[scene.UITransform](textEntity)
-	rows := scene.TextLineCount2D(valueText)
 	painted, lowest := 0, float32(0)
 	for entity, access := range world.Query3[htmlui.ControlVisual, scene.Visibility, scene.Size2D]().All {
 		visual, visibility, size := access.A.Get(), access.B.Get(), access.C.Get()
@@ -352,15 +351,12 @@ func TestHTMLTextareaSelectionPaintsWrappedRows(t *testing.T) {
 		transform, _ := world.Get[scene.UITransform](entity)
 		lowest = max(lowest, transform.Translation.Y.Value+size.Height)
 	}
-	if rows < 2 {
-		t.Fatalf("wrapped textarea laid out %d rows, want the source line to wrap", rows)
-	}
-	if painted != rows {
-		t.Fatalf("painted selection rows = %d, want one per wrapped row of %d", painted, rows)
-	}
 	_, caretY, _, caretHeight, caretOK := scene.TextCaretRect2D(valueText, value, runeCount(value))
-	if !caretOK {
-		t.Fatal("caret rect missing")
+	if !caretOK || caretHeight <= 0 || caretY <= 0 {
+		t.Fatalf("missing wrapped caret row at y=%v, height=%v", caretY, caretHeight)
+	}
+	if want := int(caretY/caretHeight) + 1; painted != want {
+		t.Fatalf("painted selection rows = %d, want one per wrapped row of %d", painted, want)
 	}
 	if lowest < textTransform.Translation.Y.Value+caretY+caretHeight {
 		t.Fatalf("selection bottom = %v, want it to reach the caret row at %v", lowest, textTransform.Translation.Y.Value+caretY+caretHeight)

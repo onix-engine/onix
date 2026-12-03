@@ -25,12 +25,10 @@ func (d *ssaoTestDriver) DestroyRenderTarget(render.RenderTargetHandle) error {
 func TestSSAOViewRenderingReuseAndLifecycle(t *testing.T) {
 	driver := &ssaoTestDriver{meshTestDriver: &meshTestDriver{viewport: render.Rect{Width: 320, Height: 240}}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(320, 240)
-	restore := graphics.SetCurrentContextForTesting(canvas)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 320, 240)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	Register(world)
 	state := WorldFor(world)
 	t.Cleanup(func() { _ = state.Dispose() })
@@ -87,7 +85,7 @@ func TestSSAOViewRenderingReuseAndLifecycle(t *testing.T) {
 		}
 		pass := view.occlusion
 		pass.instances, pass.draws = pass.instances[:0], pass.draws[:0]
-		pass.appendPhase(view.opaque.items, state.white, false)
+		pass.appendPhase(view.opaque.items, false)
 	}
 	for range 5 {
 		frame()

@@ -172,7 +172,7 @@ func (d *metalDriver) CreateTexture(descriptor TextureDescriptor, pixels []byte)
 		C.uint32_t(descriptor.Height),
 		C.uint32_t(levels),
 		C.uint32_t(descriptor.Format),
-		C.int(metalBoolInt(descriptor.Filter == TextureFilterLinearMipmapLinear)),
+		C.int(boolInt(descriptor.Filter == TextureFilterLinearMipmapLinear)),
 		(*C.uint8_t)(unsafe.Pointer(&pixels[0])),
 		C.size_t(len(pixels)),
 		C.uint32_t(descriptor.WrapU), C.uint32_t(descriptor.WrapV),
@@ -285,7 +285,7 @@ func (d *metalDriver) CreateRenderTarget(descriptor RenderTargetDescriptor) (Ren
 		C.uint32_t(descriptor.Width),
 		C.uint32_t(descriptor.Height),
 		C.uint32_t(descriptor.ColorFormat),
-		C.int(metalBoolInt(descriptor.Depth)),
+		C.int(boolInt(descriptor.Depth)),
 		&color,
 	)
 	if target == 0 || color == 0 {
@@ -311,7 +311,7 @@ func (d *metalDriver) ResizeRenderTarget(handle RenderTargetHandle, descriptor R
 		C.uint32_t(descriptor.Width),
 		C.uint32_t(descriptor.Height),
 		C.uint32_t(descriptor.ColorFormat),
-		C.int(metalBoolInt(descriptor.Depth)),
+		C.int(boolInt(descriptor.Depth)),
 		&color,
 	) == 0 || color == 0 {
 		return TextureHandle{}, metalError("resize render target")
@@ -345,8 +345,8 @@ func (d *metalDriver) BeginRenderTarget(handle RenderTargetHandle, clear RenderT
 		C.uint32_t(target.native),
 		&color[0],
 		C.double(clear.Depth),
-		C.int(metalBoolInt(clear.ClearColor)),
-		C.int(metalBoolInt(clear.ClearDepth)),
+		C.int(boolInt(clear.ClearColor)),
+		C.int(boolInt(clear.ClearDepth)),
 	) == 0 {
 		return metalError("begin render target")
 	}
@@ -389,7 +389,7 @@ func (d *metalDriver) DrawSprites(batch SpriteBatch) error {
 		return err
 	}
 	uniforms := &d.spriteUniforms
-	copyFloat32ToMetal(uniforms.projection[:], batch.Projection[:])
+	copyFloat32ToC(uniforms.projection[:], batch.Projection[:])
 	if C.onix_metal_draw_sprites(
 		d.native,
 		uniforms,
@@ -440,7 +440,7 @@ func (d *metalDriver) DrawShapes(batch ShapeBatch) error {
 		return nil
 	}
 	uniforms := C.OnixMetalSpriteUniforms{}
-	copyFloat32ToMetal(uniforms.projection[:], batch.Projection[:])
+	copyFloat32ToC(uniforms.projection[:], batch.Projection[:])
 	if C.onix_metal_draw_shapes(
 		d.native,
 		&uniforms,
@@ -494,7 +494,7 @@ func (d *metalDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	}
 	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
 	uniforms := C.OnixNativeMeshUniforms{}
-	copyFloat32ToMetal(uniforms.view_projection[:], batch.ViewProjection[:])
+	copyFloat32ToC(uniforms.view_projection[:], batch.ViewProjection[:])
 	var vertices *C.OnixMetalVertex3D
 	var indices *C.uint32_t
 	if dynamic {
@@ -625,19 +625,6 @@ func metalError(operation string) error {
 		message = "unknown Metal error"
 	}
 	return fmt.Errorf("render: %s: %s", operation, message)
-}
-
-func metalBoolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
-}
-
-func copyFloat32ToMetal(destination []C.float, source []float32) {
-	for index := range source {
-		destination[index] = C.float(source[index])
-	}
 }
 
 func (d *metalDriver) deformationLayout(handle MeshHandle) (meshDeformationLayout, bool) {

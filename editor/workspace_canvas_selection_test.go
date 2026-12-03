@@ -59,7 +59,7 @@ func TestWorkspaceCanvasSelectsFrontModuleAndRevealsTree(t *testing.T) {
 }
 
 func TestWorkspaceCanvasSwitchesElementModuleAndBlankSelection(t *testing.T) {
-	a, context := workspaceElementDragFixture(t)
+	a, context := workspaceElementDragFixture(t, nil)
 	group := a.treeRowControlID(workspaceTreeRow{Scene: a.Document.Active, ID: "start", Group: "elements"})
 	a.collapsedModules = map[workspaceModuleKey]bool{{Scene: a.Document.Active, ID: "start"}: true}
 	a.sectionsCollapsed[group] = true
@@ -122,7 +122,7 @@ func TestWorkspaceCanvasRotatedPickingRejectsBoundingBoxCorners(t *testing.T) {
 }
 
 func TestWorkspace3DCanvasSwitchesElementAndModuleSelection(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	a.enterModuleEdit(a.Document.Active, "model")
 	syncWorkspaceTest(t, a, context.World)
 	revision, history := a.Document.Revision, len(a.Document.undo)

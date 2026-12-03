@@ -2105,12 +2105,6 @@ func webGPUAttributes(values ...js.Value) js.Value {
 
 func align(value, alignment int) int { return (value + alignment - 1) / alignment * alignment }
 func roundup4(value int) int         { return align(value, 4) }
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
-}
 
 func (d *webGPUDriver) textureForDraw(handle TextureHandle) *webGPUTexture {
 	value, _ := d.textures.Get(handle)

@@ -1943,15 +1943,15 @@ func (p *Player) forEachDrawable(yield func(drawableGeometry)) {
 	}
 }
 
-func (p *Player) MeshBatch(projection, model mgl32.Mat4) render.MeshBatch3D {
+func (p *Player) MeshBatch(device *render.Device, projection, model mgl32.Mat4) render.MeshBatch3D {
 	var batch render.MeshBatch3D
-	p.MeshBatchInto(&batch, projection, model)
+	p.MeshBatchInto(device, &batch, projection, model)
 	return batch
 }
 
 // MeshBatchInto writes the current mesh into batch while retaining its slice
 // capacity and returns the generated local-space bounds.
-func (p *Player) MeshBatchInto(batch *render.MeshBatch3D, projection, model mgl32.Mat4) (minX, minY, maxX, maxY float32, valid bool) {
+func (p *Player) MeshBatchInto(device *render.Device, batch *render.MeshBatch3D, projection, model mgl32.Mat4) (minX, minY, maxX, maxY float32, valid bool) {
 	if batch == nil {
 		return 0, 0, 0, 0, false
 	}
@@ -1961,19 +1961,19 @@ func (p *Player) MeshBatchInto(batch *render.MeshBatch3D, projection, model mgl3
 	*batch = initial
 	batch.Vertices, batch.Indices = vertices, indices
 	batch.Instances, batch.Draws = instances, draws
-	return p.appendMeshBatchInto(batch, projection, model, false)
+	return p.appendMeshBatchInto(device, batch, projection, model, false)
 }
 
 // AppendMeshBatchInto appends directly to a shared batch, baking the model into
 // positions so adjacent players can use one identity instance. Bounds stay local.
-func (p *Player) AppendMeshBatchInto(batch *render.MeshBatch3D, projection, model mgl32.Mat4) (minX, minY, maxX, maxY float32, valid bool) {
+func (p *Player) AppendMeshBatchInto(device *render.Device, batch *render.MeshBatch3D, projection, model mgl32.Mat4) (minX, minY, maxX, maxY float32, valid bool) {
 	if batch == nil {
 		return 0, 0, 0, 0, false
 	}
-	return p.appendMeshBatchInto(batch, projection, model, true)
+	return p.appendMeshBatchInto(device, batch, projection, model, true)
 }
 
-func (p *Player) appendMeshBatchInto(batch *render.MeshBatch3D, projection, model mgl32.Mat4, bake bool) (minX, minY, maxX, maxY float32, valid bool) {
+func (p *Player) appendMeshBatchInto(device *render.Device, batch *render.MeshBatch3D, projection, model mgl32.Mat4, bake bool) (minX, minY, maxX, maxY float32, valid bool) {
 	if p == nil || p.Alpha <= 0 || p.Resource == nil || p.pose == nil || p.Resource.Texture == nil {
 		return 0, 0, 0, 0, false
 	}
@@ -2028,7 +2028,7 @@ func (p *Player) appendMeshBatchInto(batch *render.MeshBatch3D, projection, mode
 			batch.Indices = append(batch.Indices, uint32(baseVertex)+index)
 		}
 		draw := render.MeshDraw3D{
-			Texture: texture.RenderHandle(), FirstIndex: firstIndex, IndexCount: uint32(len(geometry.indices)),
+			Texture: texture.RenderHandleFor(device), FirstIndex: firstIndex, IndexCount: uint32(len(geometry.indices)),
 			FirstInstance: 0, InstanceCount: 1, AlphaMode: 2, BlendMode: p.Resource.slots[geometry.slotIndex].blend,
 		}
 		if len(batch.Draws) != 0 {

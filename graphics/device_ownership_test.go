@@ -4,8 +4,8 @@ import (
 	"image"
 	"testing"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/render"
 )
 
 func TestResourcesKeepResidencyAndDisposeOnTheirDevices(t *testing.T) {
@@ -23,18 +23,18 @@ func TestResourcesKeepResidencyAndDisposeOnTheirDevices(t *testing.T) {
 	first.Activate()
 	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
 	mesh := CubeMesh(1)
-	firstTexture, firstMesh := texture.RenderHandle(), mesh.RenderHandle()
+	firstTexture, firstMesh := texture.RenderHandleFor(first), mesh.RenderHandleFor(first)
 	second.Activate()
-	texture.RenderHandle()
-	mesh.RenderHandle()
+	texture.RenderHandleFor(second)
+	mesh.RenderHandleFor(second)
 	if allocations := testing.AllocsPerRun(100, func() {
 		first.Activate()
-		if texture.RenderHandle() != firstTexture || mesh.RenderHandle() != firstMesh {
+		if texture.RenderHandleFor(first) != firstTexture || mesh.RenderHandleFor(first) != firstMesh {
 			t.Fatal("first residency lost")
 		}
 		second.Activate()
-		texture.RenderHandle()
-		mesh.RenderHandle()
+		texture.RenderHandleFor(second)
+		mesh.RenderHandleFor(second)
 	}); allocations != 0 {
 		t.Fatalf("device switch allocations=%v", allocations)
 	}
@@ -75,7 +75,7 @@ func TestTextureUpdateUsesExistingResidenciesAndExplicitUpload(t *testing.T) {
 	first.Activate()
 	texture := CreateEmptyTexture(8, 8, render.TextureFormatR8, ResourceUsageDefault)
 	defer texture.Dispose()
-	texture.RenderHandle()
+	texture.RenderHandleFor(first)
 	second.Activate()
 	texture.UpdateRegions([]TextureRegionUpdate{{X: 3, Y: 2, Width: 1, Height: 1, Pixels: []byte{173}}})
 	if secondDriver.next != 0 {
@@ -134,7 +134,7 @@ func TestGPUOnlyAndExternalTexturesStayOnOwningDevice(t *testing.T) {
 	defer second.Destroy()
 	first.Activate()
 	texture := CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 2, 2)), false, ResourceUsageGPU)
-	if !texture.RenderHandle().Valid() {
+	if !texture.RenderHandleFor(first).Valid() {
 		t.Fatal("initial texture upload failed")
 	}
 	external, err := CreateTextureFromExternal(render.ExternalTextureDescriptor{Kind: render.ExternalTextureD3D11, Handle: 1, Width: 2, Height: 2, Format: render.ExternalTextureRGBA8})
@@ -142,7 +142,7 @@ func TestGPUOnlyAndExternalTexturesStayOnOwningDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	second.Activate()
-	if texture.RenderHandle().Valid() || texture.UploadError() == nil || external.RenderHandle().Valid() {
+	if texture.RenderHandleFor(second).Valid() || texture.UploadError() == nil || external.RenderHandleFor(second).Valid() {
 		t.Fatal("GPU-only texture used on foreign device")
 	}
 	texture.UpdateRegions([]TextureRegionUpdate{{Width: 1, Height: 1, Pixels: []byte{1, 2, 3, 4}}})

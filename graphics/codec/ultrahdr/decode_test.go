@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/onix-engine/onix/graphics"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/graphics"
 )
 
 const testMetadata = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:g="http://ns.adobe.com/hdr-gain-map/1.0/" g:Version="1.0" g:GainMapMax="4" g:HDRCapacityMax="4"/></rdf:RDF></x:xmpmeta>`
@@ -94,8 +94,8 @@ func TestDecodeReconstructsLinearHDR(t *testing.T) {
 		if allocations := testing.AllocsPerRun(100, func() { _ = p.Radiance(mgl32.Vec3{1, 0, 0}) }); allocations != 0 {
 			t.Fatal("sampling allocated", allocations)
 		}
-		atlas, err := BakeEnvironment(data, 16, 16)
-		if err != nil || atlas.Bounds() != image.Rect(0, 0, 16, 64) {
+		images, err := ImportEnvironment(data, 16, 16)
+		if err != nil || images.Atlas.Bounds() != image.Rect(0, 0, 16, 64) {
 			t.Fatalf("bake: %v", err)
 		}
 	}

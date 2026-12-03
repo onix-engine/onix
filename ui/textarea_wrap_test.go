@@ -26,7 +26,7 @@ func TestTextareaTokenWrapPercentTracksViewport(t *testing.T) {
 		if text.WrapMode != scene.TextWrapTokens || text.WrapWidth != viewportWidth*.5 {
 			t.Fatalf("width %g: mode=%v width=%g viewport=%g", width, text.WrapMode, text.WrapWidth, viewportWidth)
 		}
-		if scene.TextLineCount2D(text) < 2 {
+		if _, y, _, _, ok := scene.TextCaretRect2D(text, text.Text(), text.Text().Runes()); !ok || y <= 0 {
 			t.Fatal("expected token wrapping")
 		}
 	}

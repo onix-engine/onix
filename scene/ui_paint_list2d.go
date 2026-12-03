@@ -182,8 +182,7 @@ func (list *UIPaintList2D) RemoveBox(id uint32) {
 	list.free = append(list.free, id)
 }
 
-func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	viewport := renderViewport2DForSpace(c, world, true)
+func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
 	scale := textRasterScale(c)
 	textRegistered := RenderWorldFor(world).collectors2D[renderCollectorText2D] != nil
 	for entity, access := range world.Query[*UIPaintList2D]().All {
@@ -201,20 +200,15 @@ func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *re
 			box := &slot.box
 			if box.Shape.Kind != 0 {
 				transform := matrix.Mul4(mgl32.Translate3D(box.X, box.Y, 0))
-				if !cull || renderItemVisible2D(viewport, transform, AnchorTopLeft, box.Width, box.Height, true, clip, true) {
-					sprite := snapshots.addSprite(Sprite2D{Shape: box.Shape, Width: box.Width, Height: box.Height, Alpha: 1})
-					item := newSpriteRenderItem2D(uint32(len(items)), entity, sprite, nil, AnchorTopLeft, transform, clip, box.Width, box.Height, true, box.Stack)
-					item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-					item.localOrder, item.paintSlot = box.Order, uint32(i+1)
-					items = append(items, item)
-				}
+				sprite := snapshots.addSprite(Sprite2D{Shape: box.Shape, Width: box.Width, Height: box.Height, Alpha: 1})
+				item := newSpriteRenderItem2D(uint32(len(items)), entity, sprite, nil, AnchorTopLeft, transform, clip, box.Width, box.Height, true, box.Stack)
+				item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
+				item.localOrder, item.paintSlot = box.Order, uint32(i+1)
+				items = append(items, item)
 			}
 			if text := &box.Text; textRegistered && text.Font != nil && text.Color.A > 0 {
 				transform := matrix.Mul4(mgl32.Translate3D(text.X, text.Y, 0))
-				width, height := text.Layout.Width, text.Layout.Height
-				if !cull || renderItemVisible2D(viewport, transform, AnchorTopLeft, width, height, true, clip, true) {
-					items = slot.appendText(items, snapshots, entity, info, transform, clip, scale, uint32(i+1))
-				}
+				items = slot.appendText(items, snapshots, entity, info, transform, clip, scale, uint32(i+1))
 			}
 		}
 	}

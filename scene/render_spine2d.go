@@ -37,7 +37,7 @@ func drawSpineRenderBatch2D(c *graphics.Canvas2D, world *ecs.World, items render
 		if draws != 0 {
 			lastDraw = batch.Draws[draws-1]
 		}
-		minX, minY, maxX, maxY, valid := item.snapshot[Spine2D]().Player.AppendMeshBatchInto(batch, projection, view.Mul4(model))
+		minX, minY, maxX, maxY, valid := item.snapshot[Spine2D]().Player.AppendMeshBatchInto(c.Device(), batch, projection, view.Mul4(model))
 		scratch.retention[0].Record(len(batch.Vertices))
 		scratch.retention[1].Record(len(batch.Indices))
 		scratch.retention[2].Record(len(batch.Instances))

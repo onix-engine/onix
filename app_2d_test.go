@@ -32,7 +32,6 @@ func TestRenderText2DUpgradesToFullRendering(t *testing.T) {
 	app := NewApp()
 	defer app.Destroy()
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 320, 160)
-	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 	graphics.BindFrame(app.World, canvas)
 	texts := app.World.NewSpawner3[scene.Text2D, scene.UIGlobalTransform, scene.Visibility]()
 	sprites := app.World.NewSpawner3[scene.Sprite2D, scene.UIGlobalTransform, scene.Visibility]()
@@ -92,7 +91,6 @@ func TestRender2DSpriteLayerRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 320, 160)
-	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
 	graphics.BindFrame(app.World, canvas)
 	sprite := scene.Sprite2D{Shape: scene.RoundedRectShape2D(graphics.White, 1), Width: 8, Height: 8, Alpha: 1}
 	layers := scene.SpriteLayers2D{Layers: []scene.SpriteLayer2D{{Sprite: sprite, Visible: true}}}

@@ -176,10 +176,8 @@ func (d *particleDrawDriver) DrawSprites(batch render.SpriteBatch) error {
 
 func TestParticleRendererBindsEachTextureAndRestoresFollowingSprite(t *testing.T) {
 	driver := &particleDrawDriver{canvasTestDriver: canvasTestDriver{viewport: render.Rect{Width: 100, Height: 100}}}
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(100, 100)
-	restore := graphics.SetCurrentContextForTesting(canvas)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 100, 100)
 	white := graphics.CreateTextureByColor(graphics.White)
 	black := graphics.CreateTextureByColor(graphics.Black)
 	atlasRegion := graphics.NewSubTexture(black, 1, 1, .25, .5, .5, .25, 0)
@@ -191,7 +189,7 @@ func TestParticleRendererBindsEachTextureAndRestoresFollowingSprite(t *testing.T
 		{x: 40, y: 10, size: 4, lifetime: 1, clr: graphics.White, texture: black},
 	}
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	RegisterParticleRenderer2D(world)
 	RegisterSpriteRenderer2D(world)
 	emitters := world.NewSpawner3[ParticleEmitter2D, GlobalTransform, Visibility]()

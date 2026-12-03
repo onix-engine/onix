@@ -35,12 +35,10 @@ func (d *ssrTestDriver) DrawMeshes(batch render.MeshBatch3D) error {
 func TestSSRRenderingPhasesReuseAndLifecycle(t *testing.T) {
 	driver := &ssrTestDriver{record: true, ssaoTestDriver: &ssaoTestDriver{meshTestDriver: &meshTestDriver{viewport: render.Rect{Width: 320, Height: 240}}}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.Canvas2DContext(320, 240)
-	restore := graphics.SetCurrentContextForTesting(canvas)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 320, 240)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	Register(world)
 	state := WorldFor(world)
 	t.Cleanup(func() { _ = state.Dispose() })
@@ -128,7 +126,7 @@ func TestSSRRenderingPhasesReuseAndLifecycle(t *testing.T) {
 		invalid = invalid || instance.Material[1] < 0
 		excluded = excluded || uint32(instance.Material[3])&render.MeshFlagNoReflection != 0
 	}
-	if !invalid || !excluded || driver.batches[3].Draws[0].Shader != shader.RenderHandle() {
+	if !invalid || !excluded || driver.batches[3].Draws[0].Shader != shader.RenderHandleFor(device) {
 		t.Fatal("custom shader isolation or receiver exclusion failed")
 	}
 	pack := func() {
@@ -140,7 +138,7 @@ func TestSSRRenderingPhasesReuseAndLifecycle(t *testing.T) {
 		}
 		for _, pass := range [...]*renderView3D{&s.depth, &s.radiance, &s.resolve} {
 			pass.instances, pass.draws = pass.instances[:0], pass.draws[:0]
-			pass.appendPhase(view.opaque.items, state.white, false)
+			pass.appendPhase(view.opaque.items, false)
 		}
 	}
 	for range 5 {

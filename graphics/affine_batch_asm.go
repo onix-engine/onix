@@ -8,7 +8,7 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
-func applyViewAffineBatchArch(instances []render.Instance2D, view [6]float32) {
+func applyViewAffineBatch(instances []render.Instance2D, view [6]float32) {
 	if len(instances) == 0 {
 		return
 	}

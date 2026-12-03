@@ -12,9 +12,8 @@ type generationSlot[V any] struct {
 }
 
 type GenerationPool[R, V any] struct {
-	slots     []generationSlot[V]
-	free      uint32
-	freeCount uint32
+	slots []generationSlot[V]
+	free  uint32
 }
 
 func (p *GenerationPool[R, V]) Insert(value V) Handle[R] {
@@ -22,7 +21,6 @@ func (p *GenerationPool[R, V]) Insert(value V) Handle[R] {
 		id := p.free
 		slot := &p.slots[id-1]
 		p.free = slot.next
-		p.freeCount--
 		slot.value = value
 		slot.next = id
 		return NewHandle[R](id, slot.generation)
@@ -78,18 +76,12 @@ func (p *GenerationPool[R, V]) Remove(handle Handle[R]) (V, bool) {
 		slot.generation = 1
 	}
 	p.free = index + 1
-	p.freeCount++
 	return removed, true
 }
 
 func (p *GenerationPool[R, V]) Clear() {
 	p.slots = nil
 	p.free = 0
-	p.freeCount = 0
-}
-
-func (p *GenerationPool[R, V]) Len() int {
-	return len(p.slots) - int(p.freeCount)
 }
 
 func (p *GenerationPool[R, V]) Range(yield func(V) bool) {

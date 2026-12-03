@@ -15,7 +15,7 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-func workspaceElementDragFixture(t *testing.T) (*ModuleEditor, *ecs.SystemContext) {
+func workspaceElementDragFixture(t *testing.T, canvas *graphics.Canvas2D) (*ModuleEditor, *ecs.SystemContext) {
 	t.Helper()
 	a := workspaceEditorFixture(t)
 	if err := a.Document.EditMod("button", "Nested elements", func(mod *project.ModSpec) error {
@@ -31,7 +31,7 @@ func workspaceElementDragFixture(t *testing.T) (*ModuleEditor, *ecs.SystemContex
 	}
 	a.enterModuleEdit(a.Document.Active, "start")
 	context := &ecs.SystemContext{World: ecs.NewWorld()}
-	graphics.BindFrame(context.World, graphics.CurrentContext())
+	graphics.BindFrame(context.World, canvas)
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +43,9 @@ func TestWorkspaceCanvasTreeSelectionHighlightsModulesAndElements(t *testing.T) 
 
 	rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
-	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
-	a, context := workspaceElementDragFixture(t)
+	a, context := workspaceElementDragFixture(t, canvas)
 	for _, action := range []string{"select:start", "element:main.json/start/group", "element:main.json/start/child"} {
 		a.handleEvent(htmlui.Event{ID: action, Kind: htmlui.EventClick})
-		graphics.BindFrame(context.World, graphics.CurrentContext())
 		if err := a.sync(context); err != nil {
 			t.Fatal(err)
 		}
@@ -99,9 +97,8 @@ func TestWorkspaceCanvasTreeSelectionHighlightsModulesAndElements(t *testing.T) 
 }
 
 func TestWorkspaceCanvasElementDragPreviewCommitUndoAndCancel(t *testing.T) {
-	a, context := workspaceElementDragFixture(t)
+	a, context := workspaceElementDragFixture(t, nil)
 	a.selectElement("start", "child")
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -118,13 +115,11 @@ func TestWorkspaceCanvasElementDragPreviewCommitUndoAndCancel(t *testing.T) {
 	if a.canvasDrag.Element != "child" || !a.canvasDrag.Definition {
 		t.Fatal("tree-selected element did not start a definition drag", a.canvasDrag)
 	}
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
 	move := func(dx, dy float32) {
 		a.updatePlacementDrag(input.Pointer{X: x + dx, Y: y + dy, Down: true})
-		graphics.BindFrame(context.World, graphics.CurrentContext())
 		if err := a.sync(context); err != nil {
 			panic(err)
 		}
@@ -152,7 +147,6 @@ func TestWorkspaceCanvasElementDragPreviewCommitUndoAndCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.changed()
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +159,6 @@ func TestWorkspaceCanvasElementDragPreviewCommitUndoAndCancel(t *testing.T) {
 	in := input.NewState()
 	in.PressKey(input.KeyEscape)
 	a.updateOutlinerMenu(in)
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -179,12 +172,11 @@ func TestWorkspaceCanvasElementDragPreviewCommitUndoAndCancel(t *testing.T) {
 }
 
 func TestWorkspaceCanvasModuleDefinitionDragAndClick(t *testing.T) {
-	a, context := workspaceElementDragFixture(t)
+	a, context := workspaceElementDragFixture(t, nil)
 	revision, history := a.Document.Scene().Revision, len(a.Document.undo)
 	original := a.Document.Mods["button"].Plan.Transform.Position
 	a.beginCanvasDrag("start", "", 100, 100)
 	a.updatePlacementDrag(input.Pointer{X: 130, Y: 120, Down: true})
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +185,6 @@ func TestWorkspaceCanvasModuleDefinitionDragAndClick(t *testing.T) {
 	if abs(position[0]-original[0]-30/a.canvasScale) > .001 || abs(position[1]-original[1]-20/a.canvasScale) > .001 || a.Document.Scene().Revision != revision || len(a.Document.undo) != history+1 {
 		t.Fatal("local module drag changed instance placement or lost preview scale", position)
 	}
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +197,7 @@ func TestWorkspaceCanvasModuleDefinitionDragAndClick(t *testing.T) {
 }
 
 func TestWorkspaceCanvasMouseCaptureAndElementPicking(t *testing.T) {
-	a, context := workspaceElementDragFixture(t)
+	a, context := workspaceElementDragFixture(t, nil)
 	world := context.World
 	engineui.RegisterRuntimeFeature[engineui.FullRuntime](world)
 	scene.RegisterCameraRenderer2D(world)
@@ -263,7 +254,7 @@ func TestWorkspaceCanvasMouseCaptureAndElementPicking(t *testing.T) {
 }
 
 func TestWorkspace3DCanvasInstanceDragThroughSceneTransform(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	if err := a.Document.EditScene(a.Document.Active, "Transform scene", func(spec *project.SceneSpec) error {
 		spec.Transform.Rotation, spec.Transform.Scale = []float32{.3, .4, .5}, []float32{2, 3, 4}
 		return nil
@@ -271,7 +262,6 @@ func TestWorkspace3DCanvasInstanceDragThroughSceneTransform(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.selectInstance("model")
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +285,6 @@ func TestWorkspace3DCanvasInstanceDragThroughSceneTransform(t *testing.T) {
 	if err := a.update(context); err != nil {
 		t.Fatal(err)
 	}
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +306,6 @@ func TestWorkspace3DCanvasInstanceDragThroughSceneTransform(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.changed()
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -327,9 +315,8 @@ func TestWorkspace3DCanvasInstanceDragThroughSceneTransform(t *testing.T) {
 }
 
 func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	a.enterModuleEdit(a.Document.Active, "model")
-	graphics.BindFrame(context.World, graphics.CurrentContext())
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +326,6 @@ func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
 		} else {
 			a.selectElement("model", element)
 		}
-		graphics.BindFrame(context.World, graphics.CurrentContext())
 		if err := a.sync(context); err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +339,6 @@ func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
 		if a.canvasDrag.ID != "model" || a.canvasDrag.Element != element || !a.canvasDrag.ThreeD {
 			t.Fatal("3D selection did not start matching drag", a.canvasDrag)
 		}
-		graphics.BindFrame(context.World, graphics.CurrentContext())
 		if err := a.sync(context); err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +346,6 @@ func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
 		original := a.viewport3D.world.GetRef[scene.GlobalTransform](child).Matrix
 		move := func(dx float32) {
 			a.updatePlacementDrag(input.Pointer{X: x + dx, Y: y + 15, Down: true})
-			graphics.BindFrame(context.World, graphics.CurrentContext())
 			if err := a.sync(context); err != nil {
 				panic(err)
 			}
@@ -382,7 +366,6 @@ func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.changed()
-		graphics.BindFrame(context.World, graphics.CurrentContext())
 		if err := a.sync(context); err != nil {
 			t.Fatal(err)
 		}

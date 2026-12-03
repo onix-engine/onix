@@ -219,7 +219,7 @@ func TestRetainedRender2DReclaimsPeakStorage(t *testing.T) {
 	}
 	// Warm buffers also used by direct drawing and camera filtering before
 	// returning to a small retained scene.
-	collectRenderItems2D(canvas, world, false)
+	collectRenderItems2D(canvas, world)
 	state := RenderWorldFor(world)
 	visibleRenderItems2D(world, state.Items2D, state.Cameras[0], state.Cameras[0].Entity)
 	visible := world.FrameScratch[visibleRenderItems2DScratch, uint32]()

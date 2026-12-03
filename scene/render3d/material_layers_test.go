@@ -16,11 +16,10 @@ import (
 func TestMaterialLayersPreparePackAndReuseInstances(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
 
-	rendertest.Activate(t, driver)
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 180))
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 320, 180)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	Register(world)
 	camera := ecs.NewBundle(4)
 	camera.Put(scene.NewCamera())
@@ -55,7 +54,7 @@ func TestMaterialLayersPreparePackAndReuseInstances(t *testing.T) {
 		state, _ := world.GetResource[*World]()
 		view = state.views[entity]
 		view.instances, view.draws = view.instances[:0], view.draws[:0]
-		view.appendPhase(view.opaque.items, state.white, false)
+		view.appendPhase(view.opaque.items, false)
 	}
 	for range 5 {
 		frame()
@@ -71,7 +70,7 @@ func TestMaterialLayersPreparePackAndReuseInstances(t *testing.T) {
 		t.Fatal(instance.Material)
 	}
 	for _, handle := range view.draws[0].SurfaceTextures[4:] {
-		if handle != texture.RenderHandle() {
+		if handle != texture.RenderHandleFor(device) {
 			t.Fatal("advanced texture binding was lost", handle)
 		}
 	}

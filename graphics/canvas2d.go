@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 const initialBatchInstances = 256
@@ -56,20 +56,6 @@ func (canvas *Canvas2D) RetainUntilFlush[T comparable](value T) {
 		}
 	}
 	canvas.retained = append(canvas.retained, value)
-}
-
-var canvas2DContext *Canvas2D
-
-func Canvas2DContext(width, height int) *Canvas2D {
-	if canvas2DContext != nil {
-		if canvas2DContext.device == render.ActiveDevice() {
-			canvas2DContext.Resize(width, height)
-			return canvas2DContext
-		}
-		canvas2DContext.FinishFrame()
-	}
-	canvas2DContext = NewCanvas2D(render.ActiveDevice(), width, height)
-	return canvas2DContext
 }
 
 func NewCanvas2D(device *render.Device, width, height int) *Canvas2D {

@@ -92,7 +92,7 @@ func TestTextWindowRelayoutWrappedGeometry(t *testing.T) {
 				}
 				full := value
 				full.glyphBand = textGlyphBand{}
-				full.glyphs, full.outlineGlyphs, full.lines, full.wrapRangeCache, full.inlineObjectLayouts = nil, nil, nil, nil, nil
+				full.glyphs, full.outlineGlyphs, full.lines, full.wrapRangeCache, full.layoutObjects = nil, nil, nil, nil, nil
 				if !full.ensureLayout() || !value.ensureLayout() {
 					t.Fatal("replacement layout failed")
 				}

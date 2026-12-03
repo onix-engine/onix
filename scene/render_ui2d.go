@@ -72,14 +72,13 @@ func uiVisualRects(world *ecs.World, entity ecs.Entity, fallback []TextRangeRect
 	return fallback
 }
 
-func appendUIVisualRenderItems2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendUIShapeLayer2D[UIBackground2D](c, world, hierarchy, items, cull)
-	items = appendUIImageLayer2D(c, world, snapshots, hierarchy, items, cull)
-	return snapshots.appendUIShapeLayer2D[UIBorder2D](c, world, hierarchy, items, cull)
+func appendUIVisualRenderItems2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendUIShapeLayer2D[UIBackground2D](world, hierarchy, items)
+	items = appendUIImageLayer2D(c, world, snapshots, hierarchy, items)
+	return snapshots.appendUIShapeLayer2D[UIBorder2D](world, hierarchy, items)
 }
 
-func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[T uiShapeLayer2D](c *graphics.Canvas2D, world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	viewport := renderViewport2DForSpace(c, world, true)
+func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[T uiShapeLayer2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
 	for entity, access := range world.Query3[T, UIGlobalTransform, Visibility]().All {
 		layer := access.A.Ref()
 		transform := access.B.Ref()
@@ -102,7 +101,7 @@ func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[T uiShapeLayer2D](c *gr
 			if rect.X != 0 || rect.Y != 0 {
 				local = matrix.Mul4(mgl32.Translate3D(rect.X, rect.Y, 0))
 			}
-			if rect.Width <= 0 || rect.Height <= 0 || !renderItemVisible2D(viewport, local, anchor, rect.Width, rect.Height, true, clip, cull) {
+			if !renderItemWithinClip2D(local, anchor, rect.Width, rect.Height, true, clip) {
 				continue
 			}
 			sprite := Sprite2D{Shape: shape, Width: rect.Width, Height: rect.Height, Alpha: alpha}
@@ -114,8 +113,7 @@ func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[T uiShapeLayer2D](c *gr
 	return items
 }
 
-func appendUIImageLayer2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	viewport := renderViewport2DForSpace(c, world, true)
+func appendUIImageLayer2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
 	for entity, access := range world.Query3[UIImage2D, UIGlobalTransform, Visibility]().All {
 		image := access.A.Ref()
 		transform := access.B.Ref()
@@ -145,7 +143,7 @@ func appendUIImageLayer2D(c *graphics.Canvas2D, world *ecs.World, snapshots *ren
 			}
 			clip := transform.renderClip2D()
 			anchor := anchorForEntity2D(world, entity)
-			if !renderItemVisible2D(viewport, matrix, anchor, width, height, true, clip, cull) {
+			if !renderItemWithinClip2D(matrix, anchor, width, height, true, clip) {
 				continue
 			}
 			sprite := NewSprite2D()

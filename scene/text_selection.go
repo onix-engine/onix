@@ -48,7 +48,7 @@ func TextSelectionRects2D[V piecetree.Value](text *Text2D, inputValue V, start, 
 			advance := textAdvance2D{previous: -1}
 			left := float32(0)
 			cursor := value.Cursor(line.start, hi)
-			objectIndex := sort.Search(len(text.inlineObjectLayouts), func(i int) bool { return text.inlineObjectLayouts[i].object.End > line.start })
+			objectIndex := sort.Search(len(text.layoutObjects), func(i int) bool { return text.layoutObjects[i].End > line.start })
 			for cursor.Offset() < hi {
 				position := cursor.Offset()
 				if position == lo {
@@ -56,8 +56,8 @@ func TextSelectionRects2D[V piecetree.Value](text *Text2D, inputValue V, start, 
 				}
 				character, size := cursor.DecodeRune()
 				var object *TextInlineObject2D
-				if objectIndex < len(text.inlineObjectLayouts) && text.inlineObjectLayouts[objectIndex].object.Start == position {
-					object = &text.inlineObjectLayouts[objectIndex].object
+				if objectIndex < len(text.layoutObjects) && text.layoutObjects[objectIndex].Start == position {
+					object = &text.layoutObjects[objectIndex]
 					if lo >= position && lo < object.End {
 						left = advance.width
 					}

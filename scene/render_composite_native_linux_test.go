@@ -68,11 +68,9 @@ func TestNativeComposite2DMatchesFullRender(t *testing.T) {
 	}
 	device.Activate()
 	canvas := graphics.NewCanvas2D(device, 768, 512)
-	restore := graphics.SetCurrentContextForTesting(canvas)
-	defer restore()
 	defer context.Device.Activate()
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	scene.RegisterSpriteRenderer2D(world)
 	scene.RegisterTextRenderer2D(world)
 	scene.RegisterCameraRenderer2D(world)

@@ -116,7 +116,7 @@ func TestSpriteTrail2DRenderItemsPrecedeSourceAndSnapshotState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items := collectRenderItems2D(graphics.Canvas2DContext(100, 80), world, false)
+	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
 	if len(items) != 2 || items[0].entity != entity || items[1].entity != entity {
 		t.Fatalf("render items = %+v, want trail then source", items)
 	}

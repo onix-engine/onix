@@ -155,28 +155,16 @@ func NewAtlas(texture *Texture, metadata *AtlasMetadata) (*Atlas, error) {
 	frames := make(map[string]*Texture, len(metadata.Frames))
 	for _, frame := range metadata.Frames {
 		bounds := frame.Bounds
-		textureRegion := NewSubTexture(
-			texture,
-			bounds.W,
-			bounds.H,
-			float32(bounds.X)/float32(atlasWidth),
-			float32(bounds.Y)/float32(atlasHeight),
-			float32(bounds.W)/float32(atlasWidth),
-			float32(bounds.H)/float32(atlasHeight),
-			0,
-		)
+		x, w, h := bounds.X, bounds.W, bounds.H
+		var angle float32
 		if frame.Rotated {
-			textureRegion = NewSubTexture(
-				texture,
-				bounds.W,
-				bounds.H,
-				float32(bounds.X+bounds.H)/float32(atlasWidth),
-				float32(bounds.Y)/float32(atlasHeight),
-				float32(bounds.H)/float32(atlasWidth),
-				float32(bounds.W)/float32(atlasHeight),
-				90,
-			)
+			x += h
+			w, h = h, w
+			angle = 90
 		}
+		textureRegion := NewSubTexture(texture, bounds.W, bounds.H,
+			float32(x)/float32(atlasWidth), float32(bounds.Y)/float32(atlasHeight),
+			float32(w)/float32(atlasWidth), float32(h)/float32(atlasHeight), angle)
 		textureRegion.SetSourceRect(
 			frame.SourceSize.W,
 			frame.SourceSize.H,

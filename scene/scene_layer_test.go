@@ -10,10 +10,9 @@ import (
 )
 
 func TestSceneLayersOrderWorldAndUIAndIsolateCameras(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 180))
-	t.Cleanup(restore)
+	canvas := graphics.NewCanvas2D(nil, 320, 180)
 	w := ecs.NewWorld()
-	graphics.BindFrame(w, graphics.CurrentContext())
+	graphics.BindFrame(w, canvas)
 	RegisterSpriteRenderer2D(w)
 	roots := w.NewSpawner2[SceneLayer, Visibility]()
 	back := roots.Spawn(SceneLayer{ID: 1, Order: 1}, Visibility{Visible: true})
@@ -61,7 +60,7 @@ func TestRenderBatchesDoNotCombineSeparateScenes(t *testing.T) {
 	}
 	smallsort.SortFunc(items, compareRenderPhaseItem2D)
 	batches := 0
-	drawRenderPhase2D(graphics.Canvas2DContext(320, 180), w, items, DrawViews2D{}, false, func(*renderItem2D) bool { return true }, func(batch renderBatch2D, _ renderViewport2D, begin bool) {
+	drawRenderPhase2D(graphics.NewCanvas2D(nil, 320, 180), w, items, DrawViews2D{}, false, func(*renderItem2D) bool { return true }, func(batch renderBatch2D, _ renderViewport2D, begin bool) {
 		if !begin || batch.end-batch.start != 1 {
 			t.Fatal("batch crossed a scene boundary")
 		}

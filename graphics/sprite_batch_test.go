@@ -59,7 +59,7 @@ func TestSpriteTextureSlotsPreserveOrder(t *testing.T) {
 						t.Fatalf("draw %d = %+v", index, draw)
 					}
 					for instance := first; instance < first+draw.InstanceCount; instance++ {
-						if draw.TextureAt(int(test.slots[instance])) != textures[test.textures[instance]].RenderHandle() {
+						if draw.TextureAt(int(test.slots[instance])) != textures[test.textures[instance]].RenderHandleFor(canvas.Device()) {
 							t.Fatalf("instance %d samples wrong texture", instance)
 						}
 					}

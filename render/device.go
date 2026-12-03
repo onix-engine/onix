@@ -171,10 +171,9 @@ func (d TextureDescriptor) Level(level int) TextureLevel {
 type ExternalTextureKind uint8
 
 const (
-	ExternalTextureD3D11 ExternalTextureKind = iota + 1
-	ExternalTextureDMABuf
-	ExternalTextureVulkan
-	ExternalTextureMetal
+	ExternalTextureD3D11  ExternalTextureKind = 1
+	ExternalTextureDMABuf ExternalTextureKind = 2
+	ExternalTextureMetal  ExternalTextureKind = 4
 )
 
 type ExternalTextureFormat uint8

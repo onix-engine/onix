@@ -215,7 +215,7 @@ func TestWorkspace2DResourceCacheFollowsPreview(t *testing.T) {
 }
 
 func TestWorkspace3DResourceCacheRetainsCameraOnlyModules(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	if err := a.Document.CreateMod("camera", project.ModSpec{
 		Space:      project.CoordinateSpaceWorld,
 		Components: project.ModComponents{Camera: &project.Camera3DSpec{Fov: .7, Near: .1, ClearColor: "#303030"}},
@@ -268,7 +268,7 @@ func TestWorkspace3DResourceCacheRetainsCameraOnlyModules(t *testing.T) {
 }
 
 func TestWorkspaceInactiveViewportReleasesPreviousScene(t *testing.T) {
-	a, context := workspace3DEditorFixture(t)
+	a, context := workspace3DEditorFixture(t, nil)
 	a.action("toggle-dimension")
 	if err := a.sync(context); err != nil {
 		t.Fatal(err)

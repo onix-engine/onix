@@ -22,8 +22,6 @@ const (
 	webGLTriangles           = 0x0004
 	webGLTexture2D           = 0x0DE1
 	webGLTexture0            = 0x84C0
-	webGLTexture1            = 0x84C1
-	webGLTexture2            = 0x84C2
 	webGLRGBA                = 0x1908
 	webGLRed                 = 0x1903
 	webGLLinear              = 0x2601
@@ -56,7 +54,6 @@ const (
 	webGLDepthComponent24    = 0x81A6
 	webGLRGBA8               = 0x8058
 	webGLR8                  = 0x8229
-	webGLOne                 = 1
 	webGLR32UI               = 0x8236
 	webGLRedInteger          = 0x8D94
 	webGLColor               = 0x1800
@@ -240,7 +237,7 @@ func NewWebGL2Driver(context js.Value) (Driver, error) {
 	}
 	for pipeline, sources := range [2][2]string{
 		{spriteMultiVertexGLSL, spriteMultiFragmentGLSL},
-		{webGLShapeVertex, webGLShapeFragment},
+		{glesShapeVertex, webGLShapeFragment},
 	} {
 		program, err := driver.createProgram(sources[0], sources[1])
 		if err != nil {
@@ -998,7 +995,7 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 }
 
 func (d *webGL2Driver) CreateMaterial2DShader(descriptor ShaderDescriptor) (Material2DShaderHandle, error) {
-	handle, err := d.createWebGLShader(descriptor, webGLSpriteVertex, webGLSpriteFragment, "Material2D", &d.material2DShaders)
+	handle, err := d.createWebGLShader(descriptor, glesSpriteVertex, webGLSpriteFragment, "Material2D", &d.material2DShaders)
 	if err == nil {
 		program, _ := d.material2DShaders.Get(handle)
 		program.spriteCoverage = descriptor.WebGL2FragmentSource == ""
@@ -1180,8 +1177,8 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 		if draw.MetallicRoughnessTexture.Valid() {
 			d.meshCommand[2] = draw.MetallicRoughnessTexture.ID()
 		}
-		d.uniformInt(program, "hasNormalTexture", boolIntWebGL(draw.NormalTexture.Valid()))
-		d.uniformInt(program, "hasMetallicRoughnessTexture", boolIntWebGL(draw.MetallicRoughnessTexture.Valid()))
+		d.uniformInt(program, "hasNormalTexture", boolInt(draw.NormalTexture.Valid()))
+		d.uniformInt(program, "hasMetallicRoughnessTexture", boolInt(draw.MetallicRoughnessTexture.Valid()))
 		for slot, handle := range draw.ExtraTextures(&batch.Lighting) {
 			d.meshCommand[3+slot] = draw.Texture.ID()
 			if handle.Valid() {
@@ -1220,7 +1217,7 @@ func (d *webGL2Driver) DrawMeshPicking(batch MeshBatch3D) error {
 		return err
 	}
 	if !d.pickingProgram.value.Truthy() {
-		program, err := d.createProgram(webGLPickingVertex, webGLPickingFragment)
+		program, err := d.createProgram(glesPickingVertex, glesPickingFragment)
 		if err != nil {
 			return err
 		}
@@ -1915,37 +1912,6 @@ func webGLBlendFactor(factor BlendFactor) int {
 	}[factor]
 }
 
-const webGLSpriteVertex = `#version 300 es
-layout(location=0) in vec3 position;
-layout(location=1) in vec2 textureCoord;
-layout(location=2) in vec3 model0;
-layout(location=3) in vec3 model1;
-layout(location=4) in vec3 texture0;
-layout(location=5) in vec3 texture1;
-layout(location=6) in vec4 instanceColor;
-layout(location=7) in vec4 custom0;
-layout(location=8) in vec4 custom1;
-layout(location=9) in vec4 custom2;
-layout(location=10) in vec4 custom3;
-out vec2 _vs2fs_location0;
-out vec4 _vs2fs_location1;
-flat out vec4 _vs2fs_location2;
-flat out vec4 _vs2fs_location3;
-flat out vec4 _vs2fs_location4;
-flat out vec4 _vs2fs_location5;
-uniform mat4 projection;
-void main() {
-    vec3 uv = vec3(textureCoord, 1.0);
-    _vs2fs_location0 = vec2(dot(texture0, uv), dot(texture1, uv));
-    _vs2fs_location1 = instanceColor;
-	_vs2fs_location2 = custom0;
-	_vs2fs_location3 = custom1;
-	_vs2fs_location4 = custom2;
-	_vs2fs_location5 = custom3;
-    vec3 p = vec3(position.xy, 1.0);
-    gl_Position = projection * vec4(dot(model0, p), dot(model1, p), 0.0, 1.0);
-}`
-
 const webGLSpriteFragment = `#version 300 es
 precision mediump float;
 in vec2 _vs2fs_location0;
@@ -1967,30 +1933,6 @@ void main() {
 //go:embed shaders/gles_mesh.vert
 var webGLMeshVertex string
 
-const webGLPickingVertex = `#version 300 es
-layout(location=0) in vec3 position;
-layout(location=3) in vec4 model0;
-layout(location=4) in vec4 model1;
-layout(location=5) in vec4 model2;
-layout(location=6) in vec4 model3;
-layout(location=14) in vec4 custom3;
-uniform mat4 projection;
-flat out uint pickingID;
-void main() {
-	pickingID = floatBitsToUint(custom3.w);
-	gl_Position = projection * mat4(model0, model1, model2, model3) * vec4(position, 1.0);
-	gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
-}`
-
-const webGLPickingFragment = `#version 300 es
-precision highp float;
-precision highp int;
-flat in uint pickingID;
-layout(location=0) out uint outPickingID;
-void main() {
-	outPickingID = pickingID;
-}`
-
 //go:embed shaders/gles_mesh.frag
 var webGLMeshFragment string
 
@@ -2002,34 +1944,6 @@ var webGLMeshDepthFragment string
 
 //go:embed shaders/gles_mesh_basic.frag
 var webGLMeshBasicFragment string
-
-const webGLShapeVertex = `#version 300 es
-layout(location=0) in vec3 position;
-layout(location=1) in vec2 localCoord;
-layout(location=2) in vec3 model0;
-layout(location=3) in vec3 model1;
-layout(location=4) in vec3 local0;
-layout(location=5) in vec3 local1;
-layout(location=6) in vec4 fillColor;
-layout(location=7) in vec4 borderColor;
-layout(location=8) in vec4 shapeParams;
-layout(location=9) in uint shapeKind;
-out vec2 vLocal;
-flat out vec4 vFill;
-flat out vec4 vBorder;
-flat out vec4 vParams;
-flat out uint vKind;
-uniform mat4 projection;
-void main() {
-    vec3 uv = vec3(localCoord, 1.0);
-    vLocal = vec2(dot(local0, uv), dot(local1, uv)) * shapeParams.xy;
-    vFill = fillColor;
-    vBorder = borderColor;
-    vParams = shapeParams;
-    vKind = shapeKind;
-    vec3 p = vec3(position.xy, 1.0);
-    gl_Position = projection * vec4(dot(model0, p), dot(model1, p), 0.0, 1.0);
-}`
 
 const webGLShapeFragment = `#version 300 es
 precision highp float;
@@ -2102,13 +2016,6 @@ void main() {
         : 0.0;
     color = mix(premultiply(vBorder), premultiply(vFill), inner) * outer;
 }`
-
-func boolIntWebGL(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
-}
 
 func (d *webGL2Driver) insertTexture(texture webGLTexture) TextureHandle {
 	if !d.meshTextureTable.Truthy() {

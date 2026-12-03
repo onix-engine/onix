@@ -84,14 +84,14 @@ func TestTextSelectionKeepsInlineObjectsAtomic(t *testing.T) {
 	text := NewText2D("leftXYZright")
 	text.Font = notosanssc.NotoSansSCRegular
 	text.InlineObjects = []TextInlineObject2D{{Start: 4, End: 7, Width: 30, Height: 20, Baseline: 15}}
-	if !text.ensureMeasuredLayout() || len(text.inlineObjectLayouts) != 1 {
+	left, _, ok := MeasureTextValue2D(&text, "left")
+	if !ok {
 		t.Fatal("inline object layout")
 	}
-	object := text.inlineObjectLayouts[0].rect
 	count := 0
 	for rect := range TextSelectionRects2D(&text, text.Text(), 5, 6, 0, 0) {
-		if rect.X != object.X || rect.Width != object.Width {
-			t.Fatalf("selection split an atomic object: %+v; object=%+v", rect, object)
+		if rect.X != left || rect.Width != text.InlineObjects[0].Width {
+			t.Fatalf("selection split an atomic object: %+v; object=%+v", rect, text.InlineObjects[0])
 		}
 		count++
 	}

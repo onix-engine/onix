@@ -1,6 +1,7 @@
 package module
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -88,7 +89,7 @@ func (c *Context) Slot(name string) (Slot, error) {
 	if !c.usable() || c.definition == nil {
 		return Slot{}, ErrDisposed
 	}
-	index, ok := slices.BinarySearchFunc(c.definition.Slots, name, func(p project.SlotPlan, name string) int { return compareName(p.Name, name) })
+	index, ok := slices.BinarySearchFunc(c.definition.Slots, name, func(p project.SlotPlan, name string) int { return cmp.Compare(p.Name, name) })
 	if !ok {
 		return Slot{}, ErrInvalid
 	}
@@ -218,12 +219,12 @@ func (r *Runtime) slotBuffer(shape project.SlotValue) *slotBuffer {
 	if buffer, ok := r.slotBuffers[shape.Type]; ok {
 		return buffer
 	}
-	buffer := &slotBuffer{shape: cloneValue(shape)}
+	buffer := &slotBuffer{shape: shape.Clone()}
 	clearValue(&buffer.shape)
 	for i := range 2 {
 		buffer.values[i] = make([]project.SlotValue, r.options.PayloadCapacity)
 		for j := range buffer.values[i] {
-			buffer.values[i][j] = cloneValue(buffer.shape)
+			buffer.values[i][j] = buffer.shape.Clone()
 		}
 	}
 	r.slotBuffers[shape.Type] = buffer
@@ -266,7 +267,7 @@ func (w SlotWriter) Write(value project.SlotValue) error {
 	buffer := r.buffer()
 	index := w.buffer.lengths[buffer]
 	if index == len(w.buffer.values[buffer]) {
-		w.buffer.values[buffer] = append(w.buffer.values[buffer], cloneValue(w.buffer.shape))
+		w.buffer.values[buffer] = append(w.buffer.values[buffer], w.buffer.shape.Clone())
 	}
 	copyValue(&w.buffer.values[buffer][index], value)
 	if index == 0 {
@@ -275,17 +276,6 @@ func (w SlotWriter) Write(value project.SlotValue) error {
 	w.buffer.lengths[buffer]++
 	r.queueEvent(envelope{kind: slotEvent, target: w.slot.context, slotIndex: w.slot.index, buffer: buffer, value: index, slotBuffer: w.buffer})
 	return nil
-}
-
-func cloneValue(value project.SlotValue) project.SlotValue {
-	result := value
-	if len(value.Fields) > 0 {
-		result.Fields = make([]project.SlotFieldValue, len(value.Fields))
-		for i, f := range value.Fields {
-			result.Fields[i] = project.SlotFieldValue{Name: f.Name, Value: cloneValue(f.Value)}
-		}
-	}
-	return result
 }
 
 func validValue(value, shape project.SlotValue) bool {

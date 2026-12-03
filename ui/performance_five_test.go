@@ -21,18 +21,16 @@ func BenchmarkReviewSelection(b *testing.B) {
 			text := scene.NewText2D("")
 			text.Source = s
 			text.Font = notosanssc.NotoSansSCRegular
-			if scene.TextLineCount2D(&text) != n+1 {
-				b.Fatal("line count")
-			}
-			_, _, rect, ok := scene.TextLineRange2D(&text, n-21)
+			caret := s.RuneOffset(s.LineStart(n - 21))
+			_, y, _, lineHeight, ok := scene.TextCaretRect2D(&text, s, caret)
 			if !ok {
-				b.Fatal("line")
+				b.Fatal("missing caret row")
 			}
 			transform := scene.UITransform{}
-			transform.Translation.Y.Value = -rect.Y
+			transform.Translation.Y.Value = -y
 			count := s.Runes()
 			rows := 0
-			for range textSelectionRects(&text, transform, s, 0, count, rect.Height*21) {
+			for range textSelectionRects(&text, transform, s, 0, count, lineHeight*21) {
 				rows++
 				if rows == 20 {
 					break
@@ -44,7 +42,7 @@ func BenchmarkReviewSelection(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				rows := 0
-				for r := range textSelectionRects(&text, transform, s, 0, count, rect.Height*21) {
+				for r := range textSelectionRects(&text, transform, s, 0, count, lineHeight*21) {
 					reviewSelectionSink = r
 					rows++
 					if rows == 20 {
@@ -60,7 +58,6 @@ func BenchmarkReviewSelection(b *testing.B) {
 		text := scene.NewText2D("")
 		text.Source = s
 		text.Font = notosanssc.NotoSansSCRegular
-		scene.TextLineCount2D(&text)
 		transform := scene.UITransform{}
 		for r := range textSelectionRects(&text, transform, s, 0, s.Runes(), 100) {
 			reviewSelectionSink = r

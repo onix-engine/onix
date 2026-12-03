@@ -51,10 +51,6 @@ type driverStatistics struct {
 func (statistics *driverStatistics) frameStatistics() *driverStatistics { return statistics }
 
 // Statistics returns a snapshot of the draw work submitted so far this frame.
-func Statistics() FrameStatistics {
-	return ActiveDevice().Statistics()
-}
-
 func (device *Device) Statistics() FrameStatistics {
 	if device == nil {
 		return FrameStatistics{}
@@ -78,8 +74,6 @@ func (device *Device) RendererInfo() RendererInfo {
 }
 
 // ResetStatistics starts a new frame statistics window.
-func ResetStatistics() { ActiveDevice().ResetStatistics() }
-
 func (device *Device) ResetStatistics() {
 	if device != nil {
 		device.statistics.beginFrameStatistics(0, 0)

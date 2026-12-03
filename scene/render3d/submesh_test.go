@@ -34,7 +34,7 @@ func TestGeometryCacheSharesJointStorageAndDeduplicatesCPUAndGPU(t *testing.T) {
 				view.instances, view.draws = view.instances[:0], view.draws[:0]
 				view.deformations = view.deformations[:0]
 				clear(view.geometry)
-				view.appendPhase(items, nil, false)
+				view.appendPhase(items, false)
 			}
 			frame()
 			if len(view.vertices) != 3 || len(view.indices) != 3 || len(view.deformations) != 1 || len(view.draws) != 4 {
@@ -72,11 +72,10 @@ func TestRenderSubmeshesShareGeometryAndPreserveMaterialsAndRigidMotion(t *testi
 				driver = &gpuMeshTestDriver{meshTestDriver: base}
 			}
 
-			rendertest.Activate(t, driver)
-			canvas := graphics.Canvas2DContext(320, 180)
-			t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
+			device := rendertest.Activate(t, driver)
+			canvas := graphics.NewCanvas2D(device, 320, 180)
 			world := ecs.NewWorld()
-			graphics.BindFrame(world, graphics.CurrentContext())
+			graphics.BindFrame(world, canvas)
 			Register(world)
 			camera := ecs.NewBundle(4)
 			camera.Put(scene.NewCamera())
@@ -157,7 +156,7 @@ func TestRenderSubmeshesShareGeometryAndPreserveMaterialsAndRigidMotion(t *testi
 				view.indices = view.indices[:0]
 				view.deformations = view.deformations[:0]
 				clear(view.geometry)
-				view.appendPhase(view.extracted, state.white, true)
+				view.appendPhase(view.extracted, true)
 			}
 			for range 5 {
 				frame()
@@ -207,10 +206,9 @@ func TestRigidNodeEntitiesFollowParentsWithoutReplacingManualSkinMatrices(t *tes
 }
 
 func TestRigidNodeMotionKeepsStaticGeometry(t *testing.T) {
-	canvas := graphics.Canvas2DContext(320, 180)
-	t.Cleanup(graphics.SetCurrentContextForTesting(canvas))
+	canvas := graphics.NewCanvas2D(nil, 320, 180)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	Register(world)
 	camera := ecs.NewBundle(4)
 	camera.Put(scene.NewCamera())

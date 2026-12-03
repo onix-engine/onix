@@ -11,8 +11,8 @@ import (
 	"image/jpeg"
 	"math"
 
-	"github.com/onix-engine/onix/graphics"
 	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/graphics"
 )
 
 // Panorama owns linear sRGB pixels. Decode restores the full HDR rendition,
@@ -30,12 +30,6 @@ func (p *Panorama) At(x, y int) mgl32.Vec3 {
 	return p.pixels[y*p.width+x]
 }
 func (p *Panorama) Radiance(n mgl32.Vec3) mgl32.Vec3 { return graphics.SamplePanorama(p, n) }
-
-// BakeEnvironment decodes a 2:1 Ultra HDR JPG into an RGBE lighting atlas.
-func BakeEnvironment(data []byte, width, samples int) (*image.NRGBA, error) {
-	images, err := ImportEnvironment(data, width, samples)
-	return images.Atlas, err
-}
 
 // ImportEnvironment retains the original background and filters lighting.
 func ImportEnvironment(data []byte, width, samples int) (graphics.EnvironmentImages, error) {

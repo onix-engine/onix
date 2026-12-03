@@ -137,7 +137,7 @@ func TestWorkspace2DRenamePreservesAnimationState(t *testing.T) {
 }
 
 func TestWorkspace3DNameAndRootTransformRetainGeometryAndCamera(t *testing.T) {
-	a, _ := workspace3DEditorFixture(t)
+	a, _ := workspace3DEditorFixture(t, nil)
 	v := &a.viewport3D
 	row := &v.rows[len(v.rows)-1]
 	root, child := row.parts[0].entity, row.parts[2].entity

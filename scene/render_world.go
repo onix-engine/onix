@@ -287,7 +287,7 @@ func activeCamera2DComponents(world *ecs.World) (Camera, Projection, GlobalTrans
 	if state, ok := world.GetResource[*RenderWorld](); ok && state != nil && state.activeCamera2DSet {
 		return state.activeCamera2D.Camera, state.activeCamera2D.Projection, state.activeCamera2D.Transform, true
 	}
-	return primaryCamera2DComponents(world)
+	return PrimaryCamera2DView(world)
 }
 
 // ClipFromWorld includes viewport placement for draws into the full output surface.

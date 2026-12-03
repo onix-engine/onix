@@ -208,7 +208,7 @@ func TestGlyphAtlasReclaimsColdPagesAndRegeneratesGlyphs(t *testing.T) {
 
 func TestGlyphAtlasLifetimeIncludesPendingCanvasDraws(t *testing.T) {
 	driver := &glyphUploadDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	value := memoryTestFont(t)
 	cache := value.GlyphCache(16, 72)
 	cache.pool.byteLimit = defaultGlyphAtlasSize * defaultGlyphAtlasSize
@@ -216,7 +216,7 @@ func TestGlyphAtlasLifetimeIncludesPendingCanvasDraws(t *testing.T) {
 	texture := func() *graphics.Texture {
 		glyph := cache.Glyph('A')
 		cache.FlushUploads()
-		glyph.page.texture.RenderHandle()
+		glyph.page.texture.RenderHandleFor(device)
 		canvas.BindTexture(glyph.page.texture)
 		canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
 		glyph.KeepAlive(canvas)

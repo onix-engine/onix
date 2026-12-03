@@ -29,11 +29,9 @@ func TestCompareOpaque3DSortsNormalTexturesForBatching(t *testing.T) {
 }
 
 func TestCamera3DViewportMapsProjectionIntoCanvasRegion(t *testing.T) {
-	ctx := graphics.Canvas2DContext(400, 300)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 400, 300)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	camera := scene.NewCamera()
 	camera.Viewport = scene.CameraViewport{X: 100, Y: 50, Width: 200, Height: 100}
@@ -64,10 +62,8 @@ func TestCamera3DViewportMapsProjectionIntoCanvasRegion(t *testing.T) {
 func TestCamera3DRenderTargetUsesTargetSurfaceAndRestoresViewport(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
 
-	rendertest.Activate(t, driver)
-	context := graphics.Canvas2DContext(800, 600)
-	restore := graphics.SetCurrentContextForTesting(context)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	context := graphics.NewCanvas2D(device, 800, 600)
 	target, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: 200, Height: 100, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +72,7 @@ func TestCamera3DRenderTargetUsesTargetSurfaceAndRestoresViewport(t *testing.T) 
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, context)
 	Register(world)
 	camera := scene.NewCamera()
 	cameraBundle := ecs.NewBundle(4)
@@ -114,10 +110,8 @@ func TestCamera3DRenderTargetUsesTargetSurfaceAndRestoresViewport(t *testing.T) 
 func TestCamera3DRenderTargetClearsEmptyView(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
 
-	rendertest.Activate(t, driver)
-	context := graphics.Canvas2DContext(800, 600)
-	restore := graphics.SetCurrentContextForTesting(context)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	context := graphics.NewCanvas2D(device, 800, 600)
 	target, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: 200, Height: 100, Depth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +120,7 @@ func TestCamera3DRenderTargetClearsEmptyView(t *testing.T) {
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, context)
 	Register(world)
 	cameraBundle := ecs.NewBundle(4)
 	cameraBundle.Put(scene.NewCamera())
@@ -154,14 +148,12 @@ func TestCamera3DRenderTargetClearsEmptyView(t *testing.T) {
 func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
 
-	rendertest.Activate(t, driver)
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	ctx := graphics.NewCanvas2D(device, 320, 180)
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	cameraBundle := ecs.NewBundle(4)
 	cameraBundle.Put(scene.NewCamera())
@@ -205,10 +197,10 @@ func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 	if batch.Draws[0].InstanceCount != 3 {
 		t.Fatalf("depth-writing instance count = %d, want 3", batch.Draws[0].InstanceCount)
 	}
-	if len(batch.Vertices) != 0 || len(batch.Indices) != 0 || batch.Draws[0].Mesh != mesh.RenderHandle() {
+	if len(batch.Vertices) != 0 || len(batch.Indices) != 0 || batch.Draws[0].Mesh != mesh.RenderHandleFor(device) {
 		t.Fatalf("static mesh was not submitted by handle: %+v", batch)
 	}
-	if batch.Draws[1].Mesh != secondMesh.RenderHandle() || batch.Draws[0].Mesh == batch.Draws[1].Mesh {
+	if batch.Draws[1].Mesh != secondMesh.RenderHandleFor(device) || batch.Draws[0].Mesh == batch.Draws[1].Mesh {
 		t.Fatalf("different static meshes were merged: %+v", batch.Draws[:2])
 	}
 	state, _ := world.GetResource[*World]()
@@ -246,11 +238,9 @@ func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 }
 
 func TestExtractRender3DBuildsPerCameraLayerFilteredViews(t *testing.T) {
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 320, 180)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	spawnCamera := func(layers scene.RenderLayers) ecs.Entity {
 		bundle := ecs.NewBundle(5)
@@ -282,11 +272,9 @@ func TestExtractRender3DBuildsPerCameraLayerFilteredViews(t *testing.T) {
 }
 
 func TestExtractRender3DCollectsNodeLightComponents(t *testing.T) {
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 320, 180)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	camera := ecs.NewBundle(4)
 	camera.Put(scene.NewCamera())
@@ -325,11 +313,9 @@ func TestExtractRender3DCollectsNodeLightComponents(t *testing.T) {
 }
 
 func TestExtractRender3DRemovesViewsForDespawnedCameras(t *testing.T) {
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 320, 180)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	bundle := ecs.NewBundle(4)
 	bundle.Put(scene.NewCamera())
@@ -380,10 +366,8 @@ func (m customMaterial3DTest) Material3D() graphics.Material3DData {
 func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
 
-	rendertest.Activate(t, driver)
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	ctx := graphics.NewCanvas2D(device, 320, 180)
 
 	shader, err := graphics.NewMeshShader(render.ShaderDescriptor{
 		WebGL2VertexSource:   "vertex",
@@ -393,7 +377,7 @@ func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T)
 		t.Fatalf("create mesh shader: %v", err)
 	}
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	WorldFor(world).RegisterMaterial[customMaterial3DTest]()
 	camera := ecs.NewBundle(4)
@@ -424,7 +408,7 @@ func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T)
 		t.Fatalf("unexpected custom material batches: %+v", driver.batches)
 	}
 	batch := driver.batches[0]
-	if !batch.Draws[0].Shader.Valid() || batch.Draws[0].Shader != shader.RenderHandle() {
+	if !batch.Draws[0].Shader.Valid() || batch.Draws[0].Shader != shader.RenderHandleFor(device) {
 		t.Fatalf("custom shader handle was not submitted: %s", batch.Draws[0].Shader)
 	}
 	if got := batch.Instances[0].Custom[0][0]; got != material.strength {
@@ -443,14 +427,12 @@ func spawnMesh3DForTest(world *ecs.World, mesh *graphics.Mesh, material *graphic
 func TestRender3DSubmitsDeformedMeshAsReusableDynamicGeometry(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
 
-	rendertest.Activate(t, driver)
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	ctx := graphics.NewCanvas2D(device, 320, 180)
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	camera := ecs.NewBundle(4)
 	camera.Put(scene.NewCamera())
@@ -492,14 +474,12 @@ func TestRender3DSubmitsGPUDeformationBuffersWhenDriverSupportsThem(t *testing.T
 	base := &meshTestDriver{viewport: render.Rect{Width: 320, Height: 180}}
 	driver := &gpuMeshTestDriver{meshTestDriver: base}
 
-	rendertest.Activate(t, driver)
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	ctx := graphics.NewCanvas2D(device, 320, 180)
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	Register(world)
 	camera := ecs.NewBundle(4)
 	camera.Put(scene.NewCamera())

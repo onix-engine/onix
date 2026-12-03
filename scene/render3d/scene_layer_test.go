@@ -3,18 +3,17 @@ package render3d
 import (
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestSceneCamerasIsolateMeshesAndLights(t *testing.T) {
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(320, 180))
-	t.Cleanup(restore)
+	canvas := graphics.NewCanvas2D(nil, 320, 180)
 	w := ecs.NewWorld()
-	graphics.BindFrame(w, graphics.CurrentContext())
+	graphics.BindFrame(w, canvas)
 	Register(w)
 	spawnCamera := func(id uint64) ecs.Entity {
 		b := ecs.NewBundle(5)

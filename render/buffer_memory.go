@@ -19,11 +19,7 @@ func (s BufferMemoryStatistics) NativeBytes() uint64 {
 	return s.InstanceBytes + s.StagingBytes + s.ReadbackBytes + s.NativeScratchBytes
 }
 
-// CurrentBufferMemoryStatistics must be called on the rendering thread.
-func CurrentBufferMemoryStatistics() BufferMemoryStatistics {
-	return ActiveDevice().BufferMemoryStatistics()
-}
-
+// BufferMemoryStatistics must be called on the rendering thread.
 func (device *Device) BufferMemoryStatistics() BufferMemoryStatistics {
 	if driver, ok := device.Driver().(interface{ BufferMemoryStatistics() BufferMemoryStatistics }); ok {
 		return driver.BufferMemoryStatistics()

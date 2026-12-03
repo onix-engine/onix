@@ -5,7 +5,6 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
-	"github.com/onix-engine/onix/graphics"
 )
 
 var (
@@ -163,8 +162,8 @@ func (h RenderOutputHandle) Release() error {
 }
 func (p *RenderOutputPool) Leases() int { return len(p.leases) - len(p.free) }
 
-func (snapshots *renderSnapshots2D) appendOutputRenderItems2D[T renderGlobalTransform2D](c *graphics.Canvas2D, world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull, ui bool) []renderItem2D {
-	pass := textRenderPass2D{world: world, hierarchy: hierarchy, snapshots: snapshots, viewport: renderViewport2DForSpace(c, world, ui), cull: cull, ui: ui}
+func (snapshots *renderSnapshots2D) appendOutputRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
+	pass := textRenderPass2D{world: world, hierarchy: hierarchy, snapshots: snapshots, ui: ui}
 	for entity, access := range world.Query3[RenderOutput2D, T, Visibility]().All {
 		o := access.A.Ref().Handle.output()
 		if o == nil || !access.C.Ref().Visible || !o.text.paintsVisibleGlyphs() {
@@ -182,7 +181,7 @@ func (pass *textRenderPass2D) appendOutput(items []renderItem2D, entity ecs.Enti
 	if o.hasClip {
 		clip = intersectClipRect2D(clip, clipRectFromLocal2D(base, ClipRect2D{Width: o.clipWidth, Height: o.clipHeight}))
 	}
-	if !renderItemVisible2D(pass.viewport, matrix, anchor, o.width, o.height, pass.ui, clip, pass.cull) {
+	if !renderItemWithinClip2D(matrix, anchor, o.width, o.height, pass.ui, clip) {
 		return items
 	}
 	return pass.appendTextLayers(items, entity, &o.text, base, clip, o.width, o.height)

@@ -106,13 +106,13 @@ type Text2D struct {
 	Value  string
 	glyphs []textGlyph2D
 	// Spans are sorted, non-overlapping UTF-8 byte ranges.
-	Spans               []TextSpan2D
-	lastInlineObjects   []TextInlineObject2D
-	outlineGlyphs       []onixtext.GlyphRef
-	inlineObjectLayouts []textInlineObjectLayout2D
-	lines               []textLineLayout2D
-	wrapRangeCache      []textWrapRange2D
-	InlineObjects       []TextInlineObject2D
+	Spans             []TextSpan2D
+	lastInlineObjects []TextInlineObject2D
+	outlineGlyphs     []onixtext.GlyphRef
+	layoutObjects     []TextInlineObject2D
+	lines             []textLineLayout2D
+	wrapRangeCache    []textWrapRange2D
+	InlineObjects     []TextInlineObject2D
 	// Prelayout uses positions already computed by a layout engine for one line.
 	// Its producer increments Revision whenever those positions or Value change.
 	Prelayout              TextPrelayout2D
@@ -227,12 +227,6 @@ type TextInlineObject2D struct {
 	Baseline float32
 }
 
-type TextInlineObjectRect2D struct {
-	Start int
-	End   int
-	Rect  TextRangeRect2D
-}
-
 type TextRangeRect2D struct {
 	X      float32
 	Y      float32
@@ -279,12 +273,6 @@ type textGlyph2D struct {
 	y             float32
 	byteIndex     int32
 	line          int32
-}
-
-type textInlineObjectLayout2D struct {
-	object TextInlineObject2D
-	rect   TextRangeRect2D
-	line   int
 }
 
 type textLineLayout2D struct {
@@ -544,47 +532,47 @@ type renderGlobalTransform2D interface {
 	renderClip2D() clipRect2D
 }
 
-func collectSpriteTrails2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendSpriteTrailRenderItems2D[GlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
-	return snapshots.appendSpriteTrailRenderItems2D[UIGlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+func collectSpriteTrails2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendSpriteTrailRenderItems2D[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendSpriteTrailRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectSprites2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendSpriteRenderItems2D[GlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
-	return snapshots.appendSpriteRenderItems2D[UIGlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+func collectSprites2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendSpriteRenderItems2D[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendSpriteRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectSpriteLayers2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendSpriteLayerRenderItems2D[GlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
-	return snapshots.appendSpriteLayerRenderItems2D[UIGlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+func collectSpriteLayers2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendSpriteLayerRenderItems2D[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendSpriteLayerRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectParticles2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendParticleRenderItems2D[GlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
-	return snapshots.appendParticleRenderItems2D[UIGlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+func collectParticles2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendParticleRenderItems2D[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendParticleRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectTilemaps2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendTilemapRenderItems2D[GlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
-	return snapshots.appendTilemapRenderItems2D[UIGlobalTransform](world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+func collectTilemaps2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendTilemapRenderItems2D[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendTilemapRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectSpines2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, _ bool) []renderItem2D {
+func collectSpines2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
 	items = snapshots.appendSpineRenderItems2D[GlobalTransform](world, hierarchy, items, false)
 	return snapshots.appendSpineRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectText2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D, cull bool) []renderItem2D {
-	items = snapshots.appendTextRenderItems2D[GlobalTransform](c, world, hierarchy, items, renderViewport2DForSpace(c, world, false), cull, false)
-	items = snapshots.appendTextRenderItems2D[UIGlobalTransform](c, world, hierarchy, items, renderViewport2DForSpace(c, world, true), cull, true)
+func collectText2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendTextRenderItems2D[GlobalTransform](c, world, hierarchy, items, false)
+	items = snapshots.appendTextRenderItems2D[UIGlobalTransform](c, world, hierarchy, items, true)
 	if !renderOutputsEnabled2D {
 		return items
 	}
-	items = snapshots.appendOutputRenderItems2D[GlobalTransform](c, world, hierarchy, items, cull, false)
-	return snapshots.appendOutputRenderItems2D[UIGlobalTransform](c, world, hierarchy, items, cull, true)
+	items = snapshots.appendOutputRenderItems2D[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendOutputRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
 	for entity, access := range world.Query3[SpriteTrail2D, T, Visibility]().All {
 		trail := access.A.Ref()
 		visibility := access.C.Ref()
@@ -596,7 +584,7 @@ func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGloba
 		material := material2DForEntity(world, entity)
 		for sampleIndex := range trail.samples {
 			sample := trail.sample(sampleIndex)
-			if !renderItemVisible2D(viewport, sample.transform, sample.anchor, sample.width, sample.height, ui, sample.clip, cull) {
+			if !renderItemWithinClip2D(sample.transform, sample.anchor, sample.width, sample.height, ui, sample.clip) {
 				continue
 			}
 			sprite := sample.sprite
@@ -612,25 +600,24 @@ func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGloba
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendSpriteRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendSpriteRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
 	for entity, access := range world.Query3[Sprite2D, T, Visibility]().All {
 		if !access.C.Ref().Visible || !spriteDrawable2D(access.A.Ref(), graphics.DeviceFor(world)) {
 			continue
 		}
 		transform := access.B.Ref()
-		items = snapshots.appendSpriteItem2D(world, hierarchy, items, viewport, cull, ui, entity, access.A.Ref(), (*transform).renderMatrix2D(), (*transform).renderClip2D())
+		items = snapshots.appendSpriteItem2D(world, hierarchy, items, ui, entity, access.A.Ref(), (*transform).renderMatrix2D(), (*transform).renderClip2D())
 	}
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendSpriteItem2D(world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool, entity ecs.Entity, sprite *Sprite2D, matrix mgl32.Mat4, clip clipRect2D) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendSpriteItem2D(world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool, entity ecs.Entity, sprite *Sprite2D, matrix mgl32.Mat4, clip clipRect2D) []renderItem2D {
 	width, height := sprite.Size()
-	width, height = renderSize2D(world, entity, width, height)
 	if width <= 0 || height <= 0 {
 		return items
 	}
 	anchor := anchorForEntity2D(world, entity)
-	if !renderItemVisible2D(viewport, matrix, anchor, width, height, ui, clip, cull) {
+	if !renderItemWithinClip2D(matrix, anchor, width, height, ui, clip) {
 		return items
 	}
 	info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
@@ -639,18 +626,18 @@ func (snapshots *renderSnapshots2D) appendSpriteItem2D(world *ecs.World, hierarc
 	return append(items, item)
 }
 
-func (snapshots *renderSnapshots2D) appendSpriteLayerRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendSpriteLayerRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
 	for entity, access := range world.Query3[SpriteLayers2D, T, Visibility]().All {
 		if !access.C.Ref().Visible {
 			continue
 		}
 		transform := access.B.Ref()
-		items = snapshots.appendSpriteLayers2D(world, hierarchy, items, viewport, cull, ui, entity, access.A.Ref(), (*transform).renderMatrix2D(), (*transform).renderClip2D())
+		items = snapshots.appendSpriteLayers2D(world, hierarchy, items, ui, entity, access.A.Ref(), (*transform).renderMatrix2D(), (*transform).renderClip2D())
 	}
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendSpriteLayers2D(world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool, entity ecs.Entity, layers *SpriteLayers2D, rootMatrix mgl32.Mat4, clip clipRect2D) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendSpriteLayers2D(world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool, entity ecs.Entity, layers *SpriteLayers2D, rootMatrix mgl32.Mat4, clip clipRect2D) []renderItem2D {
 	rootAlpha := float32(1)
 	if root, ok := world.Get[Sprite2D](entity); ok {
 		rootAlpha = root.Alpha
@@ -667,7 +654,7 @@ func (snapshots *renderSnapshots2D) appendSpriteLayers2D(world *ecs.World, hiera
 			continue
 		}
 		matrix := rootMatrix.Mul4(layers.LayerMatrix(index))
-		if !renderItemVisible2D(viewport, matrix, layer.Anchor, width, height, ui, clip, cull) {
+		if !renderItemWithinClip2D(matrix, layer.Anchor, width, height, ui, clip) {
 			continue
 		}
 		sprite := layer.Sprite
@@ -682,7 +669,7 @@ func (snapshots *renderSnapshots2D) appendSpriteLayers2D(world *ecs.World, hiera
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendParticleRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, _ renderViewport2D, _ bool, ui bool) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendParticleRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
 	var fallbackTexture *graphics.Texture
 	for entity, access := range world.Query3[ParticleEmitter2D, T, Visibility]().All {
 		emitter := access.A.Ref()
@@ -710,7 +697,7 @@ func (snapshots *renderSnapshots2D) appendParticleRenderItems2D[T renderGlobalTr
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendTilemapRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendTilemapRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
 	for entity, access := range world.Query3[Tilemap2D, T, Visibility]().All {
 		tilemap := access.A.Ref()
 		transform := access.B.Ref()
@@ -721,7 +708,7 @@ func (snapshots *renderSnapshots2D) appendTilemapRenderItems2D[T renderGlobalTra
 			continue
 		}
 		anchor := anchorForEntity2D(world, entity)
-		if !renderItemVisible2D(viewport, matrix, anchor, tilemap.PixelWidth(), tilemap.PixelHeight(), ui, clip, cull) {
+		if !renderItemWithinClip2D(matrix, anchor, tilemap.PixelWidth(), tilemap.PixelHeight(), ui, clip) {
 			continue
 		}
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
@@ -757,12 +744,11 @@ type textRenderPass2D struct {
 	world     *ecs.World
 	hierarchy *renderHierarchy2DCache
 	snapshots *renderSnapshots2D
-	viewport  renderViewport2D
-	cull, ui  bool
+	ui        bool
 }
 
-func (snapshots *renderSnapshots2D) appendTextRenderItems2D[T renderGlobalTransform2D](c *graphics.Canvas2D, world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, viewport renderViewport2D, cull, ui bool) []renderItem2D {
-	pass := textRenderPass2D{world: world, hierarchy: hierarchy, snapshots: snapshots, viewport: viewport, cull: cull, ui: ui}
+func (snapshots *renderSnapshots2D) appendTextRenderItems2D[T renderGlobalTransform2D](c *graphics.Canvas2D, world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
+	pass := textRenderPass2D{world: world, hierarchy: hierarchy, snapshots: snapshots, ui: ui}
 	_, canvasHeight := c.Size()
 	for entity, access := range world.Query3[Text2D, T, Visibility]().All {
 		text, transform, visibility := access.A.Mut(), access.B.Ref(), access.C.Ref()
@@ -794,7 +780,7 @@ func (pass *textRenderPass2D) appendText(items []renderItem2D, entity ecs.Entity
 		return items
 	}
 	width, height := text.layoutSize()
-	if !renderItemVisible2D(pass.viewport, matrix, anchor, width, height, pass.ui, clip, pass.cull) {
+	if !renderItemWithinClip2D(matrix, anchor, width, height, pass.ui, clip) {
 		return items
 	}
 	base := quadBaseTransform(matrix, anchor, width, height, pass.ui)
@@ -847,43 +833,6 @@ func MeasureText2D(text *Text2D) (float32, float32, bool) {
 	return width, height, true
 }
 
-func MeasureTextMinimumWidth2D(text *Text2D) (float32, bool) {
-	if text == nil || text.Text().TrimSpaceEmpty() || !text.ensureFace() {
-		return 0, false
-	}
-	objects := text.validInlineObjects()
-	minimum := float32(0)
-	if text.WrapMode != TextWrapWords {
-		for start := 0; start <= text.Text().Len(); {
-			end := text.Text().Len()
-			if offset := text.Text().IndexByte(start, '\n'); offset >= 0 {
-				end = offset
-			}
-			minimum = max(minimum, textWidthWithInlineObjects(text.face, strings.TrimSuffix(text.Text().Slice(start, end), "\r"), start, objects, text.LetterSpacing, text.TabWidth))
-			if end == text.Text().Len() {
-				break
-			}
-			start = end + 1
-		}
-		return minimum, true
-	}
-	for start := 0; start < text.Text().Len(); {
-		for start < text.Text().Len() && isTextWrapDelimiter(text.Text().ByteAt(start)) {
-			start++
-		}
-		end := start
-		for end < text.Text().Len() && !isTextWrapDelimiter(text.Text().ByteAt(end)) {
-			_, size := text.Text().DecodeRune(end)
-			end += size
-		}
-		if end > start {
-			minimum = max(minimum, textWidthWithInlineObjects(text.face, text.Text().Slice(start, end), start, objects, text.LetterSpacing, text.TabWidth))
-		}
-		start = end
-	}
-	return minimum, true
-}
-
 func MeasureTextValue2D[V piecetree.Value](text *Text2D, inputValue V) (float32, float32, bool) {
 	value := piecetree.Text(inputValue)
 	if text == nil || !text.ensureMeasuredLayout() || text.face == nil {
@@ -916,178 +865,6 @@ func MeasureTextValue2D[V piecetree.Value](text *Text2D, inputValue V) (float32,
 	return measuredWidth, measuredLineHeight, true
 }
 
-// MeasureTextLineOffsets2D writes prefix widths for sorted UTF-8 byte offsets
-// in a single pass. Callers supply storage so repeated measurements allocate
-// nothing, including lines with many highlighted ranges.
-func MeasureTextLineOffsets2D(text *Text2D, value string, offsets []int, widths []float32) bool {
-	if text == nil || len(widths) < len(offsets) || !text.ensureMeasuredLayout() || text.face == nil {
-		return false
-	}
-	advance := textAdvance2D{previous: -1}
-	index := 0
-	for slot, offset := range offsets {
-		if offset < index || offset > len(value) {
-			return false
-		}
-		for index < offset {
-			character, size := utf8.DecodeRuneInString(value[index:])
-			if index+size > offset || character == '\n' {
-				return false
-			}
-			if character != '\r' {
-				advance.add(text.face, character, nil, text.LetterSpacing, text.TabWidth)
-			}
-			index += size
-		}
-		widths[slot] = advance.width
-	}
-	return true
-}
-
-func MeasureTextRangeRects2D(text *Text2D, start, end int) ([]TextRangeRect2D, bool) {
-	if text == nil || start < 0 || start >= end || end > text.Text().Len() || !text.ensureLayout() || text.face == nil {
-		return nil, false
-	}
-	if len(text.lines) == 0 {
-		return nil, false
-	}
-	type lineBounds struct {
-		left  float32
-		right float32
-		set   bool
-	}
-	bounds := make([]lineBounds, len(text.lines))
-	for _, glyph := range text.glyphs {
-		byteIndex := int(glyph.byteIndex)
-		if byteIndex < start || byteIndex >= end {
-			continue
-		}
-		line := int(glyph.line)
-		left := glyph.x
-		right := glyph.x + glyph.logicalWidth
-		if !bounds[line].set || left < bounds[line].left {
-			bounds[line].left = left
-		}
-		if !bounds[line].set || right > bounds[line].right {
-			bounds[line].right = right
-		}
-		bounds[line].set = true
-	}
-	for _, object := range text.inlineObjectLayouts {
-		if object.object.End <= start || object.object.Start >= end {
-			continue
-		}
-		line := object.line
-		left := object.rect.X
-		right := object.rect.X + object.rect.Width
-		if !bounds[line].set || left < bounds[line].left {
-			bounds[line].left = left
-		}
-		if !bounds[line].set || right > bounds[line].right {
-			bounds[line].right = right
-		}
-		bounds[line].set = true
-	}
-	result := make([]TextRangeRect2D, 0, len(bounds))
-	for line, bound := range bounds {
-		if !bound.set || bound.right <= bound.left {
-			continue
-		}
-		result = append(result, TextRangeRect2D{X: bound.left, Y: text.lines[line].y, Width: bound.right - bound.left, Height: text.lines[line].height})
-	}
-	return result, len(result) > 0
-}
-
-func TextInlineObjectRects2D(text *Text2D) ([]TextInlineObjectRect2D, bool) {
-	if text == nil || !text.ensureMeasuredLayout() || len(text.inlineObjectLayouts) == 0 {
-		return nil, false
-	}
-	result := make([]TextInlineObjectRect2D, len(text.inlineObjectLayouts))
-	for index, object := range text.inlineObjectLayouts {
-		result[index] = TextInlineObjectRect2D{Start: object.object.Start, End: object.object.End, Rect: object.rect}
-	}
-	return result, true
-}
-
-// TextLineCount2D returns the number of visual lines without allocating.
-func TextLineCount2D(text *Text2D) int {
-	if text == nil || !text.ensureMeasuredLayout() {
-		return 0
-	}
-	return len(text.lines)
-}
-
-// TextLineRange2D exposes byte offsets and geometry of one cached visual line.
-func TextLineRange2D(text *Text2D, index int) (start, end int, rect TextRangeRect2D, ok bool) {
-	if text == nil || !text.ensureMeasuredLayout() || index < 0 || index >= len(text.lines) {
-		return 0, 0, TextRangeRect2D{}, false
-	}
-	line := text.lines[index]
-	return line.start, line.end, TextRangeRect2D{X: line.x, Y: line.y, Width: line.width, Height: line.height}, true
-}
-
-// AppendTextUnderlineRects2D appends baseline-aligned underline segments for a
-// byte range on one visual line, leaving gaps around ink crossing the underline.
-// The returned bounds include those gaps. Reusing dst avoids allocations.
-func AppendTextUnderlineRects2D(dst []TextRangeRect2D, text *Text2D, lineIndex, start, end int, thickness float32) ([]TextRangeRect2D, TextRangeRect2D, bool) {
-	if text == nil || thickness <= 0 || !text.ensureMeasuredLayout() || text.face == nil || lineIndex < 0 || lineIndex >= len(text.lines) {
-		return dst, TextRangeRect2D{}, false
-	}
-	line := text.lines[lineIndex]
-	start, end = max(start, line.start), min(end, line.end)
-	if start >= end {
-		return dst, TextRangeRect2D{}, false
-	}
-	y := line.baseline + text.InkOffsetY + thickness
-	pen, left, cursor := line.x, line.x, line.x
-	previous, hasItem := rune(-1), false
-	for index, character := range text.Text().Slice(line.start, end) {
-		index += line.start
-		if character == '\r' {
-			continue
-		}
-		if hasItem {
-			pen += text.LetterSpacing
-		}
-		if previous >= 0 && character != '\t' {
-			pen += fixed26_6ToFloat32(text.face.Kern(previous, character))
-		}
-		if index == start {
-			left, cursor = pen, pen
-		}
-		if character == '\t' {
-			pen += textTabAdvance(pen-line.x, text.TabWidth)
-			previous, hasItem = -1, true
-			continue
-		}
-		ink, advance, ok := text.face.GlyphBounds(character)
-		if index >= start && ok && !ink.Empty() && float32(ink.Min.Y) <= thickness*2 && float32(ink.Max.Y) > thickness {
-			gapLeft, gapRight := pen+float32(ink.Min.X)-thickness, pen+float32(ink.Max.X)+thickness
-			if gapLeft > cursor {
-				dst = append(dst, TextRangeRect2D{X: cursor, Y: y, Width: gapLeft - cursor, Height: thickness})
-			}
-			cursor = max(cursor, gapRight)
-		}
-		pen += fixed26_6ToFloat32(advance)
-		previous, hasItem = character, true
-	}
-	if pen > cursor {
-		dst = append(dst, TextRangeRect2D{X: cursor, Y: y, Width: pen - cursor, Height: thickness})
-	}
-	return dst, TextRangeRect2D{X: left, Y: y, Width: pen - left, Height: thickness}, true
-}
-
-func TextLineRects2D(text *Text2D) ([]TextRangeRect2D, bool) {
-	if text == nil || !text.ensureMeasuredLayout() || len(text.lines) == 0 {
-		return nil, false
-	}
-	result := make([]TextRangeRect2D, len(text.lines))
-	for index, line := range text.lines {
-		result[index] = TextRangeRect2D{X: line.x, Y: line.y, Width: line.width, Height: line.height}
-	}
-	return result, true
-}
-
 // TextCaretRect2D returns the local caret rectangle for a rune index. It uses
 // the text layout's actual line ranges, so wrapped lines and explicit newlines
 // share the same geometry as rendering and hit testing.
@@ -1102,16 +879,16 @@ func TextCaretRect2D[V piecetree.Value](text *Text2D, inputValue V, caret int) (
 		lineIndex := min(sort.Search(len(text.lines), func(index int) bool { return byteIndex <= text.lines[index].end }), len(text.lines)-1)
 		line := text.lines[lineIndex]
 		prefixEnd := min(max(byteIndex, line.start), line.end)
-		if len(text.inlineObjectLayouts) > 0 {
+		if len(text.layoutObjects) > 0 {
 			advance := textAdvance2D{previous: -1}
-			objectIndex := sort.Search(len(text.inlineObjectLayouts), func(i int) bool { return text.inlineObjectLayouts[i].object.End > line.start })
+			objectIndex := sort.Search(len(text.layoutObjects), func(i int) bool { return text.layoutObjects[i].End > line.start })
 			cursor := value.Cursor(line.start, prefixEnd)
 			for cursor.Offset() < prefixEnd {
 				position := cursor.Offset()
 				character, size := cursor.DecodeRune()
 				var object *TextInlineObject2D
-				if objectIndex < len(text.inlineObjectLayouts) && text.inlineObjectLayouts[objectIndex].object.Start == position {
-					object = &text.inlineObjectLayouts[objectIndex].object
+				if objectIndex < len(text.layoutObjects) && text.layoutObjects[objectIndex].Start == position {
+					object = &text.layoutObjects[objectIndex]
 					size = min(object.End, prefixEnd) - position
 					objectIndex++
 				}
@@ -1300,13 +1077,6 @@ func renderViewport2DForSpace(c *graphics.Canvas2D, world *ecs.World, ui bool) r
 }
 
 func (v renderViewport2D) visible(transform mgl32.Mat4, width, height float32) bool {
-	if !v.active || width <= 0 || height <= 0 {
-		return false
-	}
-	return v.visibleBase(transform, width, height)
-}
-
-func (v renderViewport2D) visibleBase(transform mgl32.Mat4, width, height float32) bool {
 	if !v.active || width <= 0 || height <= 0 {
 		return false
 	}
@@ -1560,8 +1330,8 @@ func (t *Text2D) rebuildGlyphWindow() {
 	}
 	objectIndex := 0
 	if start < end {
-		objectIndex = sort.Search(len(t.inlineObjectLayouts), func(index int) bool {
-			return t.inlineObjectLayouts[index].object.Start >= t.lines[start].start
+		objectIndex = sort.Search(len(t.layoutObjects), func(index int) bool {
+			return t.layoutObjects[index].Start >= t.lines[start].start
 		})
 	}
 	for lineIndex := start; lineIndex < end; lineIndex++ {
@@ -1577,14 +1347,14 @@ func (t *Text2D) rebuildGlyphWindow() {
 			if byteIndex < skipUntil || character == '\r' {
 				continue
 			}
-			for objectIndex < len(t.inlineObjectLayouts) && t.inlineObjectLayouts[objectIndex].object.Start < byteIndex {
+			for objectIndex < len(t.layoutObjects) && t.layoutObjects[objectIndex].Start < byteIndex {
 				objectIndex++
 			}
 			if hasItem {
 				pen += t.LetterSpacing
 			}
-			if objectIndex < len(t.inlineObjectLayouts) && t.inlineObjectLayouts[objectIndex].object.Start == byteIndex {
-				object := t.inlineObjectLayouts[objectIndex].object
+			if objectIndex < len(t.layoutObjects) && t.layoutObjects[objectIndex].Start == byteIndex {
+				object := t.layoutObjects[objectIndex]
 				pen += object.Width
 				skipUntil, previous, hasItem = object.End, -1, true
 				objectIndex++
@@ -1758,7 +1528,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	} else {
 		t.outlineGlyphs = nil
 	}
-	t.inlineObjectLayouts = resetLayoutBuffer(t.inlineObjectLayouts, len(objects))
+	t.layoutObjects = resetLayoutBuffer(t.layoutObjects, len(objects))
 	if edited == nil {
 		t.lines = resetLayoutBuffer(t.lines, t.layoutLineSpan(layoutValue))
 	}
@@ -1776,7 +1546,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	line := 0
 	lineTop := float32(0)
 	lineAscent, lineDescent := fontBaseline, fontDescent
-	lineGlyphStart, lineObjectStart := 0, 0
+	lineGlyphStart := 0
 	lineVisualWidth := float32(0)
 	lineHasItem := false
 	lineStart, lineEnd := 0, 0
@@ -1792,9 +1562,6 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		for index := lineGlyphStart; index < len(t.glyphs); index++ {
 			t.glyphs[index].y += lineTop + lineAscent + verticalOffset
 		}
-		for index := lineObjectStart; index < len(t.inlineObjectLayouts); index++ {
-			t.inlineObjectLayouts[index].rect.Y += lineTop + lineAscent + verticalOffset
-		}
 		t.lines = append(t.lines, textLineLayout2D{baseline: lineTop + lineAscent + verticalOffset, y: lineTop, width: lineVisualWidth, height: height, advance: pen, start: lineStart, end: lineEnd})
 		t.layoutWidth = max(t.layoutWidth, lineVisualWidth)
 		lineTop += height
@@ -1802,7 +1569,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		pen = 0
 		prev = -1
 		lineAscent, lineDescent = fontBaseline, fontDescent
-		lineGlyphStart, lineObjectStart = len(t.glyphs), len(t.inlineObjectLayouts)
+		lineGlyphStart = len(t.glyphs)
 		lineVisualWidth = 0
 		lineHasItem = false
 	}
@@ -1850,11 +1617,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 				if lineHasItem {
 					pen += t.LetterSpacing
 				}
-				t.inlineObjectLayouts = append(t.inlineObjectLayouts, textInlineObjectLayout2D{
-					object: object,
-					rect:   TextRangeRect2D{X: pen, Y: -object.Baseline, Width: object.Width, Height: object.Height},
-					line:   line,
-				})
+				t.layoutObjects = append(t.layoutObjects, object)
 				pen += object.Width
 				lineVisualWidth = max(lineVisualWidth, pen)
 				lineAscent = max(lineAscent, object.Baseline)
@@ -2033,10 +1796,6 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		}
 		for glyphIndex := range t.glyphs {
 			t.glyphs[glyphIndex].x += t.lines[t.glyphs[glyphIndex].line].x
-		}
-		for objectIndex := range t.inlineObjectLayouts {
-			object := &t.inlineObjectLayouts[objectIndex]
-			object.rect.X += t.lines[object.line].x
 		}
 		t.layoutWidth = alignmentWidth
 	}
@@ -2421,10 +2180,6 @@ func isTextWrapSpace(value byte) bool {
 	return value == ' ' || value == '\t'
 }
 
-func isTextWrapDelimiter(value byte) bool {
-	return isTextWrapSpace(value) || value == '\r' || value == '\n'
-}
-
 func trimTextWrapSpace(value piecetree.Snapshot, end int) int {
 	for end > 0 && isTextWrapSpace(value.ByteAt(end-1)) {
 		end--
@@ -2762,15 +2517,11 @@ func (c clipRect2D) empty() bool {
 	return c.valid && (c.maxX <= c.minX || c.maxY <= c.minY)
 }
 
-func renderItemVisible2D(viewport renderViewport2D, transform mgl32.Mat4, anchor Anchor, width, height float32, ui bool, clip clipRect2D, cull bool) bool {
+func renderItemWithinClip2D(transform mgl32.Mat4, anchor Anchor, width, height float32, ui bool, clip clipRect2D) bool {
 	if width <= 0 || height <= 0 || clip.empty() {
 		return false
 	}
-	base := quadBaseTransform(transform, anchor, width, height, ui)
-	if clip.valid && !clipIntersectsBounds2D(base, width, height, clip) {
-		return false
-	}
-	return !cull || viewport.visible(base, width, height)
+	return !clip.valid || clipIntersectsBounds2D(quadBaseTransform(transform, anchor, width, height, ui), width, height, clip)
 }
 
 func textRenderItemVisible2D(viewport renderViewport2D, item *renderItem2D) bool {
@@ -2782,13 +2533,13 @@ func textRenderItemVisible2D(viewport renderViewport2D, item *renderItem2D) bool
 		padding = max(validOutlinePadding2D(item.snapshot[textPaint2D]().OutlineWidth), absFloat32(item.snapshot[textPaint2D]().ShadowX), absFloat32(item.snapshot[textPaint2D]().ShadowY))
 	}
 	if padding > 0 {
-		return viewport.visibleBase(
+		return viewport.visible(
 			item.transform.Mul4(mgl32.Translate3D(-padding, -padding, 0)),
 			item.width+padding*2,
 			item.height+padding*2,
 		)
 	}
-	return viewport.visibleBase(item.transform, item.width, item.height)
+	return viewport.visible(item.transform, item.width, item.height)
 }
 
 func spineRenderItemVisible2D(viewport renderViewport2D, transform mgl32.Mat4, clip clipRect2D, minX, minY, maxX, maxY float32, valid bool) bool {
@@ -2995,10 +2746,6 @@ func (item *renderItem2D) renderSortKey() renderSortKey2D {
 
 func (item *renderItem2D) quadTransform() mgl32.Mat4 {
 	return quadBaseTransform(item.transform, item.anchor, item.width, item.height, item.ui)
-}
-
-func renderSize2D(world *ecs.World, entity ecs.Entity, width, height float32) (float32, float32) {
-	return width, height
 }
 
 func cloneSprite2D(sprite Sprite2D) Sprite2D {

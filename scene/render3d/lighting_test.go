@@ -46,16 +46,15 @@ func TestHDREnvironmentEncodingAndZeroAllocations(t *testing.T) {
 func TestEnvironmentPanoramaSkyBindingAndZeroAllocations(t *testing.T) {
 	driver := &meshTestDriver{}
 
-	rendertest.Activate(t, driver)
-	restore := graphics.SetCurrentContextForTesting(graphics.Canvas2DContext(64, 32))
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	canvas := graphics.NewCanvas2D(device, 64, 32)
 	state := NewWorld()
 	t.Cleanup(func() { _ = state.Dispose() })
 	state.white = graphics.CreateTextureByColor(graphics.White)
 	panorama := graphics.CreateTextureByColor(graphics.Black)
 	t.Cleanup(func() { _ = panorama.Dispose() })
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, canvas)
 	Register(world)
 	bundle := ecs.NewBundle(1)
 	environment := Environment{Panorama: panorama, Rotation: .75, Background: true}
@@ -74,7 +73,7 @@ func TestEnvironmentPanoramaSkyBindingAndZeroAllocations(t *testing.T) {
 		}
 	}
 	frame()
-	if view.draws[0].Texture != panorama.RenderHandle() || uint32(view.instances[0].Material[3])&8388608 == 0 {
+	if view.draws[0].Texture != panorama.RenderHandleFor(device) || uint32(view.instances[0].Material[3])&8388608 == 0 {
 		t.Fatal("sky did not bind the original panorama independently of the lighting atlas")
 	}
 	if view.lighting.Environment[1] != environment.Rotation || view.lighting.Environment[0] != 0 {
@@ -90,7 +89,7 @@ func TestEnvironmentPanoramaSkyBindingAndZeroAllocations(t *testing.T) {
 	}
 	frame()
 	flags := uint32(view.instances[0].Material[3])
-	if view.draws[0].Texture != state.white.RenderHandle() || flags&8388608 != 0 || flags&16384 == 0 {
+	if view.draws[0].Texture != state.white.RenderHandleFor(device) || flags&8388608 != 0 || flags&16384 == 0 {
 		t.Fatal("analytic sky did not override the panorama")
 	}
 }
@@ -117,12 +116,10 @@ func TestDirectionalShadowProjectionAndStability(t *testing.T) {
 func TestShadowCastersOutsideCameraFrustumAndNoShadowExclusion(t *testing.T) {
 	driver := &meshTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
 
-	rendertest.Activate(t, driver)
-	context := graphics.Canvas2DContext(800, 600)
-	restore := graphics.SetCurrentContextForTesting(context)
-	t.Cleanup(restore)
+	device := rendertest.Activate(t, driver)
+	context := graphics.NewCanvas2D(device, 800, 600)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, context)
 	Register(world)
 	camera := ecs.NewBundle(4)
 	camera.Put(scene.NewCamera())
@@ -180,7 +177,7 @@ func TestShadowCastersOutsideCameraFrustumAndNoShadowExclusion(t *testing.T) {
 		for _, v := range [2]*renderView3D{view, view.shadow.views[0]} {
 			v.instances = v.instances[:0]
 			v.draws = v.draws[:0]
-			v.appendPhase(v.extracted, WorldFor(world).white, false)
+			v.appendPhase(v.extracted, false)
 		}
 	}
 	for range 5 {

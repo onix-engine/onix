@@ -15,7 +15,7 @@ func TestEmptyTextureRestoresCompactShadow(t *testing.T) {
 			const size = 128
 			texture := CreateEmptyTexture(size, size, format, ResourceUsageDefault)
 			defer texture.Dispose()
-			if !texture.Valid() || texture.RenderHandle().Valid() || cap(texture.pix) != 0 {
+			if !texture.Valid() || texture.RenderHandleFor(nil).Valid() || cap(texture.pix) != 0 {
 				t.Fatal("empty deferred texture allocated a CPU shadow or became invalid")
 			}
 			texelBytes := format.TexelBytes()
@@ -40,8 +40,8 @@ func TestEmptyTextureRestoresCompactShadow(t *testing.T) {
 			})
 			for range 2 {
 				driver := &textureTestDriver{}
-				rendertest.Activate(t, driver)
-				if !texture.RenderHandle().Valid() || !bytes.Equal(driver.createdPixels, want) {
+				device := rendertest.Activate(t, driver)
+				if !texture.RenderHandleFor(device).Valid() || !bytes.Equal(driver.createdPixels, want) {
 					t.Fatal("device upload lost updated texels or changed untouched texels")
 				}
 				if cap(texture.pix) >= len(want) {
@@ -56,13 +56,13 @@ func TestEmptyTextureRestoresCompactShadow(t *testing.T) {
 }
 
 func TestEmptyGPUOnlyTextureStaysOnOwningDevice(t *testing.T) {
-	rendertest.Activate(t, &textureTestDriver{})
+	first := rendertest.Activate(t, &textureTestDriver{})
 	texture := CreateEmptyTexture(8, 8, render.TextureFormatR8, ResourceUsageGPU)
-	if !texture.Valid() || !texture.RenderHandle().Valid() || len(texture.pix) != 0 || texture.zeroInitialized {
+	if !texture.Valid() || !texture.RenderHandleFor(first).Valid() || len(texture.pix) != 0 || texture.zeroInitialized {
 		t.Fatal("GPU-only empty texture retained a CPU payload")
 	}
-	rendertest.Activate(t, &textureTestDriver{})
-	if texture.RenderHandle().Valid() || texture.UploadError() != errTextureDevice {
+	second := rendertest.Activate(t, &textureTestDriver{})
+	if texture.RenderHandleFor(second).Valid() || texture.UploadError() != errTextureDevice {
 		t.Fatal("GPU-only texture recreated empty pixels on a replacement device")
 	}
 }
@@ -72,7 +72,7 @@ func TestCreateTextureByImageNoMipmapStaysValidBeforeDeviceInit(t *testing.T) {
 	if !texture.Valid() {
 		t.Fatal("expected deferred texture to stay valid before device init")
 	}
-	if texture.RenderHandle().Valid() {
+	if texture.RenderHandleFor(nil).Valid() {
 		t.Fatal("expected no GPU texture handle before device init")
 	}
 	if len(texture.pix) == 0 {
@@ -99,14 +99,14 @@ func TestR8TextureRetainsSingleChannelShadowAndUpdates(t *testing.T) {
 
 func TestSubTextureUsesParentHandle(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	parent := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 32, 32)))
 	child := NewSubTexture(parent, 16, 16, 0, 0, 0.5, 0.5, 0)
 	if !child.Valid() {
 		t.Fatal("expected sub texture to be valid when parent texture is valid")
 	}
-	if child.RenderHandle() != parent.RenderHandle() {
-		t.Fatalf("expected sub texture to reuse parent handle: child=%s parent=%s", child.RenderHandle(), parent.RenderHandle())
+	if child.RenderHandleFor(device) != parent.RenderHandleFor(device) {
+		t.Fatalf("expected sub texture to reuse parent handle: child=%s parent=%s", child.RenderHandleFor(device), parent.RenderHandleFor(device))
 	}
 }
 
@@ -123,30 +123,30 @@ func TestDeferredUpdateRegionsMutatesPendingPixels(t *testing.T) {
 
 func TestDisposeReleasesTextureAndCPUShadow(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 
 	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 8, 8)))
-	if !texture.RenderHandle().Valid() {
+	if !texture.RenderHandleFor(device).Valid() {
 		t.Fatal("initial texture upload failed")
 	}
 	if err := texture.Dispose(); err != nil {
 		t.Fatalf("dispose texture: %v", err)
 	}
-	if texture.Valid() || texture.RenderHandle().Valid() || len(texture.pix) != 0 {
+	if texture.Valid() || texture.RenderHandleFor(device).Valid() || len(texture.pix) != 0 {
 		t.Fatal("disposed texture retained render or CPU resources")
 	}
 }
 
 func TestDisposeSubTextureKeepsParentAlive(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 
 	parent := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
 	child := NewSubTexture(parent, 8, 8, 0, 0, 0.5, 0.5, 0)
 	if err := child.Dispose(); err != nil {
 		t.Fatalf("dispose sub texture: %v", err)
 	}
-	if !parent.Valid() || !parent.RenderHandle().Valid() {
+	if !parent.Valid() || !parent.RenderHandleFor(device).Valid() {
 		t.Fatal("disposing a sub texture invalidated its parent")
 	}
 	if child.Valid() || driver.destroyedTextures != 0 {
@@ -156,14 +156,14 @@ func TestDisposeSubTextureKeepsParentAlive(t *testing.T) {
 
 func TestGPUOnlyTextureReleasesCPUShadowAfterUpload(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 
 	texture := CreateTextureByImageWithUsage(
 		image.NewRGBA(image.Rect(0, 0, 16, 8)),
 		false,
 		ResourceUsageGPU,
 	)
-	if !texture.Valid() || !texture.RenderHandle().Valid() {
+	if !texture.Valid() || !texture.RenderHandleFor(device).Valid() {
 		t.Fatal("GPU-only texture did not remain valid after upload")
 	}
 	if texture.pix != nil {
@@ -173,7 +173,7 @@ func TestGPUOnlyTextureReleasesCPUShadowAfterUpload(t *testing.T) {
 
 func TestCreateTextureFromExternalSurface(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	texture, err := CreateTextureFromExternal(render.ExternalTextureDescriptor{
 		Kind: render.ExternalTextureD3D11, Handle: 17, Width: 64, Height: 32,
 		Format: render.ExternalTextureBGRA8,
@@ -181,7 +181,7 @@ func TestCreateTextureFromExternalSurface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !texture.Valid() || !texture.RenderHandle().Valid() || texture.pix != nil {
+	if !texture.Valid() || !texture.RenderHandleFor(device).Valid() || texture.pix != nil {
 		t.Fatal("external texture retained an invalid or CPU-backed representation")
 	}
 	if driver.externalDescriptor.Handle != 17 {
@@ -210,9 +210,9 @@ func TestCreateTextureFromExternalSurfaceRejectsUnsupportedDriver(t *testing.T) 
 
 func TestUpdateRegionsUsesOneDriverBatch(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 8, 8)))
-	if !texture.RenderHandle().Valid() {
+	if !texture.RenderHandleFor(device).Valid() {
 		t.Fatal("initial texture upload failed")
 	}
 
@@ -282,13 +282,13 @@ func (d *textureTestDriver) Destroy()                             {}
 
 func TestDecodedTextureAddressingReachesDriverBeforeUpload(t *testing.T) {
 	driver := &textureTestDriver{}
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	texture := TextureFromOwnedNRGBA(image.NewNRGBA(image.Rect(0, 0, 2, 2)), TextureOptions{Usage: ResourceUsageGPU, Mipmap: true, WrapU: render.TextureAddressRepeat, WrapV: render.TextureAddressMirror})
 	defer texture.Dispose()
 	if driver.next != 0 || !texture.Valid() {
 		t.Fatal("CPU construction or validation invoked the driver")
 	}
-	texture.RenderHandle()
+	texture.RenderHandleFor(device)
 	if driver.next != 1 || driver.descriptor.WrapU != render.TextureAddressRepeat || driver.descriptor.WrapV != render.TextureAddressMirror || driver.descriptor.Filter != render.TextureFilterLinearMipmapLinear {
 		t.Fatalf("sampler upload: count=%d descriptor=%+v", driver.next, driver.descriptor)
 	}

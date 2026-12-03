@@ -3,14 +3,14 @@ package scene
 import (
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestCameraFallbackTracksAuthoredCameraActivity(t *testing.T) {
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.Canvas2DContext(320, 180))
+	graphics.BindFrame(world, graphics.NewCanvas2D(nil, 320, 180))
 	fallback := SpawnCamera2D(world)
 	world.GetMut[Camera](fallback).Fallback = true
 	parentBundle := ecs.NewBundle(1)
@@ -68,7 +68,7 @@ func TestRenderLayersZeroValueUsesDefaultLayer(t *testing.T) {
 
 func TestExtractCamerasUsesOrderThenEntity(t *testing.T) {
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.Canvas2DContext(320, 180))
+	graphics.BindFrame(world, graphics.NewCanvas2D(nil, 320, 180))
 	spawn := func(order int, active bool) ecs.Entity {
 		entity := SpawnCamera2D(world)
 		camera := world.GetMut[Camera](entity)
@@ -96,13 +96,11 @@ func TestExtractCamerasUsesOrderThenEntity(t *testing.T) {
 }
 
 func TestCameraFrameDoesNotAllocateAfterWarmup(t *testing.T) {
-	ctx := graphics.Canvas2DContext(320, 180)
-	restore := graphics.SetCurrentContextForTesting(ctx)
-	t.Cleanup(restore)
+	ctx := graphics.NewCanvas2D(nil, 320, 180)
 
 	world := ecs.NewWorld()
 
-	graphics.BindFrame(world, graphics.CurrentContext())
+	graphics.BindFrame(world, ctx)
 	RegisterCameraRenderer2D(world)
 	bundle := ecs.NewBundle(4)
 	bundle.Put(NewCamera())
