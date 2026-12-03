@@ -5,6 +5,7 @@ import (
 
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 )
 
 type floatArea struct {
@@ -15,10 +16,13 @@ type floatArea struct {
 type floatContext struct{ areas []floatArea }
 
 func isFloated(box *Box) bool {
-	return box != nil && box.Style.Float.Kind == style.ValueKeyword && box.Style.Float.Keyword != "none" && !isAbsolutePositioned(box) && !isFlexContainer(box.Parent) && !isGridContainer(box.Parent)
+	return htmlfeatures.Float && box != nil && box.Style.Float.Kind == style.ValueKeyword && box.Style.Float.Keyword != "none" && !isAbsolutePositioned(box) && !isFlexContainer(box.Parent) && !isGridContainer(box.Parent)
 }
 
 func establishesFloatContext(box *Box) bool {
+	if !htmlfeatures.Float {
+		return false
+	}
 	if box.Parent == nil || isFloated(box) || isAbsolutePositioned(box) {
 		return true
 	}
@@ -27,6 +31,20 @@ func establishesFloatContext(box *Box) bool {
 		return true
 	}
 	return box.Style.OverflowX.Keyword != "visible" && box.Style.OverflowX.Keyword != "clip" || box.Style.OverflowY.Keyword != "visible" && box.Style.OverflowY.Keyword != "clip"
+}
+
+func (parent *Box) trackChildFloats(child *Box) {
+	if htmlfeatures.Float {
+		parent.hasFloats = parent.hasFloats || isFloated(child) || child.hasFloats && !establishesFloatContext(child)
+	}
+}
+
+func (ctx *layoutContext) hasFloatAreas() bool {
+	return htmlfeatures.Float && ctx.floatContext != nil && len(ctx.floatContext.areas) != 0
+}
+
+func (box *Box) affectedByFloats(ctx *layoutContext) bool {
+	return htmlfeatures.Float && (box.hasFloats || ctx.hasFloatAreas())
 }
 
 func (floats *floatContext) bounds(x, y, width, height float64) (float64, float64, float64) {

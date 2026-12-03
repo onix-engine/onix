@@ -77,7 +77,7 @@ func appendLayoutChildren(parent *Box, node *uinode.Node, styles style.Map, next
 		if childBox != nil {
 			childBox.Parent = parent
 			parent.Children = append(parent.Children, childBox)
-			parent.hasFloats = parent.hasFloats || isFloated(childBox) || childBox.hasFloats && !establishesFloatContext(childBox)
+			parent.trackChildFloats(childBox)
 		}
 	}
 }
@@ -88,35 +88,6 @@ func flattensLayoutChildren(node *uinode.Node, computed *style.ComputedStyle, st
 	return computed.Display == style.Keyword("contents") ||
 		computed.Display == style.Keyword("inline") && len(node.Children) != 0 &&
 			!shouldInlineRenderControl(node, computed) && !nodeCreatesBox(node, styles)
-}
-
-func isFlexItem(node *uinode.Node, styles style.Map) bool {
-	if node == nil || node.Parent == nil || node.Type == uinode.TextNode && strings.TrimSpace(node.Data) == "" {
-		return false
-	}
-	parentStyle, ok := effectiveLayoutParentStyle(node.Parent, styles)
-	return ok && isFlexDisplay(parentStyle.Display.Keyword)
-}
-
-func isGridItem(node *uinode.Node, styles style.Map) bool {
-	if node == nil || node.Parent == nil || node.Type == uinode.TextNode && strings.TrimSpace(node.Data) == "" {
-		return false
-	}
-	parentStyle, ok := effectiveLayoutParentStyle(node.Parent, styles)
-	return ok && isGridDisplay(parentStyle.Display.Keyword)
-}
-
-func effectiveLayoutParentStyle(node *uinode.Node, styles style.Map) (*style.ComputedStyle, bool) {
-	for current := node; current != nil; current = current.Parent {
-		computed, ok := styles.Get(current)
-		if !ok {
-			return nil, false
-		}
-		if computed.Display.Kind != style.ValueKeyword || computed.Display.Keyword != "contents" {
-			return computed, true
-		}
-	}
-	return nil, false
 }
 
 func isLayoutContainerDisplay(display string) bool {
@@ -162,20 +133,31 @@ func nodeCreatesBox(node *uinode.Node, styles style.Map) bool {
 		return false
 	}
 
-	if node.Type == uinode.TextNode && !isFlexItem(node, styles) && !isGridItem(node, styles) {
-		return false
-	}
-
-	if node.Type == uinode.ElementNode {
-		// Flex and Grid items are blockified. Inline-block controls retain their
-		// own boxes and participate in normal flow as atomic inline boxes.
-		flexItem, gridItem := isFlexItem(node, styles), isGridItem(node, styles)
-		if !isLayoutContainerDisplay(computed.Display.Keyword) && !flexItem && !gridItem {
+	switch node.Type {
+	case uinode.ElementNode:
+		if isLayoutContainerDisplay(computed.Display.Keyword) {
+			return true
+		}
+	case uinode.TextNode:
+		if strings.TrimSpace(node.Data) == "" {
 			return false
 		}
+	default:
+		return true
 	}
 
-	return true
+	// Flex and Grid blockify their items through display: contents ancestors.
+	for parent := node.Parent; parent != nil; parent = parent.Parent {
+		parentStyle, ok := styles.Get(parent)
+		if !ok {
+			return false
+		}
+		display := parentStyle.Display
+		if display.Kind != style.ValueKeyword || display.Keyword != "contents" {
+			return isFlexDisplay(display.Keyword) || isGridDisplay(display.Keyword)
+		}
+	}
+	return false
 }
 
 func compareFlexOrder(left, right *Box) int {

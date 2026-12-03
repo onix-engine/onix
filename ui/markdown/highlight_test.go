@@ -1,0 +1,57 @@
+//go:build !onix_no_markdown_highlighting
+
+package markdown
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/onix-engine/onix/scene"
+	engineui "github.com/onix-engine/onix/ui"
+	htmlui "github.com/onix-engine/onix/ui/html"
+)
+
+func TestMarkdownCodeBlockRendersHighlightedText(t *testing.T) {
+	world := newUIWorld(t)
+	value := "```go\nentity := world.Spawn()\n```"
+	owner := SpawnMarkdown(world, MarkdownOptions{Width: 320, Value: value, PassThrough: true})
+
+	if err := engineui.Sync(world); err != nil {
+		t.Fatal(err)
+	}
+	html, ok := world.Get[htmlui.Surface](owner)
+	if !ok {
+		t.Fatal("Markdown entity has no HTML component")
+	}
+	pre := markdownDOMFirst(html.Document, "pre", "")
+	code := markdownDOMFirst(html.Document, "code", "")
+	if pre == nil || code == nil || code.Parent != pre || markdownDOMCount(html.Document, "pre") != 1 || markdownDOMCount(html.Document, "code") != 1 {
+		t.Fatal("highlighted code generated nested wrappers")
+	}
+	spawn := markdownDOMText(html.Document, "span", "Spawn")
+	if class, _ := code.Attr("class"); class != "syntax language-go" || spawn == nil || spawn.AttrValue("style") != "color:#a6e22e" {
+		t.Fatalf("highlighted DOM is missing colored functions: %s", html.Document)
+	}
+	if !strings.Contains(html.CSS, ".syntax{color:#f8f8f2;background-color:#272822}") {
+		t.Fatalf("syntax CSS output is missing the theme colors: %s", html.CSS)
+	}
+	if !strings.Contains(html.CSS, "pre{margin:0.75em 0;padding:0.75em 0.9em;background-color:#272822") {
+		t.Fatalf("Markdown code block background does not match the syntax theme: %s", html.CSS)
+	}
+	if !strings.Contains(html.CSS, "pre code{display:block") {
+		t.Fatalf("code block stylesheet does not promote code to a layout block: %s", html.CSS)
+	}
+
+	var rendered strings.Builder
+	for entity, access := range world.Query[scene.Text2D]().All {
+		text := access.Get()
+
+		parent, parentOK := world.Get[scene.Parent](entity)
+		if parentOK && parent.Entity == owner {
+			rendered.WriteString(text.Value)
+		}
+	}
+	if !strings.Contains(rendered.String(), "entity") || !strings.Contains(rendered.String(), "Spawn") {
+		t.Fatalf("highlighted code text was not rendered: %q", rendered.String())
+	}
+}

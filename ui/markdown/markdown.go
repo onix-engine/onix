@@ -9,7 +9,6 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/scene"
-	"github.com/onix-engine/onix/syntax"
 	onixtext "github.com/onix-engine/onix/text"
 	ui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -86,7 +85,6 @@ type markdownEntriesScratch struct{}
 
 type markdownRuntime struct {
 	document   goldmark.Markdown
-	style      *syntax.Theme
 	background string
 	css        string
 }
@@ -96,12 +94,8 @@ var markdownRuntimeValue markdownRuntime
 
 func markdownRuntimeFor() *markdownRuntime {
 	markdownRuntimeOnce.Do(func() {
-		theme, err := syntax.BuiltinTheme("monokai")
-		if err != nil {
-			panic(err)
-		}
-		runtime := &markdownRuntime{style: theme, background: theme.Color("editor.background").Hex()}
-		runtime.css = ".syntax{color:" + theme.Color("editor.foreground").Hex() + ";background-color:" + runtime.background + "}"
+		background, css := markdownCodeColors()
+		runtime := &markdownRuntime{background: background, css: css}
 		runtime.document = goldmark.New(
 			goldmark.WithExtensions(extension.GFM),
 			goldmark.WithParserOptions(
@@ -464,34 +458,14 @@ func renderMarkdownDisplayMath(writer util.BufWriter, source []byte, node ast.No
 }
 
 func renderMarkdownFencedCodeBlock(writer util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	runtime := markdownRuntimeFor()
 	if !entering {
 		return ast.WalkContinue, nil
 	}
 	codeBlock := node.(*ast.FencedCodeBlock)
 	language := codeBlock.Language(source)
-	if len(language) != 0 {
-		code := markdownCodeBlockSource(codeBlock, source)
-		var document syntax.Document
-		defer document.Close()
-		if err := document.Update(string(language), code); err == nil && document.Language() != "" {
-			writeMarkdownCodeBlockStart(writer, language, true)
-			offset := 0
-			for _, token := range document.Tokens(runtime.style, nil) {
-				htmlrenderer.DefaultWriter.RawWrite(writer, []byte(code[offset:token.Start]))
-				_, _ = writer.WriteString(`<span class="syntax-token" style="`)
-				_, _ = writer.WriteString(token.CSS)
-				_, _ = writer.WriteString(`">`)
-				htmlrenderer.DefaultWriter.RawWrite(writer, []byte(code[token.Start:token.End]))
-				_, _ = writer.WriteString("</span>")
-				offset = token.End
-			}
-			htmlrenderer.DefaultWriter.RawWrite(writer, []byte(code[offset:]))
-			_, _ = writer.WriteString("</code></pre>\n")
-			return ast.WalkContinue, nil
-		}
+	if writeHighlightedCodeBlock(writer, codeBlock, source, language) {
+		return ast.WalkContinue, nil
 	}
-
 	writeMarkdownCodeBlockStart(writer, language, false)
 	for i := range codeBlock.Lines().Len() {
 		line := codeBlock.Lines().At(i)

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -22,14 +24,20 @@ func TestStaticHTMLFeatureDetection(t *testing.T) {
 		{`<input type="unknown">`, htmlTextEditing},
 		{`<textarea hidden></textarea><div contenteditable></div>`, htmlTextEditing},
 		{`<table hidden><tr><td>1</td></tr></table>`, htmlTable},
+		{`<span style="FL&#x4f;AT: right"></span>`, htmlFloat},
+		{`<style>@media print { .later { clear: both } }</style>`, htmlFloat},
+		{`<div style="display:flow-root"></div>`, 0},
 		{`<section style="display:inline-gr&#x69;d"></section>`, htmlGrid},
-		{`<style>@media (width > 1200px) { .later { display: inline-grid; transition: transform 1s } }</style>`, htmlGrid | htmlMotion},
-		{`<style>@keyframes fade { to {opacity: 0} } .later { display:table }</style>`, htmlTable | htmlMotion},
+		{`<style>@media (width > 1200px) { .later { display: inline-grid; transition: transform 1s } }</style>`, htmlGrid | htmlMotion | htmlComposite},
+		{`<style>@keyframes fade { to {opacity: 0} } .later { display:table }</style>`, htmlTable | htmlMotion | htmlComposite},
+		{`<div style="OPAC&#x49;TY:0.5"><span>Text</span></div>`, htmlComposite},
+		{`<div style="transition:200ms ease"></div>`, htmlMotion | htmlComposite},
+		{`<style>@keyframes turn { to { transform:rotate(1rad) } }</style>`, htmlMotion},
 		{`<style>div {display: var(--layout)}</style>`, htmlCSSFeatures},
 		{`<div style="background:LINEAR-GRADIENT(red,blue)"></div>`, htmlGradient},
 		{`<style>@media (width > 800px) { .later:hover { box-shadow: 0 1px 2px black } }</style>`, htmlBoxShadow},
-		{`<button style="filter:drop-shadow(0 2px 1px red)">Go</button>`, htmlFilter},
-		{`<svg><defs><filter id="blur"><feGaussianBlur stdDeviation="2"/></filter></defs></svg>`, htmlFilter},
+		{`<button style="filter:drop-shadow(0 2px 1px red)">Go</button>`, htmlFilter | htmlComposite},
+		{`<svg><defs><filter id="blur"><feGaussianBlur stdDeviation="2"/></filter></defs></svg>`, htmlFilter | htmlComposite},
 		{`<link rel="stylesheet" href="https://example.org/theme.css">`, allHTMLFeatures},
 	} {
 		omitted := allHTMLFeatures
@@ -56,6 +64,13 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 		if omitted.html != want {
 			t.Fatalf("%s: omitted %04b, want %04b", mode, omitted.html, want)
 		}
+		tags := omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_no_html_composite") != (want&htmlComposite != 0) {
+			t.Fatalf("%s: wrong group compositing support in build tags %v", mode, tags)
+		}
+		if slices.Contains(tags, "onix_no_html_float") != (want&htmlFloat != 0) {
+			t.Fatalf("%s: wrong float support in build tags %v", mode, tags)
+		}
 	}
 	build(BuildModeRelease, 0)
 	moduleBuildFile(t, dir, "resources/packages.json", `{"staticHTML":true,"keep":["asset/theme.css"]}`)
@@ -63,8 +78,8 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 	build(BuildModeRelease, allHTMLFeatures&^htmlGrid)
 	build(BuildModeRelease, allHTMLFeatures&^htmlGrid)
 	moduleBuildFile(t, dir, "asset/page.html", "<textarea></textarea><select><option>One</option></select>")
-	moduleBuildFile(t, dir, "asset/theme.css", ".later {display:grid; background:linear-gradient(red, blue); filter:blur(1px)}")
-	build(BuildModeRelease, allHTMLFeatures&^(htmlGrid|htmlTextEditing|htmlSelect|htmlGradient|htmlFilter))
+	moduleBuildFile(t, dir, "asset/theme.css", ".later {display:grid; background:linear-gradient(red, blue); filter:blur(1px); float:left}")
+	build(BuildModeRelease, allHTMLFeatures&^(htmlGrid|htmlTextEditing|htmlSelect|htmlGradient|htmlFilter|htmlFloat|htmlComposite))
 }
 
 func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {

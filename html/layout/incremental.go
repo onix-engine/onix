@@ -335,7 +335,7 @@ func (cache *Cache) reconcileLayoutChild(node *uinode.Node, parent *Box, old, ch
 	}
 	children = append(children, child)
 	parent.reflow.placementReusable = parent.reflow.placementReusable && child.reflow.placementReusable
-	parent.hasFloats = parent.hasFloats || isFloated(child) || child.hasFloats && !establishesFloatContext(child)
+	parent.trackChildFloats(child)
 	return children, shiftable && child.reflow.shiftable
 }
 
@@ -387,7 +387,7 @@ func layoutBlockSized(box *Box, width, height style.Value, containing, absolute 
 	if box.Style != styles[box.Node] {
 		measurement = box.Style
 	}
-	if ctx.uncached == 0 && !box.hasFloats && (ctx.floatContext == nil || len(ctx.floatContext.areas) == 0) && previous.valid && !previous.dirty && previous.measurement == measurement && previous.width == widthKey && previous.height == heightKey {
+	if ctx.uncached == 0 && !box.affectedByFloats(ctx) && previous.valid && !previous.dirty && previous.measurement == measurement && previous.width == widthKey && previous.height == heightKey {
 		if previous.containing == containing && previous.absolute == absolute {
 			translateBox(box, -previous.placementX, -previous.placementY, ctx)
 			box.reflow.placementX, box.reflow.placementY = 0, 0
@@ -410,7 +410,7 @@ func layoutBlockSized(box *Box, width, height style.Value, containing, absolute 
 	if previous.plainFlow && previous.valid && !previous.dirtySelf && previous.dirtyFirst != 0 && previous.dirtyLast <= len(box.Children) &&
 		previous.containing == containing && previous.absolute == absolute && previous.width == widthKey && previous.height == heightKey &&
 		previous.placementX == 0 && previous.placementY == 0 && previous.measurement == measurement &&
-		!ctx.reserveScrollbarSpace && ctx.uncached == 0 && !box.hasFloats && (ctx.floatContext == nil || len(ctx.floatContext.areas) == 0) &&
+		!ctx.reserveScrollbarSpace && ctx.uncached == 0 && !box.affectedByFloats(ctx) &&
 		reflowUnchangedBlockFlow(box, face, styles, ctx, previous.dirtyFirst-1, previous.dirtyLast) {
 		box.reflow.pass, box.reflow.dirty = cache.pass, false
 		return

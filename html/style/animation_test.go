@@ -107,7 +107,7 @@ func TestCSSAnimationLonghandsAndTransitionLists(t *testing.T) {
 		{Property: "animation", Value: `"spin name" 2s linear paused`},
 		{Property: "animation-play-state", Value: "running"},
 	} {
-		if err := applyProperty(&value, cascadePropertyIndex[d.Property].id, d.Value, nil, ctx); err != nil {
+		if err := applyProperty(&value, lookupCascadeProperty(d.Property).id, d.Value, nil, ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,7 +240,7 @@ func TestTransitionListCyclingAndLastMatchingEntry(t *testing.T) {
 		{Property: "transition-delay", Value: "-100ms, 200ms"},
 		{Property: "transition-timing-function", Value: "linear, cubic-bezier(.25, .1, .25, 1)"},
 	} {
-		if err := applyTransitionProperty(&computed, cascadePropertyIndex[declaration.Property].id, declaration.Value); err != nil {
+		if err := applyTransitionProperty(&computed, lookupCascadeProperty(declaration.Property).id, declaration.Value); err != nil {
 			t.Fatal(err)
 		}
 	}

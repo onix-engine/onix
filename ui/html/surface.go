@@ -654,7 +654,7 @@ func SetFocusableFocusVisible(world *ecs.World, target ecs.Entity, focused, focu
 	if renderState.PreviousInput == renderState.Input {
 		return true
 	}
-	return recomputeHTMLStyles(world, value.Owner, renderState, nil, &renderState.PreviousInput)
+	return restyleHTMLInput(world, value.Owner, renderState, nil, &renderState.PreviousInput)
 }
 
 // SetControlActive updates CSS :active for the duration of a pointer
@@ -723,7 +723,7 @@ func setHTMLInputTarget(world *ecs.World, owner ecs.Entity, state *htmlRenderSta
 	}
 	state.PreviousInput = state.Input
 	*target = newTarget
-	return recomputeHTMLStyles(world, owner, state, nil, &state.PreviousInput)
+	return restyleHTMLInput(world, owner, state, nil, &state.PreviousInput)
 }
 
 // SetControlChecked updates the live checkedness of a checkbox or radio
@@ -1078,8 +1078,19 @@ func resetHTMLFormNode(world *ecs.World, owner ecs.Entity, state *htmlRenderStat
 	return recomputeHTMLControlStyles(world, owner, state, state.StateRoots[:1])
 }
 
+type htmlInputRestyle func(*ecs.World, ecs.Entity, *htmlRenderState, []*uinode.Node, *css.State) bool
+
+// The renderer installs input restyling when it first owns surfaces in this world.
+func restyleHTMLInput(world *ecs.World, owner ecs.Entity, state *htmlRenderState, roots []*uinode.Node, previous *css.State) bool {
+	owners, ok := world.GetResource[*htmlSurfaceOwners]()
+	if !ok || owners == nil {
+		return false
+	}
+	return owners.restyleInput(world, owner, state, roots, previous)
+}
+
 func recomputeHTMLControlStyles(world *ecs.World, owner ecs.Entity, renderState *htmlRenderState, roots []*uinode.Node) bool {
-	return recomputeHTMLStyles(world, owner, renderState, roots, nil)
+	return restyleHTMLInput(world, owner, renderState, roots, nil)
 }
 
 func recomputeHTMLStyles(world *ecs.World, owner ecs.Entity, renderState *htmlRenderState, roots []*uinode.Node, previous *css.State) bool {
@@ -2290,15 +2301,15 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 	baseStack := stack.stack(box, stackIndex)
 	paintVisible := htmlStyleVisible(box.Style)
 	flattened := false
-	var regularFace, boldFace *font.Face
-	if fontValue != nil {
-		regularFace = fontValue.Face
-	}
-	if boldFont != nil {
-		boldFace = boldFont.Face
-	}
-	state.Textures.face, state.Textures.boldFace = regularFace, boldFace
-	if !suppressPaint {
+	if htmlfeatures.Composite && !suppressPaint {
+		var regularFace, boldFace *font.Face
+		if fontValue != nil {
+			regularFace = fontValue.Face
+		}
+		if boldFont != nil {
+			boldFace = boldFont.Face
+		}
+		state.Textures.face, state.Textures.boldFace = regularFace, boldFace
 		if bounds, composite := htmlCompositePaintBounds(state, box, regularFace); composite {
 			rendered.setCompositeBounds(bounds)
 			// A skipped group still suppresses its individual child visuals and
@@ -2312,11 +2323,11 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 			}
 			rendered.CompositeRoot = flattened
 		}
+		if !flattened {
+			state.Textures.retireOpacityRoot(box.Node)
+		}
 	}
 	rendered.Composite = flattened || suppressPaint
-	if !flattened && !suppressPaint {
-		state.Textures.retireOpacityRoot(box.Node)
-	}
 	if !suppressPaint && !flattened && paintVisible && htmlPropagatesCanvasBackground(box) {
 		color := htmlColor(box.Style.BackgroundColor)
 		if color.A > 0 || isHTMLLinearGradient(box.Style.Background.Image) || box.Style.AnimatedPaint&style.AnimatedBackgroundColor != 0 {
@@ -2348,22 +2359,7 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 	if !suppressPaint && !flattened && element.IsWidgetControl(box.Node) {
 		focusOwner = 0
 		controlRect = box.BorderBox()
-		control = spawnHTMLControl(world, owner, box.Node, controlRect, box.Border, htmlShape(box.Style, controlRect.Width, controlRect.Height), baseStack, visible)
-		if control != 0 {
-			markHTMLChildNode(world, control, box.Node)
-			state.Children = append(state.Children, control)
-			htmlSpawnControlVisuals(world, owner, state, control, box.Node, baseStack)
-			if isHTMLCheckboxNode(box.Node) && htmlUsesNativeAppearance(box.Style) {
-				if mark := spawnHTMLCheckboxMark(world, owner, control, controlRect, box.Style, baseStack+1, visible); mark != 0 {
-					state.Children = append(state.Children, mark)
-				}
-			}
-			if htmlfeatures.Select && box.Node != nil && box.Node.Data == "select" && htmlUsesNativeAppearance(box.Style) {
-				if indicator := spawnHTMLSelectIndicator(world, owner, control, controlRect, box.Style, baseStack+2, passThrough, visible); indicator != 0 {
-					state.Children = append(state.Children, indicator)
-				}
-			}
-		}
+		control = emitHTMLControl(world, owner, state, box.Node, controlRect, box.Border, box.Style, baseStack, passThrough, visible)
 	} else if !suppressPaint && !flattened {
 		if focusable, ok := htmlFocusableFromNode(owner, box.Node); ok {
 			focusOwner = ensureHTMLFocusable(world, owner, state, box.Node, box.BorderBox(), focusable, baseStack, passThrough, visible)
@@ -2455,22 +2451,9 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 			continue
 		}
 		controlStack := baseStack + 1
-		entity := spawnHTMLControl(world, owner, fragment.Node, fragment.Rect, fragment.Border, htmlShape(fragment.Style, fragment.Rect.Width, fragment.Rect.Height), controlStack, visible)
+		entity := emitHTMLControl(world, owner, state, fragment.Node, fragment.Rect, fragment.Border, fragment.Style, controlStack, passThrough, visible)
 		if entity == 0 {
 			continue
-		}
-		markHTMLChildNode(world, entity, fragment.Node)
-		state.Children = append(state.Children, entity)
-		htmlSpawnControlVisuals(world, owner, state, entity, fragment.Node, controlStack)
-		if isHTMLCheckboxNode(fragment.Node) && htmlUsesNativeAppearance(fragment.Style) {
-			if mark := spawnHTMLCheckboxMark(world, owner, entity, fragment.Rect, fragment.Style, controlStack+1, visible); mark != 0 {
-				state.Children = append(state.Children, mark)
-			}
-		}
-		if htmlfeatures.Select && fragment.Node != nil && fragment.Node.Data == "select" && htmlUsesNativeAppearance(fragment.Style) {
-			if indicator := spawnHTMLSelectIndicator(world, owner, entity, fragment.Rect, fragment.Style, controlStack+2, passThrough, visible); indicator != 0 {
-				state.Children = append(state.Children, indicator)
-			}
 		}
 		if isHTMLEditableControlNode(fragment.Node) {
 			textFont := htmlFontForControl(world, entity, fontValue, boldFont, fragment.Style)
@@ -3096,29 +3079,44 @@ const (
 )
 
 func htmlOverflowModeFor(value style.Value) htmlOverflowMode {
-	if value.Kind == style.ValueKeyword {
-		switch value.Keyword {
-		case "hidden":
-			return htmlOverflowModeHidden
-		case "clip":
-			return htmlOverflowModeClip
-		case "auto":
-			return htmlOverflowModeAuto
-		case "scroll":
-			return htmlOverflowModeScroll
-		}
+	if value.Kind != style.ValueKeyword {
+		return htmlOverflowModeVisible
+	}
+	return htmlOverflowKeywordMode(value.Keyword)
+}
+
+// Share the keyword switch across paint, clipping, and scroll reconciliation.
+//
+//go:noinline
+func htmlOverflowKeywordMode(keyword string) htmlOverflowMode {
+	switch keyword {
+	case "hidden":
+		return htmlOverflowModeHidden
+	case "clip":
+		return htmlOverflowModeClip
+	case "auto":
+		return htmlOverflowModeAuto
+	case "scroll":
+		return htmlOverflowModeScroll
 	}
 	return htmlOverflowModeVisible
 }
 
 func (mode htmlOverflowMode) clips() bool { return mode != htmlOverflowModeVisible }
 
+func (mode htmlOverflowMode) scrolls() bool { return mode >= htmlOverflowModeAuto }
+
+// Each axis uses its authored range, before the opposite scrollbar reserves space.
+func (mode htmlOverflowMode) showsScrollbar(viewport, content float64) bool {
+	return mode == htmlOverflowModeScroll || mode == htmlOverflowModeAuto && content > viewport
+}
+
 func htmlOverflowClipsAxis(value style.Value) bool {
 	return htmlOverflowModeFor(value).clips()
 }
 
 func htmlOverflowScrollsAxis(value style.Value) bool {
-	return htmlOverflowModeFor(value) >= htmlOverflowModeAuto
+	return htmlOverflowModeFor(value).scrolls()
 }
 
 type htmlOverflowExtent struct {
@@ -3272,13 +3270,14 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 	rect := box.PaddingBox()
 	port := box.ScrollportBox()
 	overlay := !state.LayoutCache.ReserveScrollbarSpace
+	modeX, modeY := htmlOverflowModeFor(box.Style.OverflowX), htmlOverflowModeFor(box.Style.OverflowY)
 	clipX, clipY := float32(0), float32(0)
 	clipWidth, clipHeight := float32(port.Width), float32(port.Height)
-	if !htmlOverflowClipsAxis(box.Style.OverflowX) {
+	if !modeX.clips() {
 		clipX = -htmlOverflowVisibleExtent
 		clipWidth += htmlOverflowVisibleExtent * 2
 	}
-	if !htmlOverflowClipsAxis(box.Style.OverflowY) {
+	if !modeY.clips() {
 		clipY = -htmlOverflowVisibleExtent
 		clipHeight += htmlOverflowVisibleExtent * 2
 	}
@@ -3289,25 +3288,9 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 	}
 	bundle := beginHTMLEntity(world, owner, box.Node, htmlRoleOverflow, "", 0, 10)
 	bundle.putPlacement(parentEntity, float32(rect.X-origin.X), float32(rect.Y-origin.Y), htmlBoxStackIndex(box, stackIndex)-1, visible)
-	showHorizontal, showVertical := false, false
-	barSize := float32(0)
-	if htmlOverflowScrollsAxis(box.Style.OverflowX) || htmlOverflowScrollsAxis(box.Style.OverflowY) {
-		extent := state.OverflowExtents[box]
-		contentWidth, contentHeight := max(port.Width, extent.width), max(port.Height, extent.height)
-		barSize = htmlOverflowScrollbarSize(box.Style)
-		showHorizontal, showVertical = htmlOverflowScrollbarVisibility(box.Style, port.Width, port.Height, contentWidth, contentHeight)
-		if !htmlOverflowClipsAxis(box.Style.OverflowX) {
-			clipX = -htmlOverflowVisibleExtent
-			clipWidth += htmlOverflowVisibleExtent * 2
-		}
-		if !htmlOverflowClipsAxis(box.Style.OverflowY) {
-			clipY = -htmlOverflowVisibleExtent
-			clipHeight += htmlOverflowVisibleExtent * 2
-		}
-	}
 	(&bundle).putHTML(scene.Size2D{Width: float32(rect.Width), Height: float32(rect.Height)})
 	bundle.putOptional(clipRectSlot, scene.ClipRect2D{X: clipX, Y: clipY, Width: clipWidth, Height: clipHeight})
-	if htmlOverflowClipsAxis(box.Style.OverflowX) && htmlOverflowClipsAxis(box.Style.OverflowY) {
+	if modeX.clips() && modeY.clips() {
 		radius := htmlOverflowClipRadius(box.Style, rect.Width, rect.Height)
 		if radius > 0 {
 			maskColor := graphics.ColorRGBA{}
@@ -3317,9 +3300,15 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 			(&bundle).putHTML(scene.RoundedClip2D{X: clipX, Y: clipY, Width: clipWidth, Height: clipHeight, Radius: radius, MaskColor: maskColor})
 		}
 	}
-	if htmlOverflowScrollsAxis(box.Style.OverflowX) || htmlOverflowScrollsAxis(box.Style.OverflowY) {
+
+	showHorizontal, showVertical := false, false
+	barSize := float32(0)
+	if modeX.scrolls() || modeY.scrolls() {
 		extent := state.OverflowExtents[box]
 		contentWidth, contentHeight := max(port.Width, extent.width), max(port.Height, extent.height)
+		barSize = htmlOverflowScrollbarSize(box.Style)
+		showHorizontal = modeX.showsScrollbar(port.Width, contentWidth)
+		showVertical = modeY.showsScrollbar(port.Height, contentHeight)
 		bundle.putScroll(scene.UIScroll{
 			ViewportSize:          mgl32.Vec2{clipWidth, clipHeight},
 			ContentSize:           mgl32.Vec2{float32(contentWidth), float32(contentHeight)},
@@ -3421,27 +3410,6 @@ func htmlOverflowScrollbarMinThumbSize(computed *style.ComputedStyle) float32 {
 		return 18
 	}
 	return 20
-}
-
-// htmlOverflowScrollbarVisibility reports which axes are scrollable. It is
-// independent of bar width: scrollbar-width:none keeps wheel scrolling while
-// painting is skipped because the bar occupies zero width.
-func htmlOverflowScrollbarVisibility(computed *style.ComputedStyle, width, height, contentWidth, contentHeight float64) (horizontal, vertical bool) {
-	if computed == nil {
-		return false, false
-	}
-	canHorizontal := htmlOverflowScrollsAxis(computed.OverflowX)
-	canVertical := htmlOverflowScrollsAxis(computed.OverflowY)
-	// Determine each axis from its authored scroll range. Explicit dual-axis
-	// scrolling still reserves both bars; an auto axis does not appear solely
-	// because the other bar reduced the viewport.
-	horizontal = canHorizontal && (htmlOverflowAlwaysShowsAxis(computed.OverflowX) || contentWidth > width)
-	vertical = canVertical && (htmlOverflowAlwaysShowsAxis(computed.OverflowY) || contentHeight > height)
-	return horizontal, vertical
-}
-
-func htmlOverflowAlwaysShowsAxis(value style.Value) bool {
-	return htmlOverflowModeFor(value) == htmlOverflowModeScroll
 }
 
 func htmlOverflowScrollbarColors(computed *style.ComputedStyle) htmlScrollbarColors {
@@ -4426,6 +4394,27 @@ func parseHTMLGradientColor(input string) (color.RGBA, bool) {
 func imageRGBAInterpolate(left, right color.RGBA, amount float64) color.RGBA {
 	lerp := func(a, b uint8) uint8 { return uint8(math.Round(float64(a) + (float64(b)-float64(a))*amount)) }
 	return color.RGBA{R: lerp(left.R, right.R), G: lerp(left.G, right.G), B: lerp(left.B, right.B), A: lerp(left.A, right.A)}
+}
+
+func emitHTMLControl(world *ecs.World, owner ecs.Entity, state *htmlRenderState, node *uinode.Node, rect layout.Rect, border layout.Edges, computed *style.ComputedStyle, stackIndex int, passThrough, visible bool) ecs.Entity {
+	entity := spawnHTMLControl(world, owner, node, rect, border, htmlShape(computed, rect.Width, rect.Height), stackIndex, visible)
+	if entity == 0 {
+		return 0
+	}
+	markHTMLChildNode(world, entity, node)
+	state.Children = append(state.Children, entity)
+	htmlSpawnControlVisuals(world, owner, state, entity, node, stackIndex)
+	if isHTMLCheckboxNode(node) && htmlUsesNativeAppearance(computed) {
+		if mark := spawnHTMLCheckboxMark(world, owner, entity, rect, computed, stackIndex+1, visible); mark != 0 {
+			state.Children = append(state.Children, mark)
+		}
+	}
+	if htmlfeatures.Select && node != nil && node.Data == "select" && htmlUsesNativeAppearance(computed) {
+		if indicator := spawnHTMLSelectIndicator(world, owner, entity, rect, computed, stackIndex+2, passThrough, visible); indicator != 0 {
+			state.Children = append(state.Children, indicator)
+		}
+	}
+	return entity
 }
 
 func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rect layout.Rect, border layout.Edges, shape scene.Shape2D, stackIndex int, visible bool) ecs.Entity {

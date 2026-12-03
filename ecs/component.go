@@ -290,21 +290,22 @@ func (c *columnState) ranges(kind filterKind) []tickRange {
 
 func (world *World) registerComponent[T any]() componentID {
 	id := world.identifyComponent(reflect.TypeFor[T]())
-	if world.componentInfos[id].newColumn == nil {
-		world.componentInfos[id].newColumn = newTypedColumn[T]
+	info := &world.componentInfos[id]
+	if info.newColumn == nil {
+		info.newColumn = newTypedColumn[T]
 	}
 	return id
 }
 
 func newTypedColumn[T any](world *World, id componentID) *columnState {
-	c := &typedColumn[T]{state: columnState{world: world, id: id}}
+	c := new(typedColumn[T])
 	if isMarker[T]() {
 		// Every row can address a T in this zero-byte slice. The table and
 		// tick slices track live rows, including across migration and compaction.
 		c.values = make([]T, math.MaxInt)
 	}
 	// A table keeps the header, while typed queries borrow the same allocation.
-	c.state.storage = c
+	c.state = columnState{storage: c, world: world, id: id}
 	return &c.state
 }
 

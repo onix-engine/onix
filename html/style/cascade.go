@@ -46,34 +46,6 @@ type cascadeScratch struct {
 	visited    int
 }
 
-var cascadePropertyGroups = [...][]string{
-	{"font", "font-size", "font-family", "font-weight", "font-style"},
-	{"display", "appearance", "pointer-events", "cursor", "visibility"},
-	{"table-layout", "border-spacing", "vertical-align"},
-	{"flex", "flex-flow", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis"},
-	{"grid-template-columns", "grid-template-rows", "grid-column", "grid-row", "grid-column-start", "grid-column-end", "grid-row-start", "grid-row-end"},
-	{"justify-content", "justify-items", "justify-self", "align-items", "align-self", "align-content"},
-	{"order"},
-	{"gap", "row-gap", "column-gap"},
-	{"container", "container-type", "container-name"},
-	{"position", "float", "clear", "z-index", "opacity", "overflow", "overflow-x", "overflow-y"},
-	{"transform", "transform-origin", "transition", "transition-property", "transition-duration", "transition-timing-function", "transition-delay"},
-	{"animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state"},
-	{"scrollbar-width", "scrollbar-color", "scrollbar-track-color", "scrollbar-thumb-color", "scrollbar-thumb-hover-color"},
-	{"box-sizing"},
-	{"width", "height", "min-width", "min-height", "max-width", "max-height"},
-	{"margin", "margin-top", "margin-right", "margin-bottom", "margin-left"},
-	{"padding", "padding-top", "padding-right", "padding-bottom", "padding-left"},
-	{"border", "border-width", "border-style", "border-color", "border-top", "border-right", "border-bottom", "border-left", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color"},
-	{"border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"},
-	{"box-shadow"},
-	{"filter"},
-	{"background", "background-color", "background-image", "background-position", "background-repeat", "background-size", "background-origin", "background-clip", "background-attachment"},
-	{"color", "placeholder-color", "text-align", "text-box-trim", "text-box-edge", "text-decoration-line", "text-indent", "letter-spacing", "tab-size", "white-space", "word-break", "overflow-wrap", "word-wrap", "text-overflow", "list-style-type"},
-	{"inset", "top", "right", "bottom", "left"},
-	{"object-fit", "object-position"},
-}
-
 var cascadeScratchPool = sync.Pool{New: func() any {
 	return &cascadeScratch{
 		matcher: css.NewMatchContext(),
@@ -920,48 +892,21 @@ func parseInlineDeclarations(input string) ([]preparedDeclaration, int, error) {
 	return declarations, bytes + cap(declarations)*int(unsafe.Sizeof(preparedDeclaration{})), nil
 }
 
-// cascadePropertyIndex maps each known property to its group and position
-// within the group, so applySpecifiedValues can order only the properties a
-// node actually declares instead of probing every group.
-var cascadePropertyIndex = buildCascadePropertyIndex()
-
-type cascadePropertyOrder struct {
-	group    int32
-	position int32
-	id       propertyID
-	known    bool
-}
-
-func buildCascadePropertyIndex() map[string]cascadePropertyOrder {
-	index := make(map[string]cascadePropertyOrder, int(propertyCount)-1)
-	for id, name := range cascadePropertyNames[1:] {
-		index[name] = cascadePropertyOrder{id: propertyID(id + 1)}
-	}
-	for groupIndex, group := range cascadePropertyGroups {
-		for position, property := range group {
-			order := index[property]
-			order.group, order.position, order.known = int32(groupIndex), int32(position), true
-			index[property] = order
-		}
-	}
-	return index
-}
-
 func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, specified *cascadedValues, definitions filterDefinitions, ctx parseContext) error {
 	ordered := specified.entries
 	smallsort.SortFunc(ordered, func(left, right cascadedValue) int {
 		if left.order.group != right.order.group {
-			return int(left.order.group - right.order.group)
+			return int(left.order.group) - int(right.order.group)
 		}
 		if weight := compareWeights(left.weight, right.weight); weight != 0 {
 			return weight
 		}
-		return int(left.order.position - right.order.position)
+		return int(left.order.id) - int(right.order.id)
 	})
 	for i := range ordered {
 		entry := &ordered[i]
 		specified.indices[entry.order.id] = uint8(i + 1)
-		if !entry.order.known {
+		if entry.order.id == propertyLineHeight {
 			continue
 		}
 		id := entry.order.id
@@ -976,11 +921,11 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 				applyPreparedMotion(computed, id, parsed.motion)
 			} else if id == propertyBackground {
 				computed.BackgroundColor = parsed.value
-				computed.Background, computed.ExtraBackgroundLayers = initialBackgroundLayer(), nil
+				computed.Background, computed.ExtraBackgroundLayers = initialStyle.Background, nil
 			} else if field := compiledValueField(computed, id); field != nil {
 				*field = parsed.value
 			} else {
-				return fmt.Errorf("style: invalid packed scalar for %s", cascadePropertyNames[id])
+				return fmt.Errorf("style: invalid packed scalar for %s", id.name())
 			}
 			markAnimationImportance(computed, entry)
 			continue
@@ -1002,7 +947,7 @@ func markAnimationImportance(computed *ComputedStyle, entry *cascadedValue) {
 	if entry.weight.important == 0 {
 		return
 	}
-	computed.AnimationImportant |= AnimatedProperty(cascadePropertyNames[entry.order.id])
+	computed.AnimationImportant |= AnimatedProperty(entry.order.id.name())
 }
 
 func applyCascadedLineHeight(node *uinode.Node, computed, parent *ComputedStyle, specified *cascadedValues, ctx parseContext) error {
@@ -1898,7 +1843,7 @@ func parseEdgeValues(input, name string, parse func(string) (Value, error)) (Edg
 func parseBorder(input string, ctx parseContext) (Edges, Edges, Edges, error) {
 	widths := uniformEdges(LengthPx(0))
 	borderStyle := uniformEdges(Keyword("solid"))
-	colors := uniformEdges(currentColorValue())
+	colors := uniformEdges(currentColor)
 
 	for part := range cssValues(input, true) {
 		part = strings.ToLower(part)
@@ -2323,7 +2268,7 @@ func parseBackgroundBoxList(input string) ([]string, error) {
 }
 
 func parseBackgroundLayers(input string, ctx parseContext) (first BackgroundLayer, extra []BackgroundLayer, color Value, hasColor bool, err error) {
-	first = initialBackgroundLayer()
+	first = initialStyle.Background
 	if trimmed := strings.TrimSpace(input); looksLikeColor(trimmed) {
 		color, err = parseColorValue(trimmed)
 		return first, nil, color, err == nil, err

@@ -7,7 +7,6 @@ import (
 
 	"github.com/onix-engine/onix/html/parse"
 	uinode "github.com/onix-engine/onix/scene/node"
-	"github.com/onix-engine/onix/syntax"
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
 	goldmarktext "github.com/yuin/goldmark/text"
@@ -246,21 +245,11 @@ func (b *markdownNodeBuilder) appendMarkdownCodeBlock(parent *uinode.Node, block
 	language := block.Language(source)
 	code := markdownCodeBlockSource(block, source)
 	codeNode := b.markdownElement(b.markdownElement(parent, "pre"), "code")
+	if b.appendHighlightedCode(codeNode, language, code) {
+		return
+	}
 	if len(language) != 0 {
 		codeNode.SetAttr("class", "language-"+string(language))
-	}
-	var document syntax.Document
-	defer document.Close()
-	if len(language) != 0 && document.Update(string(language), code) == nil && document.Language() != "" {
-		codeNode.SetAttr("class", "syntax language-"+string(language))
-		offset := 0
-		for _, token := range document.Tokens(markdownRuntimeFor().style, nil) {
-			b.markdownText(codeNode, code[offset:token.Start])
-			b.markdownText(b.markdownElement(codeNode, "span", uinode.Attribute{Name: "class", Value: "syntax-token"}, uinode.Attribute{Name: "style", Value: token.CSS}), code[token.Start:token.End])
-			offset = token.End
-		}
-		b.markdownText(codeNode, code[offset:])
-		return
 	}
 	b.markdownText(codeNode, code)
 }

@@ -327,7 +327,7 @@ func CompileAnimationTracks(node *uinode.Node, computed *ComputedStyle, styleshe
 					point.Properties |= AnimatedOpacity
 				case "color", "background", "background-color", "border", "border-color", "border-top", "border-right", "border-bottom", "border-left", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 					value := defaultStyle(nil)
-					if err := applyProperty(&value, cascadePropertyIndex[declaration.Property].id, declaration.Value, nil, ctx); err != nil {
+					if err := applyProperty(&value, lookupCascadeProperty(declaration.Property).id, declaration.Value, nil, ctx); err != nil {
 						continue
 					}
 					properties := AnimatedProperty(declaration.Property)

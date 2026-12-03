@@ -356,13 +356,14 @@ type projectBuildLayout struct {
 }
 
 type buildOmissions struct {
-	html                htmlFeatures
-	namedResources      project.NamedResourceKinds
-	renderOutputs       bool
-	paintLists          bool
-	defaultSpriteLayers bool
-	omitHTMLSource      bool
-	dynamicPackages     bool
+	html                     htmlFeatures
+	namedResources           project.NamedResourceKinds
+	renderOutputs            bool
+	paintLists               bool
+	defaultSpriteLayers      bool
+	omitHTMLSource           bool
+	omitMarkdownHighlighting bool
+	dynamicPackages          bool
 }
 
 func (omitted buildOmissions) buildTags(backend render.Backend) []string {
@@ -378,13 +379,16 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 			tags = append(tags, family.tag)
 		}
 	}
-	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size"} {
+	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size", "float", "composite"} {
 		if omitted.html&(1<<i) != 0 {
 			tags = append(tags, "onix_no_html_"+name)
 		}
 	}
 	if omitted.html&htmlSourceParser != 0 {
 		tags = append(tags, "onix_compiled_html")
+	}
+	if omitted.omitMarkdownHighlighting {
+		tags = append(tags, "onix_no_markdown_highlighting")
 	}
 	if omitted.omitHTMLSource {
 		tags = append(tags, "onix_no_html_source")

@@ -99,6 +99,8 @@ func TestMarkdownDirectDOMMatchesHTMLTree(t *testing.T) {
 		"3. three\n4. four\n\n- [x] done\n- [ ] open",
 		"| Name | Value |\n| :--- | ---: |\n| A | 10 |",
 		"line  \nbreak\nsoft",
+		"~~~go\nvar x = \"<&>\"\n~~~",
+		"<div>raw HTML</div>\n\n~~~go\nvar x = \"<&>\"\n~~~",
 		"`a\nb`\n\n```unknown\nraw <code>\n```",
 		"$x^2$\n\n$$\n\\frac{1}{2}\n$$",
 		"<table><tr><td>raw</td></tr></table>\n\n**after**",
@@ -128,51 +130,6 @@ func stripMarkdownHTMLFormatting(node *uinode.Node, preserve bool) {
 		children = append(children, child)
 	}
 	node.Children = children
-}
-
-func TestMarkdownCodeBlockRendersHighlightedText(t *testing.T) {
-	world := newUIWorld(t)
-	value := "```go\nentity := world.Spawn()\n```"
-	owner := SpawnMarkdown(world, MarkdownOptions{Width: 320, Value: value, PassThrough: true})
-
-	if err := engineui.Sync(world); err != nil {
-		t.Fatal(err)
-	}
-	html, ok := world.Get[htmlui.Surface](owner)
-	if !ok {
-		t.Fatal("Markdown entity has no HTML component")
-	}
-	pre := markdownDOMFirst(html.Document, "pre", "")
-	code := markdownDOMFirst(html.Document, "code", "")
-	if pre == nil || code == nil || code.Parent != pre || markdownDOMCount(html.Document, "pre") != 1 || markdownDOMCount(html.Document, "code") != 1 {
-		t.Fatal("highlighted code generated nested wrappers")
-	}
-	spawn := markdownDOMText(html.Document, "span", "Spawn")
-	if class, _ := code.Attr("class"); class != "syntax language-go" || spawn == nil || spawn.AttrValue("style") != "color:#a6e22e" {
-		t.Fatalf("tree-sitter DOM is missing colored functions: %s", html.Document)
-	}
-	if !strings.Contains(html.CSS, ".syntax{color:#f8f8f2;background-color:#272822}") {
-		t.Fatalf("syntax CSS output is missing the theme colors: %s", html.CSS)
-	}
-	if !strings.Contains(html.CSS, "pre{margin:0.75em 0;padding:0.75em 0.9em;background-color:#272822") {
-		t.Fatalf("Markdown code block background does not match the syntax theme: %s", html.CSS)
-	}
-	if !strings.Contains(html.CSS, "pre code{display:block") {
-		t.Fatalf("code block stylesheet does not promote code to a layout block: %s", html.CSS)
-	}
-
-	var rendered strings.Builder
-	for entity, access := range world.Query[scene.Text2D]().All {
-		text := access.Get()
-
-		parent, parentOK := world.Get[scene.Parent](entity)
-		if parentOK && parent.Entity == owner {
-			rendered.WriteString(text.Value)
-		}
-	}
-	if !strings.Contains(rendered.String(), "entity") || !strings.Contains(rendered.String(), "Spawn") {
-		t.Fatalf("highlighted code text was not rendered: %q", rendered.String())
-	}
 }
 
 func TestMarkdownCodeBlockKeepsIndentedLinesTogether(t *testing.T) {
@@ -557,6 +514,7 @@ func TestMarkdownVisibilityAndOrphanCleanupUseHTMLChildren(t *testing.T) {
 
 func TestMarkdownSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 	world := newUIWorld(t)
+	engineui.RegisterRuntimeExtension(world, engineui.RuntimeExtension{Sync: syncMarkdown})
 	SpawnMarkdown(world, MarkdownOptions{Width: 240, Value: "**stable** markdown"})
 	syncSystem := engineui.SyncSystem("markdown_sync")
 	if err := syncSystem.Run(world); err != nil {

@@ -1,159 +1,10 @@
 package style
 
+//go:generate go run gen_properties.go
+
 // Property IDs are resolved once when stylesheet or inline declarations compile.
 // The cascade keeps only populated slots and reuses their value storage.
 type propertyID uint8
-
-const (
-	propertyInvalid propertyID = iota
-	propertyFont
-	propertyFontSize
-	propertyFontFamily
-	propertyFontWeight
-	propertyFontStyle
-	propertyDisplay
-	propertyAppearance
-	propertyPointerEvents
-	propertyCursor
-	propertyVisibility
-	propertyTableLayout
-	propertyBorderSpacing
-	propertyVerticalAlign
-	propertyFlex
-	propertyFlexFlow
-	propertyFlexDirection
-	propertyFlexWrap
-	propertyFlexGrow
-	propertyFlexShrink
-	propertyFlexBasis
-	propertyGridTemplateColumns
-	propertyGridTemplateRows
-	propertyGridColumn
-	propertyGridRow
-	propertyGridColumnStart
-	propertyGridColumnEnd
-	propertyGridRowStart
-	propertyGridRowEnd
-	propertyJustifyContent
-	propertyJustifyItems
-	propertyJustifySelf
-	propertyAlignItems
-	propertyAlignSelf
-	propertyAlignContent
-	propertyOrder
-	propertyGap
-	propertyRowGap
-	propertyColumnGap
-	propertyContainer
-	propertyContainerType
-	propertyContainerName
-	propertyPosition
-	propertyFloat
-	propertyClear
-	propertyZIndex
-	propertyOpacity
-	propertyOverflow
-	propertyOverflowX
-	propertyOverflowY
-	propertyTransform
-	propertyTransformOrigin
-	propertyTransition
-	propertyTransitionProperty
-	propertyTransitionDuration
-	propertyTransitionTimingFunction
-	propertyTransitionDelay
-	propertyAnimation
-	propertyAnimationName
-	propertyAnimationDuration
-	propertyAnimationTimingFunction
-	propertyAnimationDelay
-	propertyAnimationIterationCount
-	propertyAnimationDirection
-	propertyAnimationFillMode
-	propertyAnimationPlayState
-	propertyScrollbarWidth
-	propertyScrollbarColor
-	propertyScrollbarTrackColor
-	propertyScrollbarThumbColor
-	propertyScrollbarThumbHoverColor
-	propertyBoxSizing
-	propertyWidth
-	propertyHeight
-	propertyMinWidth
-	propertyMinHeight
-	propertyMaxWidth
-	propertyMaxHeight
-	propertyMargin
-	propertyMarginTop
-	propertyMarginRight
-	propertyMarginBottom
-	propertyMarginLeft
-	propertyPadding
-	propertyPaddingTop
-	propertyPaddingRight
-	propertyPaddingBottom
-	propertyPaddingLeft
-	propertyBorder
-	propertyBorderWidth
-	propertyBorderStyle
-	propertyBorderColor
-	propertyBorderTop
-	propertyBorderRight
-	propertyBorderBottom
-	propertyBorderLeft
-	propertyBorderTopStyle
-	propertyBorderRightStyle
-	propertyBorderBottomStyle
-	propertyBorderLeftStyle
-	propertyBorderTopWidth
-	propertyBorderRightWidth
-	propertyBorderBottomWidth
-	propertyBorderLeftWidth
-	propertyBorderTopColor
-	propertyBorderRightColor
-	propertyBorderBottomColor
-	propertyBorderLeftColor
-	propertyBorderRadius
-	propertyBorderTopLeftRadius
-	propertyBorderTopRightRadius
-	propertyBorderBottomRightRadius
-	propertyBorderBottomLeftRadius
-	propertyBoxShadow
-	propertyFilter
-	propertyBackground
-	propertyBackgroundColor
-	propertyBackgroundImage
-	propertyBackgroundPosition
-	propertyBackgroundRepeat
-	propertyBackgroundSize
-	propertyBackgroundOrigin
-	propertyBackgroundClip
-	propertyBackgroundAttachment
-	propertyColor
-	propertyPlaceholderColor
-	propertyTextAlign
-	propertyTextBoxTrim
-	propertyTextBoxEdge
-	propertyTextDecorationLine
-	propertyTextIndent
-	propertyLetterSpacing
-	propertyTabSize
-	propertyWhiteSpace
-	propertyWordBreak
-	propertyOverflowWrap
-	propertyWordWrap
-	propertyTextOverflow
-	propertyListStyleType
-	propertyInset
-	propertyTop
-	propertyRight
-	propertyBottom
-	propertyLeft
-	propertyObjectFit
-	propertyObjectPosition
-	propertyLineHeight
-	propertyCount
-)
 
 func (id propertyID) isTransition() bool {
 	return id >= propertyTransition && id <= propertyTransitionDelay
@@ -163,154 +14,31 @@ func (id propertyID) isAnimation() bool {
 	return id >= propertyAnimation && id <= propertyAnimationPlayState
 }
 
-var cascadePropertyNames = [...]string{
-	"",
-	"font",
-	"font-size",
-	"font-family",
-	"font-weight",
-	"font-style",
-	"display",
-	"appearance",
-	"pointer-events",
-	"cursor",
-	"visibility",
-	"table-layout",
-	"border-spacing",
-	"vertical-align",
-	"flex",
-	"flex-flow",
-	"flex-direction",
-	"flex-wrap",
-	"flex-grow",
-	"flex-shrink",
-	"flex-basis",
-	"grid-template-columns",
-	"grid-template-rows",
-	"grid-column",
-	"grid-row",
-	"grid-column-start",
-	"grid-column-end",
-	"grid-row-start",
-	"grid-row-end",
-	"justify-content",
-	"justify-items",
-	"justify-self",
-	"align-items",
-	"align-self",
-	"align-content",
-	"order",
-	"gap",
-	"row-gap",
-	"column-gap",
-	"container",
-	"container-type",
-	"container-name",
-	"position",
-	"float",
-	"clear",
-	"z-index",
-	"opacity",
-	"overflow",
-	"overflow-x",
-	"overflow-y",
-	"transform",
-	"transform-origin",
-	"transition",
-	"transition-property",
-	"transition-duration",
-	"transition-timing-function",
-	"transition-delay",
-	"animation",
-	"animation-name",
-	"animation-duration",
-	"animation-timing-function",
-	"animation-delay",
-	"animation-iteration-count",
-	"animation-direction",
-	"animation-fill-mode",
-	"animation-play-state",
-	"scrollbar-width",
-	"scrollbar-color",
-	"scrollbar-track-color",
-	"scrollbar-thumb-color",
-	"scrollbar-thumb-hover-color",
-	"box-sizing",
-	"width",
-	"height",
-	"min-width",
-	"min-height",
-	"max-width",
-	"max-height",
-	"margin",
-	"margin-top",
-	"margin-right",
-	"margin-bottom",
-	"margin-left",
-	"padding",
-	"padding-top",
-	"padding-right",
-	"padding-bottom",
-	"padding-left",
-	"border",
-	"border-width",
-	"border-style",
-	"border-color",
-	"border-top",
-	"border-right",
-	"border-bottom",
-	"border-left",
-	"border-top-style",
-	"border-right-style",
-	"border-bottom-style",
-	"border-left-style",
-	"border-top-width",
-	"border-right-width",
-	"border-bottom-width",
-	"border-left-width",
-	"border-top-color",
-	"border-right-color",
-	"border-bottom-color",
-	"border-left-color",
-	"border-radius",
-	"border-top-left-radius",
-	"border-top-right-radius",
-	"border-bottom-right-radius",
-	"border-bottom-left-radius",
-	"box-shadow",
-	"filter",
-	"background",
-	"background-color",
-	"background-image",
-	"background-position",
-	"background-repeat",
-	"background-size",
-	"background-origin",
-	"background-clip",
-	"background-attachment",
-	"color",
-	"placeholder-color",
-	"text-align",
-	"text-box-trim",
-	"text-box-edge",
-	"text-decoration-line",
-	"text-indent",
-	"letter-spacing",
-	"tab-size",
-	"white-space",
-	"word-break",
-	"overflow-wrap",
-	"word-wrap",
-	"text-overflow",
-	"list-style-type",
-	"inset",
-	"top",
-	"right",
-	"bottom",
-	"left",
-	"object-fit",
-	"object-position",
-	"line-height",
+func (id propertyID) name() string {
+	return propertyNames[propertyNameOffsets[id]:propertyNameOffsets[id+1]]
+}
+
+// IDs follow declaration order within their group.
+type cascadePropertyOrder struct {
+	id    propertyID
+	group uint8
+}
+
+func lookupCascadeProperty(name string) cascadePropertyOrder {
+	if len(name) == 0 || len(name) > maxPropertyNameLen {
+		return cascadePropertyOrder{}
+	}
+	var bucket uint8
+	for i := range len(name) {
+		bucket = (bucket ^ name[i]) * 147
+	}
+	for {
+		order := cascadePropertyBuckets[bucket]
+		if order.id == propertyInvalid || order.id.name() == name {
+			return order
+		}
+		bucket++
+	}
 }
 
 type cascadedValues struct {

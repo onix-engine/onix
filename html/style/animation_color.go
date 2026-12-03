@@ -85,14 +85,10 @@ func (c AnimationColor) Color() Color {
 	return Color{R: uint8(math.Round(r * 255)), G: uint8(math.Round(g * 255)), B: uint8(math.Round(b * 255)), A: uint8(math.Round(a * 255))}
 }
 
-func currentColorValue() Value {
-	return Value{Kind: ValueColor, Keyword: "currentcolor", Color: Color{A: 255}}
-}
-
 func parseColorValue(raw string) (Value, error) {
 	raw = strings.TrimSpace(raw)
 	if strings.EqualFold(raw, "currentcolor") {
-		return currentColorValue(), nil
+		return currentColor, nil
 	}
 	if isColorMix(raw) {
 		mixed, err := parseMixedColor(raw, 0)

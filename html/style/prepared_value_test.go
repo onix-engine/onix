@@ -9,6 +9,18 @@ import (
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
+func TestCascadePropertyLookup(t *testing.T) {
+	for id := propertyInvalid + 1; id < propertyCount; id++ {
+		name := id.name()
+		if got := lookupCascadeProperty(name).id; got != id {
+			t.Fatalf("lookup(%q) = %d, want %d", name, got, id)
+		}
+		if got := lookupCascadeProperty(name + "-").id; got != propertyInvalid {
+			t.Fatalf("unknown property %q matched %q", name+"-", got.name())
+		}
+	}
+}
+
 func TestPreparedDeclarationsRetainFontAndViewportContext(t *testing.T) {
 	const declarations = `width:2em;height:3rem;min-width:10vw;max-height:20vh;left:calc(1em + 2px);letter-spacing:.1em`
 	for _, inline := range []bool{false, true} {

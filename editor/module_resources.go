@@ -67,6 +67,7 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 	if omissions != nil {
 		*omissions = buildOmissions{namedResources: project.AllNamedResources &^ profile.NamedResources}
 		omissions.dynamicPackages = config.DynamicPackages
+		omissions.omitMarkdownHighlighting = config.OmitMarkdownHighlighting
 		omitted = &omissions.html
 		engine := &plan.Spec.Engine
 		usesHTML = engine.HasFeature(project.FeatureUIHTML) || engine.HasResource(project.ResourceHTML)

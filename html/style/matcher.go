@@ -49,7 +49,7 @@ func prepareDeclarations(declarations []css.Declaration) []preparedDeclaration {
 		value := strings.TrimSpace(declaration.Value)
 		if constant := declaration.Constant; constant != nil {
 			if literal, ok := unpackConstant(constant); ok {
-				entry := preparedDeclaration{order: cascadePropertyIndex[property], value: value, important: declaration.Important}
+				entry := preparedDeclaration{order: lookupCascadeProperty(property), value: value, important: declaration.Important}
 				entry.parsed = &preparedValue{value: literal}
 				prepared = append(prepared, entry)
 				continue

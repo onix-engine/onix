@@ -7,8 +7,7 @@ import (
 )
 
 // Feature installs Markdown conversion on top of the HTML UI runtime.
-// Keeping it in this package makes Markdown's parser and syntax highlighter a
-// link-time optional dependency.
+// The onix_no_markdown_highlighting build tag selects plain fenced code.
 type Feature struct{}
 
 func (Feature) InstallMarkdown(app *onix.App) error {

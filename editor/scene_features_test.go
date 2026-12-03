@@ -92,3 +92,25 @@ func TestStaticSceneDefaultSpriteLayers(t *testing.T) {
 		build(BuildModeRelease, false)
 	}
 }
+
+func TestReleaseMarkdownHighlightingBuildTag(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	out := t.TempDir()
+	var omitted buildOmissions
+	check := func(mode BuildMode, want bool) {
+		t.Helper()
+		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_no_markdown_highlighting") != want {
+			t.Fatalf("%s tags %v, want plain Markdown %t", mode, tags, want)
+		}
+	}
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"omitMarkdownHighlighting":true}`)
+	check(BuildModeRelease, true)
+	check(BuildModeRelease, true)
+	check(BuildModeDebug, false)
+}

@@ -1,0 +1,5 @@
+{
+  "staticHTML": true,
+  "precompileHTML": true,
+  "omitHTMLSource": true
+}

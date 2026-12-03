@@ -644,7 +644,7 @@ func (a *ModuleEditor) saveWorkspaceProjectSettings() error {
 			return err
 		}
 		var raw []byte
-		if a.packages.StaticScene != nil || a.packages.DynamicPackages || a.packages.PrecompileHTML || a.packages.StaticHTML || len(a.packages.Packages) != 0 || len(a.packages.Keep) != 0 {
+		if a.packages.StaticScene != nil || a.packages.DynamicPackages || a.packages.PrecompileHTML || a.packages.StaticHTML || a.packages.OmitMarkdownHighlighting || len(a.packages.Packages) != 0 || len(a.packages.Keep) != 0 {
 			raw, err = documentJSON(a.packages)
 			if err != nil {
 				return err

@@ -20,8 +20,10 @@ const (
 	htmlBoxShadow
 	htmlFilter
 	htmlImageSize
+	htmlFloat
+	htmlComposite
 	htmlSourceParser
-	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter
+	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter | htmlFloat | htmlComposite
 	allHTMLFeatures = htmlTextEditing | htmlSelect | htmlImageSize | htmlCSSFeatures
 )
 
@@ -42,7 +44,7 @@ func (omitted *htmlFeatures) inspectNode(n *node.Node) {
 		case "select", "option", "optgroup":
 			*omitted &^= htmlSelect
 		case "filter":
-			*omitted &^= htmlFilter
+			*omitted &^= htmlFilter | htmlComposite
 		case "table":
 			*omitted &^= htmlTable
 		case "script", "link", "iframe":
@@ -85,7 +87,10 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 		*omitted &^= htmlBoxShadow
 	}
 	if strings.Contains(css, "filter") {
-		*omitted &^= htmlFilter
+		*omitted &^= htmlFilter | htmlComposite
+	}
+	if strings.Contains(css, "opacity") {
+		*omitted &^= htmlComposite
 	}
 	if strings.Contains(css, "grid") {
 		*omitted &^= htmlGrid
@@ -93,7 +98,13 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 	if strings.Contains(css, "table") {
 		*omitted &^= htmlTable
 	}
-	if strings.Contains(css, "animation") || strings.Contains(css, "transition") || strings.Contains(css, "keyframes") {
+	if strings.Contains(css, "float") || strings.Contains(css, "clear") {
+		*omitted &^= htmlFloat
+	}
+	// A transition can default to all properties and animate opacity implicitly.
+	if strings.Contains(css, "transition") {
+		*omitted &^= htmlMotion | htmlComposite
+	} else if strings.Contains(css, "animation") || strings.Contains(css, "keyframes") {
 		*omitted &^= htmlMotion
 	}
 }

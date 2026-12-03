@@ -237,6 +237,11 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 
 func TestModuleBuildPackagedReleaseLoadsBinaryAndPrivateAssets(t *testing.T) {
 	d := moduleBuildFixture(t)
+	moduleBuildFile(t, d, "resources/project.json", `{
+		"entry":"main.json","scenes":["main.json","game.json"],
+		"types":{"Label":{"fields":{"text":"string","point":"vec2"}}},
+		"engine":{"features":["render2d","input2d","ui-widgets"]}
+	}`)
 	moduleBuildFile(t, d, "main_test.go", `package main
 import (
  "io/fs"
@@ -280,9 +285,13 @@ func TestReleasePackage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inspect release symbols: %v\n%s", err, symbols)
 	}
+	if !bytes.Contains(symbols, []byte("github.com/onix-engine/onix/ui.syncUIWidgets")) {
+		t.Fatal("native widget runtime missing from release")
+	}
 	for _, forbidden := range []string{
 		"github.com/onix-engine/onix/project.(*Resources).ModContent",
 		"github.com/onix-engine/onix/ui/html.renderHTML",
+		"github.com/onix-engine/onix/ui/html.recomputeHTMLStyles",
 		"github.com/onix-engine/onix/html/style.applyProperty",
 		"github.com/onix-engine/onix/spine.restoreResource",
 		"github.com/onix-engine/onix/physics.(*World).buildBroadphase",

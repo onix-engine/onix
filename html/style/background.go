@@ -1,15 +1,5 @@
 package style
 
-func initialBackgroundLayer() BackgroundLayer {
-	return BackgroundLayer{
-		SizeX: Keyword("auto"), SizeY: Keyword("auto"),
-		PosX: Number(0), PosY: Number(0),
-		PosXOrigin: "left", PosYOrigin: "top",
-		RepeatX: Keyword("repeat"), RepeatY: Keyword("repeat"),
-		Origin: "padding-box", Clip: "border-box", Attachment: "scroll",
-	}
-}
-
 // BackgroundLayerCount includes the primary layer, whose image may be none.
 func (computed *ComputedStyle) BackgroundLayerCount() int {
 	return 1 + len(computed.ExtraBackgroundLayers)
@@ -25,6 +15,6 @@ func (computed *ComputedStyle) BackgroundLayer(index int) *BackgroundLayer {
 
 func ensureBackgroundLayerCount(computed *ComputedStyle, count int) {
 	for computed.BackgroundLayerCount() < count {
-		computed.ExtraBackgroundLayers = append(computed.ExtraBackgroundLayers, initialBackgroundLayer())
+		computed.ExtraBackgroundLayers = append(computed.ExtraBackgroundLayers, initialStyle.Background)
 	}
 }

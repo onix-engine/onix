@@ -30,8 +30,10 @@ type resourcePackageConfig struct {
 	// PrecompileHTML publishes DOM trees and parsed styles for source-free rendering.
 	PrecompileHTML bool `json:"precompileHTML,omitempty"`
 	// OmitHTMLSource publishes only the compiled companion of declared pages.
-	OmitHTMLSource  bool `json:"omitHTMLSource,omitempty"`
-	DynamicPackages bool `json:"dynamicPackages,omitempty"`
+	OmitHTMLSource bool `json:"omitHTMLSource,omitempty"`
+	// OmitMarkdownHighlighting renders fenced code as plain text in release builds.
+	OmitMarkdownHighlighting bool `json:"omitMarkdownHighlighting,omitempty"`
+	DynamicPackages          bool `json:"dynamicPackages,omitempty"`
 }
 
 type resourcePackageRule struct {

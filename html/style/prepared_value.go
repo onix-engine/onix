@@ -14,7 +14,7 @@ type preparedValue struct {
 // Validate each declaration once. Cache a computed value only when it is
 // independent of its element's font, viewport and filter definitions.
 func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, bool) {
-	order := cascadePropertyIndex[name]
+	order := lookupCascadeProperty(name)
 	entry := preparedDeclaration{order: order, value: raw, important: important}
 	id := order.id
 	if id == propertyInvalid || raw == "" {

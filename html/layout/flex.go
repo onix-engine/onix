@@ -497,7 +497,7 @@ func resolveFlexBaseSize(item *flexItem, container *Box, config flexConfig, abso
 	containing := Rect{X: container.Content.X, Y: container.Content.Y, Width: container.Content.Width, Height: container.Content.Height}
 	absolute := descendantAbsoluteContaining(container, absoluteContaining)
 	var scratch *flexScratch
-	if ctx != nil && ctx.retained != nil && !item.box.hasFloats && (ctx.floatContext == nil || len(ctx.floatContext.areas) == 0) {
+	if ctx != nil && ctx.retained != nil && !item.box.affectedByFloats(ctx) {
 		scratch = item.box.flexScratch()
 		if len(scratch.basis) > 0 && scratch.basis[0].pass != ctx.retained.pass {
 			scratch.basis = scratch.basis[:0]

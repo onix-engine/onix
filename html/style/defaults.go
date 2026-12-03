@@ -7,35 +7,43 @@ import (
 
 const defaultTextInputWidthPx = 140.0
 
-func defaultStyle(node *uinode.Node) ComputedStyle {
-	display := Keyword("inline")
-	if node == nil || node.Type == uinode.DocumentNode || isBlockTag(node.Data) {
-		display = Keyword("block")
-	}
+// Each node starts with a value copy. Keep the template free of mutable references.
+var (
+	zeroPixels   = Value{Kind: ValueLengthPx}
+	zeroEdges    = Edges{zeroPixels, zeroPixels, zeroPixels, zeroPixels}
+	zeroRadius   = Radius{zeroPixels, zeroPixels}
+	currentColor = Value{Kind: ValueColor, Keyword: "currentcolor", Color: Color{A: 255}}
+	noBorder     = Value{Keyword: "none"}
 
-	computed := ComputedStyle{styleCore: styleCore{
-		Display:                  display,
-		TableLayout:              Keyword("auto"),
-		BorderSpacingX:           LengthPx(0),
-		BorderSpacingY:           LengthPx(0),
-		VerticalAlign:            Keyword("baseline"),
-		Visibility:               Keyword("visible"),
-		PointerEvents:            Keyword("auto"),
-		Appearance:               Keyword("auto"),
-		BoxSizing:                Keyword("content-box"),
-		Width:                    Auto(),
-		Height:                   Auto(),
-		MinWidth:                 Auto(),
-		MinHeight:                Auto(),
-		MaxWidth:                 Auto(),
-		MaxHeight:                Auto(),
-		Background:               initialBackgroundLayer(),
-		Margin:                   uniformEdges(LengthPx(0)),
-		Padding:                  uniformEdges(LengthPx(0)),
-		BorderWidth:              uniformEdges(LengthPx(0)),
-		BorderColor:              uniformEdges(currentColorValue()),
-		BorderStyle:              uniformEdges(Keyword("none")),
-		BorderRadius:             uniformCorners(LengthPx(0)),
+	initialStyle = ComputedStyle{styleCore: styleCore{
+		Display:        Keyword("inline"),
+		TableLayout:    Keyword("auto"),
+		BorderSpacingX: LengthPx(0),
+		BorderSpacingY: LengthPx(0),
+		VerticalAlign:  Keyword("baseline"),
+		Visibility:     Keyword("visible"),
+		PointerEvents:  Keyword("auto"),
+		Appearance:     Keyword("auto"),
+		BoxSizing:      Keyword("content-box"),
+		Width:          Auto(),
+		Height:         Auto(),
+		MinWidth:       Auto(),
+		MinHeight:      Auto(),
+		MaxWidth:       Auto(),
+		MaxHeight:      Auto(),
+		Background: BackgroundLayer{
+			SizeX: Keyword("auto"), SizeY: Keyword("auto"),
+			PosX: Number(0), PosY: Number(0),
+			PosXOrigin: "left", PosYOrigin: "top",
+			RepeatX: Keyword("repeat"), RepeatY: Keyword("repeat"),
+			Origin: "padding-box", Clip: "border-box", Attachment: "scroll",
+		},
+		Margin:                   zeroEdges,
+		Padding:                  zeroEdges,
+		BorderWidth:              zeroEdges,
+		BorderColor:              Edges{currentColor, currentColor, currentColor, currentColor},
+		BorderStyle:              Edges{noBorder, noBorder, noBorder, noBorder},
+		BorderRadius:             Corners{zeroRadius, zeroRadius, zeroRadius, zeroRadius},
 		BackgroundColor:          ColorValue(Color{A: 0}),
 		Color:                    ColorValue(Color{R: 0, G: 0, B: 0, A: 255}),
 		PlaceholderColor:         ColorValue(Color{R: 117, G: 117, B: 117, A: 255}),
@@ -59,8 +67,6 @@ func defaultStyle(node *uinode.Node) ComputedStyle {
 		TextOverflow:             Keyword("clip"),
 		FlexDirection:            Keyword("row"),
 		FlexWrap:                 Keyword("nowrap"),
-		GridTemplateColumns:      "",
-		GridTemplateRows:         "",
 		GridColumnStart:          Auto(),
 		GridColumnEnd:            Auto(),
 		GridRowStart:             Auto(),
@@ -78,7 +84,6 @@ func defaultStyle(node *uinode.Node) ComputedStyle {
 		RowGap:                   LengthPx(0),
 		ColumnGap:                LengthPx(0),
 		ContainerType:            Keyword("normal"),
-		ContainerName:            "",
 		Position:                 Keyword("static"),
 		Float:                    Keyword("none"),
 		Clear:                    Keyword("none"),
@@ -106,6 +111,13 @@ func defaultStyle(node *uinode.Node) ComputedStyle {
 		ObjectPosXOrigin:         "left",
 		ObjectPosYOrigin:         "top",
 	}}
+)
+
+func defaultStyle(node *uinode.Node) ComputedStyle {
+	computed := initialStyle
+	if node == nil || node.Type == uinode.DocumentNode || isBlockTag(node.Data) {
+		computed.Display = Keyword("block")
+	}
 	if node != nil && node.Type == uinode.ElementNode {
 		switch node.Data {
 		case "li":

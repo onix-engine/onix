@@ -257,12 +257,15 @@ func sameHTMLRenderEnvironment(left, right htmlRenderKey) bool {
 }
 
 // Track surfaces rather than scanning every generated primitive for orphans.
-type htmlSurfaceOwners struct{ Children map[ecs.Entity][]ecs.Entity }
+type htmlSurfaceOwners struct {
+	Children     map[ecs.Entity][]ecs.Entity
+	restyleInput htmlInputRestyle
+}
 
 func htmlOwners(world *ecs.World) *htmlSurfaceOwners {
 	owners, ok := world.GetResource[*htmlSurfaceOwners]()
 	if !ok {
-		owners = &htmlSurfaceOwners{Children: make(map[ecs.Entity][]ecs.Entity)}
+		owners = &htmlSurfaceOwners{Children: make(map[ecs.Entity][]ecs.Entity), restyleInput: recomputeHTMLStyles}
 		world.InsertResource(owners)
 		world.OnComponentRemove[htmlRenderState](cleanupHTMLTextures)
 		world.OnComponentRemove[Surface](cleanupHTMLSurface)

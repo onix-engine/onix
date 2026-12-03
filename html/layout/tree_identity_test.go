@@ -8,6 +8,27 @@ import (
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
+func TestBoxCreationThroughDisplayContents(t *testing.T) {
+	root, styles, face := retainedFixture(t, `<div id="host"><span style="display:contents"><span style="display:contents">word<span id="item">inline</span> </span></span></div>`)
+	t.Cleanup(func() { _ = face.Close() })
+	host, item := retainedNode(root, "host"), retainedNode(root, "item")
+	word, space := item.Parent.Children[0], item.Parent.Children[2]
+	var cache Cache
+	for _, display := range []string{"flex", "grid", "block"} {
+		styles.Exclusive(host).Display = style.Keyword(display)
+		tree := updateRetained(t, &cache, root, styles, face, []*uinode.Node{host}, true)
+		wantBox := display != "block"
+		if (cache.BoxForNode(word) != nil) != wantBox || (cache.BoxForNode(item) != nil) != wantBox || cache.BoxForNode(space) != nil {
+			t.Fatalf("wrong boxes for text, inline element or whitespace under %s", display)
+		}
+		fresh, err := Build(root, styles, face, 320, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertRetainedMatchesFull(t, tree, fresh)
+	}
+}
+
 func TestRetainedBoxIDsSurviveTopologyChanges(t *testing.T) {
 	root, styles, face := retainedFixture(t, `<div id="list"><div id="a"><div id="leaf"></div></div><div id="b"></div></div><div id="destination"><div id="slot"></div></div>`)
 	t.Cleanup(func() { _ = face.Close() })

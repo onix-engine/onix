@@ -244,9 +244,15 @@ func layoutText(options TextLayoutOptions) ([]TextFragment, []ImageFragment, []C
 	flowBoxIndex := 0
 	previousMarginBottom := 0.0
 	lineX, lineWidth := options.OriginX, options.Width
-	lineHeightBasis := maxFloat(UsedLineHeight(containerStyle, options.Face), 1)
+	var lineHeightBasis float64
+	if htmlfeatures.Float {
+		lineHeightBasis = maxFloat(UsedLineHeight(containerStyle, options.Face), 1)
+	} else if options.Context != nil {
+		// Use the same edge subtraction as floatContext.bounds for fractional coordinates.
+		lineWidth = maxFloat(lineX+lineWidth-lineX, 0)
+	}
 	updateLineBounds := func(height float64) {
-		if options.Context != nil {
+		if htmlfeatures.Float && options.Context != nil {
 			lineX, lineWidth, _ = options.Context.floatContext.bounds(options.OriginX, penY, options.Width, height)
 		}
 	}
@@ -452,6 +458,9 @@ func layoutText(options TextLayoutOptions) ([]TextFragment, []ImageFragment, []C
 		updateLineBounds(lineHeightBasis)
 	}
 	fitFloatLine := func(width, height float64) {
+		if !htmlfeatures.Float {
+			return
+		}
 		updateLineBounds(height)
 		if len(currentLine) != 0 || options.Context == nil {
 			return
@@ -717,16 +726,14 @@ func layoutTextFlowBox(child *Box, originX, width, flowHeight float64, absoluteC
 		layoutFloat(child, originX, width, *penY, flowHeight, inlineWidth, inlineHeight, absoluteContaining, face, styles, ctx)
 		return
 	}
-	if ctx != nil {
+	if ctx != nil && ctx.hasFloatAreas() {
 		cleared := ctx.floatContext.clearance(*penY, child.Style.Clear.Keyword)
 		if cleared != *penY {
 			*previousMarginBottom = 0
 			*penY = cleared
 		}
-		if ctx.floatContext != nil && len(ctx.floatContext.areas) > 0 {
-			ctx.uncached++
-			defer func() { ctx.uncached-- }()
-		}
+		ctx.uncached++
+		defer func() { ctx.uncached-- }()
 	}
 	childMarginTop := resolveLength(child.Style.Margin.Top, width)
 	if child.Style.Margin.Top.Kind == style.ValueAuto {
@@ -734,7 +741,7 @@ func layoutTextFlowBox(child *Box, originX, width, flowHeight float64, absoluteC
 	}
 	collapse := min(*previousMarginBottom, childMarginTop)
 	containing := Rect{X: originX, Y: *penY - collapse, Width: width, Height: flowHeight}
-	if ctx != nil && ctx.floatContext != nil && len(ctx.floatContext.areas) > 0 && establishesFloatContext(child) {
+	if ctx != nil && ctx.hasFloatAreas() && establishesFloatContext(child) {
 		minimum, _ := tableCellIntrinsicWidths(child, face, styles, ctx)
 		if style.IsLength(child.Style.Width) {
 			minimum = borderBoxDimension(child.Style.Width, width, computedHorizontalBoxExtras(child.Style, width), isBorderBox(child.Style))
