@@ -1,7 +1,5 @@
 package style
 
-import "hash/maphash"
-
 type motionInputs struct {
 	transition [4]string
 	animation  [8]string
@@ -68,10 +66,6 @@ func (computed *ComputedStyle) HasMotion() bool {
 
 func motionEqual(a, b *motionStyle) bool {
 	return a == b || a != nil && b != nil && a.motionInputs == b.motionInputs
-}
-
-func motionHash(seed maphash.Seed, motion *motionStyle) uint64 {
-	return maphash.Comparable(seed, motion.motionInputs)
 }
 
 func resolveMotion(motion *motionStyle) {

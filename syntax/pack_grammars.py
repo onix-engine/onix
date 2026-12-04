@@ -14,6 +14,13 @@ assets = sorted((Path(package) / "data").glob("*.json.gz"))
 if not assets:
     raise RuntimeError("missing TextMate grammar assets")
 
+# Onix also ships the Emacs Lisp grammar from its original catalog.
+emacs_module = json.loads(subprocess.check_output(
+    ["go", "mod", "download", "-json", "github.com/eugenioenko/textmate-go@v0.2.2"],
+    text=True,
+))
+assets.append(Path(emacs_module["Dir"]) / "grammars/data/emacs-lisp.json.gz")
+
 with ZipFile("grammars.zip", "w") as archive:
     for asset in assets:
         data = gzip.decompress(asset.read_bytes())

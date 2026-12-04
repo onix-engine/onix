@@ -1,7 +1,6 @@
 package scene
 
 import (
-	"hash/maphash"
 	"image"
 	"math"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/xxh64"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -29,7 +29,13 @@ func (tree *renderTree2D) shouldComposite() bool {
 	return bounds.Dx() > compositeTileSize2D || bounds.Dy() > compositeTileSize2D
 }
 
-var paintSeed2D = maphash.MakeSeed()
+func floatPair2D(a, b float32) uint64 {
+	return uint64(xxh64.Float32(a)) | uint64(xxh64.Float32(b))<<32
+}
+
+func colorHash2D(c graphics.ColorRGBA) uint64 {
+	return xxh64.Words(floatPair2D(c.R, c.G), floatPair2D(c.B, c.A))
+}
 
 type paintItem2D struct {
 	contentHash uint64
@@ -52,24 +58,18 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 	}
 	// Hash values rather than snapshot addresses. Retained text and sprite
 	// snapshots may move during capacity growth without changing any pixels.
-	hash := maphash.Comparable(paintSeed2D, struct {
-		Color         graphics.ColorRGBA
-		Anchor        Anchor
-		Width, Height float32
-		Kind          renderItemKind2D
-	}{item.color, item.anchor, item.width, item.height, item.kind})
-	linear := item.transform
-	linear[12], linear[13], linear[14] = 0, 0, 0
-	hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, linear))
+	// Translation is relative to the tile and is included in tileHash.
+	m := &item.transform
+	hash := xxh64.Words(colorHash2D(item.color), floatPair2D(item.anchor[0], item.anchor[1]),
+		floatPair2D(item.width, item.height), uint64(item.kind),
+		floatPair2D(m[0], m[1]), floatPair2D(m[2], m[3]), floatPair2D(m[4], m[5]),
+		floatPair2D(m[6], m[7]), floatPair2D(m[8], m[9]), floatPair2D(m[10], m[11]), uint64(xxh64.Float32(m[15])))
 	if texture := item.texture; texture != nil {
-		hash = paintMix2D(hash, texture.BatchKey())
-		hash = paintMix2D(hash, texture.ContentRevision())
-		hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, textureMatrix(texture)))
+		uv := textureMatrix(texture)
 		sx, sy := texture.RasterScale()
-		hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, struct {
-			Width, Height, X, Y int
-			ScaleX, ScaleY      float32
-		}{texture.SourceWidth, texture.SourceHeight, texture.OffsetX, texture.OffsetY, sx, sy}))
+		hash = xxh64.Words(hash, texture.BatchKey(), texture.ContentRevision(), floatPair2D(uv[0], uv[1]),
+			floatPair2D(uv[2], uv[3]), floatPair2D(uv[4], uv[5]), floatPair2D(uv[6], uv[7]), uint64(xxh64.Float32(uv[8])),
+			uint64(texture.SourceWidth), uint64(texture.SourceHeight), uint64(texture.OffsetX), uint64(texture.OffsetY), floatPair2D(sx, sy))
 		if !texture.ValidFor(device) {
 			return paintItem2D{cacheable: true}
 		}
@@ -89,10 +89,7 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 			return paintItem2D{}
 		}
 		fringe = int(math.Ceil(float64(max(1, 1/scale))))
-		hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, struct {
-			Alpha, Scale          float32
-			LCD, Outlined, LCDRun bool
-		}{text.Alpha, scale, text.LCD, item.outlined, item.lcdText}))
+		hash = xxh64.Words(hash, floatPair2D(text.Alpha, scale), xxh64.Bool(text.LCD), xxh64.Bool(item.outlined), xxh64.Bool(item.lcdText))
 		minX, minY = float32(math.Inf(1)), float32(math.Inf(1))
 		maxX, maxY = -minX, -minY
 		for i := item.glyphStart; i < item.glyphEnd; i++ {
@@ -102,8 +99,9 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 			if item.outlined {
 				source = text.outlineGlyphs[i].Glyph()
 			}
-			hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, [4]float32{glyph.x, glyph.y, glyph.logicalWidth, glyph.logicalHeight}))
-			hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, source))
+			hash = xxh64.Words(hash, floatPair2D(glyph.x, glyph.y), floatPair2D(glyph.logicalWidth, glyph.logicalHeight),
+				source.AtlasKey(), uint64(source.Atlas), uint64(source.X), uint64(source.Y), uint64(source.Width), uint64(source.Height),
+				uint64(source.Rune), floatPair2D(source.OffsetX, source.OffsetY), uint64(xxh64.Float32(source.Advance)))
 			if !source.Visible() {
 				continue
 			}
@@ -120,13 +118,11 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 		if sprite == nil {
 			return paintItem2D{}
 		}
-		hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, struct {
-			Shape Shape2D
-			Tint  graphics.ColorRGBA
-			Alpha float32
-		}{sprite.Shape, sprite.Tint, sprite.Alpha}))
-		if sprite.Slice != nil {
-			hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, *sprite.Slice))
+		shape := &sprite.Shape
+		hash = xxh64.Words(hash, uint64(shape.Kind), colorHash2D(shape.Fill), colorHash2D(shape.Border),
+			floatPair2D(shape.Radius, shape.BorderWidth), colorHash2D(sprite.Tint), uint64(xxh64.Float32(sprite.Alpha)))
+		if slice := sprite.Slice; slice != nil {
+			hash = xxh64.Words(hash, floatPair2D(slice.Left, slice.Right), floatPair2D(slice.Top, slice.Bottom))
 		}
 		matrix := item.quadTransform()
 		minX, minY, maxX, maxY, _ = boundsFromBase2D(matrix, item.width, item.height)
@@ -172,20 +168,18 @@ func (paint paintItem2D) opaqueRect(item *renderItem2D) image.Rectangle {
 }
 
 func (paint *paintItem2D) tileHash(item *renderItem2D, rect image.Rectangle) uint64 {
-	hash := paintMix2D(paint.contentHash, uint64(math.Float32bits(item.transform[12]-float32(rect.Min.X))))
-	hash = paintMix2D(hash, uint64(math.Float32bits(item.transform[13]-float32(rect.Min.Y))))
+	hash := xxh64.Words(paint.contentHash, floatPair2D(item.transform[12]-float32(rect.Min.X), item.transform[13]-float32(rect.Min.Y)))
 	if item.clip.valid {
 		clip := item.clip
 		// Only the clip that intersects this tile affects its pixels.
 		clip.minX, clip.minY = max(clip.minX, float32(rect.Min.X))-float32(rect.Min.X), max(clip.minY, float32(rect.Min.Y))-float32(rect.Min.Y)
 		clip.maxX, clip.maxY = min(clip.maxX, float32(rect.Max.X))-float32(rect.Min.X), min(clip.maxY, float32(rect.Max.Y))-float32(rect.Min.Y)
+		hash = xxh64.Words(hash, floatPair2D(clip.minX, clip.minY), floatPair2D(clip.maxX, clip.maxY))
 		if clip.hasRounded {
-			clip.rounded.minX -= float32(rect.Min.X)
-			clip.rounded.maxX -= float32(rect.Min.X)
-			clip.rounded.minY -= float32(rect.Min.Y)
-			clip.rounded.maxY -= float32(rect.Min.Y)
+			r := &clip.rounded
+			hash = xxh64.Words(hash, floatPair2D(r.minX-float32(rect.Min.X), r.minY-float32(rect.Min.Y)),
+				floatPair2D(r.maxX-float32(rect.Min.X), r.maxY-float32(rect.Min.Y)), uint64(xxh64.Float32(r.radius)), colorHash2D(r.maskColor))
 		}
-		hash = paintMix2D(hash, maphash.Comparable(paintSeed2D, clip))
 	}
 	return hash
 }
@@ -301,14 +295,8 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 	}
 	clearChanged := view.clear != camera.Camera.ClearColor
 	view.clear = camera.Camera.ClearColor
-	cameraKey := maphash.Comparable(paintSeed2D, struct {
-		Entity, Default ecs.Entity
-		Scene           SceneLayer
-		Empty           bool
-	}{camera.Entity, defaultUICamera, camera.Scene, camera.RenderLayers.empty})
-	for _, block := range camera.RenderLayers.blocks {
-		cameraKey = paintMix2D(cameraKey, block)
-	}
+	cameraKey := xxh64.Words(uint64(camera.Entity), uint64(defaultUICamera), camera.Scene.ID, camera.Scene.Order,
+		xxh64.Bool(camera.Scene.Overlay), xxh64.Bool(camera.RenderLayers.empty), xxh64.Words(camera.RenderLayers.blocks...))
 	if !view.prepared || view.tree != tree || view.generation != generation || clearChanged || view.cameraKey != cameraKey {
 		clear(view.reuse)
 		if view.valid && !clearChanged {

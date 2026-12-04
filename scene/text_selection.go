@@ -57,7 +57,7 @@ func TextSelectionRects2D[V piecetree.Value](text *Text2D, inputValue V, start, 
 				character, size := cursor.DecodeRune()
 				var object *TextInlineObject2D
 				if objectIndex < len(text.layoutObjects) && text.layoutObjects[objectIndex].Start == position {
-					object = &text.layoutObjects[objectIndex]
+					object = &text.layoutObjects[objectIndex].TextInlineObject2D
 					if lo >= position && lo < object.End {
 						left = advance.width
 					}

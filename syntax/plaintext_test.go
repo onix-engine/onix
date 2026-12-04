@@ -25,6 +25,8 @@ func TestDocumentNamedTextLanguages(t *testing.T) {
 	for _, fixture := range []struct{ filename, language, source string }{
 		{"CMakeLists.txt", "cmake", "project(example)\n"},
 		{"vimdoc", "vimdoc", "*help-topic*\nSome help.\n"},
+		{"init.el", "emacs-lisp", "(setq value 3)\n"},
+		{"COMMIT_EDITMSG", "git-commit", "Summary\n"},
 	} {
 		t.Run(fixture.filename, func(t *testing.T) {
 			var document Document

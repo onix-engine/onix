@@ -67,8 +67,8 @@ func TestTokenizeStyledTextPreservesCSSWhitespaceModes(t *testing.T) {
 			input: "a  b\t中\r\n",
 			mode:  "pre",
 			want: []textToken{
-				{Text: "a"}, {Text: " ", IsSpace: true}, {Text: " ", IsSpace: true},
-				{Text: "b"}, {IsTab: true}, {Text: "中"}, {IsBreak: true},
+				{Text: "a", preformatted: true}, {Text: " ", IsSpace: true}, {Text: " ", IsSpace: true},
+				{Text: "b", preformatted: true}, {IsTab: true}, {Text: "中", preformatted: true}, {IsBreak: true},
 			},
 		},
 		{

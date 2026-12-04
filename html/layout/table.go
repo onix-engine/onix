@@ -348,11 +348,11 @@ func tableCellIntrinsicWidths(box *Box, face *font.Face, styles style.Map, ctx *
 			if token.IsTab {
 				// Preserved tabs advance from the current line position, including
 				// preceding syntax spans, just as they do during inline layout.
-				_, spaceWidth, _ := shapeToken(textFace, textToken{Text: " "}, segment.Style.FontSize.LengthPx, segment.Style.LetterSpacing.LengthPx, ctx)
+				spaceWidth, _ := tokenWidth(textFace, textToken{Text: " "}, segment.Style.FontSize.LengthPx, segment.Style.LetterSpacing.LengthPx, ctx)
 				line += tabAdvance(line, tabStopWidth(segment.Style.TabSize, spaceWidth))
 				continue
 			}
-			_, width, _ := shapeToken(textFace, token, segment.Style.FontSize.LengthPx, segment.Style.LetterSpacing.LengthPx, ctx)
+			width, _ := tokenWidth(textFace, token, segment.Style.FontSize.LengthPx, segment.Style.LetterSpacing.LengthPx, ctx)
 			line += width
 			if !token.IsSpace {
 				minimum = max(minimum, width)

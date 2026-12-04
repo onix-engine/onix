@@ -85,6 +85,10 @@ func TestLongTextLayoutRecordings(t *testing.T) {
 
 func longTextCases() []struct{ name, text, declarations string } {
 	var words strings.Builder
+	var log strings.Builder
+	for i := range 3072 {
+		fmt.Fprintf(&log, "INFO request=%064x done\n", i)
+	}
 	for i := range 1024 {
 		fmt.Fprintf(&words, "paragraph%04d renders long document text ", i)
 	}
@@ -93,6 +97,7 @@ func longTextCases() []struct{ name, text, declarations string } {
 		{"latin", words.String(), ""},
 		{"long-word", strings.Repeat("Abcdefgh", 2048), "overflow-wrap:break-word"},
 		{"pre-wrap", strings.Repeat("line one\tline two\r\n", 1024), "white-space:pre-wrap"},
+		{"log", log.String(), "white-space:pre-wrap"},
 	}
 }
 

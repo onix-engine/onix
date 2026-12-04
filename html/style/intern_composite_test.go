@@ -2,8 +2,39 @@ package style
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
+
+func TestStyleHashIncludesEveryCoreProperty(t *testing.T) {
+	// New properties need a word in the interning key, even when all other
+	// properties are equal. Otherwise their values form one probe chain.
+	var core styleCore
+	initial := core.hash()
+	fields := reflect.ValueOf(&core).Elem()
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		for field.Kind() == reflect.Struct {
+			field = field.Field(0)
+		}
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString("changed")
+		case reflect.Float64:
+			field.SetFloat(1)
+		case reflect.Uint8:
+			field.SetUint(1)
+		case reflect.Bool:
+			field.SetBool(true)
+		default:
+			t.Fatalf("no test value for %s", field.Type())
+		}
+		if core.hash() == initial {
+			t.Errorf("style hash omitted %s", fields.Type().Field(i).Name)
+		}
+		field.SetZero()
+	}
+}
 
 func TestStyleInternCompositeValues(t *testing.T) {
 	var index styleIndex

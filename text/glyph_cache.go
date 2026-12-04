@@ -45,6 +45,14 @@ func (ref GlyphRef) Glyph() Glyph {
 	return Glyph{}
 }
 
+// AtlasKey identifies the backing texture even after an atlas slot is reused.
+func (g Glyph) AtlasKey() uint64 {
+	if g.page == nil {
+		return 0
+	}
+	return g.page.texture.BatchKey()
+}
+
 // RGBA reports whether the atlas retains RGB channels (color or LCD glyphs).
 func (g Glyph) RGBA() bool { return g.page != nil && g.page.lcd }
 

@@ -32,6 +32,7 @@ var grammarCache = struct {
 	raw      map[string]weak.Pointer[textmate.RawGrammar]
 	recent   *textmate.Grammar
 	expiry   *time.Timer
+	rawMu    sync.Mutex // External includes may load while a document is tokenizing.
 	sync.Mutex
 }{
 	compiled: make(map[string]weak.Pointer[textmate.Grammar]),
@@ -52,8 +53,21 @@ func detectLanguage(filename string) (string, string) {
 	if !ok {
 		info, ok = grammars.InfoForAlias(filename)
 	}
-	if !ok {
-		return "", ""
+	if !ok || info.ID == "common-lisp" {
+		// The upstream catalog groups Emacs files with Common Lisp. Onix
+		// ships their dedicated grammar, including compound file suffixes.
+		base := strings.TrimPrefix(strings.ToLower(filepath.Base(strings.TrimSpace(filename))), ".")
+		for {
+			switch base {
+			case "el", "elc", "eld", "elisp", "emacs-lisp", "spacemacs", "_emacs", "emacs", "emacs.desktop", "abbrev_defs", "project.ede", "cask", "eask", "easkfile", "gnus", "viper":
+				return "emacs-lisp", "source.emacs.lisp"
+			}
+			_, suffix, found := strings.Cut(base, ".")
+			if !found {
+				break
+			}
+			base = suffix
+		}
 	}
 	return info.ID, info.ScopeName
 }
@@ -67,7 +81,12 @@ func loadGrammar(scope string) (*textmate.Grammar, error) {
 	if grammar := grammarCache.compiled[scope].Value(); grammar != nil {
 		return grammar, nil
 	}
-	registry := textmate.NewRegistry(textmate.RegistryOptions{LoadGrammar: loadRawGrammar})
+	registry := textmate.NewRegistry(textmate.RegistryOptions{
+		LoadGrammar: loadRawGrammar,
+		HasGrammar: func(scope string) bool {
+			return scope == "text.vim-help" || scope == "source.emacs.lisp" || grammars.Has(scope)
+		},
+	})
 	grammar, err := registry.LoadGrammar(scope)
 	if err != nil {
 		registry.Dispose()
@@ -77,8 +96,9 @@ func loadGrammar(scope string) (*textmate.Grammar, error) {
 	return grammar, nil
 }
 
-// Called synchronously by Registry.LoadGrammar while grammarCache is locked.
 func loadRawGrammar(scope string) (*textmate.RawGrammar, error) {
+	grammarCache.rawMu.Lock()
+	defer grammarCache.rawMu.Unlock()
 	if raw := grammarCache.raw[scope].Value(); raw != nil {
 		return raw, nil
 	}
@@ -139,6 +159,8 @@ func ReleaseGrammarCache() {
 		grammarCache.recent, grammarCache.expiry = nil, nil
 	}
 	clear(grammarCache.compiled)
+	grammarCache.rawMu.Lock()
 	clear(grammarCache.raw)
+	grammarCache.rawMu.Unlock()
 	grammarCache.Unlock()
 }

@@ -7,10 +7,11 @@ import (
 )
 
 type textToken struct {
-	Text    string
-	IsSpace bool
-	IsBreak bool
-	IsTab   bool
+	Text         string
+	IsSpace      bool
+	IsBreak      bool
+	IsTab        bool
+	preformatted bool
 }
 
 // textTokens yields views of the source as layout consumes them. A long
@@ -36,7 +37,7 @@ func yieldPreformattedText(input string, yield func(textToken) bool) bool {
 			continue
 		}
 		if start >= 0 {
-			if !yield(textToken{Text: input[start:offset]}) {
+			if !yield(textToken{Text: input[start:offset], preformatted: true}) {
 				return false
 			}
 			start = -1
@@ -56,7 +57,7 @@ func yieldPreformattedText(input string, yield func(textToken) bool) bool {
 			return false
 		}
 	}
-	return start < 0 || yield(textToken{Text: input[start:]})
+	return start < 0 || yield(textToken{Text: input[start:], preformatted: true})
 }
 
 func yieldNormalText(input string, suppressLeadingSpace, breakAll, preserveBreaks bool, yield func(textToken) bool) bool {

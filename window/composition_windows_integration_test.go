@@ -7,16 +7,75 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/ebitengine/purego"
+	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/render"
 )
+
+func TestWindowIMEFollowsTextFocus(t *testing.T) {
+	c := NewContext(96, 96, "IME focus regression", DefaultOptions())
+	defer runtime.UnlockOSThread()
+	defer c.Destroy()
+	var setFocus func(hwnd) hwnd
+	purego.RegisterLibFunc(&setFocus, user32, "SetFocus")
+	checkIME := func(stage string, want bool) {
+		t.Helper()
+		imc := immGetContext(c.window)
+		if imc != 0 {
+			immReleaseContext(c.window, imc)
+		}
+		if got := imc != 0; got != want {
+			t.Fatalf("%s: IME associated = %t, want %t", stage, got, want)
+		}
+	}
+
+	checkIME("new window", false)
+	c.show()
+	setFocus(c.window)
+	checkIME("focused window without an editor", false)
+	config := input.TextInputConfig{Active: true, Revision: 1, Caret: input.TextInputRect{X: 12, Y: 20, Width: 1, Height: 16}}
+	c.SetTextInputConfig(config)
+	checkIME("focused text field", true)
+	composition := input.TextComposition{}
+	c.OnTextComposition(func(event input.TextComposition) { composition = event })
+	sendMessageW(c.window, wmImeStartComposition, 0, 0)
+	config.Caret.X++
+	c.SetTextInputConfig(config)
+	if !composition.Active {
+		t.Fatal("moving the caret interrupted composition")
+	}
+	config.Revision++
+	c.SetTextInputConfig(config)
+	checkIME("switching text fields", true)
+	if composition.Active {
+		t.Fatal("new text field inherited the previous composition")
+	}
+
+	setFocus(0)
+	checkIME("window lost focus", false)
+	config.Revision++
+	c.SetTextInputConfig(config)
+	checkIME("switching fields in the background", false)
+	setFocus(c.window)
+	checkIME("window regained focus", true)
+
+	c.SetTextInputConfig(input.TextInputConfig{Revision: config.Revision + 1})
+	checkIME("leaving text field", false)
+	setFocus(0)
+	setFocus(c.window)
+	checkIME("returning to a non-editable control", false)
+}
 
 // This opt-in test briefly displays two small test windows. It verifies real
 // desktop composition after activation, rather than just alpha capability bits.
 func TestRoundedWindowAlphaAfterActivation(t *testing.T) {
+	var getDC func(hwnd) uintptr
+	var releaseDC func(hwnd, uintptr) int32
 	var getPixel func(uintptr, int32, int32) uint32
 	var flushComposition func() int32
 	var getActiveWindow func() hwnd
+	purego.RegisterLibFunc(&getDC, user32, "GetDC")
+	purego.RegisterLibFunc(&releaseDC, user32, "ReleaseDC")
 	purego.RegisterLibFunc(&getPixel, gdi32, "GetPixel")
 	purego.RegisterLibFunc(&getActiveWindow, user32, "GetActiveWindow")
 	purego.RegisterLibFunc(&flushComposition, syscall.NewLazyDLL("dwmapi.dll").Handle(), "DwmFlush")

@@ -30,6 +30,7 @@ const (
 
 	wmClose               = 0x0010
 	wmDestroy             = 0x0002
+	wmSetFocus            = 0x0007
 	wmKillFocus           = 0x0008
 	wmQuit                = 0x0012
 	wmGetMinMaxInfo       = 0x0024
@@ -108,6 +109,7 @@ const (
 	gcsResultStr = 0x0800
 
 	iscShowUICompositionWindow = 0x80000000
+	iaceDefault                = 0x0010
 	unicodeNoChar              = 0xffff
 	niCompositionString        = 0x0015
 	cpsCancel                  = 0x0004
@@ -253,6 +255,7 @@ var (
 	getMonitorInfoW             func(monitor hmonitor, info *monitorInfo) bool
 	loadCursorW                 func(instance hinst, cursorName uintptr) hcursor
 	immGetContext               func(window hwnd) uintptr
+	immAssociateContextEx       func(window hwnd, imc uintptr, flags uint32) bool
 	immGetCompositionStringW    func(imc uintptr, index uint32, buf unsafe.Pointer, length uint32) int32
 	immNotifyIME                func(imc uintptr, action, index, value uint32) bool
 	immSetCandidateWindow       func(imc uintptr, form *candidateForm) bool
@@ -303,6 +306,7 @@ func init() {
 	purego.RegisterLibFunc(&getMonitorInfoW, user32, "GetMonitorInfoW")
 	purego.RegisterLibFunc(&loadCursorW, user32, "LoadCursorW")
 	purego.RegisterLibFunc(&immGetContext, imm32, "ImmGetContext")
+	purego.RegisterLibFunc(&immAssociateContextEx, imm32, "ImmAssociateContextEx")
 	purego.RegisterLibFunc(&immGetCompositionStringW, imm32, "ImmGetCompositionStringW")
 	purego.RegisterLibFunc(&immNotifyIME, imm32, "ImmNotifyIME")
 	purego.RegisterLibFunc(&immSetCandidateWindow, imm32, "ImmSetCandidateWindow")
@@ -435,6 +439,8 @@ type Context struct {
 	shouldClose         bool
 	fullscreenMaximized bool
 	minimized           bool
+	keyboardFocused     bool
+	imeAssociated       bool
 }
 
 // NativeHandle returns the host HWND for embedding platform controls.
@@ -518,6 +524,8 @@ func newContext(width, height int, title string, options Options) *Context {
 	if c.window == 0 {
 		panic(errors.New("CreateWindowExW failed"))
 	}
+	// Win32 gives each new HWND the thread's default input context.
+	immAssociateContextEx(c.window, 0, 0)
 	dragAcceptFiles(c.window, true)
 	windowWidth := windowRect.Right - windowRect.Left
 	windowHeight := windowRect.Bottom - windowRect.Top
@@ -812,7 +820,12 @@ func wndProc(window hwnd, message uint32, wParam, lParam uintptr) uintptr {
 			c.releaseKey(key)
 		}
 		return 0
+	case wmSetFocus:
+		c.keyboardFocused = true
+		c.syncIME(false)
 	case wmKillFocus:
+		c.keyboardFocused = false
+		c.syncIME(false)
 		c.SetMouseCaptured(false)
 		c.releaseKeys()
 		c.releaseMouseButtons()
@@ -826,17 +839,19 @@ func wndProc(window hwnd, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		c.releaseMouseButtons()
 	case wmImeSetContext:
-		if lParam&iscShowUICompositionWindow != 0 {
+		if wParam != 0 && !c.wantsIME() {
+			lParam = 0
+		} else {
 			lParam &^= iscShowUICompositionWindow
 		}
 	case wmImeStartComposition:
-		if c.TextInputConfig().Active {
+		if c.wantsIME() {
 			c.emitTextComposition(input.TextComposition{Active: true})
-			return 0
 		}
+		return 0
 	case wmImeComposition:
-		if !c.TextInputConfig().Active {
-			break
+		if !c.wantsIME() {
+			return 0
 		}
 		if lParam == 0 {
 			c.emitTextComposition(input.TextComposition{})
@@ -1130,12 +1145,31 @@ func (c *Context) emitChar(wParam uintptr) {
 }
 
 func (c *Context) applyTextInputConfig(previous, current input.TextInputConfig) {
-	c.highSurrogate = 0
-	if previous.Active && (!current.Active || previous.Revision != current.Revision) {
-		c.cancelComposition()
+	c.syncIME(previous.Revision != current.Revision)
+}
+
+func (c *Context) wantsIME() bool { return c.keyboardFocused && c.config.Active }
+
+func (c *Context) syncIME(newSession bool) {
+	active := c.wantsIME()
+	if newSession || active != c.imeAssociated {
+		c.highSurrogate = 0
+		if c.imeAssociated {
+			c.cancelComposition()
+		}
 	}
-	if current.Active {
-		c.positionIMECandidate(current.Caret)
+	if active != c.imeAssociated {
+		var flags uint32
+		if active {
+			flags = iaceDefault
+		}
+		if !immAssociateContextEx(c.window, 0, flags) {
+			return
+		}
+		c.imeAssociated = active
+	}
+	if active {
+		c.positionIMECandidate(c.config.Caret)
 	}
 }
 
@@ -1169,11 +1203,10 @@ func (c *Context) cancelComposition() {
 		return
 	}
 	imc := immGetContext(c.window)
-	if imc == 0 {
-		return
+	if imc != 0 {
+		immNotifyIME(imc, niCompositionString, cpsCancel, 0)
+		immReleaseContext(c.window, imc)
 	}
-	immNotifyIME(imc, niCompositionString, cpsCancel, 0)
-	immReleaseContext(c.window, imc)
 	c.emitTextComposition(input.TextComposition{})
 }
 

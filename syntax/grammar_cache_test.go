@@ -2,11 +2,13 @@ package syntax
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 	"weak"
 
+	textmate "github.com/eugenioenko/textmate-go"
 	"github.com/eugenioenko/textmate-go/grammars"
 )
 
@@ -15,7 +17,7 @@ func TestGrammarArchiveContainsCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopes := grammars.Scopes()
+	scopes := append(grammars.Scopes(), "source.emacs.lisp")
 	if len(files.File) != len(scopes) {
 		t.Fatalf("packed %d scopes, want %d", len(files.File), len(scopes))
 	}
@@ -25,6 +27,46 @@ func TestGrammarArchiveContainsCatalog(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Close()
+	}
+}
+
+func TestMarkdownLoadsOnlyEnteredFenceGrammars(t *testing.T) {
+	ReleaseGrammarCache()
+	defer ReleaseGrammarCache()
+	var doc Document
+	defer doc.Close()
+	const plain = "# Title\n\nSome **text**.\n"
+	const withGo = plain + "\n```go\npackage main\n```\n"
+	const withPython = withGo + "\n```python\ndef f(): pass\n```\n"
+	var snapshots [][]Capture
+	for i, source := range []string{plain, withGo, withPython} {
+		if err := doc.Update("README.md", source); err != nil {
+			t.Fatal(err)
+		}
+		grammarCache.rawMu.Lock()
+		_, goLoaded := grammarCache.raw["source.go"]
+		_, pythonLoaded := grammarCache.raw["source.python"]
+		grammarCache.rawMu.Unlock()
+		if goLoaded != (i >= 1) || pythonLoaded != (i >= 2) {
+			t.Fatalf("after edit %d: loaded Go=%t, Python=%t", i, goLoaded, pythonLoaded)
+		}
+		snapshots = append(snapshots, slices.Clone(doc.Captures()))
+	}
+
+	registry := textmate.NewRegistry(textmate.RegistryOptions{LoadGrammar: loadRawGrammar})
+	defer registry.Dispose()
+	grammar, err := registry.LoadGrammar("text.html.markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := Document{grammar: grammar, language: "markdown"}
+	for i, source := range []string{plain, withGo, withPython} {
+		if err := reference.Update("README.md", source); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(snapshots[i], reference.Captures()) {
+			t.Fatalf("highlighting differs from eagerly loaded grammars after edit %d", i)
+		}
 	}
 }
 
@@ -81,8 +123,10 @@ func TestGrammarCacheFollowsDocumentLifetime(t *testing.T) {
 	}
 	grammarCache.Lock()
 	compiled := grammarCache.compiled["text.html.markdown"]
-	raw := grammarCache.raw["text.html.markdown"]
 	grammarCache.Unlock()
+	grammarCache.rawMu.Lock()
+	raw := grammarCache.raw["text.html.markdown"]
+	grammarCache.rawMu.Unlock()
 	first.Close()
 	runtime.GC()
 	if compiled.Value() != second.grammar || raw.Value() == nil {

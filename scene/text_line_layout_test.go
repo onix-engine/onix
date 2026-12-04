@@ -14,6 +14,14 @@ func TestTextLineLayoutKeepsNativeTextAndCaretGeometry(t *testing.T) {
 	if !ok || width != 400 || height != 160 {
 		t.Fatalf("extent=%g,%g ok=%v", width, height, ok)
 	}
+	count := TextLineCount2D(&text)
+	start, end, row, ok := TextLineRange2D(&text, 1)
+	if count != 3 || !ok || start != len("first\n") || end != len("first\n中文") || row.Y != 60 || row.Height != 20 {
+		t.Fatalf("count=%d range=[%d,%d) row=%+v ok=%v", count, start, end, row, ok)
+	}
+	if _, _, _, ok := TextLineRange2D(&text, count); ok {
+		t.Fatal("accepted a line past the end")
+	}
 	x, y, _, _, ok := TextCaretRect2D(&text, text.Value, 7)
 	if !ok || y != 60 || TextCaretIndex2D(&text, text.Value, x, y+10) != 7 {
 		t.Fatalf("caret at (%g,%g), ok=%v", x, y, ok)
@@ -41,7 +49,10 @@ func TestTextLineLayoutKeepsNativeTextAndCaretGeometry(t *testing.T) {
 	if y != 40 {
 		t.Fatal("line layout revision was ignored")
 	}
-	if allocations := testing.AllocsPerRun(100, func() { MeasureText2D(&text) }); allocations != 0 {
+	if allocations := testing.AllocsPerRun(100, func() {
+		MeasureText2D(&text)
+		TextLineRange2D(&text, TextLineCount2D(&text)-1)
+	}); allocations != 0 {
 		t.Fatalf("unchanged layout allocated %g times", allocations)
 	}
 	text.Value = ""

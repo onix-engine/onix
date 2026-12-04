@@ -109,7 +109,7 @@ type Text2D struct {
 	Spans             []TextSpan2D
 	lastInlineObjects []TextInlineObject2D
 	outlineGlyphs     []onixtext.GlyphRef
-	layoutObjects     []TextInlineObject2D
+	layoutObjects     []textPlacedObject2D
 	lines             []textLineLayout2D
 	wrapRangeCache    []textWrapRange2D
 	InlineObjects     []TextInlineObject2D
@@ -225,6 +225,12 @@ type TextInlineObject2D struct {
 	Width    float32
 	Height   float32
 	Baseline float32
+}
+
+type textPlacedObject2D struct {
+	TextInlineObject2D
+	x    float32 // Relative to the visual line's aligned origin.
+	line int32
 }
 
 type TextRangeRect2D struct {
@@ -888,7 +894,7 @@ func TextCaretRect2D[V piecetree.Value](text *Text2D, inputValue V, caret int) (
 				character, size := cursor.DecodeRune()
 				var object *TextInlineObject2D
 				if objectIndex < len(text.layoutObjects) && text.layoutObjects[objectIndex].Start == position {
-					object = &text.layoutObjects[objectIndex]
+					object = &text.layoutObjects[objectIndex].TextInlineObject2D
 					size = min(object.End, prefixEnd) - position
 					objectIndex++
 				}
@@ -1617,7 +1623,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 				if lineHasItem {
 					pen += t.LetterSpacing
 				}
-				t.layoutObjects = append(t.layoutObjects, object)
+				t.layoutObjects = append(t.layoutObjects, textPlacedObject2D{TextInlineObject2D: object, x: pen, line: int32(line)})
 				pen += object.Width
 				lineVisualWidth = max(lineVisualWidth, pen)
 				lineAscent = max(lineAscent, object.Baseline)
@@ -1887,6 +1893,7 @@ func (t *Text2D) buildPrelayout(withGlyphs bool) bool {
 	t.layoutHeight, t.measuredLineHeight = t.Prelayout.Height, t.Prelayout.Height
 	t.measurementValid = true
 	t.lineCount = 1
+	t.layoutObjects = t.layoutObjects[:0]
 	baseline := float32(t.Prelayout.Glyphs[0].Y - t.Prelayout.OriginY)
 	t.lines = append(resetLayoutBuffer(t.lines, 1), textLineLayout2D{
 		baseline: baseline, width: t.layoutWidth, height: t.layoutHeight, advance: t.layoutWidth, end: t.Text().Len(),

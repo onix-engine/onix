@@ -2,13 +2,13 @@ package syntax
 
 import (
 	"fmt"
-	"hash/maphash"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
+	"github.com/onix-engine/onix/internal/xxh64"
 	"github.com/onix-engine/onix/text/piecetree"
 
 	textmate "github.com/eugenioenko/textmate-go"
@@ -207,8 +207,6 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 
 const syntaxLineBudget = 20_000
 
-var lineHashSeed = maphash.MakeSeed()
-
 // Repeated short lines (braces, blank lines, markup) share a result only
 // within this edit and only with the exact same incoming grammar state.
 type lineMemo struct {
@@ -220,7 +218,7 @@ type lineMemo struct {
 func tokenizeLine(grammar *textmate.Grammar, memo *[32]lineMemo, text string, state *textmate.StateStack) textmate.LineResult {
 	var entry *lineMemo
 	if len(text) <= 128 {
-		entry = &memo[maphash.String(lineHashSeed, text)%uint64(len(memo))]
+		entry = &memo[xxh64.Sum(text)%uint64(len(memo))]
 		if entry.state == state && entry.text == text && entry.result.RuleStack != nil {
 			return entry.result
 		}

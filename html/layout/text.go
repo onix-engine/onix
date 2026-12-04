@@ -2,6 +2,7 @@ package layout
 
 import (
 	"fmt"
+	"hash/maphash"
 	"math"
 	"slices"
 	"strconv"
@@ -587,6 +588,11 @@ func layoutText(options TextLayoutOptions) ([]TextFragment, []ImageFragment, []C
 		tokens := textTokens(segment.Text, mode, prevEndedWithSpace, breakAll)
 		allowsWrap := whiteSpaceAllowsWrap(mode)
 		for token := range tokens {
+			if len(currentLine) == 0 && options.Context != nil {
+				// Flushed fragments own their glyphs. A token split across soft
+				// wraps stays live until the next token begins.
+				options.Context.shapeGlyphs = options.Context.shapeGlyphs[:0]
+			}
 			if token.IsBreak {
 				if len(currentLine) == 0 {
 					penY += segmentLineHeight
@@ -1533,9 +1539,11 @@ const (
 
 var textShapeCache = struct {
 	entries map[textShapeKey]textShapeResult
+	seed    maphash.Seed
+	recent  [256]uint64
 	bytes   int
 	sync.Mutex
-}{entries: make(map[textShapeKey]textShapeResult, 256)}
+}{entries: make(map[textShapeKey]textShapeResult, 256), seed: maphash.MakeSeed()}
 
 func shapeToken(face *font.Face, token textToken, fontSize, letterSpacing float64, ctx *layoutContext) ([]shapedGlyph, float64, error) {
 	if face == nil || token.Text == "" {
@@ -1547,6 +1555,15 @@ func shapeToken(face *font.Face, token textToken, fontSize, letterSpacing float6
 		key = textShapeKey{face: weak.Make(face), text: token.Text, fontSizeBits: math.Float64bits(fontSize), letterSpacingBits: math.Float64bits(letterSpacing)}
 		textShapeCache.Lock()
 		result, ok := textShapeCache.entries[key]
+		if !ok && token.preformatted && ctx != nil {
+			// One-off IDs in logs and code use the line workspace. Only a
+			// repeated token earns a cloned key and an immutable glyph slice.
+			// Fingerprints control admission; lookup always checks the full key.
+			hash := maphash.String(textShapeCache.seed, token.Text)
+			slot := &textShapeCache.recent[hash%uint64(len(textShapeCache.recent))]
+			cacheable = *slot == hash
+			*slot = hash
+		}
 		textShapeCache.Unlock()
 		if ok {
 			return result.glyphs, result.width, nil
@@ -1631,12 +1648,25 @@ func fontForStyle(regular *font.Face, value *style.ComputedStyle, ctx *layoutCon
 	return regular
 }
 
+// Width probes borrow the unused tail even when another layout has pending glyphs.
+func tokenWidth(face *font.Face, token textToken, fontSize, letterSpacing float64, ctx *layoutContext) (float64, error) {
+	start := 0
+	if ctx != nil {
+		start = len(ctx.shapeGlyphs)
+	}
+	_, width, err := shapeToken(face, token, fontSize, letterSpacing, ctx)
+	if ctx != nil {
+		ctx.shapeGlyphs = ctx.shapeGlyphs[:start]
+	}
+	return width, err
+}
+
 func measureTextWidth(face *font.Face, text string, fontSize, letterSpacing float64, ctx *layoutContext) float64 {
 	if face == nil || fontSize <= 0 || text == "" {
 		return 0
 	}
 	if !strings.ContainsAny(text, "\r\n\t") {
-		_, width, err := shapeToken(face, textToken{Text: text}, fontSize, letterSpacing, ctx)
+		width, err := tokenWidth(face, textToken{Text: text}, fontSize, letterSpacing, ctx)
 		if err != nil {
 			return 0
 		}
@@ -1644,11 +1674,11 @@ func measureTextWidth(face *font.Face, text string, fontSize, letterSpacing floa
 	}
 	width := 0.0
 	for token := range textTokens(text, "normal", false, false) {
-		_, tokenWidth, err := shapeToken(face, token, fontSize, letterSpacing, ctx)
+		advance, err := tokenWidth(face, token, fontSize, letterSpacing, ctx)
 		if err != nil {
 			return 0
 		}
-		width += tokenWidth
+		width += advance
 	}
 	return width
 }
@@ -1669,14 +1699,14 @@ func measureIntrinsicTextWidth(face *font.Face, text string, fontSize float64, l
 			continue
 		}
 		if token.IsTab {
-			_, spaceWidth, err := shapeToken(face, textToken{Text: " "}, fontSize, letterSpacing, ctx)
+			spaceWidth, err := tokenWidth(face, textToken{Text: " "}, fontSize, letterSpacing, ctx)
 			if err != nil {
 				return 0
 			}
 			lineWidth += tabAdvance(lineWidth, tabStopWidth(tabSize, spaceWidth))
 			continue
 		}
-		_, width, err := shapeToken(face, token, fontSize, letterSpacing, ctx)
+		width, err := tokenWidth(face, token, fontSize, letterSpacing, ctx)
 		if err != nil {
 			return 0
 		}

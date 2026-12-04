@@ -264,6 +264,42 @@ static void test_keyboard_lifecycle(OnixMacWindow *state, NSWindow *window) {
     for (int key = 1; key <= 348; key++) assert(!held[key]);
 }
 
+static void test_text_input(OnixMacWindow *state, NSWindow *window) {
+    NSView<NSTextInputClient> *view = (NSView<NSTextInputClient> *)window.contentView;
+    NSRange range = NSMakeRange(0, 0);
+    assert(window.firstResponder == view && view.inputContext == nil);
+    assert(NSTextInputContext.currentInputContext.client != view);
+    assert(NSEqualRects([view firstRectForCharacterRange:range actualRange:&range], NSZeroRect));
+    assert(range.location == NSNotFound);
+
+    onix_macos_set_text_input_config(state, 1, 1, 0, 0, 0, 0, 0, 0);
+    assert(NSTextInputContext.currentInputContext.client == view);
+    assert(NSEqualRects([view firstRectForCharacterRange:NSMakeRange(0, 0) actualRange:&range], NSZeroRect));
+    assert(range.location == NSNotFound);
+
+    NSRange noReplacement = NSMakeRange(NSNotFound, 0);
+    [view setMarkedText:@"ni" selectedRange:NSMakeRange(2, 0) replacementRange:noReplacement];
+    onix_macos_set_text_input_config(state, 1, 1, 0, 0, 72, 48, 1, 18);
+    NSRect expected = [window convertRectToScreen:[view convertRect:NSMakeRect(72, 48, 1, 18) toView:nil]];
+    assert(NSEqualRects([view firstRectForCharacterRange:NSMakeRange(0, 2) actualRange:&range], expected));
+    assert(NSEqualRanges(range, NSMakeRange(0, 2)) && view.hasMarkedText);
+
+    onix_macos_set_text_input_config(state, 2, 1, 3, 3, 96, 80, 1, 18);
+    assert(view.inputContext != nil && !view.hasMarkedText);
+    assert(NSEqualRanges(view.selectedRange, NSMakeRange(3, 0)));
+    [view setMarkedText:@"hao" selectedRange:NSMakeRange(3, 0) replacementRange:noReplacement];
+    onix_macos_set_text_input_config(state, 3, 0, 0, 0, 0, 0, 0, 0);
+    [NSApp updateWindows];
+    assert(window.firstResponder == view && view.inputContext == nil && !view.hasMarkedText);
+    assert(NSTextInputContext.currentInputContext.client != view);
+    [view insertText:@"好" replacementRange:noReplacement];
+    OnixMacEvent event;
+    while (onix_macos_pop_event(state, &event)) {
+        assert(event.kind != ONIX_MAC_EVENT_TEXT);
+        onix_macos_release_event(&event);
+    }
+}
+
 static void test_windows(OnixMacWindow *first, NSWindow *firstWindow) {
     id delegate = NSApp.delegate;
     OnixMacWindow *second = onix_macos_create(320, 240, "Second window", 0, 1, 40, 1, 1);
@@ -274,6 +310,13 @@ static void test_windows(OnixMacWindow *first, NSWindow *firstWindow) {
     assert([NSApp.windows containsObject:secondWindow]);
     [secondWindow makeKeyAndOrderFront:nil];
     assert(onix_macos_is_focused(second));
+    onix_macos_set_text_input_config(second, 1, 1, 0, 0, 30, 40, 1, 18);
+    NSTextInputContext *foregroundContext = secondWindow.contentView.inputContext;
+    assert(foregroundContext != nil && NSTextInputContext.currentInputContext == foregroundContext);
+    onix_macos_set_text_input_config(first, 1, 1, 0, 0, 10, 20, 1, 18);
+    assert(NSTextInputContext.currentInputContext == foregroundContext);
+    onix_macos_set_text_input_config(first, 2, 0, 0, 0, 0, 0, 0, 0);
+    assert(NSTextInputContext.currentInputContext == foregroundContext);
     onix_macos_poll(first);
     drain(first);
     drain(second);
@@ -304,6 +347,7 @@ int main(int argc, const char **argv) {
         else if (strcmp(argv[1], "keys-poll") == 0) test_keys(state, window, NO);
         else if (strcmp(argv[1], "keys-wait") == 0) test_keys(state, window, YES);
         else if (strcmp(argv[1], "keyboard-lifecycle") == 0) test_keyboard_lifecycle(state, window);
+        else if (strcmp(argv[1], "text-input") == 0) test_text_input(state, window);
         else if (strcmp(argv[1], "windows") == 0) test_windows(state, window);
         else assert(false);
         onix_macos_destroy(state);

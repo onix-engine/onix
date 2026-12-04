@@ -1,7 +1,6 @@
 package style
 
 import (
-	"hash/maphash"
 	"slices"
 	"weak"
 )
@@ -23,7 +22,6 @@ func (slot valueSlot[T]) load() *T {
 // pass. Equal values share one allocation; reset keeps only table storage.
 type valueIndex[T any] struct {
 	slots []valueSlot[T]
-	seed  maphash.Seed
 	used  int
 	limit int // Zero keeps pass-local interning unlimited.
 }
@@ -36,9 +34,6 @@ func (index *valueIndex[T]) reset() {
 func (index *valueIndex[T]) init() {
 	if index.slots == nil {
 		index.slots = make([]valueSlot[T], 64)
-	}
-	if index.seed == (maphash.Seed{}) {
-		index.seed = maphash.MakeSeed()
 	}
 }
 
@@ -94,7 +89,7 @@ func (index *styleIndex) commit(current, previous *ComputedStyle) *ComputedStyle
 		return previous
 	}
 	index.init()
-	hash := styleHash(index.seed, current)
+	hash := styleHash(current)
 	for offset := uint64(0); ; offset++ {
 		slot := &index.slots[(hash+offset)&uint64(len(index.slots)-1)]
 		if *slot == (valueSlot[ComputedStyle]{}) {
@@ -117,7 +112,7 @@ func (index *styleIndex) resolveMotion(current *motionStyle) *motionStyle {
 	}
 	index.motions.limit = index.limit
 	index.motions.init()
-	hash := motionHash(index.motions.seed, current)
+	hash := current.motionInputs.hash()
 	for offset := uint64(0); ; offset++ {
 		slot := &index.motions.slots[(hash+offset)&uint64(len(index.motions.slots)-1)]
 		if *slot == (valueSlot[motionStyle]{}) {
@@ -133,27 +128,6 @@ func (index *styleIndex) resolveMotion(current *motionStyle) *motionStyle {
 	resolveMotion(&stored)
 	index.motions.store(hash, &stored)
 	return &stored
-}
-
-func styleHash(seed maphash.Seed, computed *ComputedStyle) uint64 {
-	hash := maphash.Comparable(seed, computed.styleCore) ^
-		styleSliceHash(seed, computed.ExtraBackgroundLayers)*0x9e3779b97f4a7c15 ^
-		styleSliceHash(seed, computed.BoxShadow)*0xbf58476d1ce4e5b9 ^
-		styleSliceHash(seed, computed.Filters)*0x94d049bb133111eb
-	if computed.motion != nil {
-		hash ^= motionHash(seed, computed.motion)
-	}
-	return hash
-}
-
-// Hash contents as well as length: same-length shadows, filters and background
-// layers otherwise share one probe chain, making interning quadratic.
-func styleSliceHash[T comparable](seed maphash.Seed, values []T) uint64 {
-	hash := styleSliceCode(values)
-	for _, value := range values {
-		hash = (hash ^ maphash.Comparable(seed, value)) * 0x9e3779b97f4a7c15
-	}
-	return hash
 }
 
 // styleSliceCode folds a slice's length together with its nil-ness, which the

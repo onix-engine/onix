@@ -177,9 +177,9 @@ func TestText2DRasterScalePreservesLogicalLayout(t *testing.T) {
 func TestText2DClayWordWrapping(t *testing.T) {
 	text := NewText2D("alpha beta gamma")
 	text.Font = notosanssc.NotoSansSCRegular
-	wordWidth, _, ok := MeasureTextValue2D(&text, "gamma")
-	if !ok {
-		t.Fatal("expected word to be measurable")
+	wordWidth, ok := MeasureTextMinimumWidth2D(&text)
+	if widest, _, _ := MeasureTextValue2D(&text, "gamma"); !ok || wordWidth != widest {
+		t.Fatalf("minimum width = %g, want %g", wordWidth, widest)
 	}
 	text.WrapWidth = wordWidth + 2
 	width, wrappedHeight, ok := MeasureText2D(&text)
@@ -418,6 +418,10 @@ func TestText2DInlineObjectsReserveWidthAndExpandLines(t *testing.T) {
 			t.Fatalf("inline selection = %+v, want width %v", rects, object.Width)
 		}
 		rect := rects[0]
+		ink, ok := MeasureTextRangeRects2D(&text, object.Start, object.End)
+		if !ok || len(ink) != 1 || ink[0] != rect {
+			t.Fatalf("inline object bounds = %+v, want %+v", ink, rect)
+		}
 		if index := TextCaretIndex2D(&text, source, rect.X+rect.Width*.25, rect.Y+rect.Height/2); index != start {
 			t.Fatalf("caret before midpoint = %d, want %d", index, start)
 		}

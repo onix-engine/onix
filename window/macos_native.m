@@ -278,6 +278,10 @@ static int onix_macos_key(NSEvent *event) {
     [self addCursorRect:self.bounds cursor:onix_macos_cursor(self.state->cursor)];
 }
 - (BOOL)acceptsFirstResponder { return YES; }
+- (NSTextInputContext *)inputContext {
+    // AppKit asks the first responder for this even before the first key press.
+    return _textInputActive ? [super inputContext] : nil;
+}
 - (BOOL)isFlipped { return YES; }
 // Client drags belong to the engine; window dragging is explicitly requested.
 - (BOOL)mouseDownCanMoveWindow { return NO; }
@@ -445,12 +449,15 @@ static int onix_macos_key(NSEvent *event) {
 }
 
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
+    if (!_textInputActive || _caretRect.size.height <= 0 || self.window == nil) {
+        if (actualRange != NULL) *actualRange = NSMakeRange(NSNotFound, 0);
+        return NSZeroRect;
+    }
     if (actualRange != NULL) *actualRange = [self hasMarkedText] ? _markedRange : _selectedRange;
     NSRect rect = _caretRect;
     if (rect.size.width <= 0) rect.size.width = 1;
-    if (rect.size.height <= 0) rect.size.height = 1;
     NSRect windowRect = [self convertRect:rect toView:nil];
-    return self.window != nil ? [self.window convertRectToScreen:windowRect] : NSZeroRect;
+    return [self.window convertRectToScreen:windowRect];
 }
 
 - (void)configureTextInputSession:(uint64_t)session
@@ -458,7 +465,6 @@ static int onix_macos_key(NSEvent *event) {
                         selection:(NSRange)selection
                             caret:(NSRect)caret {
     BOOL reset = _textInputSession != session || _textInputActive != active;
-    NSTextInputContext *inputContext = nil;
     _caretRect = caret;
     if (!reset) {
         if (![self hasMarkedText]) _selectedRange = selection;
@@ -466,18 +472,24 @@ static int onix_macos_key(NSEvent *event) {
         return;
     }
 
-    inputContext = [self inputContext];
+    NSTextInputContext *previousContext = self.inputContext;
     _textInputActive = NO;
-    [inputContext discardMarkedText];
+    [previousContext discardMarkedText];
     [self clearMarkedText:YES];
     _textInputSession = session;
     _textInputActive = active;
     _selectedRange = selection;
-    if (active) {
-        [self.window makeFirstResponder:self];
+    if (!active) {
+        if (previousContext != nil && previousContext == NSTextInputContext.currentInputContext) {
+            [previousContext deactivate];
+        }
+        return;
+    }
+
+    [self.window makeFirstResponder:self];
+    NSTextInputContext *inputContext = self.inputContext;
+    if (self.window.isKeyWindow && self.window.firstResponder == self && inputContext != NSTextInputContext.currentInputContext) {
         [inputContext activate];
-    } else {
-        [inputContext deactivate];
     }
     [inputContext invalidateCharacterCoordinates];
 }
