@@ -797,7 +797,7 @@ func textareaScrollGeometryFor(world *ecs.World, owner ecs.Entity) (textareaScro
 		return textareaScrollGeometry{}, false
 	}
 	_, _, viewportWidth, viewportHeight := textareaContentBox(world, textEntity, &textarea, control)
-	barSize := textareaScrollBarSize(&textarea)
+	barSize := scrollBarSize(textarea.BarSize)
 	box := scene.TextRangeRect2D{Width: control.Width, Height: control.Height}
 	if authored, ok := world.Get[html.Control](owner); ok {
 		box = authored.PaddingBox

@@ -83,7 +83,7 @@ func layoutBlockScrollbars(box *Box, width, height style.Value, containing, abso
 // and fragments together, without rescanning nested subtrees for each scroller.
 func updateScrollExtent(box *Box) {
 	r := box.ScrollportBox()
-	width, height := r.Width, max(r.Height, box.Padding.Top+box.TextHeight+box.Padding.Bottom)
+	width, height := box.InlineScrollExtent(r)
 	for _, child := range box.Children {
 		border := child.BorderBox()
 		childWidth, childHeight := border.Width, border.Height
@@ -96,6 +96,13 @@ func updateScrollExtent(box *Box) {
 		width = max(width, border.X-r.X+childWidth)
 		height = max(height, border.Y-r.Y+childHeight)
 	}
+	box.ScrollWidth, box.ScrollHeight = width, height
+}
+
+// InlineScrollExtent measures the scrollport and its own inline content.
+// Block descendants contribute their extents separately.
+func (box *Box) InlineScrollExtent(r Rect) (width, height float64) {
+	width, height = r.Width, max(r.Height, box.Padding.Top+box.TextHeight+box.Padding.Bottom)
 	for _, fragment := range box.TextFragments {
 		width = max(width, fragment.Rect.X-r.X+fragment.Rect.Width)
 		height = max(height, fragment.Rect.Y-r.Y+fragment.Rect.Height)
@@ -108,5 +115,5 @@ func updateScrollExtent(box *Box) {
 		width = max(width, fragment.Rect.X-r.X+fragment.Rect.Width)
 		height = max(height, fragment.Rect.Y-r.Y+fragment.Rect.Height)
 	}
-	box.ScrollWidth, box.ScrollHeight = width, height
+	return width, height
 }

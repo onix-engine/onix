@@ -3161,7 +3161,8 @@ func htmlOverflowContentExtents(root *layout.Box, extents map[*layout.Box]htmlOv
 			return
 		}
 		r := box.ScrollportBox()
-		extent := htmlOverflowExtent{width: r.Width, height: r.Height}
+		width, height := box.InlineScrollExtent(r)
+		extent := htmlOverflowExtent{width: width, height: height}
 		for _, child := range box.Children {
 			visit(child)
 			childExtent := htmlOverflowChildExtent(child, extents[child])
@@ -3334,7 +3335,7 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 	}
 	clear(binding.parts)
 	*binding = htmlOverflowClipBinding{node: box.Node, entity: entity, rect: rect, parts: binding.parts[:0]}
-	if showHorizontal || showVertical {
+	if barSize > 0 && (showHorizontal || showVertical) {
 		style := htmlOverflowScrollbarColors(box.Style)
 		barStack := state.BoxRenderings[box.Node].PaintEnd - 1
 		trackWidth, trackHeight := clipWidth, clipHeight

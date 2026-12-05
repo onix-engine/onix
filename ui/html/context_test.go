@@ -151,7 +151,9 @@ func TestHTMLContextSkipsUnrelatedClipBranches(t *testing.T) {
 	target.SetText("After")
 	incrementalSync(t, world)
 	state, _ := world.Get[htmlRenderState](owner)
-	if state.SyncStats.PartialReconciles != 1 || state.SyncStats.UpdatedClips != 0 || state.SyncStats.RoutedEntities != 1 || state.SyncStats.ExtentBoxes != 0 || state.SyncStats.ReconciledBoxes != 1 {
+	// The changed text box needs its inline extent measured. Its ancestors
+	// and the other scroll containers keep their cached extents.
+	if state.SyncStats.PartialReconciles != 1 || state.SyncStats.UpdatedClips != 0 || state.SyncStats.RoutedEntities != 1 || state.SyncStats.ExtentBoxes != 1 || state.SyncStats.ReconciledBoxes != 1 {
 		t.Fatalf("unrelated contexts were updated: %+v", state.SyncStats)
 	}
 }

@@ -1,9 +1,9 @@
 package ui
 
 import (
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type ScrollMetrics struct {
@@ -47,8 +47,8 @@ func installScrollAreaGeometry(world *ecs.World, entity ecs.Entity, area *Scroll
 		ScrollbarMinThumbSize: scrollMinThumbSize(area.MinThumbSize),
 		DisableInput:          area.Controlled,
 		DisableDrag:           area.DisableDrag,
-		Horizontal:            metrics.HorizontalVisible,
-		Vertical:              metrics.VerticalVisible,
+		Horizontal:            metrics.MaxScrollX > 0,
+		Vertical:              metrics.MaxScrollY > 0,
 	}); err != nil {
 		return err
 	}
@@ -118,7 +118,8 @@ func (area ScrollArea) Measure() ScrollMetrics {
 	contentWidth, contentHeight := max(area.ContentWidth, 0), max(area.ContentHeight, 0)
 	horizontal, vertical := contentWidth > width, contentHeight > height
 	viewportWidth, viewportHeight := width, height
-	if area.ReserveScrollbarSpace {
+	showBars := area.BarSize >= 0
+	if area.ReserveScrollbarSpace && showBars {
 		bar := scrollBarSize(area.BarSize)
 		// A gutter may introduce overflow on the opposite axis. Each axis
 		// can become visible only once, so two updates reach the fixed point.
@@ -138,15 +139,15 @@ func (area ScrollArea) Measure() ScrollMetrics {
 		ViewportWidth: viewportWidth, ViewportHeight: viewportHeight,
 		MaxScrollX:        max(contentWidth-viewportWidth, 0),
 		MaxScrollY:        max(contentHeight-viewportHeight, 0),
-		HorizontalVisible: horizontal, VerticalVisible: vertical,
+		HorizontalVisible: showBars && horizontal, VerticalVisible: showBars && vertical,
 	}
 }
 
 func scrollBarSize(size float32) float32 {
-	if size > 0 {
-		return size
+	if size == 0 {
+		return 10
 	}
-	return 10
+	return max(size, 0)
 }
 
 func scrollWheelStep(step float32) float32 {

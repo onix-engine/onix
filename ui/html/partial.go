@@ -201,7 +201,10 @@ func queueHTMLLayoutBox(state *htmlRenderState, box *layout.Box) bool {
 	if !queueHTMLBox(state, box) {
 		return false
 	}
-	if !queued && !rendered.ClipChanged && !rendered.ClipMoved && !rendered.StackChanged && rendered.Parent == box.Parent && rendered.GeometryHash == box.OwnGeometryHash() {
+	// Inline fragments can change the scroll range inside a fixed border box.
+	if rendered.GeometryHash != box.OwnGeometryHash() {
+		rendered.ExtentDirty = true
+	} else if !queued && !rendered.ClipChanged && !rendered.ClipMoved && !rendered.StackChanged && rendered.Parent == box.Parent {
 		rendered.PaintDirty = false
 	}
 	return true
@@ -474,16 +477,16 @@ func appendHTMLBoxEntities(state *htmlRenderState, box *layout.Box) {
 // their ancestors, and the queue is processed deepest first.
 func updateHTMLOverflowExtent(state *htmlRenderState, rendered *htmlBoxRendering) {
 	box := rendered.Box
-	r := box.ScrollportBox()
-	extent := htmlOverflowExtent{width: r.Width, height: r.Height}
-	for _, child := range box.Children {
-		childExtent := htmlOverflowChildExtent(child, state.OverflowExtents[child])
-		childRect := child.BorderBox()
-		extent.width = max(extent.width, childRect.X-r.X+childExtent.width)
-		extent.height = max(extent.height, childRect.Y-r.Y+childExtent.height)
-	}
-	if state.LayoutCache.ReserveScrollbarSpace {
-		extent = htmlOverflowExtent{width: box.ScrollWidth, height: box.ScrollHeight}
+	extent := htmlOverflowExtent{width: box.ScrollWidth, height: box.ScrollHeight}
+	if !state.LayoutCache.ReserveScrollbarSpace {
+		r := box.ScrollportBox()
+		extent.width, extent.height = box.InlineScrollExtent(r)
+		for _, child := range box.Children {
+			childExtent := htmlOverflowChildExtent(child, state.OverflowExtents[child])
+			childRect := child.BorderBox()
+			extent.width = max(extent.width, childRect.X-r.X+childExtent.width)
+			extent.height = max(extent.height, childRect.Y-r.Y+childExtent.height)
+		}
 	}
 	border := box.BorderBox()
 	if box.Parent != nil && (state.OverflowExtents[box] != extent || rendered.ExtentRect != border) {

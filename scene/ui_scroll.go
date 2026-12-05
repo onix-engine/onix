@@ -28,7 +28,7 @@ type UIScroll struct {
 	DisableInput     bool
 	DisableDrag      bool
 	// DisableContentDrag leaves left-button gestures to text selection while
-	// preserving scrollbar dragging, the wheel and middle-button panning.
+	// preserving touch scrolling, scrollbar dragging, the wheel and middle-button panning.
 	DisableContentDrag bool
 	ConsumeWheel       bool
 	Horizontal         bool
@@ -210,7 +210,7 @@ func updateUIScroll(context *ecs.SystemContext) error {
 				}
 			}
 		}
-		if !scroll.dragging && (pan || !scroll.DisableContentDrag) {
+		if !scroll.dragging && (pan || pointer.Device == input.PointerDeviceTouch || !scroll.DisableContentDrag) {
 			axis := uiScrollDragContent
 			if pan {
 				axis = uiScrollDragPan
@@ -251,6 +251,13 @@ func updateUIScroll(context *ecs.SystemContext) error {
 	clampUIScroll(scroll, viewport, content)
 	if scroll.Position != previous || wheelMoved {
 		request.Request()
+		if scroll.dragging && scroll.dragAxis == uiScrollDragContent && pointer.Device == input.PointerDeviceTouch {
+			// Allow small finger movements during a tap.
+			const touchSlop = 8
+			if scroll.Position.Sub(scroll.scrollOrigin).LenSqr() > touchSlop*touchSlop {
+				cancelScrolledTouch(world, selected.entity, pointer)
+			}
+		}
 	}
 	return nil
 }

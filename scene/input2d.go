@@ -316,15 +316,34 @@ func dispatchInputEvents2D(context *ecs.SystemContext) error {
 			}
 			setPointerPressed2D(world, tracker.activeReceiver, false)
 		}
-		tracker.active = 0
-		tracker.activeReceiver = 0
-		tracker.activeCamera = 0
-		tracker.hasActive = false
-		capture.Target = 0
-		capture.Receiver = 0
-		capture.Camera = 0
+		tracker.clearCapture(capture)
 	}
 	return nil
+}
+
+func (tracker *inputTracker2D) clearCapture(capture *InputCapture2D) {
+	tracker.active, tracker.activeReceiver, tracker.activeCamera = 0, 0, 0
+	tracker.hasActive = false
+	if capture != nil {
+		*capture = InputCapture2D{}
+	}
+}
+
+// Once a touch pans the viewport, its pressed child must not receive a tap on release.
+func cancelScrolledTouch(world *ecs.World, area ecs.Entity, pointer input.Pointer) {
+	tracker, _ := world.GetResource[*inputTracker2D]()
+	if tracker == nil || !tracker.hasActive {
+		return
+	}
+	receiver := tracker.activeReceiver
+	path := inputEventPath2D(world, receiver)
+	if receiver != area && !slices.Contains(path, area) {
+		return
+	}
+	capture, _ := world.GetResource[*InputCapture2D]()
+	setPointerPressed2D(world, receiver, false)
+	tracker.clearCapture(capture)
+	DispatchInputEvent(world, pointerInputEvent(pointer.Device, receiver, path, InputEventCancel, pointer.X, pointer.Y))
 }
 
 // SyncPointerCursor2D refreshes the hovered entity's cursor after UI style updates.

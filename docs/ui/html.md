@@ -92,9 +92,12 @@ surface.ReserveScrollbarSpace = true
 ```
 
 Gutters reduce the content viewport and may trigger overflow on the opposite
-axis. The outer box keeps its specified dimensions. `scrollbar-width: none`
-allows scrolling with zero gutter space. Changes in mode or thickness update
-the scroll range and clamp the current offset.
+axis. The outer box keeps its specified dimensions. Use `BarSize: -1` on
+a native scroll area or list, or `overflow: auto; scrollbar-width: none` on
+an HTML container, to hide both bars and scroll by wheel or touch with zero
+gutter space. Changes in mode or thickness update the scroll range and clamp
+the current offset.
+[CSS scrollbar width](https://www.w3.org/TR/css-scrollbars-1/#scrollbar-width)
 [CSS scrollbars and layout](https://www.w3.org/TR/css-overflow-3/#scrollbars)
 
 ## Verification

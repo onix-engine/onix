@@ -1106,13 +1106,6 @@ func textareaContentPadding(textarea *Textarea) (float32, float32) {
 	return textareaTextPaddingX, textareaTextPaddingY
 }
 
-func textareaScrollBarSize(textarea *Textarea) float32 {
-	if textarea != nil && textarea.BarSize != 0 {
-		return max(textarea.BarSize, 0)
-	}
-	return scrollBarSize(0)
-}
-
 func syncTextareaTextLayout(world *ecs.World, entity, owner ecs.Entity, text *scene.Text2D) {
 	textarea, ok := world.Get[Textarea](owner)
 	if !ok || text == nil {
@@ -2358,8 +2351,8 @@ func prepareScrollArea(world *ecs.World, entity ecs.Entity, area *ScrollArea, cl
 	scroll.ScrollbarSize = scrollBarSize(area.BarSize)
 	scroll.ScrollbarMinThumbSize = scrollMinThumbSize(area.MinThumbSize)
 	scroll.DisableDrag = area.DisableDrag
-	scroll.Horizontal = metrics.HorizontalVisible
-	scroll.Vertical = metrics.VerticalVisible
+	scroll.Horizontal = metrics.MaxScrollX > 0
+	scroll.Vertical = metrics.MaxScrollY > 0
 	world.SetIfChanged(entity, scrollValue)
 }
 

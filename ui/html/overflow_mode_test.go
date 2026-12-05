@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -76,6 +77,54 @@ func TestHTMLScrollbarWidthNoneKeepsScrollWithoutZeroChildren(t *testing.T) {
 	scroll, ok := world.Get[scene.UIScroll](binding.entity)
 	if !ok || !scroll.Vertical || scroll.ScrollbarSize != 0 {
 		t.Fatalf("hidden scrollbar scroll state = %#v, ok=%v", scroll, ok)
+	}
+}
+
+func TestHTMLHiddenScrollbarScrollsInlineContent(t *testing.T) {
+	world, owner := incrementalHTMLFixture(t, `<div id="target" style="width:100px;height:50px;overflow:auto;scrollbar-width:none;white-space:pre">`+strings.Repeat("long line of scrollable text\n", 10)+`</div>`)
+	target := incrementalHTMLNode(t, world, owner, "target")
+	area, ok := target.ScrollContainer()
+	if !ok {
+		t.Fatal("missing scroll container")
+	}
+	if err := scene.SyncUIGlobalTransformSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	state := input.NewState()
+	world.InsertResource(state)
+	step := func() {
+		t.Helper()
+		if err := scene.UIScrollSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		state.EndFrame()
+	}
+	state.MoveMouse(60, 40)
+	state.ScrollMouse(-1, -1)
+	step()
+	if offset, _ := scene.GetUIScrollOffset(world, area); offset != (mgl32.Vec2{-48, -48}) {
+		t.Fatalf("wheel offset = %v", offset)
+	}
+	state.TouchStart(60, 40)
+	step()
+	state.TouchMove(50, 20)
+	step()
+	if offset, _ := scene.GetUIScrollOffset(world, area); offset != (mgl32.Vec2{-58, -68}) {
+		t.Fatalf("touch offset = %v", offset)
+	}
+	state.TouchEnd(50, 20)
+	step()
+	target.SetText("short")
+	incrementalSync(t, world)
+	if offset, _ := scene.GetUIScrollOffset(world, area); offset != (mgl32.Vec2{}) {
+		t.Fatalf("offset after content shrank = %v", offset)
+	}
+	target.SetText(strings.Repeat("vertical\n", 10))
+	incrementalSync(t, world)
+	state.ScrollMouse(-1, -1)
+	step()
+	if offset, _ := scene.GetUIScrollOffset(world, area); offset != (mgl32.Vec2{0, -48}) {
+		t.Fatalf("wheel offset after content grew = %v", offset)
 	}
 }
 
