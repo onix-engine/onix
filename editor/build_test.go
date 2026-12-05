@@ -613,11 +613,14 @@ func TestSyncProjectAppPackageRequiresCanonicalEntry(t *testing.T) {
 	}
 }
 
-func TestSyncProjectAppPackageSkipsProjectDistDirectory(t *testing.T) {
+func TestSyncProjectAppPackageSkipsProjectDistAndHostDirectories(t *testing.T) {
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "game")
 	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc OnixEntryStart(surfaceWidth, surfaceHeight int) error { return nil }\n")
 	writeBuildTestFile(t, filepath.Join(projectDir, "dist", "web", "stale.go"), "package stale\n")
+	writeBuildTestFile(t, filepath.Join(projectDir, "host", "android", "MainActivity.java"), "class MainActivity {}\n")
+	writeBuildTestFile(t, filepath.Join(projectDir, "host", "ios", "OnixMetalView.swift"), "import Metal\n")
+	writeBuildTestFile(t, filepath.Join(projectDir, "pkg", "host", "main.go"), "package host\n")
 	layout := projectBuildLayout{
 		ProjectDir:  projectDir,
 		AppDir:      filepath.Join(projectDir, "dist", "android", "onixapp"),
@@ -626,8 +629,13 @@ func TestSyncProjectAppPackageSkipsProjectDistDirectory(t *testing.T) {
 	if err := syncProjectAppPackage(layout); err != nil {
 		t.Fatalf("sync Android app package: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(layout.AppDir, "dist")); !os.IsNotExist(err) {
-		t.Fatalf("project dist was copied into staged app: %v", err)
+	for _, dir := range []string{buildOutputDirName, hostOverlayDir} {
+		if _, err := os.Stat(filepath.Join(layout.AppDir, dir)); !os.IsNotExist(err) {
+			t.Fatalf("project %s was copied into staged app: %v", dir, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(layout.AppDir, "pkg", "host", "main.go")); err != nil {
+		t.Fatalf("nested Go package was not staged: %v", err)
 	}
 }
 

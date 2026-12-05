@@ -29,6 +29,14 @@ import (
 const buildOutputDirName = "dist"
 
 const (
+	androidLocalPropertiesName     = "local.properties"
+	androidOnixLocalPropertiesName = "onix.local.properties"
+	androidJNILibDir               = "app/src/main/jniLibs/arm64-v8a"
+	androidStagedAppDir            = "onixapp"
+	androidStagedNativeDir         = "native"
+)
+
+const (
 	wasmFilename       = "main.wasm"
 	wasmBrotliFilename = wasmFilename + ".br"
 )
@@ -301,7 +309,6 @@ type androidProjectConfig struct {
 	GoPackage       string
 	NDKVersion      string
 	HostProjectName string
-	JNIPrefix       string
 	JavaPackagePath string
 	NativePkgDir    string
 	JavaPackage     string
@@ -723,20 +730,10 @@ func buildAndroid(root string, options BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := generateAndroidProject(config, layout.Backend); err != nil {
+	if err := generateAndroidProject(config, layout.Backend, layout.ProjectDir); err != nil {
 		return "", err
 	}
-	icon, err := loadBuildIcon(options.ProjectDir)
-	if err != nil {
-		return "", err
-	}
-	if err := writeAndroidIconAssets(config.HostDir, icon); err != nil {
-		return "", err
-	}
-	if err := writeAndroidHostBuildFiles(config, true); err != nil {
-		return "", err
-	}
-	libPath := filepath.Join(layout.BaseDir, "app", "src", "main", "jniLibs", "arm64-v8a", "libonix.so")
+	libPath := filepath.Join(layout.BaseDir, filepath.FromSlash(androidJNILibDir), "libonix.so")
 	if err := os.MkdirAll(filepath.Dir(libPath), 0o755); err != nil {
 		return "", fmt.Errorf("create native output directory: %w", err)
 	}
@@ -788,14 +785,7 @@ func buildIOS(root string, options BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := generateIOSProject(config, true); err != nil {
-		return "", err
-	}
-	icon, err := loadBuildIcon(options.ProjectDir)
-	if err != nil {
-		return "", err
-	}
-	if err := writeIOSIconAssets(config.HostDir, icon); err != nil {
+	if err := generateIOSProject(config, layout.ProjectDir); err != nil {
 		return "", err
 	}
 	output := filepath.Join(layout.BaseDir, "libonix.a")
@@ -881,7 +871,6 @@ func newAndroidProjectConfig(root, hostDir, appName, javaPkg, appPkg, nativePkg 
 		HostDir:         hostDir,
 		NativePkgDir:    absoluteNativeDir,
 		JavaPackagePath: strings.ReplaceAll(javaPkg, ".", string(filepath.Separator)),
-		JNIPrefix:       "Java_" + strings.NewReplacer("_", "_1", ".", "_").Replace(javaPkg) + "_NativeBridge",
 	}, nil
 }
 
@@ -920,7 +909,7 @@ func newIOSProjectConfig(root, hostDir, appName, appPkg, nativePkg string) (iosP
 	}, nil
 }
 
-func generateAndroidProject(config androidProjectConfig, backend render.Backend) error {
+func generateAndroidProject(config androidProjectConfig, backend render.Backend, projectDir string) error {
 	vars := androidTemplateVars(config)
 	feature := ""
 	if backend == render.BackendVulkan {
@@ -932,15 +921,38 @@ func generateAndroidProject(config androidProjectConfig, backend render.Backend)
 	}); err != nil {
 		return err
 	}
-	return copyTemplateDir("templates/android/native", config.NativePkgDir, vars, true)
-}
-
-func generateIOSProject(config iosProjectConfig, force bool) error {
-	vars := iosTemplateVars(config)
-	if err := copyTemplateDir("templates/ios/host", config.HostDir, vars, force); err != nil {
+	if err := copyTemplateDir("templates/android/native", config.NativePkgDir, vars, true); err != nil {
 		return err
 	}
-	return copyTemplateDir("templates/ios/native", config.NativePkgDir, vars, true)
+	icon, err := loadBuildIcon(projectDir)
+	if err != nil {
+		return err
+	}
+	if err := writeAndroidIconAssets(config.HostDir, icon); err != nil {
+		return err
+	}
+	if err := writeAndroidHostBuildFiles(config, true); err != nil {
+		return err
+	}
+	return applyHostOverlay(projectDir, BuildPlatformAndroid, config.HostDir, vars)
+}
+
+func generateIOSProject(config iosProjectConfig, projectDir string) error {
+	vars := iosTemplateVars(config)
+	if err := copyTemplateDir("templates/ios/host", config.HostDir, vars, true); err != nil {
+		return err
+	}
+	if err := copyTemplateDir("templates/ios/native", config.NativePkgDir, vars, true); err != nil {
+		return err
+	}
+	icon, err := loadBuildIcon(projectDir)
+	if err != nil {
+		return err
+	}
+	if err := writeIOSIconAssets(config.HostDir, icon); err != nil {
+		return err
+	}
+	return applyHostOverlay(projectDir, BuildPlatformIOS, config.HostDir, vars)
 }
 
 func stageAndroidProject(root, project string, mode BuildMode, progress func(BuildProgress), backend render.Backend) (projectBuildLayout, error) {
@@ -953,9 +965,9 @@ func stageAndroidProject(root, project string, mode BuildMode, progress func(Bui
 		return projectBuildLayout{}, err
 	}
 	layout.HostDir = layout.BaseDir
-	layout.AppDir = filepath.Join(layout.BaseDir, "onixapp")
-	layout.AppPkg = "./" + filepath.ToSlash(filepath.Join(layout.OutputRelPath, "onixapp"))
-	layout.NativePkg = "./" + filepath.ToSlash(filepath.Join(layout.OutputRelPath, "native"))
+	layout.AppDir = filepath.Join(layout.BaseDir, androidStagedAppDir)
+	layout.AppPkg = "./" + filepath.ToSlash(filepath.Join(layout.OutputRelPath, androidStagedAppDir))
+	layout.NativePkg = "./" + filepath.ToSlash(filepath.Join(layout.OutputRelPath, androidStagedNativeDir))
 	if err := layout.resetOutput(); err != nil {
 		return projectBuildLayout{}, err
 	}
@@ -1377,8 +1389,12 @@ func syncProjectAppPackage(layout projectBuildLayout) error {
 		if err != nil {
 			return fmt.Errorf("resolve project relative path %s: %w", srcPath, err)
 		}
-		if d.IsDir() && relPath == buildOutputDirName {
-			return filepath.SkipDir
+		switch relPath {
+		case buildOutputDirName, hostOverlayDir:
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		dstPath := filepath.Join(layout.AppDir, relPath)
 
@@ -1566,6 +1582,7 @@ func wasmArtifactFilename(options BuildOptions) string {
 }
 
 func androidTemplateVars(config androidProjectConfig) map[string]string {
+	jniPackagePrefix := "Java_" + strings.NewReplacer("_", "_1", ".", "_").Replace(config.JavaPackage) + "_"
 	return map[string]string{
 		"__APP_NAME__":                 html.EscapeString(config.AppName),
 		"__ANDROID_BUILD_TOOLS__":      config.BuildTools,
@@ -1578,7 +1595,8 @@ func androidTemplateVars(config androidProjectConfig) map[string]string {
 		"__HOST_PROJECT_NAME__":        config.HostProjectName,
 		"__ANDROID_MIN_SDK__":          strconv.Itoa(config.MinSDK),
 		"__ANDROID_TARGET_SDK__":       strconv.Itoa(config.TargetSDK),
-		"__JNI_NATIVE_BRIDGE_PREFIX__": config.JNIPrefix,
+		"__JNI_NATIVE_BRIDGE_PREFIX__": jniPackagePrefix + "NativeBridge",
+		"__JNI_PACKAGE_PREFIX__":       jniPackagePrefix,
 	}
 }
 
@@ -1832,7 +1850,7 @@ func writeAndroidLocalProperties(config androidProjectConfig, strict bool) error
 		return nil
 	}
 
-	path := filepath.Join(config.HostDir, "local.properties")
+	path := filepath.Join(config.HostDir, androidLocalPropertiesName)
 	content := "sdk.dir=" + escapeJavaPropertiesPath(config.SDKPath) + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
@@ -1855,7 +1873,7 @@ func writeAndroidOnixLocalProperties(config androidProjectConfig) error {
 		lines = append(lines, "onix.android.ndkPath="+filepath.ToSlash(config.NDKPath))
 	}
 
-	path := filepath.Join(config.HostDir, "onix.local.properties")
+	path := filepath.Join(config.HostDir, androidOnixLocalPropertiesName)
 	data := strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

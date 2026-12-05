@@ -2,6 +2,10 @@
 
 This directory is a lightweight host-side scaffold for integrating the generated Go runtime into an iOS app.
 
+Place custom host files under `host/ios/` in the project. Onix applies template
+variables to their paths and contents and copies them over the generated Swift
+files and icon assets in `dist/ios/host/`.
+
 Suggested flow on macOS:
 
 1. Use Debug -> Build in Onix Editor and select iOS to generate the Go entry package, native bridge, and static library.

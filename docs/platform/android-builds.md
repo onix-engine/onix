@@ -16,6 +16,13 @@ The Gradle template requires Java 17 or newer and defaults to API 35, Build Tool
 are missing. SDK platforms, Build Tools, CMake, NDK Clang and Java are validated
 before building; missing components are reported in the editor.
 
+Place custom host files under `host/android/` in the project. Their paths are
+relative to `dist/android/`. Onix applies template variables to the paths and
+contents, then copies the files over the generated Gradle project and launcher
+icons. Keep SDK and NDK settings in the build configuration. Onix reserves
+`local.properties`, `onix.local.properties`, and the generated Go packages and
+library files.
+
 Android and iOS staging generate a mobile entry point for projects that only
 provide standard `main()`. To customize initialization, declare:
 
