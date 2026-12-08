@@ -223,15 +223,19 @@ func TestCFFType2MoveWidthAndCurvetoOptionalArguments(t *testing.T) {
 }
 
 func buildTestOTFCFF() []byte {
+	return buildTestOTF("CFF ", buildTestCFFTable())
+}
+
+func buildTestOTF(outlineTag string, outlineTable []byte) []byte {
 	tables := map[string][]byte{
-		"head": buildTestHeadTable(),
-		"hhea": buildTestHheaTable(),
-		"maxp": buildTestMaxpTable(),
-		"hmtx": buildTestHmtxTable(),
-		"cmap": buildTestCmapTable(),
-		"CFF ": buildTestCFFTable(),
+		"head":     buildTestHeadTable(),
+		"hhea":     buildTestHheaTable(),
+		"maxp":     buildTestMaxpTable(),
+		"hmtx":     buildTestHmtxTable(),
+		"cmap":     buildTestCmapTable(),
+		outlineTag: outlineTable,
 	}
-	order := []string{"head", "hhea", "maxp", "hmtx", "cmap", "CFF "}
+	order := []string{"head", "hhea", "maxp", "hmtx", "cmap", outlineTag}
 
 	directorySize := 12 + len(order)*16
 	offset := directorySize

@@ -173,6 +173,14 @@ func ParseIndex(data []byte, index int) (*Face, error) {
 		face.CFF = cffFont
 		return face, nil
 	}
+	if cffData, err := sfntData.table("CFF2"); err == nil {
+		cffFont, err := parseCFF2(cffData, maxp.NumGlyphs)
+		if err != nil {
+			return nil, err
+		}
+		face.CFF = cffFont
+		return face, nil
+	}
 
 	locaData, err := sfntData.table("loca")
 	if err != nil {

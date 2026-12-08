@@ -66,7 +66,7 @@ func TestCFFFDSelectKeepsCompactGlyphAssignments(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, got := range assignments {
-		want := uint8(0)
+		want := uint16(0)
 		if i >= 2 {
 			want = 1
 		}

@@ -1,6 +1,7 @@
 package html
 
 import (
+	"math"
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
@@ -9,6 +10,61 @@ import (
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
 	onixtext "github.com/onix-engine/onix/text"
 )
+
+func TestHTMLFlexButtonPaintsLabelAtLayoutBaseline(t *testing.T) {
+	world, owner := incrementalHTMLFixture(t, `
+		<style>
+			button { display:flex; align-items:center; height:36px; gap:6px }
+			img { width:16px; height:16px }
+			span { font:13px/18px ui; text-box-trim:trim-both; text-box-edge:cap alphabetic }
+		</style>
+		<button id="button"><img id="icon" src="icon.svg"><span id="label">模型</span></button>
+	`)
+	control := incrementalControl(t, world, owner, "button")
+	label := incrementalHTMLNode(t, world, owner, "label")
+	icon := incrementalHTMLNode(t, world, owner, "icon")
+	face, err := onixfont.Parse(notosanssc.NotoSansSCRegular.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alternate := onixtext.NewFont(face)
+	t.Cleanup(func() { _ = alternate.Dispose() })
+	// Exercise a second font's vertical metrics with deterministic glyph data.
+	face.Hhea.Ascent += 200
+	face.Hhea.Descent -= 100
+
+	for _, font := range []*onixtext.Font{notosanssc.NotoSansSCRegular, alternate} {
+		world.GetMut[Surface](owner).Font = font
+		incrementalSync(t, world)
+		state := world.GetRef[htmlRenderState](owner)
+		iconBox := state.BoxRenderings[icon.node].Box.BorderBox()
+		wantCenter := iconBox.Y + iconBox.Height/2
+		capHeight := float64(font.CapHeight()) * 13 / float64(font.Head.UnitsPerEm)
+		var glyphs int
+		for entity, access := range world.Query[ControlText]().All {
+			if access.Ref().Control != control {
+				continue
+			}
+			text := world.GetRef[scene.Text2D](entity)
+			if text == nil || htmlEntityNode(world, entity).Parent != label.node {
+				continue
+			}
+			layout := text.Prelayout
+			if len(layout.Glyphs) == 0 {
+				t.Fatal("button label lost its HTML glyph positions")
+			}
+			for _, glyph := range layout.Glyphs {
+				glyphs++
+				if center := glyph.Y - capHeight/2; math.Abs(center-wantCenter) > 1e-6 {
+					t.Errorf("%c center = %g, icon center = %g", glyph.Rune, center, wantCenter)
+				}
+			}
+		}
+		if glyphs != 2 {
+			t.Fatalf("rendered %d label glyphs, want 2", glyphs)
+		}
+	}
+}
 
 func TestHTMLControlFontKeepsTabWidthAcrossSiblingHover(t *testing.T) {
 	face, err := onixfont.Parse(append([]byte(nil), notosanssc.NotoSansSCRegular.Data...))
