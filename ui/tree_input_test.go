@@ -72,10 +72,10 @@ func TestTreeInputHasNoSteadyStateAllocations(t *testing.T) {
 	RegisterRuntimeFeature[Widgets](world)
 	world.InsertResource(input.NewState())
 	trees := world.NewSpawner1[Tree[int]]()
-	nodes := world.NewSpawner3[TreeNode[int], treeActivation, Control]()
+	nodes := world.NewSpawner3[TreeNode[int], treeRow, Control]()
 	tree := trees.Spawn(Tree[int]{})
 	node := nodes.Spawn(
-		TreeNode[int]{Tree: tree, ID: 1}, treeActivation{activate: activateTreeNode[int]}, Control{},
+		TreeNode[int]{Tree: tree, ID: 1}, treeRow{activate: activateTreeNode[int]}, Control{},
 	)
 	var events ecs.MessageReader[TreeEvent[int]]
 	delivered := 0

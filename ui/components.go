@@ -223,13 +223,10 @@ type buttonGroupItem struct {
 	Index int
 }
 
-type buttonGroupDivider struct {
-	Group       ecs.Entity
-	Index       int
-	Width       float32
-	Inset       float32
-	Color       graphics.ColorRGBA
-	CustomColor bool
+type buttonGroupDividers struct {
+	visual ecs.Entity
+	count  int
+	style  ButtonGroupDividerOptions
 }
 
 type Danger struct{}
@@ -396,19 +393,6 @@ type Tab struct {
 	ItemBorders  bool
 }
 
-type TabItemBorderSide uint8
-
-const (
-	TabItemBorderTop TabItemBorderSide = iota
-	TabItemBorderRight
-	TabItemBorderBottom
-	TabItemBorderLeft
-)
-
-type TabItemBorder struct {
-	Side TabItemBorderSide
-}
-
 type TabItem struct {
 	Label    string
 	Icon     IconStyle
@@ -425,6 +409,7 @@ const (
 	joinedEdgeRight
 	joinedEdgeTop
 	joinedEdgeBottom
+	joinedEdgeLeftRight
 )
 
 type joinedEdge struct {

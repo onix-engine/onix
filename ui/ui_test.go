@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,8 +77,8 @@ func TestAllBoxUIComponentsSupportCornerRadius(t *testing.T) {
 			t.Fatalf("entity %v rendered radius = %v, want %v", entity, surface.Shape.Radius, want)
 		}
 	}
-	if count != 38 {
-		t.Fatalf("rounded surface count = %d, want 38", count)
+	if count != 36 {
+		t.Fatalf("rounded surface count = %d, want 36", count)
 	}
 }
 
@@ -367,40 +368,41 @@ func TestButtonGroupJoinsButtonsAndSupportsOptionalDividers(t *testing.T) {
 	}
 
 	edgeCount := 0
-	for _, access := range world.Query[joinedEdge]().All {
-		edge := access.Mut()
+	for entity, access := range world.Query[joinedEdge]().All {
+		edge := access.Ref()
 
 		item, ok := world.Get[buttonGroupItem](edge.Owner)
 		if ok && item.Group == groupEntity {
+			if item.Index == 1 {
+				rects := world.GetRef[scene.UIVisualRects2D](entity)
+				want := []scene.TextRangeRect2D{{Width: 6, Height: 32}, {X: 44, Width: 6, Height: 32}}
+				if edge.Side != joinedEdgeLeftRight || rects == nil || !slices.Equal(*rects, want) {
+					t.Fatalf("middle button joined edges = %+v", rects)
+				}
+			}
 			edgeCount++
 		}
 	}
-	if edgeCount != 4 {
-		t.Fatalf("joined edge count = %d, want 4", edgeCount)
+	if edgeCount != 3 {
+		t.Fatalf("joined edge count = %d, want 3", edgeCount)
 	}
 
-	dividerCount := 0
-	for entity, access := range world.Query2[buttonGroupDivider, scene.UITransform]().All {
-		divider := access.A.Mut()
-		transform := access.B.Mut()
-
-		if divider.Group != groupEntity {
-			continue
-		}
-		wantX := []float32{39.5, 89.5}[divider.Index]
-		surface := uiSurfaceSnapshot(world, entity)
-		if surface == nil || transform.Translation.X.Value != wantX || transform.Translation.Y.Value != 4 || surface.Width != 1 || surface.Height != 24 {
-			t.Fatalf("divider %d layout = transform=%#v surface=%#v", divider.Index, transform, surface)
-		}
-		if surface.Shape.Fill != dividerColor || surface.Shape.Radius != 0 {
-			t.Fatalf("divider %d shape = %#v", divider.Index, surface.Shape)
-		}
-		dividerCount++
+	divider := world.GetRef[buttonGroupDividers](groupEntity).visual
+	rects := world.GetRef[scene.UIVisualRects2D](divider)
+	if rects == nil || len(*rects) != 2 {
+		t.Fatalf("divider rects %#v", rects)
 	}
-	if dividerCount != 2 {
-		t.Fatalf("divider count = %d, want 2", dividerCount)
+	for i, r := range *rects {
+		if r != (scene.TextRangeRect2D{X: []float32{39.5, 89.5}[i], Y: 4, Width: 1, Height: 24}) {
+			t.Fatalf("divider rectangle %d = %+v", i, r)
+		}
 	}
-
+	if bg := world.GetRef[scene.UIBackground2D](divider); bg.Shape.Fill != dividerColor || bg.Shape.Radius != 0 {
+		t.Fatalf("divider shape = %+v", bg.Shape)
+	}
+	if stack := world.GetRef[scene.UIStackIndex](divider); stack == nil || int(*stack) != group.StackIndex+2 {
+		t.Fatalf("divider stack = %+v", stack)
+	}
 	syncTransforms(t, world)
 	state, _ := world.GetResource[*input.State]()
 	state.PressMouse(input.MouseLeft, 60, 30)
@@ -425,12 +427,8 @@ func TestButtonGroupJoinsButtonsAndSupportsOptionalDividers(t *testing.T) {
 	if plainFrameOK && plainFrame.Shape.Kind != 0 {
 		t.Fatalf("default button group has a border: %#v", plainFrame)
 	}
-	for _, access := range world.Query[buttonGroupDivider]().All {
-		divider := access.Mut()
-
-		if divider.Group == plainGroup {
-			t.Fatal("button group without divider options rendered a divider")
-		}
+	if world.Has[buttonGroupDividers](plainGroup) {
+		t.Fatal("plain group has dividers")
 	}
 }
 
@@ -2129,28 +2127,19 @@ func TestNumberInputBorderRendersAboveStepButtons(t *testing.T) {
 		t.Fatalf("sync: %v", err)
 	}
 
-	borderEntity := ecs.Entity(0)
-	for entity, access := range world.Query[Relation[SurfaceStyle]]().All {
-		relation := access.Mut()
-
-		if relation.Owner == field && world.Has[Part[NumberInputBorderPart]](entity) {
-			borderEntity = entity
-			break
-		}
-	}
-	if borderEntity == 0 {
+	paint := world.GetRef[scene.UIPaint2D](field)
+	if paint == nil || len(paint.Fragments()) != 1 {
 		t.Fatal("number input is missing its border overlay")
 	}
-	background, backgroundOK := world.Get[scene.UIBackground2D](borderEntity)
-	border, borderOK := world.Get[scene.UIBorder2D](borderEntity)
-	size, sizeOK := world.Get[scene.Size2D](borderEntity)
-	borderStack, stackOK := world.Get[scene.UIStackIndex](borderEntity)
-	if !backgroundOK || background.Shape.Kind != render.ShapeRoundedRect || background.Shape.Fill.A != 0 || !borderOK || border.Shape.Border != borderColor || border.Shape.BorderWidth != 2 || border.Shape.Radius != 6 {
-		t.Fatalf("number input border overlay = background:%#v border:%#v", background, border)
+	border := paint.Fragments()[0]
+	if border.Shape.Border != borderColor || border.Shape.BorderWidth != 2 || border.Shape.Radius != 6 {
+		t.Fatalf("number input border = %+v", border.Shape)
 	}
-	if !sizeOK || size.Width != 160 || size.Height != 36 || !stackOK {
-		t.Fatalf("number input border geometry = size:%#v stack:%v", size, borderStack)
+	if border.Width != 160 || border.Height != 36 || border.StackOffset != 4 {
+		t.Fatalf("number input border geometry = %+v", border)
 	}
+	stack, _ := world.Get[scene.UIStackIndex](field)
+	borderStack := int(stack) + border.StackOffset
 
 	steps := 0
 	for entity, access := range world.Query[NumberInputStep]().All {
@@ -2161,7 +2150,7 @@ func TestNumberInputBorderRendersAboveStepButtons(t *testing.T) {
 		}
 		steps++
 		stepStack, ok := world.Get[scene.UIStackIndex](entity)
-		if !ok || borderStack <= stepStack {
+		if !ok || borderStack <= int(stepStack) {
 			t.Fatalf("border stack %d does not cover step stack %d", borderStack, stepStack)
 		}
 	}
@@ -2241,7 +2230,7 @@ func assertNumberInputStepIcon(t *testing.T, world *ecs.World, inputEntity ecs.E
 	for entity, access := range world.Query[Relation[SurfaceStyle]]().All {
 		visual := access.Mut()
 
-		if visual.Owner == stepEntity && world.Has[Part[NumberStepIconPart]](entity) {
+		if visual.Owner == stepEntity && world.Has[Part[IconPart]](entity) {
 			iconEntity = entity
 			break
 		}
@@ -2443,7 +2432,7 @@ func TestSelectorHighlightsFocusedOptionAndUsesCustomIcon(t *testing.T) {
 	for entity, access := range world.Query[Relation[SurfaceStyle]]().All {
 		visual := access.Mut()
 
-		if visual.Owner == selector && world.Has[Part[SelectorIconPart]](entity) {
+		if visual.Owner == selector && world.Has[Part[IconPart]](entity) {
 			surface := uiSurfaceSnapshot(world, entity)
 			foundIcon = surface != nil && surface.Texture == icon
 		}
@@ -2679,6 +2668,15 @@ func TestSelectorListDefaultsToDownward(t *testing.T) {
 	}
 }
 
+func selectorBorderFragment(t *testing.T, world *ecs.World, panel ecs.Entity) scene.UIShapeFragment2D {
+	t.Helper()
+	paint := world.GetRef[scene.UIPaint2D](panel)
+	if paint == nil || len(paint.Fragments()) != 1 {
+		t.Fatal("missing popup border fragment")
+	}
+	return paint.Fragments()[0]
+}
+
 func TestSelectorPopupHasDefaultBorder(t *testing.T) {
 	world := newUIWorld(t)
 	selector := SpawnSelector(world, SelectorOptions{
@@ -2710,24 +2708,11 @@ func TestSelectorPopupHasDefaultBorder(t *testing.T) {
 	if !ok || border.Shape.BorderWidth != 1 {
 		t.Fatalf("selector popup surface border = %#v, want 1px", border)
 	}
-	overlay := findSurfacePart[SelectorPanelBorderPart](world, func() ecs.Entity {
-		var listEntity ecs.Entity
-		for entity, access := range world.Query[SelectorList]().All {
-			list := access.Get()
-
-			if list.Selector == selector {
-				listEntity = entity
-				break
-			}
-		}
-		return listEntity
-	}())
-	if overlay == 0 {
-		t.Fatal("selector popup border overlay not found")
-	}
-	overlayBorder, ok := world.Get[scene.UIBorder2D](overlay)
-	if !ok || overlayBorder.Shape.BorderWidth != 1 {
-		t.Fatalf("selector popup overlay border = %#v, want 1px", overlayBorder)
+	overlay := selectorBorderFragment(t, world, panel)
+	size, _ := world.Get[scene.Size2D](panel)
+	stack, _ := world.Get[scene.UIStackIndex](panel)
+	if overlay.Shape != border.Shape || overlay.Width != size.Width || overlay.Height != size.Height || int(stack)+overlay.StackOffset != selectorPopupStackBase+4 {
+		t.Fatalf("popup border shape, size or stack changed: %#v", overlay)
 	}
 }
 
@@ -3198,6 +3183,9 @@ func assertContextMenuItemLayout(t *testing.T, world *ecs.World, menu ecs.Entity
 
 func assertPaddedCenteredMenuItem(t *testing.T, world *ecs.World, item ecs.Entity, transform *scene.UITransform, wantX, wantY, wantHeight, panelWidth float32) {
 	t.Helper()
+	if body, ok := FindPart[BodyPart, SurfaceStyle](world, item); !ok || body != item || !world.Has[scene.UIBackground2D](item) {
+		t.Fatalf("menu item %d owns body %d", item, body)
+	}
 	if transform.Translation.X.Value != wantX || transform.Translation.Y.Value != wantY {
 		t.Fatalf("expected padded menu item at (%v,%v), got (%v,%v)", wantX, wantY, transform.Translation.X.Value, transform.Translation.Y.Value)
 	}
@@ -3692,19 +3680,14 @@ func uiSurfaceSnapshot(world *ecs.World, entity ecs.Entity) *uiSurface {
 	return surface
 }
 
-func TestInteractiveRootOwnsExplicitBodyElement(t *testing.T) {
+func TestButtonRootOwnsBody(t *testing.T) {
 	world := newUIWorld(t)
 	button := SpawnButton(world, ButtonOptions{Width: 80, Height: 32, Label: "Run"})
-	if world.Has[scene.UIBackground2D](button) || world.Has[scene.UIImage2D](button) || world.Has[scene.UIBorder2D](button) {
-		t.Fatal("interactive root still owns implicit render components")
+	if body := findSurfacePart[BodyPart](world, button); body != button {
+		t.Fatalf("button body = %d, want root %d", body, button)
 	}
-	body := findSurfacePart[BodyPart](world, button)
-	if body == 0 {
-		t.Fatal("button is missing its explicit body child")
-	}
-	parent, ok := world.Get[scene.Parent](body)
-	if !ok || parent.Entity != button {
-		t.Fatalf("body parent = %#v, want button %d", parent, button)
+	if !world.Has[scene.UIBackground2D](button) || !world.Has[scene.UIImage2D](button) || !world.Has[scene.UIBorder2D](button) {
+		t.Fatal("button root is missing its surface layers")
 	}
 }
 
@@ -3815,21 +3798,117 @@ func TestButtonAddsFirstIconAfterMount(t *testing.T) {
 	world := newUIWorld(t)
 	baseline := world.EntityCount()
 	button := SpawnButton(world, ButtonOptions{Width: 100, Height: 32, Label: "Run"})
-	if findSurfacePart[IconPart](world, button) != 0 || world.EntityCount() != baseline+3 {
+	if findSurfacePart[IconPart](world, button) != 0 || world.EntityCount() != baseline+2 {
 		t.Fatal("iconless button allocated icon parts")
 	}
 	world.GetMut[IconContent](button).Value = TextIcon(">")
 	if err := SyncSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if iconTextValue(world, button) != ">" || world.EntityCount() != baseline+5 {
+	if iconTextValue(world, button) != ">" || world.EntityCount() != baseline+3 {
 		t.Fatal("first runtime icon did not appear")
 	}
 	world.GetMut[IconContent](button).Value = IconStyle{}
 	if err := SyncSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	if iconTextValue(world, button) != "" || world.EntityCount() != baseline+5 {
+	if iconTextValue(world, button) != "" || world.EntityCount() != baseline+3 {
 		t.Fatal("cleared icon was not hidden")
+	}
+}
+
+func TestSelectorRecyclesVisibleRowsAndKeepsOffscreenSelection(t *testing.T) {
+	world := newUIWorld(t)
+	labels := make([]string, 100)
+	for i := range labels {
+		labels[i] = "Option"
+	}
+	labels[99] = "The longest option is outside the first viewport"
+	owner := SpawnSelector(world, SelectorOptions{Width: 80, Height: 20, ItemHeight: 20, ListHeight: 60, Selected: 99, Options: labels})
+	world.GetMut[Selector](owner).Open = true
+	sync := SyncSystem("")
+	run := func() {
+		t.Helper()
+		if err := sync.Run(world); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	pool := popupFor(world, owner)
+	if len(pool.rows) != 4 {
+		t.Fatalf("row pool size = %d", len(pool.rows))
+	}
+	label, ok := FindPart[LabelPart, scene.Text2D](world, owner)
+	if !ok || world.GetRef[scene.Text2D](label).Value != labels[99] {
+		t.Fatal("offscreen selection lost its label")
+	}
+	text := world.GetRef[scene.Text2D](pool.rows[0].text)
+	width, _, ok := scene.MeasureTextValue2D(text, labels[99])
+	if !ok || world.GetRef[scene.Size2D](pool.list).Width < width+24 {
+		t.Fatal("popup did not measure its offscreen options")
+	}
+	old := pool.rows[1]
+	world.GetMut[scene.InputState2D](old.item).Pressed = true
+	SetSelectorScrollOffset(world, owner, 95*20)
+	run()
+	if world.IsAlive(old.item) || world.IsAlive(old.text) {
+		t.Fatal("rebound an actively pressed row")
+	}
+	for _, slot := range pool.rows {
+		item := world.GetRef[SelectorItem](slot.item)
+		if item.Index < 95 || item.Label != labels[item.Index] || world.GetRef[scene.Text2D](slot.text).Value != item.Label {
+			t.Fatalf("recycled option = %+v", item)
+		}
+	}
+	if allocations := testing.AllocsPerRun(20, run); allocations != 0 {
+		t.Fatalf("stable popup allocated %v times", allocations)
+	}
+}
+
+func TestTabBorderRectsFollowSelectedItem(t *testing.T) {
+	world := newUIWorld(t)
+	style := TabStyle{}
+	body := ColorSurface(graphics.White).WithBorder(scene.OutlinedRoundedRectShape2D(graphics.White, graphics.White, 0, 2))
+	style.Item.Off.Normal, style.Item.On.Normal = body, body
+	tabs := SpawnTab(world, TabOptions{Width: 160, Height: 64, Items: tabItems("A", "B"), Style: &style})
+	entities := world.EntityCount()
+	for _, state := range []struct {
+		selected int
+		borders  bool
+	}{{0, true}, {1, true}, {1, false}, {0, true}} {
+		tab := world.GetMut[Tab](tabs)
+		tab.Selected, tab.ItemBorders = state.selected, state.borders
+		if err := SyncSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for entity, row := range world.Query[TabItem]().All {
+			count++
+			paint := world.GetRef[scene.UIPaint2D](entity)
+			if paint == nil {
+				t.Fatal("missing tab item paint")
+			}
+			size, _ := world.Get[scene.Size2D](entity)
+			shape := scene.RoundedRectShape2D(graphics.White, 0)
+			edges := [4]scene.UIShapeFragment2D{}
+			if state.borders {
+				edges[0] = scene.UIShapeFragment2D{Width: size.Width, Height: 2, Shape: shape, StackOffset: 3}
+				edges[1] = scene.UIShapeFragment2D{X: size.Width - 2, Width: 2, Height: size.Height, Shape: shape, StackOffset: 3}
+				if row.Ref().Index != state.selected {
+					edges[2] = scene.UIShapeFragment2D{Y: size.Height - 2, Width: size.Width, Height: 2, Shape: shape, StackOffset: 3}
+				}
+				edges[3] = scene.UIShapeFragment2D{Width: 2, Height: size.Height, Shape: shape, StackOffset: 3}
+			}
+			if got := paint.Fragments(); len(got) != 4 || [4]scene.UIShapeFragment2D(got) != edges {
+				t.Fatalf("item %d with state %+v: got %+v, want %+v", row.Ref().Index, state, got, edges)
+			}
+			border, _ := world.Get[scene.UIBorder2D](entity)
+			if (border.Shape.BorderWidth > 0) == state.borders {
+				t.Fatalf("item %d body border = %+v", row.Ref().Index, border)
+			}
+		}
+		if count != 2 || world.EntityCount() != entities {
+			t.Fatalf("switching tab borders changed item or entity count: %d, %d", count, world.EntityCount())
+		}
 	}
 }

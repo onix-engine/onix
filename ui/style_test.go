@@ -433,17 +433,9 @@ func findTreeNode(world *ecs.World, tree ecs.Entity, id string) ecs.Entity {
 
 func assertTreeIndicatorTexture(t *testing.T, world *ecs.World, owner ecs.Entity, texture *graphics.Texture) {
 	t.Helper()
-	found := false
-	for entity, access := range world.Query[Relation[TreeNode[string]]]().All {
-		element := access.Get()
-
-		if element.Owner == owner && world.Has[Part[TreeIndicatorImagePart]](entity) {
-			assertImageTexture(t, world, entity, texture)
-			found = true
-			break
-		}
+	node := world.GetRef[treeRow](owner)
+	if node == nil || node.indicator == 0 {
+		t.Fatal("missing tree indicator")
 	}
-	if !found {
-		t.Fatal("missing tree indicator image")
-	}
+	assertImageTexture(t, world, node.indicator, texture)
 }

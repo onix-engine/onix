@@ -19,22 +19,24 @@ func syncForms(context *ecs.SystemContext) error {
 	prepareScrollAreas(world)
 	theme := controlTheme(world)
 	syncHTMLFormText(world)
+	skin := formSkinFor(world, theme)
 	metrics := formSelectorMetrics(world, true)
 	if htmlfeatures.Select {
-		syncSelectors(world, metrics.selectors, true)
+		syncSelectors(world, metrics.selectors, true, skin)
 	}
-	syncFormVisuals(world, formSkinFor(world, theme), metrics)
+	syncFormVisuals(world, skin, metrics)
 	return nil
 }
 
 func syncFormsAfterLayout(context *ecs.SystemContext) error {
 	if world := context.World; world != nil {
 		finalizeScrollAreas(world)
+		skin := formSkinFor(world, controlTheme(world))
 		metrics := formSelectorMetrics(world, false)
 		if htmlfeatures.Select {
-			syncSelectors(world, metrics.selectors, false)
+			syncSelectors(world, metrics.selectors, false, skin)
 		}
-		syncFormVisuals(world, formSkinFor(world, controlTheme(world)), metrics)
+		syncFormVisuals(world, skin, metrics)
 	}
 	return nil
 }
@@ -61,7 +63,7 @@ func formSelectorMetrics(world *ecs.World, measureWidth bool) syncMetrics {
 	}
 	for _, row := range world.Query2[Relation[scene.Text2D], scene.Text2D](ecs.With[Part[ItemPart]]()).All {
 		owner := row.A.Ref().Owner
-		if item := world.GetRef[SelectorItem](owner); item != nil {
+		if item := world.GetRef[SelectorItem](owner); item != nil && popupFor(world, item.Owner) == nil {
 			text := row.B.Ref()
 			if width, _, ok := scene.MeasureTextValue2D(text, text.Text()); ok {
 				updateSelectorWidth(counts, item.Owner, width)

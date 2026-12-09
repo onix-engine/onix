@@ -85,7 +85,6 @@ const (
 
 type htmlPartWork struct {
 	entity, owner ecs.Entity
-	index         int
 	kind          htmlPartKind
 }
 
@@ -146,7 +145,7 @@ func enrichHTMLParts(world *ecs.World) {
 			link := access.Ref()
 			if world.IsAlive(link.Control) {
 				kind := htmlControlVisualPart(link.Kind, link.Selection)
-				work.Values = append(work.Values, htmlPartWork{entity: entity, owner: link.Control, kind: kind, index: link.Index})
+				work.Values = append(work.Values, htmlPartWork{entity: entity, owner: link.Control, kind: kind})
 			}
 		}
 	}
@@ -155,7 +154,7 @@ func enrichHTMLParts(world *ecs.World) {
 			link := access.Ref()
 			if world.IsAlive(link.Editable) {
 				kind := htmlControlVisualPart(htmlui.ControlVisualCaret, link.Selection)
-				work.Values = append(work.Values, htmlPartWork{entity: entity, owner: link.Editable, kind: kind, index: link.Index})
+				work.Values = append(work.Values, htmlPartWork{entity: entity, owner: link.Editable, kind: kind})
 			}
 		}
 	}
@@ -213,7 +212,7 @@ func applyHTMLPart(world *ecs.World, part htmlPartWork) {
 		case htmlBridgeCaret:
 			_ = world.Insert2(entity, relation, Part[CaretPart]{})
 		case htmlBridgeSelection:
-			_ = world.Insert3(entity, relation, Part[SelectionPart]{}, Indexed[SelectionPart]{Value: part.index})
+			_ = world.Insert3(entity, relation, Part[SelectionPart]{}, scene.UIVisualRects2D(nil))
 		case htmlBridgeTrackHorizontal:
 			_ = world.Insert2(entity, relation, Part[ScrollTrackHorizontalPart]{})
 		case htmlBridgeTrackVertical:

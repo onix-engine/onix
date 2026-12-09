@@ -3,10 +3,10 @@ package ui
 import (
 	"cmp"
 	"fmt"
-	"slices"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/scene"
 	onixtext "github.com/onix-engine/onix/text"
 )
@@ -51,13 +51,15 @@ func (c treeIconWidthCache) width(leaf, expanded bool) float32 {
 	return c.collapsedWidth
 }
 
-func cachedTreeIconWidth(world *ecs.World, tree ecs.Entity, theme Theme, style *TreeStyle, leaf, expanded bool) float32 {
+func treeIconWidths(world *ecs.World, tree ecs.Entity, theme Theme, style *TreeStyle) treeIconWidthCache {
 	cache, ok := world.Get[treeIconWidthCache](tree)
 	if !ok || !cache.matches(theme, style) {
 		cache.update(theme, style)
-		_ = world.Insert(tree, cache)
+		if ok {
+			*world.GetMut[treeIconWidthCache](tree) = cache
+		}
 	}
-	return cache.width(leaf, expanded)
+	return cache
 }
 
 type TreeNode[T comparable] struct {
@@ -109,7 +111,6 @@ type treeNodeKey[T comparable] struct {
 type treeNodeState[T comparable] struct {
 	node       TreeNode[T]
 	entity     ecs.Entity
-	offset     float32
 	visibility uint8
 }
 
@@ -117,10 +118,10 @@ type treeNodesScratch[T comparable] struct{}
 type treeStatesScratch[T comparable] struct{}
 type treeVisibleCountsScratch[T comparable] struct{}
 
-// treeActivation routes a click directly to the node's concrete generic type.
-// The function has no captured state; all node data remains in TreeNode[T].
-type treeActivation struct {
-	activate func(*ecs.World, ecs.Entity)
+// treeRow holds the generated visuals and routes clicks to the typed node.
+type treeRow struct {
+	activate         func(*ecs.World, ecs.Entity)
+	indicator, label ecs.Entity
 }
 
 // SpawnTree creates typed nodes whose clicks are dispatched by the Widgets
@@ -153,9 +154,15 @@ func SpawnTree[T comparable](world *ecs.World, opts TreeOptions[T]) ecs.Entity {
 			depth = depthByID[spec.Parent] + 1
 		}
 		depthByID[spec.ID] = depth
-		node := spawnInteractiveBox(world, 0, float32(i)*rowHeight+rowInset, opts.Width, rowVisualHeight, theme.StackIndex+1, graphics.ColorRGBA{}, false, opts.PassThrough)
-		setCornerRadius(world, node, opts.Radius)
-		_ = world.Insert(node, scene.Parent{Entity: tree})
+		bundle := interactiveSurfaceBundle(ControlOptions{Y: float32(i)*rowHeight + rowInset, Width: opts.Width, Height: rowVisualHeight, StackIndex: theme.StackIndex + 1, PassThrough: opts.PassThrough}, graphics.ColorRGBA{})
+		bundle.Put(opts.Radius)
+		bundle.Put(scene.Parent{Entity: tree})
+		node := world.Spawn(bundle)
+		icon := treeNodeIcon(&style, spec.Leaf, spec.Expanded)
+		indicatorBundle := iconBundle(node, treeIndicatorX(depth), textBaseline(rowVisualHeight), icon, theme)
+		indicatorBundle.Put(Part[LabelPart]{})
+		indicator := world.Spawn(indicatorBundle)
+		label := spawnText[LabelPart](world, node, treeLabelX(depth, iconWidths.width(spec.Leaf, spec.Expanded)), textBaseline(rowVisualHeight), spec.Label, theme)
 		_ = world.Insert(node, TreeNode[T]{
 			Tree:      tree,
 			Order:     i,
@@ -167,19 +174,7 @@ func SpawnTree[T comparable](world *ecs.World, opts TreeOptions[T]) ecs.Entity {
 			Leaf:      spec.Leaf,
 			Depth:     depth,
 		})
-		_ = world.Insert(node, treeActivation{activate: activateTreeNode[T]})
-		icon := treeNodeIcon(&style, spec.Leaf, spec.Expanded)
-		indicator := spawnText[LabelPart](world, node, treeIndicatorX(depth), textBaseline(rowVisualHeight), iconFallback(icon), theme)
-		_ = world.Insert(indicator, Relation[TreeNode[T]]{Owner: node})
-		_ = world.Insert(indicator, Part[TreeIndicatorTextPart]{})
-		indicatorImage := spawnBox(world, treeIndicatorX(depth), 0, 0, 0, theme.StackIndex+2, graphics.ColorRGBA{})
-		_ = world.Insert(indicatorImage, scene.Parent{Entity: node})
-		_ = world.Insert(indicatorImage, Relation[TreeNode[T]]{Owner: node})
-		_ = world.Insert(indicatorImage, Part[TreeIndicatorImagePart]{})
-		iconWidth := iconWidths.width(spec.Leaf, spec.Expanded)
-		text := spawnText[LabelPart](world, node, treeLabelX(depth, iconWidth), textBaseline(rowVisualHeight), spec.Label, theme)
-		_ = world.Insert(text, Relation[TreeNode[T]]{Owner: node})
-		_ = world.Insert(text, Part[TreeTextPart]{})
+		_ = world.Insert(node, treeRow{activate: activateTreeNode[T], indicator: indicator, label: label})
 	}
 	return tree
 }
@@ -226,7 +221,7 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 
 		states.Values = append(states.Values, treeNodeState[T]{entity: entity, node: node})
 	}
-	slices.SortFunc(states.Values, func(a, b treeNodeState[T]) int {
+	smallsort.SortFunc(states.Values, func(a, b treeNodeState[T]) int {
 		if a.node.Tree == b.node.Tree {
 			return cmp.Compare(a.node.Order, b.node.Order)
 		}
@@ -242,95 +237,47 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 		tree, exists := world.Get[Tree[T]](entity)
 		inset := treeRowInset(tree.RowHeight)
 		visibleCount := 0
+		style := styleFor(world, entity, &skin.Tree)
+		rowHeight := treeRowVisualHeight(tree.RowHeight)
+		widths := treeIconWidths(world, entity, theme, style)
 		for ; i < len(states.Values) && states.Values[i].node.Tree == entity; i++ {
 			visible, err := treeNodeVisible(nodes, states.Values, i)
 			if err != nil {
 				return err
 			}
+			row := &states.Values[i]
+			y := float32(0)
 			if visible && exists {
-				states.Values[i].offset = float32(visibleCount)*tree.RowHeight + inset
+				y = float32(visibleCount)*tree.RowHeight + inset
 				visibleCount++
+			}
+			node := &row.node
+			if !world.Has[scene.Size2D](row.entity) || !world.Has[scene.Visibility](row.entity) {
+				continue
+			}
+			setVisible(world, row.entity, visible)
+			selected := exists && tree.HasSelection && tree.Selected == node.ID
+			if node.Selected != selected {
+				world.GetMut[TreeNode[T]](row.entity).Selected = selected
+			}
+			if !exists {
+				continue
+			}
+			setUIPosition(world, row.entity, 0, y)
+			SetControlBounds(world, row.entity, tree.Width, rowHeight)
+			SetControlDisabled(world, row.entity, node.Disabled)
+			control, _ := controlViewFor(world, row.entity)
+			state := controlState(&control, false)
+			state.Disabled = state.Disabled || node.Disabled
+			applySurface(world, row.entity, tree.Width, rowHeight, style.Row.Resolve(selected, state))
+			if parts := world.GetRef[treeRow](row.entity); parts != nil {
+				icon := treeNodeIcon(style, node.Leaf, node.Expanded)
+				iconWidth := widths.width(node.Leaf, node.Expanded)
+				syncTreeVisuals(world, parts.indicator, parts.label, node.Label, node.Depth, rowHeight, iconWidth, icon, node.treeIndicatorColor(theme), theme.Text, visible)
 			}
 		}
 		if visibleCount != 0 {
 			visibleCountByTree[entity] = visibleCount
-		}
-	}
-	for entity, access := range world.Query3[TreeNode[T], scene.Visibility, scene.Size2D]().All {
-		node := access.A.Mut()
-		visible := access.B.Mut()
-		size := access.C.Mut()
-
-		key := treeNodeKey[T]{tree: node.Tree, id: node.ID}
-		stateIndex, found := nodes[key]
-		if !found {
-			continue
-		}
-		row := &states.Values[stateIndex]
-		visible.Visible = row.visibility == treeVisible
-		node.Selected = node.treeNodeSelected(world)
-		tree, ok := world.Get[Tree[T]](node.Tree)
-		if !ok {
-			continue
-		}
-		rowHeight := treeRowVisualHeight(tree.RowHeight)
-		if transform := world.GetMut[scene.UITransform](entity); transform != nil {
-			transform.Translation.X.Value = 0
-			transform.Translation.Y.Value = row.offset
-		}
-		SetControlBounds(world, entity, tree.Width, rowHeight)
-		SetControlDisabled(world, entity, node.Disabled)
-		size.Width = tree.Width
-		size.Height = rowHeight
-		control, _ := controlViewFor(world, entity)
-		state := controlState(&control, false)
-		state.Disabled = state.Disabled || node.Disabled
-		style := styleFor(world, node.Tree, &skin.Tree)
-		applySurface(world, entity, size.Width, size.Height, style.Row.Resolve(node.Selected, state))
-	}
-	for entity, access := range world.Query[Relation[TreeNode[T]]]().All {
-		element := access.Get()
-
-		node, ok := world.Get[TreeNode[T]](element.Owner)
-		if !ok {
-			continue
-		}
-		tree, ok := world.Get[Tree[T]](node.Tree)
-		if !ok {
-			continue
-		}
-		style := styleFor(world, node.Tree, &skin.Tree)
-		icon := treeNodeIcon(style, node.Leaf, node.Expanded)
-		iconWidth := cachedTreeIconWidth(world, node.Tree, theme, style, node.Leaf, node.Expanded)
-		text := world.GetMut[scene.Text2D](entity)
-		transform := world.GetMut[scene.UITransform](entity)
-		if (text != nil) && (transform != nil) {
-			transform.Translation.Y.Value = textBaseline(treeRowVisualHeight(tree.RowHeight))
-			switch {
-			case world.Has[Part[TreeTextPart]](entity):
-				text.Value = node.Label
-				text.Color = theme.Text
-				transform.Translation.X.Value = treeLabelX(node.Depth, iconWidth)
-			case world.Has[Part[TreeIndicatorTextPart]](entity):
-				text.Value = iconFallback(icon)
-				text.Color = (&node).treeIndicatorColor(theme)
-				transform.Translation.X.Value = treeIndicatorX(node.Depth)
-			}
-		}
-		if (world.Has[Part[TreeIndicatorImagePart]](entity)) && (transform != nil) {
-			rowHeight := treeRowVisualHeight(tree.RowHeight)
-			width, height := fitIconSize(icon, max(icon.Width, 18), max(rowHeight-4, 0))
-			if icon.Texture == nil {
-				width, height = 0, 0
-			}
-			transform.Translation.X.Value = treeIndicatorX(node.Depth)
-			transform.Translation.Y.Value = (rowHeight - height) * 0.5
-			image := scene.NewUIImage2D(icon.Texture)
-			applySurface(world, entity, width, height, SurfaceStyle{Image: image})
-		}
-		if current := world.GetMut[scene.Visibility](entity); current != nil {
-			ownerVisibility, exists := world.Get[scene.Visibility](element.Owner)
-			current.Visible = !exists || ownerVisibility.Visible
 		}
 	}
 	for entity, access := range world.Query[Tree[T]]().All {
@@ -341,6 +288,27 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 		applySurface(world, entity, tree.Width, height, style.Background)
 	}
 	return nil
+}
+
+func syncTreeVisuals(world *ecs.World, indicator, label ecs.Entity, value string, depth int, rowHeight, iconWidth float32, icon IconStyle, indicatorColor, textColor graphics.ColorRGBA, visible bool) {
+	y := textBaseline(rowHeight)
+	if text := world.GetMut[scene.Text2D](label); text != nil {
+		text.Value, text.Color = value, textColor
+		setUIPosition(world, label, treeLabelX(depth, iconWidth), y)
+		setVisible(world, label, visible)
+	}
+	if text := world.GetMut[scene.Text2D](indicator); text != nil {
+		text.Value, text.Color = iconFallback(icon), indicatorColor
+		var size scene.Size2D
+		if icon.Texture != nil {
+			size.Width, size.Height = fitIconSize(icon, max(icon.Width, 18), max(rowHeight-4, 0))
+			y = (rowHeight - size.Height) * 0.5
+		}
+		world.SetIfChanged(indicator, scene.NewUIImage2D(icon.Texture))
+		world.SetIfChanged(indicator, size)
+		setUIPosition(world, indicator, treeIndicatorX(depth), y)
+		setVisible(world, indicator, visible)
+	}
 }
 
 const (
@@ -381,11 +349,6 @@ func treeNodeVisible[T comparable](indices map[treeNodeKey[T]]int, states []tree
 		state.visibility = treeVisible
 	}
 	return visible, nil
-}
-
-func (node *TreeNode[T]) treeNodeSelected(world *ecs.World) bool {
-	tree, ok := world.Get[Tree[T]](node.Tree)
-	return ok && tree.HasSelection && tree.Selected == node.ID
 }
 
 func treeNodeIcon(style *TreeStyle, leaf, expanded bool) IconStyle {

@@ -40,14 +40,6 @@ type htmlFocusRebuildState struct {
 	HasState     bool
 	FocusVisible bool
 }
-type htmlSelectorRuntime struct {
-	Options       []htmlui.SelectOption
-	Items         []ecs.Entity
-	Elements      []ecs.Entity
-	List          ecs.Entity
-	Shape         scene.Shape2D
-	Width, Height float32
-}
 type htmlSelectorRetirements struct {
 	entities []ecs.Entity
 	bound    bool
@@ -782,12 +774,12 @@ func htmlControlStackIndex(world *ecs.World, entity ecs.Entity) int {
 }
 
 func bindHTMLSelector(world *ecs.World, owner ecs.Entity, control htmlui.Control, position mgl32.Vec2) {
-	if world == nil || owner == 0 || !world.IsAlive(owner) || world.Has[htmlSelectorRuntime](owner) {
+	if world == nil || owner == 0 || !world.IsAlive(owner) || popupFor(world, owner) != nil {
 		return
 	}
 	retirements := world.FrameValue[htmlSelectorRetirements, htmlSelectorRetirements]()
 	if !retirements.bound {
-		world.OnComponentRemove[htmlSelectorRuntime](retireHTMLSelector)
+		world.OnComponentRemove[*selectorPopup](retireHTMLSelector)
 		retirements.bound = true
 	}
 	controlView, ok := world.Get[scene.InputTarget2D](owner)
@@ -841,46 +833,30 @@ func bindHTMLSelector(world *ecs.World, owner ecs.Entity, control htmlui.Control
 	)
 	selectorStyle.Item.Normal = ColorSurface(popupFill)
 	_ = world.Insert(owner, StyleOverride[SelectorStyle]{Value: selectorStyle})
-	parts := spawnSelectorSurfaces(world, list, controlView.Width, listHeight, popupFill, CornerRadius(sprite.Shape.Radius))
-	// Items share the first segment of the teardown list.
-	items := make([]ecs.Entity, len(control.Options), len(control.Options)*3+len(parts)+1)
-	elements := append(items, list)
-	elements = append(elements, parts[:]...)
-	for index, option := range control.Options {
-		const stack = selectorPopupStackBase + 2
-		anchor := newInteractiveBundle(ControlOptions{
-			Y: float32(index) * itemHeight, Width: controlView.Width, Height: itemHeight,
-			StackIndex: stack, Disabled: option.Disabled,
-		}, 3)
-		anchor.Put(scene.Parent{Entity: list})
-		anchor.Put(htmlui.FocusOwner{Entity: owner})
-		anchor.Put(SelectorItem{Owner: owner, Index: index, Label: option.Label, Disabled: option.Disabled})
-		item := world.Spawn(anchor)
-		items[index] = item
-		body := spawnSurfacePart[BodyPart](world, item, 0, 0, controlView.Width, itemHeight, popupFill, stack)
-		// The authored label keeps the HTML font and sits above the option background.
-		text := spawnText[ItemPart](world, item, 12, 0, option.Label, theme)
-		_ = world.Insert(text, Relation[Control]{Owner: item})
-		setUIStackIndex(world, text, stack+1)
-		centerTextVertically(world, text, itemHeight)
-		elements = append(elements, body, text)
-	}
-	_ = world.Insert(owner, htmlSelectorRuntime{List: list, Items: items[:len(items):len(items)], Elements: elements, Options: control.Options, Width: controlView.Width, Height: controlView.Height, Shape: sprite.Shape})
+	popup := &selectorPopup{list: list, theme: theme, options: control.Options, radius: CornerRadius(sprite.Shape.Radius), authoredFont: true, controlSize: scene.Size2D{Width: controlView.Width, Height: controlView.Height}, controlShape: sprite.Shape}
+	popup.parts = spawnSelectorSurfaces(world, list, controlView.Width, listHeight, popupFill, popup.radius)
+	popup.bind(world, owner, controlView.Width, itemHeight, listHeight)
 }
 
 func setHTMLSelectorVisibility(world *ecs.World, selector ecs.Entity, visible bool) {
-	runtime := world.GetRef[htmlSelectorRuntime](selector)
+	runtime := popupFor(world, selector)
 	if runtime == nil {
 		return
 	}
-	for _, entity := range runtime.Elements {
+	for entity := range runtime.entities {
 		setVisible(world, entity, visible)
 	}
 }
 
-func retireHTMLSelector(world *ecs.World, _ ecs.Entity, runtime *htmlSelectorRuntime) {
+func retireHTMLSelector(world *ecs.World, _ ecs.Entity, removed **selectorPopup) {
+	runtime := *removed
+	if !runtime.authoredFont {
+		return
+	}
 	retirements := world.FrameValue[htmlSelectorRetirements, htmlSelectorRetirements]()
-	retirements.entities = append(retirements.entities, runtime.Elements...)
+	for entity := range runtime.entities {
+		retirements.entities = append(retirements.entities, entity)
+	}
 }
 
 func cleanupHTMLSelectorElements(world *ecs.World) {
@@ -1063,11 +1039,11 @@ func refreshRetainedHTMLControl(world *ecs.World, entity ecs.Entity, control htm
 	target, _ := world.Get[scene.InputTarget2D](entity)
 	sprite, _ := world.Get[scene.Sprite2D](entity)
 	var scrollPosition mgl32.Vec2
-	if runtime, exists := world.Get[htmlSelectorRuntime](entity); exists && (runtime.Width != target.Width || runtime.Height != target.Height || runtime.Shape != sprite.Shape || !slices.Equal(runtime.Options, control.Options)) {
-		if scroll := world.GetRef[scene.UIScroll](runtime.List); scroll != nil {
+	if runtime := popupFor(world, entity); runtime != nil && (runtime.controlSize.Width != target.Width || runtime.controlSize.Height != target.Height || runtime.controlShape != sprite.Shape || !slices.Equal(runtime.options, control.Options)) {
+		if scroll := world.GetRef[scene.UIScroll](runtime.list); scroll != nil {
 			scrollPosition = scroll.Position
 		}
-		world.Discard(entity, ecs.Type[htmlSelectorRuntime]())
+		world.Discard(entity, ecs.Type[*selectorPopup]())
 	}
 	if selector := world.GetMut[Selector](entity); selector != nil {
 		selector.ItemHeight, selector.ListHeight = htmlSelectorDefaultItemHeight, float32(len(control.Options))*htmlSelectorDefaultItemHeight

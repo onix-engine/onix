@@ -287,7 +287,6 @@ type EditableText struct {
 type EditableVisual struct {
 	Editable  ecs.Entity
 	Selection bool
-	Index     int
 }
 
 type htmlEditableNodeRef struct {
@@ -366,13 +365,11 @@ const (
 )
 
 // ControlVisual links a generated caret, selection, or scrollbar visual
-// to its form control. Selection remains separate because textareas reserve
-// several indexed selection surfaces.
+// to its form control.
 type ControlVisual struct {
 	Control   ecs.Entity
 	Kind      ControlVisualKind
 	Selection bool
-	Index     int
 }
 
 // EventKind identifies a browser-style event emitted by an HTML control.
@@ -4463,34 +4460,6 @@ func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rec
 	return bundle.finish()
 }
 
-const (
-	htmlSelectionLayerFloor = 16
-	htmlSelectionLayerCeil  = 128
-)
-
-// htmlSelectionLayers sizes the indexed selection pool to the text rows a
-// control can show at once, so a drag past the pool end keeps painting.
-func htmlSelectionLayers(world *ecs.World, owner ecs.Entity, computed *style.ComputedStyle) int {
-	height := float32(0)
-	if control, ok := world.Get[Control](owner); ok {
-		height = control.PaddingBox.Height
-	}
-	if height <= 0 {
-		if size, ok := world.Get[scene.Size2D](owner); ok {
-			height = size.Height
-		}
-	}
-	var face *font.Face
-	if binding, ok := world.Get[ControlTextFont](owner); ok && binding.Font != nil {
-		face = binding.Font.Face
-	}
-	lineHeight := float32(layout.UsedLineHeight(computed, face))
-	if height <= 0 || lineHeight <= 0 {
-		return htmlSelectionLayerFloor
-	}
-	return min(max(int(height/lineHeight)+3, htmlSelectionLayerFloor), htmlSelectionLayerCeil)
-}
-
 func htmlSpawnControlVisuals(world *ecs.World, owner ecs.Entity, state *htmlRenderState, control ecs.Entity, node *uinode.Node, stackIndex int) {
 	if state == nil || control == 0 {
 		return
@@ -4508,15 +4477,9 @@ func htmlSpawnControlVisuals(world *ecs.World, owner ecs.Entity, state *htmlRend
 	if !isHTMLEditableControlNode(node) {
 		return
 	}
-	selections := 1
-	if node.Data == "textarea" {
-		selections = htmlSelectionLayers(world, control, computed)
-	}
-	for index := range selections {
-		entity := spawnHTMLControlVisual(world, owner, control, ControlVisual{Control: control, Selection: true, Index: index}, stackIndex+1)
-		markHTMLChildNode(world, entity, node)
-		state.Children = append(state.Children, entity)
-	}
+	selection := spawnHTMLControlVisual(world, owner, control, ControlVisual{Control: control, Selection: true}, stackIndex+1)
+	markHTMLChildNode(world, selection, node)
+	state.Children = append(state.Children, selection)
 	entity := spawnHTMLControlVisual(world, owner, control, ControlVisual{Control: control}, stackIndex+3)
 	markHTMLChildNode(world, entity, node)
 	state.Children = append(state.Children, entity)
@@ -4539,11 +4502,9 @@ func htmlSpawnEditableVisuals(world *ecs.World, owner ecs.Entity, state *htmlRen
 	if state == nil || editable == 0 || node == nil {
 		return
 	}
-	for index := range htmlSelectionLayers(world, editable, state.Styles[node]) {
-		entity := spawnHTMLEditableVisual(world, owner, editable, EditableVisual{Editable: editable, Selection: true, Index: index}, stackIndex+1)
-		markHTMLChildNode(world, entity, node)
-		state.Children = append(state.Children, entity)
-	}
+	selection := spawnHTMLEditableVisual(world, owner, editable, EditableVisual{Editable: editable, Selection: true}, stackIndex+1)
+	markHTMLChildNode(world, selection, node)
+	state.Children = append(state.Children, selection)
 	entity := spawnHTMLEditableVisual(world, owner, editable, EditableVisual{Editable: editable}, stackIndex+3)
 	markHTMLChildNode(world, entity, node)
 	state.Children = append(state.Children, entity)

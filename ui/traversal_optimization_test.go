@@ -154,7 +154,7 @@ func TestSelectorItemLayoutWithHiddenAndRemovedList(t *testing.T) {
 	items := world.NewSpawner4[SelectorItem, scene.UITransform, scene.Visibility, scene.Size2D]()
 	item := items.Spawn(SelectorItem{Owner: owner}, scene.NewUITransform(), scene.Visibility{Visible: true}, scene.Size2D{})
 
-	syncSelectors(world, collectSelectorCounts(world), false)
+	syncSelectors(world, collectSelectorCounts(world), false, nil)
 	if size := world.GetRef[scene.Size2D](item); size.Width != 100 || size.Height != 20 || world.GetRef[scene.Visibility](item).Visible {
 		t.Fatalf("closed list should lay out its hidden option, got size %+v and visibility %+v", size, world.GetRef[scene.Visibility](item))
 	}
@@ -162,7 +162,7 @@ func TestSelectorItemLayoutWithHiddenAndRemovedList(t *testing.T) {
 	world.GetMut[scene.Visibility](item).Visible = true
 	previous := scene.Size2D{Width: 90, Height: 15}
 	world.SetIfChanged(item, previous)
-	syncSelectors(world, collectSelectorCounts(world), false)
+	syncSelectors(world, collectSelectorCounts(world), false, nil)
 	if size := world.GetRef[scene.Size2D](item); *size != previous || world.GetRef[scene.Visibility](item).Visible {
 		t.Fatalf("removed list should only hide its option, got size %+v and visibility %+v", size, world.GetRef[scene.Visibility](item))
 	}

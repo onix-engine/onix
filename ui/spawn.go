@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/go-gl/mathgl/mgl32"
@@ -427,11 +428,7 @@ func SpawnButton(world *ecs.World, opts ButtonOptions) ecs.Entity {
 	if width <= 0 {
 		width = measuredButtonWidth(textTheme, opts.Label, opts.Icon)
 	}
-	color := theme.Primary
-	if opts.Variant == ButtonSurface {
-		color = theme.Surface
-	}
-	bundle := newInteractiveBundle(ControlOptions{X: opts.X, Y: opts.Y, Width: width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}, 8)
+	bundle := newInteractiveBundle(ControlOptions{X: opts.X, Y: opts.Y, Width: width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}, 14)
 	bundle.Put(opts.Radius)
 	bundle.Put(Button{})
 	bundle.Put(Content[string]{Value: opts.Label})
@@ -447,9 +444,13 @@ func SpawnButton(world *ecs.World, opts ButtonOptions) ecs.Entity {
 	if opts.Icon.Empty() {
 		bundle.Put(pendingButtonIcon{})
 	}
+	surface := style.Body.Resolve(controlStateForValues(false, false, false, opts.Disabled))
+	radius := opts.Radius.pixels(width, opts.Height)
+	bundle.Put(scene.NewUIBackground2D(withSurfaceRadius(surface.Background, radius)))
+	bundle.Put(surface.Image)
+	bundle.Put(scene.NewUIBorder2D(withSurfaceRadius(surface.Border, radius)))
+	putInteractiveBody(&bundle)
 	entity := world.Spawn(bundle)
-	body := spawnControlBody(world, entity, width, opts.Height, color, theme.StackIndex, opts.Radius)
-	applySurface(world, body, width, opts.Height, style.Body.Resolve(controlStateForValues(false, false, false, opts.Disabled)))
 	spawnJoinedEdges(world, entity, opts.JoinLeft, opts.JoinRight, theme)
 	if !opts.Icon.Empty() {
 		spawnButtonIcon(world, entity, opts.Icon, opts.Height, textTheme)
@@ -471,9 +472,23 @@ func SpawnButton(world *ecs.World, opts ButtonOptions) ecs.Entity {
 type pendingButtonIcon struct{}
 
 func spawnButtonIcon(world *ecs.World, entity ecs.Entity, icon IconStyle, height float32, theme Theme) {
-	iconText := spawnText[IconPart](world, entity, textIconX, 0, iconFallback(icon), theme)
-	centerTextVertically(world, iconText, height)
-	spawnSurfacePart[IconPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+2)
+	iconEntity := spawnIcon(world, entity, textIconX, 0, icon, theme)
+	centerTextVertically(world, iconEntity, height)
+}
+
+// A texture and its text fallback share the same transform and visual slot.
+func spawnIcon(world *ecs.World, owner ecs.Entity, x, y float32, icon IconStyle, theme Theme) ecs.Entity {
+	bundle := iconBundle(owner, x, y, icon, theme)
+	bundle.Put(Part[IconPart]{})
+	bundle.Put(Relation[SurfaceStyle]{Owner: owner})
+	return world.Spawn(bundle)
+}
+
+func iconBundle(owner ecs.Entity, x, y float32, icon IconStyle, theme Theme) ecs.Bundle {
+	bundle := textPartBundle(owner, x, y, iconFallback(icon), theme, 4)
+	bundle.Put(scene.Size2D{})
+	bundle.Put(scene.NewUIImage2D(nil))
+	return bundle
 }
 
 func measuredButtonLabelWidth(theme Theme, label string) float32 {
@@ -517,6 +532,17 @@ func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.E
 	setCornerRadius(world, group, opts.Radius)
 	buttons := make([]ecs.Entity, 0, len(opts.Items))
 	x := float32(0)
+	var dividers buttonGroupDividers
+	var rects scene.UIVisualRects2D
+	if opts.Divider != nil && len(opts.Items) > 1 {
+		dividers.count = len(opts.Items) - 1
+		dividers.style = *opts.Divider
+		if dividers.style.Width <= 0 {
+			dividers.style.Width = 1
+		}
+		dividers.style.Inset = min(max(dividers.style.Inset, 0), opts.Height*.5)
+		rects = make(scene.UIVisualRects2D, dividers.count)
+	}
 	for index, item := range opts.Items {
 		button := SpawnButton(world, ButtonOptions{
 			X: x, Width: item.Width, Height: opts.Height,
@@ -532,18 +558,20 @@ func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.E
 		x += width
 		buttons = append(buttons, button)
 		if opts.Radius > 0 || opts.Radius == Circle {
-			if index > 0 {
-				spawnJoinedEdge(world, button, joinedEdgeLeft, theme)
-			}
-			if index < len(opts.Items)-1 {
-				spawnJoinedEdge(world, button, joinedEdgeRight, theme)
-			}
+			spawnJoinedEdges(world, button, index > 0, index+1 < len(opts.Items), theme)
 		}
-		if opts.Divider != nil && index < len(opts.Items)-1 {
-			spawnButtonGroupDivider(world, group, index, x, opts.Height, *opts.Divider, theme)
+		if index < len(rects) {
+			rects[index] = dividers.rect(x, opts.Height)
 		}
 	}
 	_ = world.Insert(group, ButtonGroup{Buttons: buttons, Width: x, Height: opts.Height, StackIndex: theme.StackIndex})
+	if len(rects) != 0 {
+		color := colorOr(dividers.style.Color, alphaColor(theme.Muted, .48))
+		bundle := newSurfacePartBundle[buttonGroupDividers](group, 0, 0, x, opts.Height, scene.RoundedRectShape2D(color, 0), theme.StackIndex+2, 1)
+		bundle.Put(rects)
+		dividers.visual = world.Spawn(bundle)
+		_ = world.Insert(group, dividers)
+	}
 	putStyleOverride(world, group, opts.Style)
 	frame := style.Frame
 	frame.Border = scene.Shape2D{}
@@ -557,16 +585,10 @@ func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.E
 	return group
 }
 
-func spawnButtonGroupDivider(world *ecs.World, group ecs.Entity, index int, x, height float32, opts ButtonGroupDividerOptions, theme Theme) {
-	width := opts.Width
-	if width <= 0 {
-		width = 1
-	}
-	inset := min(max(opts.Inset, 0), height*0.5)
-	color := colorOr(opts.Color, alphaColor(theme.Muted, 0.48))
-	divider := spawnBox(world, x-width*0.5, inset, width, height-inset*2, theme.StackIndex+2, color)
-	_ = world.Insert(divider, scene.Parent{Entity: group})
-	_ = world.Insert(divider, buttonGroupDivider{Group: group, Index: index, Width: width, Inset: inset, Color: color, CustomColor: opts.Color != (graphics.ColorRGBA{})})
+func (dividers *buttonGroupDividers) rect(x, height float32) scene.TextRangeRect2D {
+	width := dividers.style.Width
+	inset := min(max(dividers.style.Inset, 0), height*.5)
+	return scene.TextRangeRect2D{X: x - width*.5, Y: inset, Width: width, Height: height - inset*2}
 }
 
 func measuredButtonWidth(theme Theme, label string, icon IconStyle) float32 {
@@ -646,17 +668,14 @@ func SpawnNumberInput(world *ecs.World, opts NumberInputOptions) ecs.Entity {
 	_ = world.Insert(up, scene.Parent{Entity: entity})
 	_ = world.Insert(up, NumberInputStep{Input: entity, Direction: 1})
 	spawnJoinedEdge(world, up, joinedEdgeBottom, theme)
-	spawnText[IconPart](world, up, stepButtonTextX(stepButtonWidth), stepButtonTextY(opts.Height*0.5), iconFallback(upIcon), theme)
-	spawnSurfacePart[NumberStepIconPart](world, up, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+3)
+	spawnIcon(world, up, stepButtonTextX(stepButtonWidth), stepButtonTextY(opts.Height*0.5), upIcon, theme)
 	down := spawnInteractiveBox(world, opts.Width-stepButtonWidth, opts.Height*0.5, stepButtonWidth, opts.Height*0.5, theme.StackIndex+1, theme.Surface, opts.Disabled, opts.PassThrough)
 	setCornerRadius(world, down, opts.Radius)
 	_ = world.Insert(down, scene.Parent{Entity: entity})
 	_ = world.Insert(down, NumberInputStep{Input: entity, Direction: -1})
 	spawnJoinedEdge(world, down, joinedEdgeTop, theme)
-	spawnText[IconPart](world, down, stepButtonTextX(stepButtonWidth), stepButtonTextY(opts.Height*0.5), iconFallback(downIcon), theme)
-	spawnSurfacePart[NumberStepIconPart](world, down, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+3)
-	border := spawnSurfacePart[NumberInputBorderPart](world, entity, 0, 0, opts.Width, opts.Height, graphics.ColorRGBA{}, theme.StackIndex+4)
-	setCornerRadius(world, border, opts.Radius)
+	spawnIcon(world, down, stepButtonTextX(stepButtonWidth), stepButtonTextY(opts.Height*0.5), downIcon, theme)
+	scene.SetUIShapeFragments2D(world, entity, []scene.UIShapeFragment2D{{}})
 	return entity
 }
 
@@ -808,13 +827,21 @@ func BindSelector(world *ecs.World, entity ecs.Entity, opts SelectorOptions) err
 	}); err != nil {
 		return err
 	}
-	spawnSurfacePart[BodyPart](world, entity, 0, 0, opts.Width, opts.Height, theme.Surface, theme.StackIndex)
+	var children []ecs.Entity
+	for child, row := range world.Query[Relation[SurfaceStyle]](ecs.With[Part[BodyPart]]()).All {
+		if child != entity && row.Ref().Owner == entity {
+			children = append(children, child)
+		}
+	}
+	for _, child := range children {
+		_ = world.Insert(child, opts.Radius)
+	}
+	spawnControlBody(world, entity, opts.Width, opts.Height, theme.Surface, theme.StackIndex, opts.Radius)
 	setCornerRadius(world, entity, opts.Radius)
 	spawnJoinedEdges(world, entity, opts.JoinLeft, opts.JoinRight, theme)
 	putStyleOverride(world, entity, opts.Style)
 	spawnText[LabelPart](world, entity, 12, textBaseline(opts.Height), selectorLabel(opts.Label, opts.Options, selected), theme)
-	spawnText[IconPart](world, entity, opts.Width-26, textBaseline(opts.Height), iconFallback(icon), theme)
-	spawnSurfacePart[SelectorIconPart](world, entity, opts.Width-26, (opts.Height-12)*0.5, 12, 12, graphics.ColorRGBA{}, theme.StackIndex+2)
+	spawnIcon(world, entity, opts.Width-26, textBaseline(opts.Height), icon, theme)
 	list := spawnAnchor(world, 0, opts.Height)
 	_ = world.Insert(list, scene.Parent{Entity: entity})
 	setUIStackIndex(world, list, selectorPopupStackBase)
@@ -822,30 +849,29 @@ func BindSelector(world *ecs.World, entity ecs.Entity, opts SelectorOptions) err
 	_ = world.Insert(list, scene.ClipRect2D{Width: opts.Width, Height: opts.ListHeight})
 	_ = world.Insert(list, scene.Size2D{Width: opts.Width, Height: opts.ListHeight})
 	_ = world.Insert(list, scene.UIScroll{Position: mgl32.Vec2{0, -opts.ScrollY}, WheelStep: itemHeight, ConsumeWheel: true, Vertical: true})
-	spawnSelectorSurfaces(world, list, opts.Width, opts.ListHeight, theme.Surface, opts.Radius)
-	for i, label := range opts.Options {
-		item := spawnInteractiveBox(world, 0, float32(i)*itemHeight, opts.Width, itemHeight, selectorPopupStackBase+2, theme.Surface, false, opts.PassThrough)
-		setCornerRadius(world, item, opts.Radius)
-		_ = world.Insert(item, scene.Parent{Entity: list})
-		_ = world.Insert(item, SelectorItem{Owner: entity, Index: i, Label: label})
-		spawnText[ItemPart](world, item, 12, textBaseline(itemHeight), label, theme)
-		setVisible(world, item, false)
+	popup := &selectorPopup{list: list, theme: theme, labels: slices.Clone(opts.Options), radius: opts.Radius, passThrough: opts.PassThrough}
+	popup.parts = spawnSelectorSurfaces(world, list, opts.Width, opts.ListHeight, theme.Surface, opts.Radius)
+	height := float32(popup.count()) * itemHeight
+	if opts.ListHeight > 0 {
+		height = min(height, opts.ListHeight)
 	}
+	popup.bind(world, entity, opts.Width, itemHeight, height)
 	setVisible(world, list, false)
 	return nil
 }
 
-func spawnSelectorSurfaces(world *ecs.World, list ecs.Entity, width, height float32, fill graphics.ColorRGBA, radius CornerRadius) [4]ecs.Entity {
-	return [4]ecs.Entity{
-		spawnSelectorSurface[SelectorPanelPart](world, list, width, height, fill, radius, selectorPopupStackBase+1),
-		spawnSelectorSurface[SelectorPanelBorderPart](world, list, width, height, graphics.ColorRGBA{}, radius, selectorPopupStackBase+4),
+func spawnSelectorSurfaces(world *ecs.World, list ecs.Entity, width, height float32, fill graphics.ColorRGBA, radius CornerRadius) [3]ecs.Entity {
+	panel := spawnSelectorSurface[SelectorPanelPart](world, list, width, height, fill, radius, selectorPopupStackBase+1)
+	scene.SetUIShapeFragments2D(world, panel, []scene.UIShapeFragment2D{{StackOffset: 3}})
+	return [3]ecs.Entity{
+		panel,
 		spawnSelectorSurface[SelectorScrollTrackPart](world, list, 0, 0, graphics.ColorRGBA{}, radius, selectorPopupStackBase+3),
 		spawnSelectorSurface[SelectorScrollThumbPart](world, list, 0, 0, graphics.ColorRGBA{}, radius, selectorPopupStackBase+4),
 	}
 }
 
 func spawnSelectorSurface[P interface {
-	SelectorPanelPart | SelectorPanelBorderPart | SelectorScrollTrackPart | SelectorScrollThumbPart
+	SelectorPanelPart | SelectorScrollTrackPart | SelectorScrollThumbPart
 }](world *ecs.World, list ecs.Entity, width, height float32, fill graphics.ColorRGBA, radius CornerRadius, stack int) ecs.Entity {
 	shape := scene.RoundedRectShape2D(fill, radius.pixels(width, height))
 	bundle := newSurfacePartBundle[P](list, 0, 0, width, height, shape, stack, 1)
@@ -888,28 +914,17 @@ func SpawnTab(world *ecs.World, opts TabOptions) ecs.Entity {
 		setCornerRadius(world, item, opts.Radius)
 		_ = world.Insert(item, scene.Parent{Entity: entity})
 		_ = world.Insert(item, TabItem{Tabs: entity, Index: i, Label: spec.Label, Icon: spec.Icon, Disabled: spec.Disabled})
-		if opts.ItemBorders {
-			for side := TabItemBorderTop; side <= TabItemBorderLeft; side++ {
-				border := spawnSurfacePart[TabItemBorderPart](world, item, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+3)
-				_ = world.Insert(border, TabItemBorder{Side: side})
-			}
-		}
+		_ = world.Insert(item, scene.UIPaint2D{})
 		SetControlDisabled(world, item, spec.Disabled)
 		if opts.Radius > 0 || opts.Radius == Circle {
-			if i > 0 {
-				spawnJoinedEdge(world, item, joinedEdgeLeft, theme)
-			}
-			if i < len(opts.Items)-1 {
-				spawnJoinedEdge(world, item, joinedEdgeRight, theme)
-			}
+			spawnJoinedEdges(world, item, i > 0, i+1 < len(opts.Items), theme)
 		}
 		labelX := textIconX
-		iconText := spawnText[IconPart](world, item, textIconX, 0, iconFallback(spec.Icon), theme)
+		iconText := spawnIcon(world, item, textIconX, 0, spec.Icon, theme)
 		centerTextVertically(world, iconText, headerHeight)
 		if iconWidth := measureIconWidth(theme, spec.Icon); iconWidth > 0 {
 			labelX += iconWidth + textIconGap
 		}
-		spawnSurfacePart[IconPart](world, item, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+2)
 		labelText := spawnText[ItemPart](world, item, labelX, 0, spec.Label, theme)
 		centerTextVertically(world, labelText, headerHeight)
 	}
@@ -917,16 +932,22 @@ func SpawnTab(world *ecs.World, opts TabOptions) ecs.Entity {
 }
 
 func spawnJoinedEdge(world *ecs.World, owner ecs.Entity, side joinedEdgeSide, theme Theme) {
-	edge := spawnBox(world, 0, 0, 0, 0, theme.StackIndex+1, theme.Surface)
-	_ = world.Insert(edge, scene.Parent{Entity: owner})
-	_ = world.Insert(edge, joinedEdge{Owner: owner, Side: side})
+	bundle := newSurfaceBundle(scene.NewUITransform(), 0, 0, scene.RoundedRectShape2D(theme.Surface, 0), theme.StackIndex+1, 3)
+	bundle.Put(scene.Parent{Entity: owner})
+	bundle.Put(joinedEdge{Owner: owner, Side: side})
+	if side == joinedEdgeLeftRight {
+		bundle.Put(make(scene.UIVisualRects2D, 0, 2))
+	}
+	world.Spawn(bundle)
 }
 
 func spawnJoinedEdges(world *ecs.World, owner ecs.Entity, left, right bool, theme Theme) {
-	if left {
+	switch {
+	case left && right:
+		spawnJoinedEdge(world, owner, joinedEdgeLeftRight, theme)
+	case left:
 		spawnJoinedEdge(world, owner, joinedEdgeLeft, theme)
-	}
-	if right {
+	case right:
 		spawnJoinedEdge(world, owner, joinedEdgeRight, theme)
 	}
 }
@@ -1042,10 +1063,21 @@ func spawnInteractiveAnchor(world *ecs.World, x, y, width, height float32, stack
 	return world.Spawn(newInteractiveBundle(ControlOptions{X: x, Y: y, Width: width, Height: height, StackIndex: stackIndex, Disabled: disabled, PassThrough: passThrough}, 0))
 }
 
+func interactiveSurfaceBundle(opts ControlOptions, color graphics.ColorRGBA) ecs.Bundle {
+	bundle := newInteractiveBundle(opts, 5)
+	putSurface(&bundle, scene.RoundedRectShape2D(color, 0))
+	return bundle
+}
+
+func putInteractiveBody(bundle *ecs.Bundle) {
+	bundle.Put(Part[BodyPart]{})
+	bundle.PutEntity(func(entity ecs.Entity) Relation[SurfaceStyle] { return Relation[SurfaceStyle]{Owner: entity} })
+}
+
 func spawnInteractiveBox(world *ecs.World, x, y, width, height float32, stackIndex int, color graphics.ColorRGBA, disabled, passThrough bool) ecs.Entity {
-	entity := spawnInteractiveAnchor(world, x, y, width, height, stackIndex, disabled, passThrough)
-	spawnSurfacePart[BodyPart](world, entity, 0, 0, width, height, color, stackIndex)
-	return entity
+	bundle := interactiveSurfaceBundle(ControlOptions{X: x, Y: y, Width: width, Height: height, StackIndex: stackIndex, Disabled: disabled, PassThrough: passThrough}, color)
+	putInteractiveBody(&bundle)
+	return world.Spawn(bundle)
 }
 
 func spawnAnchor(world *ecs.World, x, y float32) ecs.Entity {
@@ -1063,25 +1095,18 @@ func spawnBox(world *ecs.World, x, y, width, height float32, stackIndex int, col
 func newSurfaceBundle(transform scene.UITransform, width, height float32, shape scene.Shape2D, stackIndex, additional int) ecs.Bundle {
 	bundle := newUIBundle(transform, stackIndex, 9+additional)
 	bundle.Put(scene.Size2D{Width: width, Height: height})
+	putSurface(&bundle, shape)
+	return bundle
+}
+
+func putSurface(bundle *ecs.Bundle, shape scene.Shape2D) {
 	bundle.Put(scene.NewUIBackground2D(shape))
 	bundle.Put(scene.NewUIImage2D(nil))
 	bundle.Put(scene.NewUIBorder2D(scene.Shape2D{}))
-	return bundle
 }
 
 func setCornerRadius(world *ecs.World, entity ecs.Entity, radius CornerRadius) {
 	_ = world.Insert(entity, radius)
-	children := make([]ecs.Entity, 0, 1)
-	for child, access := range world.Query[Relation[SurfaceStyle]]().All {
-		element := access.Mut()
-
-		if element.Owner == entity && world.Has[Part[BodyPart]](child) {
-			children = append(children, child)
-		}
-	}
-	for _, child := range children {
-		_ = world.Insert(child, radius)
-	}
 	size, _ := world.Get[scene.Size2D](entity)
 	pixels := radius.pixels(size.Width, size.Height)
 	if background := world.GetMut[scene.UIBackground2D](entity); background != nil && background.Shape.Kind == render.ShapeRoundedRect {
@@ -1115,17 +1140,22 @@ type nativeFieldVisuals struct {
 }
 
 func spawnText[P any](world *ecs.World, parent ecs.Entity, x, y float32, value string, theme Theme) ecs.Entity {
+	bundle := textPartBundle(parent, x, y, value, theme, 1)
+	bundle.Put(Part[P]{})
+	return world.Spawn(bundle)
+}
+
+func textPartBundle(parent ecs.Entity, x, y float32, value string, theme Theme, additional int) ecs.Bundle {
 	text := scene.NewText2D(value)
 	text.Font = theme.Font
 	text.FontSize = theme.FontSize
 	text.DPI = theme.DPI
 	text.Color = theme.Text
-	bundle := newUIBundle(scene.UITransformFromXY(x, y), theme.StackIndex+2, 9)
+	bundle := newUIBundle(scene.UITransformFromXY(x, y), theme.StackIndex+2, 8+additional)
 	bundle.Put(scene.Parent{Entity: parent})
 	bundle.Put(text)
 	bundle.Put(Relation[scene.Text2D]{Owner: parent})
-	bundle.Put(Part[P]{})
-	return world.Spawn(bundle)
+	return bundle
 }
 
 func setUIStackIndex(world *ecs.World, entity ecs.Entity, stackIndex int) {

@@ -48,12 +48,12 @@ func TestHTMLBridgeBatchesEditableAndControlParts(t *testing.T) {
 	textSpawner := world.NewSpawner1[htmlui.EditableText]()
 	text := textSpawner.Spawn(htmlui.EditableText{Editable: editable})
 	visualSpawner := world.NewSpawner1[htmlui.ControlVisual]()
-	selection := visualSpawner.Spawn(htmlui.ControlVisual{Control: control, Selection: true, Index: 3})
+	selection := visualSpawner.Spawn(htmlui.ControlVisual{Control: control, Selection: true})
 	thumb := visualSpawner.Spawn(htmlui.ControlVisual{Control: control, Kind: htmlui.ControlVisualScrollThumbVertical})
 	enrichHTMLControls(world)
 	if !world.Has[Textarea](control) || !world.Has[Control](editable) ||
 		world.GetRef[Relation[scene.Text2D]](text).Owner != editable || !world.Has[Part[ValuePart]](text) ||
-		world.GetRef[Relation[SurfaceStyle]](selection).Owner != control || world.GetRef[Indexed[SelectionPart]](selection).Value != 3 ||
+		world.GetRef[Relation[SurfaceStyle]](selection).Owner != control || !world.Has[scene.UIVisualRects2D](selection) ||
 		!world.Has[Part[ScrollThumbVerticalPart]](thumb) {
 		t.Fatal("control and editable parts were not bound together")
 	}

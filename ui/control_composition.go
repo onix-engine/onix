@@ -234,6 +234,12 @@ func linkCompositionSelection(world *ecs.World, entity ecs.Entity) error {
 	}
 	sprite, ok := world.Get[scene.Sprite2D](entity)
 	if !ok {
+		if world.Has[Relation[SurfaceStyle]](entity) {
+			setUIPosition(world, entity, 0, 0)
+			if !world.Has[scene.UIVisualRects2D](entity) {
+				return world.Insert(entity, scene.UIVisualRects2D(nil))
+			}
+		}
 		return nil
 	}
 	anchor, _ := world.Get[scene.Anchor](entity)

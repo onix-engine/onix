@@ -296,11 +296,11 @@ func TestHTMLTextareaSelectionPaintsEveryRowThroughTheCaret(t *testing.T) {
 		t.Fatal(err)
 	}
 	painted := 0
-	for _, access := range world.Query3[htmlui.ControlVisual, scene.Visibility, scene.Size2D]().All {
-		visual, visibility, size := access.A.Get(), access.B.Get(), access.C.Get()
+	for _, access := range world.Query3[htmlui.ControlVisual, scene.Visibility, scene.UIVisualRects2D]().All {
+		visual, visibility, rects := access.A.Get(), access.B.Get(), access.C.Get()
 
-		if visual.Control == field && visual.Selection && visibility.Visible && size.Width > 0 {
-			painted++
+		if visual.Control == field && visual.Selection && visibility.Visible {
+			painted += len(rects)
 		}
 	}
 	if painted != 25 {
@@ -341,15 +341,16 @@ func TestHTMLTextareaSelectionPaintsWrappedRows(t *testing.T) {
 	valueText := world.GetRef[scene.Text2D](textEntity)
 	textTransform, _ := world.Get[scene.UITransform](textEntity)
 	painted, lowest := 0, float32(0)
-	for entity, access := range world.Query3[htmlui.ControlVisual, scene.Visibility, scene.Size2D]().All {
-		visual, visibility, size := access.A.Get(), access.B.Get(), access.C.Get()
+	for _, access := range world.Query3[htmlui.ControlVisual, scene.Visibility, scene.UIVisualRects2D]().All {
+		visual, visibility, rects := access.A.Get(), access.B.Get(), access.C.Get()
 
-		if visual.Control != field || !visual.Selection || !visibility.Visible || size.Width <= 0 {
+		if visual.Control != field || !visual.Selection || !visibility.Visible {
 			continue
 		}
-		painted++
-		transform, _ := world.Get[scene.UITransform](entity)
-		lowest = max(lowest, transform.Translation.Y.Value+size.Height)
+		painted += len(rects)
+		for _, rect := range rects {
+			lowest = max(lowest, rect.Y+rect.Height)
+		}
 	}
 	_, caretY, _, caretHeight, caretOK := scene.TextCaretRect2D(valueText, value, runeCount(value))
 	if !caretOK || caretHeight <= 0 || caretY <= 0 {
@@ -2168,7 +2169,7 @@ func TestHTMLContentEditableLiveTextSelectionAndCancelableBeforeInput(t *testing
 			}
 		}
 	}
-	if textCount != 1 || caretCount != 1 || selectionCount != 16 {
+	if textCount != 1 || caretCount != 1 || selectionCount != 1 {
 		t.Fatalf("contenteditable visuals = text:%d caret:%d selection:%d", textCount, caretCount, selectionCount)
 	}
 	world.WriteMessage(scene.InputEvent{Entity: editor, Kind: scene.InputEventPress})
@@ -2643,18 +2644,18 @@ func TestHTMLSelectPopupKeepsItsOwnBoundsAndRoundedClip(t *testing.T) {
 			if err := SyncAfterLayoutSystem("").Run(world); err != nil {
 				t.Fatal(err)
 			}
-			runtime := world.GetRef[htmlSelectorRuntime](selectEntity)
+			runtime := popupFor(world, selectEntity)
 			controlSize := world.GetRef[scene.Size2D](selectEntity)
-			transform := world.GetRef[scene.UITransform](runtime.List)
+			transform := world.GetRef[scene.UITransform](runtime.list)
 			if gap := transform.Translation.Y.Value - controlSize.Height; gap != 4 {
 				t.Fatalf("popup gap=%v, want 4", gap)
 			}
-			size := world.GetRef[scene.Size2D](runtime.List)
-			clip := world.GetRef[scene.RoundedClip2D](runtime.List)
+			size := world.GetRef[scene.Size2D](runtime.list)
+			clip := world.GetRef[scene.RoundedClip2D](runtime.list)
 			if clip == nil || clip.Width != size.Width || clip.Height != size.Height || clip.Radius != 3 {
 				t.Fatalf("popup does not clip all option backgrounds to its rounded bounds: clip=%+v, size=%+v", clip, size)
 			}
-			for _, entity := range runtime.Elements {
+			for entity := range runtime.entities {
 				visibility := world.GetRef[scene.Visibility](entity)
 				if visibility == nil || visibility.Visible != step.visible {
 					t.Errorf("popup element %d visibility = %+v, want %v", entity, visibility, step.visible)
@@ -2676,10 +2677,10 @@ func TestHTMLSelectPopupKeepsItsOwnBoundsAndRoundedClip(t *testing.T) {
 	if err := SyncSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	runtime := world.GetRef[htmlSelectorRuntime](selectEntity)
-	size := world.GetRef[scene.Size2D](runtime.List)
-	transform := world.GetRef[scene.UITransform](runtime.List)
-	clip := world.GetRef[scene.RoundedClip2D](runtime.List)
+	runtime := popupFor(world, selectEntity)
+	size := world.GetRef[scene.Size2D](runtime.list)
+	transform := world.GetRef[scene.UITransform](runtime.list)
+	clip := world.GetRef[scene.RoundedClip2D](runtime.list)
 	if size.Height >= 60 || clip.Height != size.Height || transform.Translation.Y.Value != -size.Height-4 {
 		t.Fatalf("picker did not fit above the control: size=%+v, clip=%+v, y=%v", size, clip, transform.Translation.Y.Value)
 	}
@@ -2768,7 +2769,6 @@ func TestHTMLSelectPopupUsesControlSurfaceRadiusAndBorder(t *testing.T) {
 	control, _ := world.Get[scene.Sprite2D](selectEntity)
 	controlSize, _ := world.Get[scene.Size2D](selectEntity)
 	var panel ecs.Entity
-	var border ecs.Entity
 	var listY float32
 	for entity, _ := range world.Query[Part[SelectorPanelPart]]().All {
 		parent, parentOK := world.Get[scene.Parent](entity)
@@ -2787,20 +2787,9 @@ func TestHTMLSelectPopupUsesControlSurfaceRadiusAndBorder(t *testing.T) {
 	if panel == 0 {
 		t.Fatal("select popup panel was not generated")
 	}
-	list, _ := world.Get[scene.Parent](panel)
-	for entity, _ := range world.Query[Part[SelectorPanelBorderPart]]().All {
-		parent, parentOK := world.Get[scene.Parent](entity)
-		if parentOK && parent.Entity == list.Entity {
-			border = entity
-			break
-		}
-	}
-	if border == 0 {
-		t.Fatalf("select popup border = %d, want generated", border)
-	}
 	background, _ := world.Get[scene.UIBackground2D](panel)
 	radius, _ := world.Get[CornerRadius](panel)
-	borderSurface, _ := world.Get[scene.UIBorder2D](border)
+	borderSurface := selectorBorderFragment(t, world, panel)
 	if background.Shape.Fill != control.Shape.Fill {
 		t.Fatalf("select popup fill = %#v, want control fill %#v", background.Shape.Fill, control.Shape.Fill)
 	}
@@ -3119,8 +3108,8 @@ func TestHTMLRetainedControlsRefreshAuthoredAttributes(t *testing.T) {
 	field, _ := world.Get[TextField](fieldEntity)
 	check, _ := world.Get[htmlui.Control](checkEntity)
 	editor, _ := world.Get[TextField](editorEntity)
-	runtime, _ := world.Get[htmlSelectorRuntime](selectEntity)
-	item, _ := world.Get[SelectorItem](runtime.Items[0])
+	runtime, _ := world.Get[*selectorPopup](selectEntity)
+	item, _ := world.Get[SelectorItem](runtime.rows[0].item)
 	if field.Placeholder != "After" || field.MaxRunes != 4 || field.Value != "New" || !check.Checked() || editor.Value != "After" || item.Label != "After" {
 		t.Fatalf("stale authored values: field=%+v checked=%v editor=%+v item=%+v", field, check.Checked(), editor, item)
 	}

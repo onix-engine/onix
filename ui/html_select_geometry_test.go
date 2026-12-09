@@ -92,19 +92,22 @@ func TestHTMLSelectLongLabelClipsBeforeArrowAndFitsPopup(t *testing.T) {
 			if !foundLabel {
 				t.Fatal("select label missing")
 			}
-			runtime := world.GetRef[htmlSelectorRuntime](control)
-			listSize := world.GetRef[scene.Size2D](runtime.List)
-			listX := world.GetRef[scene.UITransform](runtime.List).Translation.X.Value
+			runtime := popupFor(world, control)
+			listSize := world.GetRef[scene.Size2D](runtime.list)
+			listX := world.GetRef[scene.UITransform](runtime.list).Translation.X.Value
 			if listSize.Width <= 240 || listSize.Width > 960 || 650+listX < 0 || 650+listX+listSize.Width > 960 {
 				t.Fatalf("popup does not fit viewport: size=%+v x=%v", listSize, listX)
 			}
-			for _, part := range []ecs.Entity{findSurfacePart[SelectorPanelPart](world, runtime.List), findSurfacePart[SelectorPanelBorderPart](world, runtime.List)} {
-				if size := world.GetRef[scene.Size2D](part); size == nil || *size != *listSize {
-					t.Fatalf("popup surface size=%+v, want %+v", size, listSize)
-				}
+			panel := findSurfacePart[SelectorPanelPart](world, runtime.list)
+			if size := world.GetRef[scene.Size2D](panel); size == nil || *size != *listSize {
+				t.Fatalf("popup surface size=%+v, want %+v", size, listSize)
+			}
+			border := selectorBorderFragment(t, world, panel)
+			if border.Width != listSize.Width || border.Height != listSize.Height {
+				t.Fatalf("popup border size=%+v, want %+v", border, listSize)
 			}
 			for _, access := range world.Query2[Relation[scene.Text2D], scene.Text2D]().All {
-				if access.A.Ref().Owner != runtime.Items[0] {
+				if access.A.Ref().Owner != runtime.rows[0].item {
 					continue
 				}
 				text := access.B.Ref()
@@ -121,7 +124,7 @@ func TestHTMLSelectLongLabelClipsBeforeArrowAndFitsPopup(t *testing.T) {
 				t.Fatalf("popup changed control width: %v", width)
 			}
 			if fixture.count == 10 {
-				track := findSurfacePart[SelectorScrollTrackPart](world, runtime.List)
+				track := findSurfacePart[SelectorScrollTrackPart](world, runtime.list)
 				x := world.GetRef[scene.UITransform](track).Translation.X.Value
 				if x != listSize.Width-selectorScrollBarSize {
 					t.Fatalf("scrollbar x=%v, popup width=%v", x, listSize.Width)
@@ -150,21 +153,20 @@ func TestHTMLSelectAutoWidthFitsLongestOptionAndTransparentRoundedPopup(t *testi
 	if err := sync.Run(world); err != nil {
 		t.Fatal(err)
 	}
-	runtime := world.GetRef[htmlSelectorRuntime](control)
-	clip := world.GetRef[scene.RoundedClip2D](runtime.List)
+	runtime := popupFor(world, control)
+	clip := world.GetRef[scene.RoundedClip2D](runtime.list)
 	if clip == nil || clip.Radius != 6 || clip.Width != initialWidth {
 		t.Fatalf("transparent select popup lost its rounded bounds: %+v", clip)
 	}
-	panel := findSurfacePart[SelectorPanelPart](world, runtime.List)
+	panel := findSurfacePart[SelectorPanelPart](world, runtime.list)
 	background := world.GetRef[scene.UIBackground2D](panel)
-	border := findSurfacePart[SelectorPanelBorderPart](world, runtime.List)
-	outline := world.GetRef[scene.UIBorder2D](border)
-	if background == nil || outline == nil || background.Shape.Radius != 6 || outline.Shape.Radius != 6 {
-		t.Fatalf("popup surfaces lost their radius: background=%+v border=%+v", background, outline)
+	border := selectorBorderFragment(t, world, panel)
+	if background == nil || background.Shape.Radius != 6 || border.Shape.Radius != 6 {
+		t.Fatalf("popup surfaces lost their radius: background=%+v border=%+v", background, border)
 	}
 	count := 0
 	for _, access := range world.Query2[Relation[scene.Text2D], scene.Text2D]().All {
-		if access.A.Ref().Owner != runtime.Items[1] {
+		if access.A.Ref().Owner != runtime.rows[1].item {
 			continue
 		}
 		text := access.B.Ref()
@@ -210,13 +212,13 @@ func TestHTMLSelectPopupScrollbarOnlyWhenOverflowing(t *testing.T) {
 			if err := SyncSystem("").Run(world); err != nil {
 				t.Fatal(err)
 			}
-			runtime := world.GetRef[htmlSelectorRuntime](control)
-			track := findSurfacePart[SelectorScrollTrackPart](world, runtime.List)
-			thumb := findSurfacePart[SelectorScrollThumbPart](world, runtime.List)
+			runtime := popupFor(world, control)
+			track := findSurfacePart[SelectorScrollTrackPart](world, runtime.list)
+			thumb := findSurfacePart[SelectorScrollThumbPart](world, runtime.list)
 			if track == 0 || thumb == 0 {
 				t.Fatal("popup scrollbar parts missing")
 			}
-			scroll := world.GetRef[scene.UIScroll](runtime.List)
+			scroll := world.GetRef[scene.UIScroll](runtime.list)
 			overflow := scroll.ContentSize.Y() > scroll.ViewportSize.Y()
 			if overflow != (fixture.viewportHeight == 100) {
 				t.Fatalf("unexpected popup overflow: viewport=%v content=%v", scroll.ViewportSize, scroll.ContentSize)
@@ -227,7 +229,7 @@ func TestHTMLSelectPopupScrollbarOnlyWhenOverflowing(t *testing.T) {
 					t.Fatalf("scrollbar geometry=%+v overflow=%v", partSize, overflow)
 				}
 			}
-			item := world.GetRef[scene.Size2D](runtime.Items[0])
+			item := world.GetRef[scene.Size2D](runtime.rows[0].item)
 			wantWidth := float32(160)
 			if overflow {
 				wantWidth -= selectorScrollBarSize
@@ -248,4 +250,43 @@ func TestHTMLSelectPopupScrollbarOnlyWhenOverflowing(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHTMLSelectRebindsDisabledOptionsOutsideInitialViewport(t *testing.T) {
+	world := ecs.NewWorld()
+	RegisterRuntimeFeature[HTMLRenderer](world)
+	world.InsertResource(scene.ViewportSize{Width: 300, Height: 120})
+	doc := htmlui.New("<select id='field'>" + strings.Repeat("<option>Normal</option>", 95) + "<option disabled>Unavailable</option><option>Last</option></select>")
+	doc.Width, doc.Height, doc.Font = 300, 120, notosanssc.NotoSansSCRegular
+	bundle := ecs.NewBundle(1)
+	bundle.Put(doc)
+	owner := world.Spawn(bundle)
+	sync := SyncSystem("")
+	if err := sync.Run(world); err != nil {
+		t.Fatal(err)
+	}
+	selectEntity := htmlControlByID(t, world, owner, "field")
+	pool := popupFor(world, selectEntity)
+	if len(pool.rows) > 5 {
+		t.Fatalf("materialized %d option rows before global transform propagation", len(pool.rows))
+	}
+	if err := scene.SyncUIGlobalTransformSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	SetHTMLSelectOpen(world, selectEntity, true)
+	SetSelectorScrollOffset(world, selectEntity, 97*30)
+	if err := sync.Run(world); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range pool.rows {
+		item := world.GetRef[SelectorItem](row.item)
+		if item.Index != 95 {
+			continue
+		}
+		if !item.Disabled || !world.GetRef[scene.InputTarget2D](row.item).Disabled || world.GetRef[scene.Text2D](row.text).Value != "Unavailable" {
+			t.Fatal("recycled HTML row lost its disabled option or label")
+		}
+		return
+	}
+	t.Fatal("last viewport omitted the disabled option")
 }

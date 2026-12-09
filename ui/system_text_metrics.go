@@ -44,6 +44,10 @@ func selectorCurrentLabel(world *ecs.World, labels map[ecs.Entity]string, owner 
 		}
 		return ""
 	}
+	if p := popupFor(world, owner); p != nil && selector.Selected >= 0 && selector.Selected < p.count() {
+		label, _ := p.option(selector.Selected)
+		return label
+	}
 	if label, ok := labels[owner]; ok {
 		return label
 	}

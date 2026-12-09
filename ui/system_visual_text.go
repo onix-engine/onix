@@ -2,6 +2,7 @@ package ui
 
 import (
 	"iter"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -39,107 +40,91 @@ func syncFrameBorder(world *ecs.World, entity, owner ecs.Entity, transform *scen
 	})
 }
 
-func syncTabItemBorder(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin) {
-	item := world.GetRef[TabItem](owner)
-	side := world.GetRef[TabItemBorder](entity)
-	control, controlOK := controlViewFor(world, owner)
-	if (item == nil) || (side == nil) || (!controlOK) {
-		size.Width, size.Height = 0, 0
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
+func syncTabItemBorder(world *ecs.World, entity ecs.Entity, width, height float32, border scene.Shape2D, selected bool) {
+	paint := world.GetRef[scene.UIPaint2D](entity)
+	if paint == nil {
 		return
 	}
-	tabs := world.GetRef[Tab](item.Tabs)
-	if tabs == nil || !tabs.ItemBorders {
-		size.Width, size.Height = 0, 0
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
+	var edges [4]scene.UIShapeFragment2D
+	if thickness := border.BorderWidth; thickness > 0 && border.Border.A > 0 {
+		shape := scene.RoundedRectShape2D(border.Border, 0)
+		edges[0] = scene.UIShapeFragment2D{Width: width, Height: thickness, Shape: shape, StackOffset: 3}
+		edges[1] = scene.UIShapeFragment2D{X: width - thickness, Width: thickness, Height: height, Shape: shape, StackOffset: 3}
+		if !selected {
+			edges[2] = scene.UIShapeFragment2D{Y: height - thickness, Width: width, Height: thickness, Shape: shape, StackOffset: 3}
+		}
+		edges[3] = scene.UIShapeFragment2D{Width: thickness, Height: height, Shape: shape, StackOffset: 3}
+	}
+	// The first four slots belong to the tab. Allocate them only for a painted
+	// border and leave any subsequently appended decorations in place.
+	if len(paint.Fragments()) < len(edges) {
+		if edges[0].Shape.Kind != 0 {
+			scene.SetUIShapeFragments2D(world, entity, edges[:])
+		}
 		return
 	}
-	surface := controlSurface(world, owner, &control, skin)
-	borderWidth := surface.Border.BorderWidth
-	if borderWidth <= 0 || surface.Border.Border.A == 0 {
-		size.Width, size.Height = 0, 0
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
+	for i, edge := range edges {
+		scene.SetUIShapeFragment2D(world, entity, i, edge)
 	}
-	width, height := control.Width, control.Height
-	switch side.Side {
-	case TabItemBorderTop:
-		transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
-		size.Width, size.Height = width, borderWidth
-	case TabItemBorderRight:
-		transform.Translation.X.Value, transform.Translation.Y.Value = width-borderWidth, 0
-		size.Width, size.Height = borderWidth, height
-	case TabItemBorderBottom:
-		transform.Translation.X.Value, transform.Translation.Y.Value = 0, height-borderWidth
-		size.Width, size.Height = width, borderWidth
-	case TabItemBorderLeft:
-		transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
-		size.Width, size.Height = borderWidth, height
-	default:
-		size.Width, size.Height = 0, 0
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	setUIStackIndex(world, entity, control.StackIndex+3)
-	applySurface(world, entity, size.Width, size.Height, ColorSurface(surface.Border.Border))
 }
 
-func syncIconElement(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, labelWidth float32) {
+func setVisualRects(world *ecs.World, entity ecs.Entity, next []scene.TextRangeRect2D) {
+	if rects := world.GetRef[scene.UIVisualRects2D](entity); rects != nil && !slices.Equal(*rects, next) {
+		*world.GetMut[scene.UIVisualRects2D](entity) = append((*rects)[:0], next...)
+	}
+}
+
+func syncIconElement(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, labelWidth float32) {
 	control, ok := controlViewFor(world, owner)
 	if !ok {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
 		return
 	}
-	icon := IconStyle{}
-	label := ""
-	if iconContent := world.GetRef[IconContent](owner); iconContent != nil {
-		icon = iconContent.Value
-		if content := world.GetRef[Content[string]](owner); content != nil {
-			label = content.Value
+	var icon IconStyle
+	var label string
+	step := world.GetRef[NumberInputStep](owner)
+	selector := world.GetRef[Selector](owner)
+	switch {
+	case step != nil:
+		icon = numberInputStepIcon(world, step)
+	case selector != nil:
+		icon = selector.Icon
+	default:
+		if content := world.GetRef[IconContent](owner); content != nil {
+			icon = content.Value
+			if value := world.GetRef[Content[string]](owner); value != nil {
+				label = value.Value
+			}
+		} else if item := world.GetRef[TabItem](owner); item != nil {
+			icon, label = item.Icon, item.Label
 		}
-	} else if item := world.GetRef[TabItem](owner); item != nil {
-		icon, label = item.Icon, item.Label
 	}
 	width, height := iconTextureSize(icon)
-	if icon.Texture == nil || width <= 0 || height <= 0 {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
+	if icon.Texture == nil {
+		world.SetIfChanged(entity, scene.Size2D{})
+		world.SetIfChanged(entity, scene.NewUIImage2D(nil))
 		return
 	}
 	x := textIconX
-	if label == "" {
+	switch {
+	case step != nil:
+		width, height = fitIconSize(icon, control.Width-4, control.Height-4)
 		x = (control.Width - width) * 0.5
-	} else if alignment, ok := world.Get[ButtonContentAlignment](owner); ok {
-		x = buttonContentX(control.Width, width, labelWidth, alignment)
+	case selector != nil:
+		x = control.Width - width - 12
+	case label == "":
+		x = (control.Width - width) * 0.5
+	default:
+		if alignment, ok := world.Get[ButtonContentAlignment](owner); ok {
+			x = buttonContentX(control.Width, width, labelWidth, alignment)
+		}
 	}
-	transform.Translation.X.Value = x
-	transform.Translation.Y.Value = (control.Height - height) * 0.5
-	image := scene.NewUIImage2D(icon.Texture)
-	applySurface(world, entity, width, height, SurfaceStyle{Image: image})
+	transform.Translation.X.Value, transform.Translation.Y.Value = x, (control.Height-height)*0.5
+	world.SetIfChanged(entity, scene.NewUIImage2D(icon.Texture))
+	world.SetIfChanged(entity, scene.Size2D{Width: width, Height: height})
 	setUIStackIndex(world, entity, control.StackIndex+2)
 }
 
-func syncSelectorIcon(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, visualSize *scene.Size2D) {
-	selector := world.GetRef[Selector](owner)
-	control, controlOK := controlViewFor(world, owner)
-	if selector == nil || !controlOK {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	width, height := iconTextureSize(selector.Icon)
-	if selector.Icon.Texture == nil || width <= 0 || height <= 0 {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	transform.Translation.X.Value = control.Width - width - 12
-	transform.Translation.Y.Value = (control.Height - height) * 0.5
-	visualSize.Width = width
-	visualSize.Height = height
-	setUIStackIndex(world, entity, control.StackIndex+2)
-	image := scene.NewUIImage2D(selector.Icon.Texture)
-	applySurface(world, entity, visualSize.Width, visualSize.Height, SurfaceStyle{Image: image})
-}
-
-func syncSelectorPanel(world *ecs.World, entity, owner ecs.Entity, border bool, transform *scene.UITransform, skin *Skin) {
+func syncSelectorPanel(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, skin *Skin) {
 	list := world.GetRef[SelectorList](owner)
 	if list == nil {
 		return
@@ -150,13 +135,16 @@ func syncSelectorPanel(world *ecs.World, entity, owner ecs.Entity, border bool, 
 	}
 	transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
 	surface := styleFor(world, list.Selector, &skin.Selector).Popup
-	stack := selectorPopupStackBase + 1
-	if border {
-		surface = SurfaceStyle{Background: scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0), Border: surface.Border}
-		stack = selectorPopupStackBase + 4
-	}
-	setUIStackIndex(world, entity, stack)
+	setUIStackIndex(world, entity, selectorPopupStackBase+1)
 	applySurface(world, entity, listSize.Width, listSize.Height, surface)
+	syncBorderOverlay(world, entity, listSize.Width, listSize.Height, surface.Border, 3)
+}
+
+func syncBorderOverlay(world *ecs.World, entity ecs.Entity, width, height float32, border scene.Shape2D, stackOffset int) {
+	scene.SetUIShapeFragment2D(world, entity, 0, scene.UIShapeFragment2D{
+		StackOffset: stackOffset, Width: width, Height: height,
+		Shape: withSurfaceRadius(border, cornerRadiusPixels(world, entity, width, height)),
+	})
 }
 
 const (
@@ -243,8 +231,12 @@ func syncCaretElement(world *ecs.World, entity, owner, valueEntity ecs.Entity, t
 
 type selectionRect struct{ X, Y, W, H float32 }
 
-func syncNativeSelection(world *ecs.World, entity, owner, valueEntity ecs.Entity, skin *Skin) {
-	rects := *world.GetRef[scene.UIVisualRects2D](entity)
+func syncSelection(world *ecs.World, entity, owner, valueEntity ecs.Entity, skin *Skin) {
+	visual := world.GetRef[scene.UIVisualRects2D](entity)
+	if visual == nil {
+		return
+	}
+	rects := *visual
 	count := 0
 	changed := false
 	field := world.GetRef[TextField](owner)
@@ -275,48 +267,6 @@ func syncNativeSelection(world *ecs.World, entity, owner, valueEntity ecs.Entity
 		setUIStackIndex(world, entity, control.StackIndex+1)
 	}
 	applySurface(world, entity, 0, 0, textFieldStyleFor(world, owner, skin).Selection)
-}
-
-func syncSelectionElement(world *ecs.World, entity, owner, valueEntity ecs.Entity, index int, transform *scene.UITransform, size *scene.Size2D, skin *Skin, scratch *textSelectionScratch) {
-	value, _, _, _ := textFieldState(world, owner)
-	start, end, _ := textFieldSelection(world, owner)
-	valueText := world.GetRef[scene.Text2D](valueEntity)
-	valueTransform, transformOK := world.Get[scene.UITransform](valueEntity)
-	if valueText == nil || !transformOK || valueText.Font == nil {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	if field, ok := world.Get[TextField](owner); ok && field.Password {
-		value = piecetree.FromString(maskedTextFieldValue(world, owner, field))
-	}
-	span, exists := scratch.owners[owner]
-	if !exists {
-		span.start = len(scratch.rows)
-		for rect := range textSelectionRects(valueText, valueTransform, value, start, end, textFieldViewportHeight(world, owner)) {
-			scratch.rows = append(scratch.rows, rect)
-		}
-		span.end = len(scratch.rows)
-		scratch.owners[owner] = span
-	}
-	if index < 0 || index >= span.end-span.start {
-		size.Width, size.Height = 0, 0
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	r := scratch.rows[span.start+index]
-	transform.Translation.X.Value, transform.Translation.Y.Value = r.X, r.Y
-	size.Width, size.Height = r.W, r.H
-	applySurface(world, entity, size.Width, size.Height, textFieldStyleFor(world, owner, skin).Selection)
-	if control, ok := controlViewFor(world, owner); ok {
-		setUIStackIndex(world, entity, control.StackIndex+1)
-	}
-}
-
-type textSelectionSpan struct{ start, end int }
-
-type textSelectionScratch struct {
-	owners map[ecs.Entity]textSelectionSpan
-	rows   []selectionRect
 }
 
 func textSelectionRects[V piecetree.Value](text *scene.Text2D, transform scene.UITransform, value V, start, end int, viewportHeight float32) iter.Seq[selectionRect] {
@@ -527,32 +477,6 @@ func runeByteIndex(value string, target int) int {
 		index++
 	}
 	return len(value)
-}
-
-func syncNumberInputStepIcon(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D) {
-	step := world.GetRef[NumberInputStep](owner)
-	if step == nil {
-		return
-	}
-	control, ok := controlViewFor(world, owner)
-	if !ok {
-		return
-	}
-	icon := numberInputStepIcon(world, step)
-	if icon.Texture == nil {
-		size.Width = 0
-		size.Height = 0
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	width, height := fitIconSize(icon, control.Width-4, control.Height-4)
-	transform.Translation.X.Value = (control.Width - width) * 0.5
-	transform.Translation.Y.Value = (control.Height - height) * 0.5
-	size.Width = width
-	size.Height = height
-	image := scene.NewUIImage2D(icon.Texture)
-	applySurface(world, entity, width, height, SurfaceStyle{Image: image})
-	setUIStackIndex(world, entity, control.StackIndex+2)
 }
 
 func numberInputStepIcon(world *ecs.World, step *NumberInputStep) IconStyle {

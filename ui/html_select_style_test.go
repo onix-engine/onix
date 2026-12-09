@@ -23,8 +23,8 @@ func TestHTMLSelectInteractionPaletteUpdatesRetainedOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	control := htmlControlByID(t, world, owner, "mode")
-	item := world.GetRef[htmlSelectorRuntime](control).Items[1]
-	body := findSurfacePart[BodyPart](world, item)
+	item := popupFor(world, control).rows[1].item
+	body := item
 	for _, active := range []graphics.ColorRGBA{graphics.ColorFromRGB(60, 80, 100), graphics.ColorFromRGB(180, 200, 220)} {
 		foreground := graphics.ColorFromRGB(30, 40, 50)
 		_ = world.Insert(owner, HTMLSelectStyle{
@@ -40,7 +40,7 @@ func TestHTMLSelectInteractionPaletteUpdatesRetainedOptions(t *testing.T) {
 			// Sync visuals directly to preserve the interaction state under test.
 			syncTextContent(world, DefaultTheme())
 			view, _ := controlViewFor(world, item)
-			resolved := controlSurface(world, item, &view, skinFor(world, DefaultTheme()))
+			resolved := syncControlSurface(world, item, &view, skinFor(world, DefaultTheme()), true)
 			applySurface(world, body, view.Width, view.Height, resolved)
 			wantBackground, wantText := graphics.ColorFromRGB(238, 238, 238), graphics.ColorFromRGB(0x12, 0x34, 0x56)
 			if !state.Disabled && (state.Selected || state.Hovered || state.Pressed) {

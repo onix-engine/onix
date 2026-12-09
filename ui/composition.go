@@ -46,10 +46,8 @@ type Relation[T any] struct {
 // Part is a zero-sized, strongly typed semantic marker.
 type Part[T any] struct{}
 
-// Indexed adds an ordinal only to part kinds that have multiple instances.
-type Indexed[T any] struct {
-	Value int
-}
+// Indexed adds an ordinal to a repeated part.
+type Indexed[T any] struct{ Value int }
 
 type (
 	BodyPart                  struct{}
@@ -65,19 +63,11 @@ type (
 	PanelPart                 struct{}
 	CaretPart                 struct{}
 	SelectionPart             struct{}
-	TreeTextPart              struct{}
-	TreeIndicatorTextPart     struct{}
-	TreeIndicatorImagePart    struct{}
 	IncrementPart             struct{}
 	DecrementPart             struct{}
 	SelectorListPart          struct{}
 	FrameBorderPart           struct{}
-	TabItemBorderPart         struct{}
-	NumberInputBorderPart     struct{}
-	NumberStepIconPart        struct{}
-	SelectorIconPart          struct{}
 	SelectorPanelPart         struct{}
-	SelectorPanelBorderPart   struct{}
 	SelectorScrollTrackPart   struct{}
 	SelectorScrollThumbPart   struct{}
 	MenuPanelPart             struct{}

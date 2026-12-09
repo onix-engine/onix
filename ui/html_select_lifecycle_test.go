@@ -38,11 +38,11 @@ func TestHTMLSelectPopupTextFollowsCSSColor(t *testing.T) {
 			if err := sync.Run(world); err != nil {
 				t.Fatal(err)
 			}
-			runtime := world.GetRef[htmlSelectorRuntime](control)
+			runtime := popupFor(world, control)
 			var labels [2]ecs.Entity
 			for entity, access := range world.Query2[Relation[scene.Text2D], scene.Text2D]().All {
-				for index, item := range runtime.Items {
-					if access.A.Ref().Owner == item {
+				for index, row := range runtime.rows {
+					if access.A.Ref().Owner == row.item {
 						labels[index] = entity
 					}
 				}
@@ -57,14 +57,14 @@ func TestHTMLSelectPopupTextFollowsCSSColor(t *testing.T) {
 					t.Fatalf("option %d text = %+v, want color %v", index, text, want)
 				}
 			}
-			world.GetMut[scene.InputState2D](runtime.Items[0]).Hovered = true
+			world.GetMut[scene.InputState2D](runtime.rows[0].item).Hovered = true
 			if err := sync.Run(world); err != nil {
 				t.Fatal(err)
 			}
 			if text := world.GetRef[scene.Text2D](labels[0]); text == nil || text.Color != graphics.White {
 				t.Fatalf("highlighted option text = %+v, want white", text)
 			}
-			world.GetMut[scene.InputState2D](runtime.Items[0]).Hovered = false
+			world.GetMut[scene.InputState2D](runtime.rows[0].item).Hovered = false
 			if err := sync.Run(world); err != nil {
 				t.Fatal(err)
 			}
@@ -93,8 +93,8 @@ func TestHTMLSelectRefreshRemovesAllPopupElements(t *testing.T) {
 	for _, step := range []string{"resize width", "resize height", "option text"} {
 		t.Run(step, func(t *testing.T) {
 			SetHTMLSelectOpen(world, control, true)
-			runtime := world.GetRef[htmlSelectorRuntime](control)
-			state := world.GetMut[scene.InputState2D](runtime.Items[0])
+			runtime := popupFor(world, control)
+			state := world.GetMut[scene.InputState2D](runtime.rows[0].item)
 			state.Hovered, state.Pressed = true, true
 			if err := sync.Run(world); err != nil {
 				t.Fatal(err)
@@ -162,7 +162,7 @@ func TestHTMLSelectPopupRetainsViewportPositionOnRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetHTMLSelectOpen(world, control, true)
-	previous := world.GetRef[htmlSelectorRuntime](control).List
+	previous := popupFor(world, control).list
 	world.GetMut[scene.UIScroll](previous).Position[1] = -80
 
 	option, _ := htmlui.NodeByID(world, owner, "first")
@@ -170,7 +170,7 @@ func TestHTMLSelectPopupRetainsViewportPositionOnRefresh(t *testing.T) {
 	if err := sync.Run(world); err != nil {
 		t.Fatal(err)
 	}
-	list := world.GetRef[htmlSelectorRuntime](control).List
+	list := popupFor(world, control).list
 	scroll := world.GetRef[scene.UIScroll](list)
 	if list == previous || world.IsAlive(previous) || scroll == nil || scroll.Position[1] != -80 {
 		t.Fatalf("popup refresh lost its scroll position: list=%v scroll=%+v", list, scroll)

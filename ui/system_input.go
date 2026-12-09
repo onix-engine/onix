@@ -50,7 +50,7 @@ func selectorItemHeight(selector *Selector, control *scene.InputTarget2D) float3
 }
 
 func selectorPopupGap(world *ecs.World, entity ecs.Entity) float32 {
-	if world.Has[htmlSelectorRuntime](entity) {
+	if p := popupFor(world, entity); p != nil && p.authoredFont {
 		return htmlSelectorPopupGap
 	}
 	return 0
@@ -71,12 +71,16 @@ func selectorListHorizontalLayout(viewport *scene.ViewportSize, transform *scene
 }
 
 func selectorListVerticalLayout(viewport *scene.ViewportSize, transform *scene.UIGlobalTransform, control *scene.InputTarget2D, height, gap float32, upward bool) (float32, bool) {
-	if viewport == nil || viewport.Width <= 0 || viewport.Height <= 0 || transform == nil {
+	if viewport == nil || viewport.Width <= 0 || viewport.Height <= 0 {
 		return height, upward
+	}
+	if transform == nil {
+		return min(height, viewport.Height), upward
 	}
 	direction := transform.Matrix.Col(1).Vec2()
 	if abs32(direction.X())+abs32(direction.Y()) <= 1e-6 {
-		return height, upward
+		// The first UI sync can precede global transform propagation.
+		return min(height, viewport.Height), upward
 	}
 	// Project the control's two top corners and extend them along its local Y axis.
 	topLeft := transform.Matrix.Col(3).Vec2()

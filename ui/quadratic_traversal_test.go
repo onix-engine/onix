@@ -8,22 +8,16 @@ import (
 	"github.com/onix-engine/onix/scene"
 )
 
-func quadraticButtonGroupFixture(count int) (*ecs.World, ecs.Entity, []ecs.Entity, []ecs.Entity) {
+func quadraticButtonGroupFixture(count int) (*ecs.World, ecs.Entity, []ecs.Entity, ecs.Entity) {
 	world := ecs.NewWorld()
-	owners := world.NewSpawner2[ButtonGroup, scene.Size2D]()
-	owner := owners.Spawn(ButtonGroup{Height: 20, StackIndex: 3}, scene.Size2D{})
-	buttons := world.NewSpawner5[Control, scene.InputTarget2D, buttonGroupItem, scene.UITransform, scene.UIStackIndex]()
-	dividers := world.NewSpawner4[buttonGroupDivider, scene.UITransform, scene.Size2D, scene.UIStackIndex]()
-	var items, boundaries []ecs.Entity
-	for i := range count {
-		items = append(items, buttons.Spawn(Control{}, scene.InputTarget2D{Width: float32(i%3 + 1)}, buttonGroupItem{Group: owner, Index: i}, scene.NewUITransform(), scene.UIStackIndex(3)))
-		if i+1 < count {
-			boundaries = append(boundaries, dividers.Spawn(buttonGroupDivider{Group: owner, Index: i, Width: 1}, scene.NewUITransform(), scene.Size2D{}, scene.UIStackIndex(5)))
-		}
+	items := make([]ButtonGroupItem[int], count)
+	for i := range items {
+		items[i].Width = float32(i%3 + 1)
 	}
-	world.GetMut[ButtonGroup](owner).Buttons = items
+	owner := SpawnButtonGroup(world, ButtonGroupOptions[int]{Items: items, Height: 20, Divider: &ButtonGroupDividerOptions{Width: 1}})
 	syncButtonGroups(world, &Skin{})
-	return world, owner, items, boundaries
+	group := world.GetRef[ButtonGroup](owner)
+	return world, owner, group.Buttons, world.GetRef[buttonGroupDividers](owner).visual
 }
 
 func TestButtonGroupDividerPrefixesRefreshWithControls(t *testing.T) {
@@ -35,10 +29,13 @@ func TestButtonGroupDividerPrefixesRefreshWithControls(t *testing.T) {
 		if group.Width != width {
 			t.Fatalf("group width=%v, want %v", group.Width, width)
 		}
-		for i, entity := range dividers {
-			transform, _ := world.Get[scene.UITransform](entity)
-			if transform.Translation.X.Value != want[i]-.5 {
-				t.Fatalf("divider %d=%v, want %v", i, transform.Translation.X.Value, want[i]-.5)
+		rects := *world.GetRef[scene.UIVisualRects2D](dividers)
+		if len(rects) != len(want) {
+			t.Fatal(rects)
+		}
+		for i, rect := range rects {
+			if rect.X != want[i]-.5 {
+				t.Fatalf("divider %d=%v, want %v", i, rect.X, want[i]-.5)
 			}
 		}
 	}
@@ -51,6 +48,15 @@ func TestButtonGroupDividerPrefixesRefreshWithControls(t *testing.T) {
 	check([]float32{10, 11, 11}, 11)
 	if n := testing.AllocsPerRun(100, func() { syncButtonGroups(world, &Skin{}) }); n != 0 {
 		t.Fatalf("warm divider sync allocated %v objects", n)
+	}
+	world.GetMut[ButtonGroup](owner).Buttons = items[:1]
+	check([]float32{10}, 10)
+	world.GetMut[ButtonGroup](owner).Buttons = items
+	check([]float32{10, 11, 11}, 11)
+	world.Despawn(owner)
+	syncSurfaceElementVisibility(world)
+	if world.GetRef[scene.Visibility](dividers).Visible {
+		t.Fatal("dividers are still visible after despawning their group")
 	}
 }
 

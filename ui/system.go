@@ -40,8 +40,6 @@ type tabHierarchy struct {
 	initialized bool
 }
 type iconWidthsScratch struct{}
-type menuWidthsScratch struct{}
-type contextMenuWidthsScratch struct{}
 type selectorItemLayout struct {
 	size    scene.Size2D
 	scrollY float32
@@ -56,12 +54,6 @@ type itemMetricsControl interface{ Menu | ContextMenu | Selector }
 type itemMetricsScratch[K itemMetricsControl] struct{}
 type focusedInputReaderTag struct{}
 type htmlFocusCandidatesScratch struct{}
-type buttonGroupPositionsScratch struct{}
-type buttonGroupPositionKey struct {
-	group ecs.Entity
-	index int
-}
-
 type htmlFocusCandidate struct {
 	entity   ecs.Entity
 	tabIndex int
@@ -445,7 +437,7 @@ func syncWidgets(context *ecs.SystemContext) error {
 	syncMenus(world, metrics)
 	syncContextMenus(world, metrics)
 	syncTabs(world, skin)
-	syncSelectors(world, metrics.selectors, true)
+	syncSelectors(world, metrics.selectors, true, skin)
 	applyUISyncVisuals(world, skin, metrics)
 	return nil
 }
@@ -460,7 +452,7 @@ func syncAfterLayout(context *ecs.SystemContext) error {
 	finalizeScrollAreas(world)
 	metrics := collectSyncMetrics(world)
 	metrics.labelWidths = collectButtonLabelWidths(world)
-	syncSelectors(world, metrics.selectors, false)
+	syncSelectors(world, metrics.selectors, false, skin)
 	applyUISyncVisuals(world, skin, metrics)
 	return nil
 }
@@ -778,7 +770,7 @@ func syncTextInputFocus(world *ecs.World, entity ecs.Entity) {
 }
 
 func activate(world *ecs.World, entity ecs.Entity) {
-	if route, ok := world.Get[treeActivation](entity); ok {
+	if route, ok := world.Get[treeRow](entity); ok {
 		route.activate(world, entity)
 		return
 	}
@@ -891,7 +883,7 @@ func syncControls(world *ecs.World) {
 	state.versions, state.initialized = versions, true
 }
 
-func controlSurface(world *ecs.World, entity ecs.Entity, control *controlView, skin *Skin) SurfaceStyle {
+func syncControlSurface(world *ecs.World, entity ecs.Entity, control *controlView, skin *Skin, rootBody bool) SurfaceStyle {
 	state := controlState(control, false)
 	if remove, ok := world.Get[imageGridRemove](entity); ok {
 		style := styleFor(world, remove.Grid, &skin.ImageGrid)
@@ -912,13 +904,21 @@ func controlSurface(world *ecs.World, entity ecs.Entity, control *controlView, s
 		}
 		return style.Track.Resolve(state)
 	}
-	if item, ok := world.Get[TabItem](entity); ok {
+	if item := world.GetRef[TabItem](entity); item != nil {
 		tabs, _ := world.Get[Tab](item.Tabs)
+		selected := tabs.Selected == item.Index
 		style := styleFor(world, item.Tabs, &skin.Tab)
 		state.Disabled = state.Disabled || item.Disabled
-		surface := style.Item.Resolve(tabs.Selected == item.Index, state)
-		if style == &skin.Tab && tabs.Selected == item.Index {
+		surface := style.Item.Resolve(selected, state)
+		if style == &skin.Tab && selected {
 			surface.Background.Fill = tabs.Highlight
+		}
+		var edge scene.Shape2D
+		if tabs.ItemBorders {
+			edge, surface.Border = surface.Border, scene.Shape2D{}
+		}
+		if rootBody {
+			syncTabItemBorder(world, entity, control.Width, control.Height, edge, selected)
 		}
 		return surface
 	}
@@ -941,7 +941,11 @@ func controlSurface(world *ecs.World, entity ecs.Entity, control *controlView, s
 		field := world.GetRef[TextField](entity)
 		state.Focused = field != nil && field.Focused
 		style := styleFor(world, entity, &skin.NumberInput)
-		return style.Field.Body.Resolve(state)
+		surface := style.Field.Body.Resolve(state)
+		if rootBody {
+			syncBorderOverlay(world, entity, control.Width, control.Height, surface.Border, 4)
+		}
+		return surface
 	}
 	if world.Has[Input](entity) || world.Has[Textarea](entity) {
 		field := world.GetRef[TextField](entity)
@@ -1001,22 +1005,6 @@ func syncNumberInputs(world *ecs.World) {
 		world.SetIfChanged(entity, scene.Size2D{Width: buttonWidth, Height: buttonHeight})
 		setUIStackIndex(world, entity, root.StackIndex+1)
 	}
-}
-
-// The border is a separate high-stack layer so step buttons cannot cover it.
-func syncNumberInputBorder(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin) {
-	control, ok := controlViewFor(world, owner)
-	if !ok {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-	transform.Translation.X.Value = 0
-	transform.Translation.Y.Value = 0
-	setUIStackIndex(world, entity, control.StackIndex+4)
-	surface := controlSurface(world, owner, &control, skin)
-	surface.Background = scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0)
-	surface.Image = scene.UIImage2D{}
-	applySurface(world, entity, control.Width, control.Height, surface)
 }
 
 func syncText(world *ecs.World, theme Theme) map[ecs.Entity]float32 {
@@ -1200,6 +1188,11 @@ func layoutTextVisuals(world *ecs.World, iconWidths, labelWidths map[ecs.Entity]
 			defer func() { ecs.CommitComponent(transformAccess, nextTransform) }()
 			if layoutFieldText(world, entity, visual.Owner, transform, control) {
 				return true
+			}
+			if image := world.GetRef[scene.UIImage2D](entity); image != nil && image.Texture != nil && world.Has[Part[IconPart]](entity) {
+				if text := world.GetRef[scene.Text2D](entity); text != nil && text.Value == "" {
+					return true
+				}
 			}
 			if world.Has[Button](visual.Owner) {
 				centerTextVisual(world, entity, transform, control.Height)
@@ -1705,14 +1698,12 @@ func ensureButtonIcons(world *ecs.World, theme Theme) {
 }
 
 func syncMenus(world *ecs.World, metrics syncMetrics) {
-	widths := world.FrameScratchMap[menuWidthsScratch, ecs.Entity, float32]()
 	for entity, access := range world.Query[Menu]().All {
 		menu := access.Ref()
 
 		padding := menuPadding(menu.Padding)
 		contentWidth := metrics.menus[entity].width
 		width := menuPanelWidth(menu.Width, padding, contentWidth)
-		widths[entity] = width
 		if control, ok := controlViewFor(world, entity); ok {
 			SetControlBounds(world, entity, width, control.Height)
 		}
@@ -1725,75 +1716,68 @@ func syncMenus(world *ecs.World, metrics syncMetrics) {
 			world.SetIfChanged(entity, target)
 		}
 	}
-	for entity, access := range world.Query2[MenuItem, scene.Visibility]().All {
-		itemAccess := access.A
-		visibilityAccess := access.B
-
-		item := itemAccess.Ref()
+	for entity, access := range world.Query[MenuItem](ecs.With[scene.Visibility]()).All {
+		item := access.Ref()
 		menu := world.GetRef[Menu](item.Owner)
 		if menu == nil {
-			ecs.CommitComponent(visibilityAccess, scene.Visibility{})
+			setVisible(world, entity, false)
 			continue
 		}
-		padding := menuPadding(menu.Padding)
-		width := widths[item.Owner]
-		ecs.CommitComponent(visibilityAccess, scene.Visibility{Visible: menu.Open})
-		setUIPosition(world, entity, padding, menu.ItemHeight+padding+menu.ItemHeight*float32(item.Index))
-		SetControlBounds(world, entity, width-padding*2, menu.ItemHeight)
-		world.SetIfChanged(entity, scene.Size2D{Width: width - padding*2, Height: menu.ItemHeight})
-		setUIStackIndex(world, entity, menu.StackIndex+2)
+		syncMenuRow(world, entity, item.Index, menu.Width, menu.Padding, menu.ItemHeight, menu.ItemHeight, metrics.menus[item.Owner].width, menu.StackIndex, menu.Open)
 	}
-	for entity, access := range world.Query2[Relation[SurfaceStyle], scene.Visibility]().All {
-		if !func(entity ecs.Entity, visualAccess ecs.ComponentAccess[Relation[SurfaceStyle]], visibilityAccess ecs.ComponentAccess[scene.Visibility]) bool {
-			visual := visualAccess.Ref()
-			nextVisibility := *visibilityAccess.Ref()
-			visibility := &nextVisibility
-			defer func() { ecs.CommitComponent(visibilityAccess, nextVisibility) }()
-			if world.Has[Part[MenuPanelPart]](entity) {
-				menu := world.GetRef[Menu](visual.Owner)
-				visibility.Visible = menu != nil && menu.Open
-			}
-			return true
-		}(entity, access.A, access.B) {
-			break
-		}
+	for _, row := range world.Query2[Relation[SurfaceStyle], scene.Visibility](ecs.With[Part[MenuPanelPart]]()).All {
+		menu := world.GetRef[Menu](row.A.Ref().Owner)
+		ecs.CommitComponent(row.B, scene.Visibility{Visible: menu != nil && menu.Open})
 	}
 }
 
 func syncContextMenus(world *ecs.World, metrics syncMetrics) {
-	widths := world.FrameScratchMap[contextMenuWidthsScratch, ecs.Entity, float32]()
 	for entity, access := range world.Query[ContextMenu]().All {
-		menu := access.Ref()
-
-		setVisible(world, entity, menu.Open)
-		padding := menuPadding(menu.Padding)
-		contentWidth := metrics.contextMenus[entity].width
-		widths[entity] = menuPanelWidth(menu.Width, padding, contentWidth)
+		setVisible(world, entity, access.Ref().Open)
 	}
 	for entity, access := range world.Query[ContextMenuItem]().All {
 		item := access.Ref()
-
-		menu := world.GetRef[ContextMenu](item.Owner)
-		if menu == nil {
-			continue
+		if menu := world.GetRef[ContextMenu](item.Owner); menu != nil {
+			syncMenuRow(world, entity, item.Index, menu.Width, menu.Padding, menu.ItemHeight, 0, metrics.contextMenus[item.Owner].width, menu.StackIndex, menu.Open)
 		}
-		setVisible(world, entity, menu.Open)
-		padding := menuPadding(menu.Padding)
-		width := widths[item.Owner]
-		setUIPosition(world, entity, padding, padding+menu.ItemHeight*float32(item.Index))
-		SetControlBounds(world, entity, width-padding*2, menu.ItemHeight)
-		world.SetIfChanged(entity, scene.Size2D{Width: width - padding*2, Height: menu.ItemHeight})
-		setUIStackIndex(world, entity, menu.StackIndex+2)
 	}
 }
 
+func syncMenuRow(world *ecs.World, entity ecs.Entity, index int, width, padding, height, offset, contentWidth float32, stack int, open bool) {
+	padding = menuPadding(padding)
+	rowWidth := menuPanelWidth(width, padding, contentWidth) - 2*padding
+	setVisible(world, entity, open)
+	setUIPosition(world, entity, padding, offset+padding+height*float32(index))
+	SetControlBounds(world, entity, rowWidth, height)
+	world.SetIfChanged(entity, scene.Size2D{Width: rowWidth, Height: height})
+	setUIStackIndex(world, entity, stack+2)
+}
+
 // Resolve each list once so all its options share the same viewport and scroll position.
-func syncSelectors(world *ecs.World, metrics map[ecs.Entity]selectorMetrics, prepare bool) {
+func syncSelectors(world *ecs.World, metrics map[ecs.Entity]selectorMetrics, prepare bool, skin *Skin) {
+	// Growing a pool changes archetypes. Finish the list query before binding rows.
+	lists := world.FrameScratch[SelectorList, ecs.Entity]()
 	for entity := range world.QueryEntities(ecs.Type[SelectorList]()).All {
+		lists.Values = append(lists.Values, entity)
+	}
+	for _, entity := range lists.Values {
 		owner := world.GetRef[SelectorList](entity).Selector
 		metric := metrics[owner]
+		pool := popupFor(world, owner)
+		if pool != nil {
+			if !pool.authoredFont {
+				theme := controlTheme(world)
+				if pool.theme.Font != theme.Font || pool.theme.FontSize != theme.FontSize || pool.theme.DPI != theme.DPI {
+					pool.measure(theme)
+				}
+			}
+			metric.itemMetrics = itemMetrics{count: pool.count(), width: pool.width}
+		}
 		metric.layout = resolveSelectorList(world, entity, owner, metric.itemMetrics, prepare)
 		metrics[owner] = metric
+		if pool != nil && metric.layout.hasList {
+			pool.syncRows(world, owner, metric.layout, world.GetRef[scene.Size2D](entity).Height)
+		}
 	}
 	for entity, row := range world.Query[SelectorItem](ecs.With[scene.UITransform](), ecs.With[scene.Visibility]()).All {
 		item := row.Ref()
@@ -1806,6 +1790,11 @@ func syncSelectors(world *ecs.World, metrics map[ecs.Entity]selectorMetrics, pre
 		SetControlBounds(world, entity, layout.size.Width, layout.size.Height)
 		world.SetIfChanged(entity, layout.size)
 		world.SetIfChanged(entity, scene.UIStackIndex(selectorPopupStackBase+2))
+		if popupFor(world, item.Owner) != nil {
+			if control, ok := controlViewFor(world, entity); ok {
+				applySurface(world, entity, layout.size.Width, layout.size.Height, selectorItemSurface(world, item.Owner, skin, controlState(&control, false)))
+			}
+		}
 	}
 }
 
@@ -1984,18 +1973,28 @@ func tabChildren(parentChildren []tabParentChild, childRanges map[ecs.Entity]tab
 }
 
 func syncButtonGroups(world *ecs.World, skin *Skin) {
-	positions := world.FrameScratchMap[buttonGroupPositionsScratch, buttonGroupPositionKey, float32]()
 	for groupEntity, access := range world.Query[ButtonGroup]().All {
-		groupAccess := access
-
-		group := groupAccess.Ref()
-		x := float32(0)
-		dividerX := float32(0)
+		group := access.Ref()
+		dividers := world.GetRef[buttonGroupDividers](groupEntity)
+		var rects []scene.TextRangeRect2D
+		if dividers != nil {
+			count := min(dividers.count, len(group.Buttons))
+			scratch := world.FrameScratch[buttonGroupDividers, scene.TextRangeRect2D]()
+			scratch.Values = scratch.Reserve(count)[:count]
+			rects = scratch.Values
+		}
+		x, boundary := float32(0), float32(0)
+		hasMissing := false
 		for index, button := range group.Buttons {
 			control, hasControl := controlViewFor(world, button)
-			if hasControl {
-				dividerX += control.Width
-				positions[buttonGroupPositionKey{groupEntity, index}] = dividerX
+			boundary += control.Width
+			if index < len(rects) {
+				if hasControl {
+					rects[index] = dividers.rect(boundary, group.Height)
+				} else {
+					rects[index] = scene.TextRangeRect2D{}
+					hasMissing = true
+				}
 			}
 			item, ok := world.Get[buttonGroupItem](button)
 			if !ok || item.Group != groupEntity {
@@ -2008,113 +2007,78 @@ func syncButtonGroups(world *ecs.World, skin *Skin) {
 				x += control.Width
 			}
 		}
-		// Missing controls have no boundary; retain the group's terminal position.
-		positions[buttonGroupPositionKey{groupEntity, -1}] = dividerX
-		if group.Width != x {
-			groupAccess.Mut().Width = x
+		// Missing controls keep their divider at the terminal boundary.
+		if hasMissing {
+			end := dividers.rect(boundary, group.Height)
+			for i, rect := range rects {
+				if rect.Width == 0 {
+					rects[i] = end
+				}
+			}
 		}
-		frame := styleFor(world, groupEntity, &skin.ButtonGroup).Frame
+		if group.Width != x {
+			access.Mut().Width = x
+		}
+		style := styleFor(world, groupEntity, &skin.ButtonGroup)
+		frame := style.Frame
 		frame.Border = scene.Shape2D{}
-		applySurface(world, groupEntity, group.Width, group.Height, frame)
-	}
-	for entity, access := range world.Query3[buttonGroupDivider, scene.UITransform, scene.Size2D]().All {
-		if !func(entity ecs.Entity, dividerAccess ecs.ComponentAccess[buttonGroupDivider], transformAccess ecs.ComponentAccess[scene.UITransform], sizeAccess ecs.ComponentAccess[scene.Size2D]) bool {
-			divider := dividerAccess.Ref()
-			nextTransform, nextSize := transformAccess.Get(), sizeAccess.Get()
-			transform, size := &nextTransform, &nextSize
-			defer func() {
-				ecs.CommitComponent(transformAccess, nextTransform)
-				ecs.CommitComponent(sizeAccess, nextSize)
-			}()
-			group, ok := world.Get[ButtonGroup](divider.Group)
-			if !ok || divider.Index < 0 || divider.Index >= len(group.Buttons) {
-				size.Width = 0
-				size.Height = 0
-				return true
+		applySurface(world, groupEntity, x, group.Height, frame)
+		if dividers != nil {
+			setVisualRects(world, dividers.visual, rects)
+			world.SetIfChanged(dividers.visual, scene.UIStackIndex(group.StackIndex+2))
+			surface := style.Divider
+			if dividers.style.Color != (graphics.ColorRGBA{}) {
+				surface = ColorSurface(dividers.style.Color)
 			}
-			x, found := positions[buttonGroupPositionKey{divider.Group, divider.Index}]
-			if !found {
-				x = positions[buttonGroupPositionKey{divider.Group, -1}]
-			}
-			inset := min(max(divider.Inset, 0), group.Height*0.5)
-			transform.Translation.X.Value = x - divider.Width*0.5
-			transform.Translation.Y.Value = inset
-			size.Width = divider.Width
-			size.Height = group.Height - inset*2
-			setUIStackIndex(world, entity, group.StackIndex+2)
-			surface := styleFor(world, divider.Group, &skin.ButtonGroup).Divider
-			if divider.CustomColor {
-				surface = ColorSurface(divider.Color)
-			}
-			applySurface(world, entity, size.Width, size.Height, surface)
-			return true
-		}(entity, access.A, access.B, access.C) {
-			break
+			applySurface(world, dividers.visual, x, group.Height, surface)
 		}
 	}
 }
 
 func syncJoinedEdges(world *ecs.World, skin *Skin) {
-	for entity, access := range world.Query4[joinedEdge, scene.UITransform, scene.Size2D, scene.Visibility]().All {
-		if !func(entity ecs.Entity, edgeAccess ecs.ComponentAccess[joinedEdge], transformAccess ecs.ComponentAccess[scene.UITransform], sizeAccess ecs.ComponentAccess[scene.Size2D], visibilityAccess ecs.ComponentAccess[scene.Visibility]) bool {
-			edge := edgeAccess.Ref()
-			nextTransform, nextSize := transformAccess.Get(), sizeAccess.Get()
-			transform, size := &nextTransform, &nextSize
-			defer func() {
-				ecs.CommitComponent(transformAccess, nextTransform)
-				ecs.CommitComponent(sizeAccess, nextSize)
-			}()
-			nextVisibility := visibilityAccess.Get()
-			nextVisibility.Visible = hierarchyVisible(world, edge.Owner)
-			ecs.CommitComponent(visibilityAccess, nextVisibility)
-			control, ok := controlViewFor(world, edge.Owner)
-			if !ok {
-				size.Width = 0
-				size.Height = 0
-				return true
-			}
-			radius := cornerRadiusPixels(world, edge.Owner, control.Width, control.Height)
-			transform.Translation.X.Value = 0
-			transform.Translation.Y.Value = 0
-			switch edge.Side {
-			case joinedEdgeRight:
-				transform.Translation.X.Value = control.Width - radius
-			case joinedEdgeBottom:
-				transform.Translation.Y.Value = control.Height - radius
-			}
-			if edge.Side == joinedEdgeTop || edge.Side == joinedEdgeBottom {
-				size.Width = control.Width
-				size.Height = radius
-			} else {
-				size.Width = radius
-				size.Height = control.Height
-			}
-			setUIStackIndex(world, entity, control.StackIndex+1)
-			surface := controlSurface(world, edge.Owner, &control, skin)
-			if item := world.GetRef[TabItem](edge.Owner); item != nil {
-				if tabs := world.GetRef[Tab](item.Tabs); tabs != nil && tabs.ItemBorders {
-					surface.Border = scene.Shape2D{}
-				}
-			}
-			if _, ok := world.Get[Button](edge.Owner); ok {
-				var style *ButtonStyle
-				if item, grouped := world.Get[buttonGroupItem](edge.Owner); grouped {
-					style = &styleFor(world, item.Group, &skin.ButtonGroup).Button
-				} else if world.Has[Menu](edge.Owner) {
-					style = &styleFor(world, edge.Owner, &skin.Menu).Trigger
-				} else {
-					variant, _ := world.Get[ButtonVariant](edge.Owner)
-					style = buttonStyleFor(skin, variant, world.Has[Danger](edge.Owner))
-					style = styleFor(world, edge.Owner, style)
-				}
-				surface = style.JoinedEdge.Resolve(controlState(&control, false))
-			}
-			applySurface(world, entity, size.Width, size.Height, surface)
-			return true
-		}(entity, access.A, access.B, access.C, access.D) {
-			break
+	for entity, row := range world.Query[joinedEdge]().All {
+		edge := row.Ref()
+		control, ok := controlViewFor(world, edge.Owner)
+		setVisible(world, entity, ok && hierarchyVisible(world, edge.Owner))
+		if !ok {
+			continue
 		}
+		width, height := control.Width, control.Height
+		radius := cornerRadiusPixels(world, edge.Owner, width, height)
+		x, y := float32(0), float32(0)
+		switch edge.Side {
+		case joinedEdgeLeftRight:
+			rects := [2]scene.TextRangeRect2D{{Width: radius, Height: height}, {X: width - radius, Width: radius, Height: height}}
+			setVisualRects(world, entity, rects[:])
+		case joinedEdgeLeft:
+			width = radius
+		case joinedEdgeRight:
+			x, width = width-radius, radius
+		case joinedEdgeTop:
+			height = radius
+		case joinedEdgeBottom:
+			y, height = height-radius, radius
+		}
+		setUIPosition(world, entity, x, y)
+		setUIStackIndex(world, entity, control.StackIndex+1)
+		applySurface(world, entity, width, height, joinedEdgeSurface(world, edge.Owner, &control, skin))
 	}
+}
+
+func joinedEdgeSurface(world *ecs.World, owner ecs.Entity, control *controlView, skin *Skin) SurfaceStyle {
+	if world.Has[Button](owner) {
+		var style *ButtonStyle
+		if item := world.GetRef[buttonGroupItem](owner); item != nil {
+			style = &styleFor(world, item.Group, &skin.ButtonGroup).Button
+		} else if world.Has[Menu](owner) {
+			style = &styleFor(world, owner, &skin.Menu).Trigger
+		} else {
+			variant, _ := world.Get[ButtonVariant](owner)
+			style = styleFor(world, owner, buttonStyleFor(skin, variant, world.Has[Danger](owner)))
+		}
+		return style.JoinedEdge.Resolve(controlState(control, false))
+	}
+	return syncControlSurface(world, owner, control, skin, false)
 }
 
 func syncProgress(world *ecs.World, skin *Skin) {
@@ -2180,18 +2144,11 @@ func syncSurfaceElementVisibility(world *ecs.World) {
 			ownerVisibility := world.GetRef[scene.Visibility](visual.Owner)
 			visibility.Visible = ownerVisibility == nil || ownerVisibility.Visible
 			switch {
+			case world.Has[Part[buttonGroupDividers]](entity):
+				visibility.Visible = visibility.Visible && world.Has[ButtonGroup](visual.Owner)
 			case world.Has[Part[MenuPanelPart]](entity):
 				menu := world.GetRef[Menu](visual.Owner)
 				visibility.Visible = menu != nil && menu.Open
-			case world.Has[Part[TabItemBorderPart]](entity):
-				item := world.GetRef[TabItem](visual.Owner)
-				side := world.GetRef[TabItemBorder](entity)
-				if item != nil {
-					tabs := world.GetRef[Tab](item.Tabs)
-					visibility.Visible = (visibility.Visible) && (side != nil) && (tabs != nil) && (tabs.ItemBorders) && (tabs.Selected != item.Index || side.Side != TabItemBorderBottom)
-				} else {
-					visibility.Visible = false
-				}
 			case world.Has[Part[CaretPart]](entity):
 				_, _, _, focused := textFieldState(world, visual.Owner)
 				visibility.Visible = visibility.Visible && focused && CaretVisible(world)
@@ -2211,9 +2168,7 @@ type controlPartSync func(*ecs.World, ecs.Entity, ecs.Entity, scene.UITransform,
 func syncSelectorPopupPart(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin, metrics syncMetrics) bool {
 	switch {
 	case world.Has[Part[SelectorPanelPart]](entity):
-		syncSelectorPanel(world, entity, owner, false, transform, skin)
-	case world.Has[Part[SelectorPanelBorderPart]](entity):
-		syncSelectorPanel(world, entity, owner, true, transform, skin)
+		syncSelectorPanel(world, entity, owner, transform, skin)
 	case world.Has[Part[SelectorScrollTrackPart]](entity):
 		syncSelectorScrollElement(world, entity, owner, false, transform, size, skin, metrics.selectors)
 	case world.Has[Part[SelectorScrollThumbPart]](entity):
@@ -2229,32 +2184,21 @@ func syncWidgetPart(world *ecs.World, entity, owner ecs.Entity, transform scene.
 	case world.Has[Part[BodyPart]](entity):
 		control, ok := controlViewFor(world, owner)
 		if ok {
-			transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
-			setUIStackIndex(world, entity, control.StackIndex)
-			surface := controlSurface(world, owner, &control, skin)
-			if item := world.GetRef[TabItem](owner); item != nil {
-				if tabs := world.GetRef[Tab](item.Tabs); tabs != nil && tabs.ItemBorders {
-					surface.Border = scene.Shape2D{}
-				}
+			if entity != owner {
+				transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
+				setUIStackIndex(world, entity, control.StackIndex)
 			}
+			surface := syncControlSurface(world, owner, &control, skin, entity == owner)
 			applySurface(world, entity, control.Width, control.Height, surface)
 		}
 	case world.Has[Part[IconPart]](entity):
-		syncIconElement(world, entity, owner, &transform, &size, metrics.labelWidths[owner])
+		syncIconElement(world, entity, owner, &transform, metrics.labelWidths[owner])
 	case world.Has[Part[TrackPart]](entity):
 		syncCheckboxElement(world, entity, owner, false, &transform, &size, skin)
 	case world.Has[Part[KnobPart]](entity):
 		syncCheckboxElement(world, entity, owner, true, &transform, &size, skin)
 	case world.Has[Part[FrameBorderPart]](entity):
 		syncFrameBorder(world, entity, owner, &transform, &size, skin)
-	case world.Has[Part[TabItemBorderPart]](entity):
-		syncTabItemBorder(world, entity, owner, &transform, &size, skin)
-	case world.Has[Part[NumberInputBorderPart]](entity):
-		syncNumberInputBorder(world, entity, owner, &transform, &size, skin)
-	case world.Has[Part[NumberStepIconPart]](entity):
-		syncNumberInputStepIcon(world, entity, owner, &transform, &size)
-	case world.Has[Part[SelectorIconPart]](entity):
-		syncSelectorIcon(world, entity, owner, &transform, &size)
 	case world.Has[Part[MenuPanelPart]](entity):
 		syncMenuPanelElement(world, entity, owner, &transform, &size, skin, metrics.menus)
 	case world.Has[Part[ContextMenuPanelPart]](entity):
@@ -2272,8 +2216,8 @@ func syncSurfaceElements(world *ecs.World, skin *Skin, metrics syncMetrics) {
 
 func syncControlSurfaces(world *ecs.World, skin *Skin, metrics syncMetrics, syncPart controlPartSync) {
 	var valueTexts map[ecs.Entity]ecs.Entity
-	var selections *textSelectionScratch
 	var scrollTexts map[ecs.Entity]textareaScrollMetrics
+
 	for entity, access := range world.Query3[Relation[SurfaceStyle], scene.UITransform, scene.Size2D]().All {
 		if !func(entity ecs.Entity, visualAccess ecs.ComponentAccess[Relation[SurfaceStyle]], transformAccess ecs.ComponentAccess[scene.UITransform], sizeAccess ecs.ComponentAccess[scene.Size2D]) bool {
 			visual := visualAccess.Ref()
@@ -2299,20 +2243,7 @@ func syncControlSurfaces(world *ecs.World, skin *Skin, metrics syncMetrics, sync
 				if valueTexts == nil {
 					valueTexts = partEntities[ValuePart, scene.Text2D](world)
 				}
-				if world.Has[scene.UIVisualRects2D](entity) {
-					syncNativeSelection(world, entity, visual.Owner, valueTexts[visual.Owner], skin)
-					return true
-				}
-				if selections == nil {
-					selections = world.FrameValue[textSelectionScratch, textSelectionScratch]()
-					selections.rows = selections.rows[:0]
-					clear(selections.owners)
-					if selections.owners == nil {
-						selections.owners = make(map[ecs.Entity]textSelectionSpan)
-					}
-				}
-				indexed, _ := world.Get[Indexed[SelectionPart]](entity)
-				syncSelectionElement(world, entity, visual.Owner, valueTexts[visual.Owner], indexed.Value, transform, size, skin, selections)
+				syncSelection(world, entity, visual.Owner, valueTexts[visual.Owner], skin)
 			}
 			return true
 		}(entity, access.A, access.B, access.C) {
@@ -2676,6 +2607,9 @@ func collectSyncMetrics(world *ecs.World) syncMetrics {
 			menuOwner = itemMetricOwner[Menu](world, visual.Owner)
 			contextOwner = itemMetricOwner[ContextMenu](world, visual.Owner)
 			selectorOwner = itemMetricOwner[Selector](world, visual.Owner)
+			if selectorOwner != 0 && popupFor(world, selectorOwner) != nil {
+				selectorOwner = 0
+			}
 		} else if world.Has[Part[LabelPart]](entity) {
 			if _, ok := metrics.menus[visual.Owner]; ok {
 				menuOwner = visual.Owner
