@@ -532,11 +532,15 @@ static int onix_macos_key(NSEvent *event) {
 	return NO;
 }
 - (void)windowDidResize:(NSNotification *)notification {
+    [self.state->window layoutIfNeeded];
     onix_macos_update_size(self.state);
     onix_macos_push(self.state, ONIX_MAC_EVENT_RESIZE, 0, self.state->width, self.state->height, NULL);
 }
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification {
     [self windowDidResize:notification];
+}
+- (void)windowDidExitFullScreen:(NSNotification *)notification {
+    [self.state->window layoutIfNeeded];
 }
 @end
 
@@ -586,16 +590,31 @@ static NSWindowStyleMask onix_macos_style(int decorations, double title_bar_heig
     return style;
 }
 
-static void onix_macos_layout_window_buttons(OnixMacWindow *state) {
-    if (state == NULL || state->window == nil || state->view == nil || !state->decorations || state->title_bar_height <= 0) return;
-    NSButton *close = [state->window standardWindowButton:NSWindowCloseButton];
-    if (close == nil || close.superview == nil || close.superview.superview == nil) return;
+@interface OnixMacHostWindow : NSWindow
+@end
+
+@implementation OnixMacHostWindow {
+    BOOL _positioningButtons;
+}
+
+- (void)layoutIfNeeded {
+    if (_positioningButtons) return;
+    [super layoutIfNeeded];
+    // Finish in the same AppKit layout pass, before the window is displayed.
+    // A later event poll would expose AppKit's default positions for a frame.
+    NSWindowStyleMask mask = NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskFullScreen;
+    if ((self.styleMask & mask) != NSWindowStyleMaskFullSizeContentView) return;
+    OnixMacView *view = (OnixMacView *)self.contentView;
+    if (![view isKindOfClass:[OnixMacView class]] || view.state == NULL ||
+        !view.state->decorations || view.state->title_bar_height <= 0) return;
+    NSButton *close = [self standardWindowButton:NSWindowCloseButton];
     NSView *titlebar = close.superview;
     NSView *container = titlebar.superview;
-    if (container.superview == nil) return;
-    NSRect titlebarRect = state->view.bounds;
-    titlebarRect.size.height = state->title_bar_height;
-    NSRect frame = [state->view convertRect:titlebarRect toView:container.superview];
+    if (container.superview == nil || container.window != self) return;
+    _positioningButtons = YES;
+    NSRect titlebarRect = view.bounds;
+    titlebarRect.size.height = view.state->title_bar_height;
+    NSRect frame = [view convertRect:titlebarRect toView:container.superview];
     if (!NSEqualRects(container.frame, frame)) container.frame = frame;
     frame = container.bounds;
     if (!NSEqualRects(titlebar.frame, frame)) titlebar.frame = frame;
@@ -604,8 +623,8 @@ static void onix_macos_layout_window_buttons(OnixMacWindow *state) {
     // views may use a different origin and must also cover the full bar height.
     NSButton *buttons[] = {
         close,
-        [state->window standardWindowButton:NSWindowMiniaturizeButton],
-        [state->window standardWindowButton:NSWindowZoomButton],
+        [self standardWindowButton:NSWindowMiniaturizeButton],
+        [self standardWindowButton:NSWindowZoomButton],
     };
     for (size_t index = 0; index < sizeof(buttons) / sizeof(buttons[0]); index++) {
         NSButton *button = buttons[index];
@@ -613,22 +632,28 @@ static void onix_macos_layout_window_buttons(OnixMacWindow *state) {
         NSPoint center = NSMakePoint(NSMinX(titlebarRect) + ONIX_MAC_TITLEBAR_BUTTON_LEFT_INSET +
                                     index * (ONIX_MAC_TITLEBAR_BUTTON_SIZE + ONIX_MAC_TITLEBAR_BUTTON_GAP) +
                                     ONIX_MAC_TITLEBAR_BUTTON_SIZE * 0.5, NSMidY(titlebarRect));
-        center = [button.superview convertPoint:center fromView:state->view];
+        center = [button.superview convertPoint:center fromView:view];
         NSRect buttonFrame = NSMakeRect(center.x - ONIX_MAC_TITLEBAR_BUTTON_SIZE * 0.5,
                                        center.y - ONIX_MAC_TITLEBAR_BUTTON_SIZE * 0.5,
                                        ONIX_MAC_TITLEBAR_BUTTON_SIZE, ONIX_MAC_TITLEBAR_BUTTON_SIZE);
         if (!NSEqualRects(button.frame, buttonFrame)) button.frame = buttonFrame;
-        button.imageScaling = NSImageScaleProportionallyUpOrDown;
+        if (button.imageScaling != NSImageScaleProportionallyUpOrDown) {
+            button.imageScaling = NSImageScaleProportionallyUpOrDown;
+        }
     }
+    _positioningButtons = NO;
 }
+@end
 
 static void onix_macos_apply_style(OnixMacWindow *state) {
     if (state == NULL || state->window == nil) return;
-    state->window.styleMask = onix_macos_style(state->decorations, state->title_bar_height, state->resizable);
+    NSWindowStyleMask style = onix_macos_style(state->decorations, state->title_bar_height, state->resizable);
+    style |= state->window.styleMask & NSWindowStyleMaskFullScreen;
+    if (state->window.styleMask != style) state->window.styleMask = style;
     state->window.titlebarAppearsTransparent = state->decorations ? YES : NO;
     state->window.titleVisibility = state->decorations ? NSWindowTitleHidden : NSWindowTitleVisible;
     state->window.movableByWindowBackground = NO;
-    onix_macos_layout_window_buttons(state);
+    [state->window layoutIfNeeded];
 }
 
 OnixMacWindow *onix_macos_create(int width, int height, const char *title, int transparent, int decorations, double title_bar_height, int shadow, int resizable) {
@@ -650,7 +675,7 @@ OnixMacWindow *onix_macos_create(int width, int height, const char *title, int t
         state->title_bar_height = title_bar_height;
         state->resizable = resizable != 0;
         NSWindowStyleMask style = onix_macos_style(state->decorations, state->title_bar_height, state->resizable);
-        state->window = [[NSWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        state->window = [[OnixMacHostWindow alloc] initWithContentRect:rect styleMask:style backing:NSBackingStoreBuffered defer:NO];
         state->window.releasedWhenClosed = NO;
         state->window.opaque = transparent ? NO : YES;
         state->window.backgroundColor = transparent ? NSColor.clearColor : NSColor.windowBackgroundColor;
@@ -677,7 +702,7 @@ OnixMacWindow *onix_macos_create(int width, int height, const char *title, int t
         [state->window makeKeyAndOrderFront:nil];
         [state->window makeFirstResponder:state->view];
         [NSApp activateIgnoringOtherApps:YES];
-        onix_macos_layout_window_buttons(state);
+        [state->window layoutIfNeeded];
         onix_macos_update_size(state);
         return state;
     }
@@ -853,7 +878,6 @@ void onix_macos_poll(OnixMacWindow *state) {
             onix_macos_send_event(event);
         }
         [NSApp updateWindows];
-        onix_macos_layout_window_buttons(state);
     }
 }
 

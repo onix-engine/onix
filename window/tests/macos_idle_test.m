@@ -300,6 +300,44 @@ static void test_text_input(OnixMacWindow *state, NSWindow *window) {
     }
 }
 
+static void assert_titlebar_buttons(NSWindow *window, CGFloat height) {
+    NSWindowButton types[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+    for (size_t i = 0; i < 3; i++) {
+        NSButton *button = [window standardWindowButton:types[i]];
+        assert(button != nil && button.window == window && !button.hidden);
+        NSRect frame = [window.contentView convertRect:button.bounds fromView:button];
+        assert(NSEqualRects(frame, NSMakeRect(20 + 22 * i, (height - 18) / 2, 18, 18)));
+    }
+}
+
+static void test_titlebar(OnixMacWindow *state, NSWindow *window) {
+    assert_titlebar_buttons(window, 40);
+    onix_macos_set_title_bar_height(state, 58);
+    assert_titlebar_buttons(window, 58);
+    [window setContentSize:NSMakeSize(480, 320)];
+    onix_macos_set_title(state, "New title");
+    [window displayIfNeeded];
+    assert_titlebar_buttons(window, 58);
+    NSButton *button = [window standardWindowButton:NSWindowCloseButton];
+    // Simulate a system layout resetting a button between two engine polls.
+    [button setFrameOrigin:NSZeroPoint];
+    [window layoutIfNeeded];
+    assert_titlebar_buttons(window, 58);
+    [window displayIfNeeded];
+    assert_titlebar_buttons(window, 58);
+    onix_macos_poll(state);
+    assert_titlebar_buttons(window, 58);
+
+    onix_macos_set_decorations(state, 0);
+    assert(!(window.styleMask & NSWindowStyleMaskFullSizeContentView));
+    onix_macos_set_decorations(state, 1);
+    assert_titlebar_buttons(window, 58);
+    onix_macos_set_title_bar_height(state, 0);
+    assert(!(window.styleMask & NSWindowStyleMaskTitled));
+    onix_macos_set_title_bar_height(state, 42);
+    assert_titlebar_buttons(window, 42);
+}
+
 static void test_windows(OnixMacWindow *first, NSWindow *firstWindow) {
     id delegate = NSApp.delegate;
     OnixMacWindow *second = onix_macos_create(320, 240, "Second window", 0, 1, 40, 1, 1);
@@ -348,6 +386,7 @@ int main(int argc, const char **argv) {
         else if (strcmp(argv[1], "keys-wait") == 0) test_keys(state, window, YES);
         else if (strcmp(argv[1], "keyboard-lifecycle") == 0) test_keyboard_lifecycle(state, window);
         else if (strcmp(argv[1], "text-input") == 0) test_text_input(state, window);
+        else if (strcmp(argv[1], "titlebar") == 0) test_titlebar(state, window);
         else if (strcmp(argv[1], "windows") == 0) test_windows(state, window);
         else assert(false);
         onix_macos_destroy(state);
