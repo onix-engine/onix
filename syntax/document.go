@@ -2,65 +2,58 @@ package syntax
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
-	"github.com/onix-engine/onix/internal/xxh64"
+	"github.com/onix-engine/onix/internal/textmate"
 	"github.com/onix-engine/onix/text/piecetree"
-
-	textmate "github.com/eugenioenko/textmate-go"
 )
 
-// Definitions maps lexical token categories to TextMate scopes. The longest
-// capture prefix wins, so function.method.call can inherit function.method.
+// ScopeMapping assigns a TextMate scope to a capture name or language ID.
+type ScopeMapping struct {
+	Name, Scope string
+}
+
+// Definitions configures capture and language scopes. Later entries with the
+// same name take precedence. Treat the slices as read-only once used for painting.
 type Definitions struct {
-	Captures     map[string]string `json:"captures"`
-	SourceScopes map[string]string `json:"sourceScopes"`
+	Captures, SourceScopes []ScopeMapping
 }
 
-func ParseDefinitions(data []byte) (*Definitions, error) {
-	var definitions Definitions
-	if err := decodeJSON(data, &definitions); err != nil {
-		return nil, err
-	}
-	return &definitions, nil
-}
-
-var defaultDefinitions = sync.OnceValue(func() *Definitions {
-	data, err := resources.ReadFile("resources/highlights.json")
-	if err != nil {
-		panic(err)
-	}
-	definitions, err := ParseDefinitions(data)
-	if err != nil {
-		panic(err)
-	}
-	return definitions
-})
-
-func DefaultDefinitions() *Definitions { return defaultDefinitions() }
+func DefaultDefinitions() *Definitions { return &defaultDefinitions }
 
 func (d *Definitions) WithOverrides(overrides *Definitions) *Definitions {
-	result := &Definitions{Captures: maps.Clone(d.Captures), SourceScopes: maps.Clone(d.SourceScopes)}
-	maps.Copy(result.Captures, overrides.Captures)
-	maps.Copy(result.SourceScopes, overrides.SourceScopes)
-	return result
+	return &Definitions{
+		Captures:     slices.Concat(d.Captures, overrides.Captures),
+		SourceScopes: slices.Concat(d.SourceScopes, overrides.SourceScopes),
+	}
 }
 
+// Scope returns the longest matching dot-separated capture prefix.
 func (d *Definitions) Scope(capture string) string {
-	for {
-		if scope, ok := d.Captures[capture]; ok {
-			return scope
+	best := -1
+	scope := ""
+	for i := len(d.Captures) - 1; i >= 0; i-- {
+		entry := d.Captures[i]
+		if entry.Name == capture {
+			return entry.Scope
 		}
-		end := strings.LastIndexByte(capture, '.')
-		if end < 0 {
-			return ""
+		n := len(entry.Name)
+		if n > best && n < len(capture) && capture[n] == '.' && strings.HasPrefix(capture, entry.Name) {
+			best, scope = n, entry.Scope
 		}
-		capture = capture[:end]
 	}
+	return scope
+}
+
+func (d *Definitions) SourceScope(language string) string {
+	for i := len(d.SourceScopes) - 1; i >= 0; i-- {
+		if entry := d.SourceScopes[i]; entry.Name == language {
+			return entry.Scope
+		}
+	}
+	return ""
 }
 
 type Token struct {
@@ -110,7 +103,7 @@ func (s TokenSet) AppendTo(dst []Token) []Token {
 }
 
 type lexicalLine struct {
-	endState          *textmate.StateStack
+	endState          *textmate.State
 	start, tokenStart int
 }
 
@@ -119,12 +112,12 @@ type lexicalLine struct {
 // Its buffers are reused; a Document belongs to one worker.
 type Document struct {
 	grammar            *textmate.Grammar
-	scopes             map[*textmate.ScopeStack]uint32
-	kindIDs            map[tokenKey]uint32
+	scopes             map[textmate.Scope]uint32
 	filename, language string
 	source             piecetree.Snapshot
 	painter            Painter
 	lineScratch        []lexicalLine
+	spans              []textmate.Span
 	ranges, scratch    []TokenRange
 	captures           []Capture
 	kinds              []Token
@@ -166,19 +159,18 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 		return nil
 	}
 	if !d.initialized || d.filename != filename {
-		language, scope := detectLanguage(filename)
-		if d.grammar == nil || language != d.language {
-			grammar, err := loadGrammar(scope)
-			if err != nil {
-				return err
-			}
+		grammar := textmate.Select(filename, d.grammar)
+		if grammar != d.grammar {
 			d.grammar = grammar
+			d.language = ""
+			if grammar != nil {
+				d.language = grammar.ID()
+			}
 			clear(d.scopes)
-			clear(d.kindIDs)
 			clear(d.kinds)
 			d.kinds = d.kinds[:0]
 		}
-		d.language, d.filename = language, filename
+		d.filename = filename
 		clear(d.lines)
 		clear(d.ranges)
 		d.lines, d.ranges = d.lines[:0], d.ranges[:0]
@@ -193,6 +185,7 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 		clear(d.ranges)
 		d.lines, d.ranges = d.lines[:0], d.ranges[:0]
 	}
+	d.spans = trimBuffer(d.spans[:0], len(d.ranges))
 	d.ranges = trimBuffer(d.ranges, len(d.ranges))
 	d.lines = trimBuffer(d.lines, len(d.lines))
 	clear(d.captures)
@@ -207,27 +200,18 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 
 const syntaxLineBudget = 20_000
 
-// Repeated short lines (braces, blank lines, markup) share a result only
-// within this edit and only with the exact same incoming grammar state.
-type lineMemo struct {
-	state  *textmate.StateStack
-	text   string
-	result textmate.LineResult
-}
-
-func tokenizeLine(grammar *textmate.Grammar, memo *[32]lineMemo, text string, state *textmate.StateStack) textmate.LineResult {
-	var entry *lineMemo
-	if len(text) <= 128 {
-		entry = &memo[xxh64.Sum(text)%uint64(len(memo))]
-		if entry.state == state && entry.text == text && entry.result.RuleStack != nil {
-			return entry.result
-		}
+// Most lines begin and end in the root state. Only transitions spanning a
+// newline need persistent storage, and continuation lines share one snapshot.
+func lineEnd(previous *textmate.State, next textmate.State) *textmate.State {
+	if next == (textmate.State{}) {
+		return nil
 	}
-	result := grammar.TokenizeLineWithOptions(text, state, textmate.TokenizeOptions{MaxLineBytes: syntaxLineBudget})
-	if entry != nil && !result.Stopped {
-		*entry = lineMemo{state: state, text: text, result: result}
+	if previous != nil && *previous == next {
+		return previous
 	}
-	return result
+	snapshot := new(textmate.State)
+	*snapshot = next
+	return snapshot
 }
 
 func (d *Document) tokenize(source piecetree.Snapshot, start, oldEnd, newEnd int) {
@@ -239,7 +223,7 @@ func (d *Document) tokenize(source piecetree.Snapshot, start, oldEnd, newEnd int
 		}
 	}
 	pos, prefix := 0, 0
-	var state *textmate.StateStack
+	var state *textmate.State
 	if len(d.lines) != 0 {
 		pos, prefix = d.lines[first].start, d.lines[first].tokenStart
 	}
@@ -249,7 +233,9 @@ func (d *Document) tokenize(source piecetree.Snapshot, start, oldEnd, newEnd int
 	ranges, lines := d.scratch[:0], d.lineScratch[:0]
 	lastLine, lastToken := len(d.lines), len(d.ranges)
 	shift := source.Len() - d.source.Len()
-	var memo [32]lineMemo
+	if d.scopes == nil {
+		d.scopes = make(map[textmate.Scope]uint32)
+	}
 	for pos <= source.Len() {
 		// The suffix text is unchanged by contract. Matching its incoming lexical
 		// state proves that all its cached tokens and ending states remain valid.
@@ -264,50 +250,30 @@ func (d *Document) tokenize(source piecetree.Snapshot, start, oldEnd, newEnd int
 		if end < 0 {
 			end = source.Len()
 		}
-		// The tokenizer's long-line fallback only needs the incoming state and
-		// a length beyond its budget. Bound copies even for a fragmented,
-		// document-sized generated line, then extend its fallback token below.
-		text := source.Slice(pos, min(end, pos+syntaxLineBudget+1))
 		tokenStart := prefix + len(ranges)
-		result := tokenizeLine(d.grammar, &memo, text, state)
 		d.retokenized++
-		// Convert monotonically increasing rune offsets in one pass. The editor and
-		// wire protocol use bytes, including for CJK and astral Unicode characters.
-		runePos, bytePos := 0, 0
-		toByte := func(target int) int {
-			for runePos < target && bytePos < len(text) {
-				_, size := utf8.DecodeRuneInString(text[bytePos:])
-				bytePos += size
-				runePos++
+		if end-pos > syntaxLineBudget {
+			// Keep the incoming state and avoid copying oversized snapshot lines.
+			d.spans = append(d.spans[:0], textmate.Span{End: end - pos, Scope: d.grammar.RootScope()})
+		} else {
+			var next textmate.State
+			if state != nil {
+				next = *state
+			} else if pos == 0 {
+				next = d.grammar.Start(d.filename)
 			}
-			return bytePos
+			next, d.spans = d.grammar.Line(source.Slice(pos, end), next, d.spans[:0])
+			state = lineEnd(state, next)
 		}
-		for _, token := range result.Tokens {
-			begin, finish := toByte(token.Start), toByte(token.End)
-			if end-pos > syntaxLineBudget {
-				begin, finish = 0, end-pos
-			}
-			if begin == finish {
-				continue
-			}
-			if d.scopes == nil {
-				d.scopes = make(map[*textmate.ScopeStack]uint32)
-				d.kindIDs = make(map[tokenKey]uint32)
-			}
-			kind, ok := d.scopes[token.ScopeStack]
+		for _, span := range d.spans {
+			kind, ok := d.scopes[span.Scope]
 			if !ok {
-				key := tokenKey{capture: lexicalCategory(token), scopes: strings.Join(token.Scopes, " ")}
-				kind, ok = d.kindIDs[key]
-				if !ok {
-					kind = uint32(len(d.kinds))
-					d.kindIDs[key] = kind
-					d.kinds = append(d.kinds, Token{Capture: key.capture, Scopes: key.scopes})
-				}
-				d.scopes[token.ScopeStack] = kind
+				kind = uint32(len(d.kinds))
+				d.scopes[span.Scope] = kind
+				d.kinds = append(d.kinds, Token{Capture: span.Scope.Capture(), Scopes: span.Scope.Names(d.grammar.Root())})
 			}
-			ranges = append(ranges, TokenRange{Start: uint32(pos + begin), End: uint32(pos + finish), Kind: kind})
+			ranges = append(ranges, TokenRange{Start: uint32(pos + span.Start), End: uint32(pos + span.End), Kind: kind})
 		}
-		state = result.RuleStack
 		lines = append(lines, lexicalLine{start: pos, tokenStart: tokenStart, endState: state})
 		if end == source.Len() {
 			break
@@ -342,47 +308,6 @@ func spliceTokens[T any](before []T, start, end int, edited []T) ([]T, []T) {
 	}
 	clear(edited)
 	return before, trimBuffer(edited[:0], 0)
-}
-
-func lexicalCategory(token textmate.Token) string {
-	// Bracket matching must ignore comment/string delimiters as well as bodies.
-	ignored := ""
-	for _, scope := range token.Scopes {
-		switch {
-		case scopePrefix(scope, "meta.embedded"), scopePrefix(scope, "meta.template.expression"):
-			ignored = ""
-		case scopePrefix(scope, "comment"):
-			ignored = "comment"
-		case scopePrefix(scope, "string.regexp"):
-			ignored = "string.regexp"
-		case scopePrefix(scope, "string"), scopePrefix(scope, "constant.character"), scopePrefix(scope, "markup.raw"), scopePrefix(scope, "markup.inline.raw"):
-			ignored = "string"
-		}
-	}
-	if ignored != "" {
-		return ignored
-	}
-	category := token.Category()
-	if category == textmate.TokenCategoryRegexp {
-		return "string.regexp"
-	}
-	if category == textmate.TokenCategoryHeading {
-		return "markup.heading"
-	}
-	if category == textmate.TokenCategoryBold {
-		return "markup.bold"
-	}
-	if category == textmate.TokenCategoryItalic {
-		return "markup.italic"
-	}
-	if category == textmate.TokenCategoryInvalid {
-		return "error"
-	}
-	return category.String()
-}
-
-func scopePrefix(scope, prefix string) bool {
-	return scope == prefix || strings.HasPrefix(scope, prefix+".")
 }
 
 // CaptureSet borrows the unstyled ranges and category dictionary.
@@ -443,6 +368,7 @@ func (p *Painter) Tokens(language string, captures []Token, theme *Theme, defini
 	if p.palette == nil {
 		p.palette = make(map[tokenKey]tokenStyle)
 	}
+	root := definitions.SourceScope(language)
 	previous := len(p.tokens)
 	p.tokens = p.tokens[:0]
 	for _, capture := range captures {
@@ -450,20 +376,21 @@ func (p *Painter) Tokens(language string, captures []Token, theme *Theme, defini
 		style, ok := p.palette[key]
 		if !ok {
 			scopes := strings.Fields(capture.Scopes)
-			if root := definitions.SourceScopes[language]; root != "" && len(scopes) > 0 {
+			if root != "" && len(scopes) > 0 {
 				scopes[0] = root
 			}
-			// Explicit user category overrides remain useful with native TextMate scopes.
-			scope := definitions.Scope(capture.Capture)
-			if scope != "" && (len(scopes) == 0 || scope != DefaultDefinitions().Scope(capture.Capture)) {
-				root := definitions.SourceScopes[language]
-				if root == "" {
-					root = "source." + language
+			if len(scopes) == 0 || definitions != DefaultDefinitions() {
+				scope := definitions.Scope(capture.Capture)
+				if scope != "" && (len(scopes) == 0 || scope != DefaultDefinitions().Scope(capture.Capture)) {
+					source := root
+					if source == "" {
+						source = "source." + language
+					}
+					if len(scopes) == 0 {
+						scopes = append(scopes, source)
+					}
+					scopes = append(scopes, scope+"."+strings.TrimPrefix(source, "source."))
 				}
-				if len(scopes) == 0 {
-					scopes = append(scopes, root)
-				}
-				scopes = append(scopes, scope+"."+strings.TrimPrefix(root, "source."))
 			}
 			style.style = theme.Resolve(scopes...)
 			style.css = style.style.CSS()

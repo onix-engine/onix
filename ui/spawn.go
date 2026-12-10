@@ -999,8 +999,8 @@ func SpawnProgress(world *ecs.World, opts ProgressOptions) ecs.Entity {
 }
 
 func SpawnScrollArea(world *ecs.World, opts ScrollAreaOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
-	entity := spawnInteractiveAnchor(world, opts.X, opts.Y, opts.Width, opts.Height, theme.StackIndex, false, opts.PassThrough)
+	stackIndex := opts.Theme.StackIndex
+	entity := spawnInteractiveAnchor(world, opts.X, opts.Y, opts.Width, opts.Height, stackIndex, false, opts.PassThrough)
 	area := ScrollArea{
 		ReserveScrollbarSpace: opts.ReserveScrollbarSpace,
 		Width:                 opts.Width,
@@ -1014,7 +1014,7 @@ func SpawnScrollArea(world *ecs.World, opts ScrollAreaOptions) ecs.Entity {
 		MinThumbSize:          opts.MinThumbSize,
 		ThumbBarSize:          opts.ThumbBarSize,
 		HoverBarSize:          opts.HoverBarSize,
-		StackIndex:            theme.StackIndex,
+		StackIndex:            stackIndex,
 		ScrollBarStackIndex:   opts.ScrollBarStackIndex,
 	}
 	_ = world.Insert(entity, area)
@@ -1022,10 +1022,10 @@ func SpawnScrollArea(world *ecs.World, opts ScrollAreaOptions) ecs.Entity {
 	SetScrollAreaOffset(world, entity, mgl32.Vec2{opts.ScrollX, opts.ScrollY})
 	putStyleOverride(world, entity, opts.Style)
 	for _, child := range []ecs.Entity{
-		spawnSurfacePart[ScrollTrackHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex),
-		spawnSurfacePart[ScrollTrackVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex),
-		spawnSurfacePart[ScrollThumbHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+1),
-		spawnSurfacePart[ScrollThumbVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+1),
+		spawnSurfacePart[ScrollTrackHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex),
+		spawnSurfacePart[ScrollTrackVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex),
+		spawnSurfacePart[ScrollThumbHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex+1),
+		spawnSurfacePart[ScrollThumbVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex+1),
 	} {
 		setCornerRadius(world, child, opts.Radius)
 		_ = world.Insert(child, scene.ClipExempt2D{ParentOnly: true})

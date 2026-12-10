@@ -41,49 +41,42 @@ func syncTextInput(context *ecs.SystemContext) error {
 	if !ok || !field.Focused {
 		return nil
 	}
-	found := false
-	for entity, access := range world.Query3[Relation[SurfaceStyle], scene.UIGlobalTransform, scene.Size2D]().All {
-		visual := access.A.Ref()
-		transform := access.B.Ref()
-		size := access.C.Ref()
-
-		if visual.Owner != state.Focused || !world.Has[Part[CaretPart]](entity) {
+	// A surface caret takes precedence over an authored sprite caret.
+	var fallback input.TextInputRect
+	var haveFallback bool
+	for entity := range world.QueryEntities(ecs.Type[Part[CaretPart]](), ecs.With[scene.UIGlobalTransform]()).All {
+		if link := world.GetRef[Relation[SurfaceStyle]](entity); link != nil && link.Owner == state.Focused {
+			if size := world.GetRef[scene.Size2D](entity); size != nil {
+				if rect, ok := textInputCaretRect(world.GetRef[scene.UIGlobalTransform](entity), scene.AnchorTopLeft, size.Width, size.Height); ok {
+					uiInputState.SetTextInputCaret(rect)
+					return nil
+				}
+			}
+		}
+		if haveFallback {
 			continue
 		}
-		found = setTextInputCaret(uiInputState, transform, scene.AnchorTopLeft, size.Width, size.Height)
-		if !(!found) {
-			break
-		}
-	}
-	if found {
-		return nil
-	}
-	for entity, access := range world.Query3[Relation[Control], scene.UIGlobalTransform, scene.Sprite2D]().All {
-		visual := access.A.Ref()
-		transform := access.B.Ref()
-		sprite := access.C.Ref()
-
-		if visual.Owner != state.Focused || !world.Has[Part[CaretPart]](entity) {
+		link := world.GetRef[Relation[Control]](entity)
+		if link == nil || link.Owner != state.Focused {
 			continue
 		}
-		anchor, ok := world.Get[scene.Anchor](entity)
-		if !ok {
-			anchor = scene.AnchorTopLeft
+		if sprite := world.GetRef[scene.Sprite2D](entity); sprite != nil {
+			anchor, ok := world.Get[scene.Anchor](entity)
+			if !ok {
+				anchor = scene.AnchorTopLeft
+			}
+			fallback, haveFallback = textInputCaretRect(world.GetRef[scene.UIGlobalTransform](entity), anchor, sprite.Width, sprite.Height)
 		}
-		if !(!setTextInputCaret(uiInputState, transform, anchor, sprite.Width, sprite.Height)) {
-			break
-		}
+	}
+	if haveFallback {
+		uiInputState.SetTextInputCaret(fallback)
 	}
 	return nil
 }
 
-func setTextInputCaret(uiInputState *input.State, transform *scene.UIGlobalTransform, anchor scene.Anchor, width, height float32) bool {
+func textInputCaretRect(transform *scene.UIGlobalTransform, anchor scene.Anchor, width, height float32) (input.TextInputRect, bool) {
 	minX, minY, maxX, maxY, ok := scene.BoundsInSpace2D(transform.Matrix, anchor, width, height, true)
-	if !ok {
-		return false
-	}
-	uiInputState.SetTextInputCaret(input.TextInputRect{X: minX, Y: minY, Width: maxX - minX, Height: maxY - minY})
-	return true
+	return input.TextInputRect{X: minX, Y: minY, Width: maxX - minX, Height: maxY - minY}, ok
 }
 
 func selectOnInputDoubleClick(world *ecs.World, state *uiEventState, entity ecs.Entity, x, y float32, now time.Time) bool {

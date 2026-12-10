@@ -3,9 +3,9 @@ package ui
 import (
 	"testing"
 
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestVerticalListVirtualizesLargeDataSet(t *testing.T) {
@@ -207,6 +207,54 @@ func TestBindListUsesExistingScrollArea(t *testing.T) {
 	}
 	if after != before {
 		t.Fatalf("scroll area count = %d after binding, want %d", after, before)
+	}
+}
+
+func TestListUsesLocalStackIndex(t *testing.T) {
+	world := ecs.NewWorld()
+	world.InsertResource(Theme{StackIndex: 40})
+	for _, layer := range []int{0, -3} {
+		list := SpawnList(world, ListOptions[int]{Width: 100, Height: 40, Theme: Theme{StackIndex: layer}})
+		if area := world.GetRef[ScrollArea](list); area == nil || area.StackIndex != layer {
+			t.Fatalf("scroll area = %+v, want stack index %d", area, layer)
+		}
+		if index, ok := world.Get[scene.UIStackIndex](list); !ok || int(index) != layer {
+			t.Fatalf("list stack index = (%d, %v), want %d", index, ok, layer)
+		}
+		for _, entity := range ListItemEntities[int](world, list) {
+			if index, ok := world.Get[scene.UIStackIndex](entity); !ok || int(index) != layer+1 {
+				t.Fatalf("item stack index = (%d, %v), want %d", index, ok, layer+1)
+			}
+		}
+	}
+}
+
+func TestListUnbindCanChangeItemArchetype(t *testing.T) {
+	world := ecs.NewWorld()
+	list := SpawnList(world, ListOptions[int]{
+		Width: 100, Height: 40, ItemSize: 20, Items: []int{10, 20, 30},
+		UnbindItem: func(world *ecs.World, entity ecs.Entity) {
+			item := world.GetRef[ListItem[int]](entity)
+			switch item.Index {
+			case 1:
+				if err := world.Insert(entity, scene.ClipRect2D{}); err != nil {
+					t.Fatal(err)
+				}
+			case 2:
+				world.Remove[ListItem[int]](entity)
+			}
+		},
+	})
+	pool := ListItemEntities[int](world, list)
+	SetListItems(world, list, []int{10})
+	if err := SyncListSystem[int]("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	if item := world.GetRef[ListItem[int]](pool[1]); item == nil || item.Index != -1 || item.Value != 0 || !world.Has[scene.ClipRect2D](pool[1]) {
+		t.Fatalf("migrated item = %+v, want an unbound item with a clip", item)
+	}
+	if world.Has[ListItem[int]](pool[2]) {
+		t.Fatal("unbind restored a removed item component")
 	}
 }
 

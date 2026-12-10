@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -11,20 +12,20 @@ import (
 func TestHTMLBridgeTracksScopeAndMissingRelations(t *testing.T) {
 	world := ecs.NewWorld()
 	controls := world.NewSpawner1[htmlui.Control]()
-	first := controls.Spawn(htmlui.Control{Tag: "input", RenderRevision: 1})
-	second := controls.Spawn(htmlui.Control{Tag: "input", RenderRevision: 1})
+	first := controls.Spawn(htmlui.Control{Tag: "button", RenderRevision: 1})
+	second := controls.Spawn(htmlui.Control{Tag: "button", RenderRevision: 1})
 	texts := world.NewSpawner1[htmlui.ControlText]()
 	text := texts.Spawn(htmlui.ControlText{Control: second})
 	var scope ecs.QueryScope
 	scope.Reset([]ecs.Entity{first})
 	world.SetQueryScope(&scope)
 	enrichHTMLControls(world)
-	if !world.Has[Input](first) || world.Has[Input](second) {
+	if !world.Has[Button](first) || world.Has[Button](second) {
 		t.Fatal("bridge did not honor query scope")
 	}
 	scope.Reset([]ecs.Entity{first, second, text})
 	enrichHTMLControls(world)
-	if !world.Has[Input](second) || !world.Has[Relation[scene.Text2D]](text) {
+	if !world.Has[Button](second) || !world.Has[Relation[scene.Text2D]](text) || !world.Has[Part[LabelPart]](text) {
 		t.Fatal("expanded scope did not initialize control and text")
 	}
 	world.Remove[Relation[scene.Text2D]](text)
@@ -51,6 +52,12 @@ func TestHTMLBridgeBatchesEditableAndControlParts(t *testing.T) {
 	selection := visualSpawner.Spawn(htmlui.ControlVisual{Control: control, Selection: true})
 	thumb := visualSpawner.Spawn(htmlui.ControlVisual{Control: control, Kind: htmlui.ControlVisualScrollThumbVertical})
 	enrichHTMLControls(world)
+	if !htmlfeatures.TextEditing {
+		if world.Has[Control](editable) || world.Has[Relation[scene.Text2D]](text) || world.Has[Relation[SurfaceStyle]](selection) || world.Has[Relation[SurfaceStyle]](thumb) {
+			t.Fatal("bound editable parts with HTML text editing disabled")
+		}
+		return
+	}
 	if !world.Has[Textarea](control) || !world.Has[Control](editable) ||
 		world.GetRef[Relation[scene.Text2D]](text).Owner != editable || !world.Has[Part[ValuePart]](text) ||
 		world.GetRef[Relation[SurfaceStyle]](selection).Owner != control || !world.Has[scene.UIVisualRects2D](selection) ||

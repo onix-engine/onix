@@ -115,12 +115,11 @@ func BindList[T any](world *ecs.World, entity ecs.Entity, opts ListOptions[T]) b
 		return false
 	}
 
-	theme := themeForWorld(world, opts.Theme)
 	viewportSize := listViewportSize(axis, width, height)
 	itemWidth, itemHeight := listItemDimensions(axis, itemSize, width, height)
 	itemCount := listItemPoolSize(viewportSize, itemSize, overscan)
 	for range itemCount {
-		item := spawnInteractiveAnchor(world, 0, 0, itemWidth, itemHeight, theme.StackIndex+1, false, opts.PassThrough)
+		item := spawnInteractiveAnchor(world, 0, 0, itemWidth, itemHeight, opts.Theme.StackIndex+1, false, opts.PassThrough)
 		_ = world.Insert(item, scene.Parent{Entity: entity})
 		_ = world.Insert(item, ScrollContent{Area: entity})
 		_ = world.Insert(item, ListItem[T]{List: entity, Index: -1})
@@ -172,14 +171,20 @@ func syncLists[T any](context *ecs.SystemContext) error {
 		return nil
 	}
 	entities := world.FrameScratch[listEntitiesScratch[T], ecs.Entity]()
-	for entity := range world.QueryEntities(ecs.Type[List[T]]()).All {
-		entities.Values = append(entities.Values, entity)
-	}
+	entities.Values = appendListEntities(entities.Values, world.QueryEntities(ecs.Type[List[T]]()))
 	for _, entity := range entities.Values {
 		syncListEntity[T](world, entity)
 	}
 	entities.ReleaseUnused()
 	return nil
+}
+
+// Take a snapshot so item callbacks can change the world's structure.
+func appendListEntities(entities []ecs.Entity, query ecs.EntityQuery) []ecs.Entity {
+	for entity := range query.All {
+		entities = append(entities, entity)
+	}
+	return entities
 }
 
 func syncListEntity[T any](world *ecs.World, entity ecs.Entity) {
@@ -188,13 +193,7 @@ func syncListEntity[T any](world *ecs.World, entity ecs.Entity) {
 	if (list == nil) || (area == nil) {
 		return
 	}
-	area.ContentWidth, area.ContentHeight = listContentSize(list.Axis, list.ItemSize, len(list.Items))
-	clip := world.GetMut[scene.ClipRect2D](entity)
-	prepareScrollArea(world, entity, area, clip)
-
-	offset, _ := GetScrollAreaOffset(world, entity)
-	metrics := area.Measure()
-	layout := newListLayout(list.Axis, list.ItemSize, metrics, offset.X(), offset.Y())
+	layout := prepareListLayout(world, entity, area, list.Axis, list.ItemSize, len(list.Items))
 	first := listFirstIndex(layout.scroll, list.ItemSize, list.Overscan, len(list.Items), len(list.itemEntities))
 	last := min(first+len(list.itemEntities), len(list.Items))
 	list.First, list.Last = first, last
@@ -205,21 +204,16 @@ func syncListEntity[T any](world *ecs.World, entity ecs.Entity) {
 	for slot, itemEntity := range itemEntities {
 		index := first + slot
 		visible := index < len(items)
-		setVisible(world, itemEntity, visible)
+		layout.placeItem(world, itemEntity, index, visible)
 		item := world.GetMut[ListItem[T]](itemEntity)
-		content := world.GetMut[ScrollContent](itemEntity)
-		transform := world.GetMut[scene.UITransform](itemEntity)
-		x, y, width, height := layout.itemBounds(float32(index) * list.ItemSize)
-		if target := world.GetMut[scene.InputTarget2D](itemEntity); target != nil {
-			target.Width, target.Height = width, height
-		}
-		if size := world.GetMut[scene.Size2D](itemEntity); size != nil {
-			size.Width, size.Height = width, height
-		}
 		if !visible {
 			if item != nil {
 				if item.Index >= 0 && unbindItem != nil {
 					unbindItem(world, itemEntity)
+					item = world.GetMut[ListItem[T]](itemEntity)
+					if item == nil {
+						continue
+					}
 				}
 				var zero T
 				item.Index, item.Value = -1, zero
@@ -228,13 +222,6 @@ func syncListEntity[T any](world *ecs.World, entity ecs.Entity) {
 		}
 		if item != nil {
 			item.Index, item.Value = index, items[index]
-		}
-		if content != nil {
-			content.X, content.Y = x, y
-		}
-		if transform != nil {
-			transform.Translation.X.Value = x - layout.scrollX
-			transform.Translation.Y.Value = y - layout.scrollY
 		}
 		if bindItem != nil {
 			bindItem(world, itemEntity, index, items[index])
@@ -250,11 +237,34 @@ type listLayout struct {
 	scrollX, scrollY float32
 }
 
-func newListLayout(axis ListAxis, itemSize float32, metrics ScrollMetrics, scrollX, scrollY float32) listLayout {
+func prepareListLayout(world *ecs.World, entity ecs.Entity, area *ScrollArea, axis ListAxis, itemSize float32, itemCount int) listLayout {
+	area.ContentWidth, area.ContentHeight = listContentSize(axis, itemSize, itemCount)
+	metrics := prepareScrollArea(world, entity, area, world.GetMut[scene.ClipRect2D](entity))
+	offset, _ := GetScrollAreaOffset(world, entity)
 	if axis == ListHorizontal {
-		return listLayout{horizontal: true, itemSize: itemSize, crossSize: metrics.ViewportHeight, scroll: scrollX, scrollX: scrollX}
+		return listLayout{horizontal: true, itemSize: itemSize, crossSize: metrics.ViewportHeight, scroll: offset.X(), scrollX: offset.X()}
 	}
-	return listLayout{itemSize: itemSize, crossSize: metrics.ViewportWidth, scroll: scrollY, scrollY: scrollY}
+	return listLayout{itemSize: itemSize, crossSize: metrics.ViewportWidth, scroll: offset.Y(), scrollY: offset.Y()}
+}
+
+func (layout listLayout) placeItem(world *ecs.World, entity ecs.Entity, index int, visible bool) {
+	setVisible(world, entity, visible)
+	x, y, width, height := layout.itemBounds(float32(index) * layout.itemSize)
+	if target := world.GetMut[scene.InputTarget2D](entity); target != nil {
+		target.Width, target.Height = width, height
+	}
+	if size := world.GetMut[scene.Size2D](entity); size != nil {
+		size.Width, size.Height = width, height
+	}
+	if visible {
+		if content := world.GetMut[ScrollContent](entity); content != nil {
+			content.X, content.Y = x, y
+		}
+		if transform := world.GetMut[scene.UITransform](entity); transform != nil {
+			transform.Translation.X.Value = x - layout.scrollX
+			transform.Translation.Y.Value = y - layout.scrollY
+		}
+	}
 }
 
 func (layout listLayout) itemBounds(position float32) (x, y, width, height float32) {

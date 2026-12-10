@@ -175,13 +175,16 @@ func updateWidgetPointer(world *ecs.World, state *uiEventState, event *scene.Inp
 }
 
 type textEditingHandlers struct {
-	press  func(*ecs.World, *uiEventState, *scene.InputEvent, *input.State)
-	move   func(*ecs.World, *uiEventState, float32, float32)
-	wheel  func(*ecs.World, ecs.Entity, float32, float32) bool
-	finish func(*ecs.World, *uiEventState, *input.State, bool)
+	prepare func(*ecs.World)
+	reset   func(*ecs.World)
+	press   func(*ecs.World, *uiEventState, *scene.InputEvent, *input.State)
+	move    func(*ecs.World, *uiEventState, float32, float32)
+	wheel   func(*ecs.World, ecs.Entity, float32, float32) bool
+	finish  func(*ecs.World, *uiEventState, *input.State, bool)
 }
 
 var textEditingInput = textEditingHandlers{
+	prepare: ensureTextFieldCaches, reset: resetTextFieldFrameState,
 	press: pressTextField, move: moveTextSelection, wheel: updateTextareaWheel, finish: finishTextEditing,
 }
 
@@ -191,7 +194,7 @@ func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers
 		return nil
 	}
 	if editing != nil {
-		ensureTextFieldCaches(world)
+		editing.prepare(world)
 	}
 	uiInputState, ok := world.GetResource[*input.State]()
 	if !ok || uiInputState == nil {
@@ -208,7 +211,7 @@ func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers
 	}
 
 	if editing != nil {
-		resetTextFieldFrameState(world)
+		editing.reset(world)
 	}
 	if widgets != nil {
 		widgets.reset(world)
@@ -2263,7 +2266,7 @@ func prepareScrollAreas(world *ecs.World) {
 	}
 }
 
-func prepareScrollArea(world *ecs.World, entity ecs.Entity, area *ScrollArea, clip *scene.ClipRect2D) {
+func prepareScrollArea(world *ecs.World, entity ecs.Entity, area *ScrollArea, clip *scene.ClipRect2D) ScrollMetrics {
 	metrics := area.Measure()
 	if clip != nil {
 		clip.X, clip.Y = 0, 0
@@ -2271,7 +2274,7 @@ func prepareScrollArea(world *ecs.World, entity ecs.Entity, area *ScrollArea, cl
 	}
 	scrollValue, scrollOK := world.Get[scene.UIScroll](entity)
 	if !scrollOK {
-		return
+		return metrics
 	}
 	scroll := &scrollValue
 	world.SetIfChanged(entity, scene.Size2D{Width: area.Width, Height: area.Height})
@@ -2285,6 +2288,7 @@ func prepareScrollArea(world *ecs.World, entity ecs.Entity, area *ScrollArea, cl
 	scroll.Horizontal = metrics.MaxScrollX > 0
 	scroll.Vertical = metrics.MaxScrollY > 0
 	world.SetIfChanged(entity, scrollValue)
+	return metrics
 }
 
 func finalizeScrollAreas(world *ecs.World) {

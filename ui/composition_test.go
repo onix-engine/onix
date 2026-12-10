@@ -194,6 +194,22 @@ func TestAuthoredTextareaSyncsRenderedCaretToIME(t *testing.T) {
 	if got := uiInputState.TextInputConfig().Caret; got != want {
 		t.Fatalf("IME caret = %+v, want authored caret bounds %+v", got, want)
 	}
+
+	// A field can have both kinds of caret. Prefer the surface whenever it
+	// has usable bounds, even if the query visits the sprite first.
+	surfaces := world.NewSpawner4[Part[CaretPart], Relation[SurfaceStyle], scene.UIGlobalTransform, scene.Size2D]()
+	surface := surfaces.Spawn(Part[CaretPart]{}, Relation[SurfaceStyle]{Owner: owner}, transform, scene.Size2D{Width: 9, Height: 11})
+	minX, minY, maxX, maxY, _ = scene.BoundsInSpace2D(transform.Matrix, scene.AnchorTopLeft, 9, 11, true)
+	surfaceRect := input.TextInputRect{X: minX, Y: minY, Width: maxX - minX, Height: maxY - minY}
+	for _, expected := range []input.TextInputRect{surfaceRect, want} {
+		if err := SyncTextInputSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		if got := uiInputState.TextInputConfig().Caret; got != expected {
+			t.Fatalf("IME caret with both representations = %+v, want %+v", got, expected)
+		}
+		world.SetIfChanged(surface, scene.Size2D{})
+	}
 }
 
 func TestAuthoredTextareaCaretBlinks(t *testing.T) {

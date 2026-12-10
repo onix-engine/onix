@@ -3,14 +3,6 @@ github.com/binzume/modelconv v0.3.6-0.20240207142816-1eb06bec8e82/go.mod h1:9pyK
 github.com/blezek/tga v0.0.0-20150626111426-80720cbc1017/go.mod h1:WnX8JiQN+UtyUPq/1EIUaB2WVX3wdAmOBH5K52NyOO0=
 github.com/ebitengine/purego v0.11.2 h1:WWiTx8rD8zYdOwSj8O/NiNbsOvSAgJMTlyV1XlbUSeU=
 github.com/ebitengine/purego v0.11.2/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/eugenioenko/regexp2/v2 v2.8.2 h1:FK5xiQNuz6TCgNeMXGGIUfH89ZJ2pxmu9n8qvT9v0XQ=
-github.com/eugenioenko/regexp2/v2 v2.8.2/go.mod h1:59/YhHVxgrxxHgjTuG4YFRRxynIz4E0bI+rqNBzwOrs=
-github.com/eugenioenko/regexp2/v2 v2.8.3 h1:rOd8fihGZOOkKWOy/Sl7uCowdNELQKFcJA0dO8fZKvg=
-github.com/eugenioenko/regexp2/v2 v2.8.3/go.mod h1:59/YhHVxgrxxHgjTuG4YFRRxynIz4E0bI+rqNBzwOrs=
-github.com/eugenioenko/textmate-go v0.2.2 h1:IFdXOZcY4GHFm4JDERuOfyS+UqZJY9DzSBIMK9Mhdjk=
-github.com/eugenioenko/textmate-go v0.2.2/go.mod h1:cYY9RpILD0oRBWCBIW1Z9GMlv0GAGvSdvv/iRvnkiNM=
-github.com/eugenioenko/textmate-go v0.5.0 h1:aY/fDpAxEZ+b+BjBdvqR2d1X3sKegouVM1NaJReFHW8=
-github.com/eugenioenko/textmate-go v0.5.0/go.mod h1:ND3yzVj2aMRvc3vlQrVkflz51fkIEenEtGzXDohCxEM=
 github.com/ftrvxmtrx/tga v0.0.0-20150524081124-bd8e8d5be13a/go.mod h1:US5WvgEHtG+BvWNNs6gk937h0QL2g2x+r7RH8m3g80Y=
 github.com/go-gl/mathgl v1.2.0 h1:v2eOj/y1B2afDxF6URV1qCYmo1KW08lAMtTbOn3KXCY=
 github.com/go-gl/mathgl v1.2.0/go.mod h1:pf9+b5J3LFP7iZ4XXaVzZrCle0Q/vNpB/vDe5+3ulRE=

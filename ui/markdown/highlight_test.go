@@ -55,3 +55,22 @@ func TestMarkdownCodeBlockRendersHighlightedText(t *testing.T) {
 		t.Fatalf("highlighted code text was not rendered: %q", rendered.String())
 	}
 }
+
+func TestComponentAndModuleCodeFences(t *testing.T) {
+	for _, tc := range []struct{ language, code, word string }{
+		{"vue", "<script setup lang='ts'>interface Props {}</script>", "interface"},
+		{"php", "echo $name;", "echo"},
+		{"tsx", "const view = <Card active={true} />;", "Card"},
+		{"gomod", "require example.org/lib v1.2.3", "require"},
+		{"go.mod", "go 1.27.0", "1.27.0"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			doc := Convert(Markdown{Value: "~~~" + tc.language + "\n" + tc.code + "\n~~~"}).Document
+			code := markdownDOMFirst(doc, "code", "")
+			span := markdownDOMText(code, "span", tc.word)
+			if code == nil || code.AttrValue("class") != "syntax language-"+tc.language || span == nil || span.AttrValue("style") == "" {
+				t.Fatalf("missing highlighted %q in %s", tc.word, doc)
+			}
+		})
+	}
+}

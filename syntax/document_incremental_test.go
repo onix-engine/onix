@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"unicode/utf8"
 )
 
@@ -52,6 +51,11 @@ func TestDocumentMultilineStatesAndSplices(t *testing.T) {
 		{"main.sh", "cat <<EOF\nfirst\nsecond\nEOF\necho done\n", "first\n", "EOF\necho changed\ncat <<EOF\n"},
 		{"main.md", "# Heading\n```go\nvar value=1\n```\nafter\n", "```go", "plain"},
 		{"main.html", "<script>\nconst value = '🙂';\n</script>\n<div>中文</div>\n", "</script>", "// more JS"},
+		{"App.vue", "<script setup\n lang='ts'>\ninterface Props {}\n</script>\n<template>{{count}}</template>\n", "'ts'", "'js'"},
+		{"App.vue", "<template>{{ format({\n n: 1 }) }} after</template>\n", "{{", "{"},
+		{"page.php", "<a title='before <?= $name ?> after'>\n<?php /* note\n */ echo 1; ?>\n", "?> after", "\n?> after"},
+		{"List.tsx", "const list = <>\n<Card title={name}>\n{items.map(x => <b>{x}</b>)}\n</Card></>;\n", "title={name}", "title=\"name\""},
+		{"go.mod", "require (\nrequire v1.0.0\n)\nignore ./dist\n", "require (", "require"},
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			var doc Document
@@ -127,15 +131,15 @@ func TestDocumentNativeScopesAndCategoryOverrides(t *testing.T) {
 	if err := doc.Update("main.go", "package demo\n// comment\n"); err != nil {
 		t.Fatal(err)
 	}
-	theme, err := LoadTheme(fstest.MapFS{"theme.json": {Data: []byte(`{"colors":{"editor.foreground":"#eeeeee"},"tokenColors":[{"scope":"source.go comment.line.double-slash.go","settings":{"foreground":"#123456"}}]}`)}}, "theme.json")
-	if err != nil {
-		t.Fatal(err)
+	theme := Theme{
+		Colors: ThemeColors{EditorForeground: &Color{0xee, 0xee, 0xee, 0xff}},
+		Rules:  []ThemeRule{{Scope: "comment.line.double-slash.go", Parents: []string{"source.go"}, Foreground: &Color{0x12, 0x34, 0x56, 0xff}}},
 	}
-	tokens := doc.Tokens(theme, nil)
+	tokens := doc.Tokens(&theme, nil)
 	if !slices.ContainsFunc(tokens, func(token Token) bool { return token.Capture == "comment" && token.Style.Foreground.Hex() == "#123456" }) {
 		t.Fatal("native parent/child TextMate scopes were lost")
 	}
-	overrides := DefaultDefinitions().WithOverrides(&Definitions{Captures: map[string]string{"comment": "string.quoted"}})
+	overrides := DefaultDefinitions().WithOverrides(&Definitions{Captures: []ScopeMapping{{"comment", "string.quoted"}}})
 	tokens = doc.Tokens(testTheme(t, "monokai"), overrides)
 	for _, token := range tokens {
 		if token.Capture == "comment" && token.Style.Foreground != testTheme(t, "monokai").Resolve("source.go", "string.quoted.go").Foreground {

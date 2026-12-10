@@ -3,18 +3,10 @@
 package syntax
 
 import (
-	"embed"
-	"encoding/json"
 	"fmt"
 	"io/fs"
-	"path"
-	"strconv"
 	"strings"
-	"sync"
 )
-
-//go:embed resources
-var resources embed.FS
 
 type Color struct{ R, G, B, A uint8 }
 
@@ -23,32 +15,6 @@ func (c Color) Hex() string {
 		return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
 	}
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
-}
-
-func parseColor(value string) (Color, error) {
-	if len(value) == 0 || value[0] != '#' {
-		return Color{}, fmt.Errorf("invalid theme color %q", value)
-	}
-	digits := value[1:]
-	if len(digits) == 3 || len(digits) == 4 {
-		var expanded strings.Builder
-		for _, digit := range digits {
-			expanded.WriteRune(digit)
-			expanded.WriteRune(digit)
-		}
-		digits = expanded.String()
-	}
-	if len(digits) != 6 && len(digits) != 8 {
-		return Color{}, fmt.Errorf("invalid theme color %q", value)
-	}
-	n, err := strconv.ParseUint(digits, 16, 32)
-	if err != nil {
-		return Color{}, fmt.Errorf("invalid theme color %q: %w", value, err)
-	}
-	if len(digits) == 6 {
-		n = n<<8 | 255
-	}
-	return Color{uint8(n >> 24), uint8(n >> 16), uint8(n >> 8), uint8(n)}, nil
 }
 
 type FontStyle uint8
@@ -86,191 +52,152 @@ func (s Style) CSS() string {
 	return result.String()
 }
 
-type themeSettings struct {
-	FontStyle  *string `json:"fontStyle"`
-	Foreground string  `json:"foreground"`
+// ThemeColors contains the UI colors supplied by a theme. A nil field omits
+// that color. A pointer to Color{} sets transparent black.
+type ThemeColors struct {
+	EditorBackground                *Color
+	EditorForeground                *Color
+	EditorGutterBackground          *Color
+	EditorLineNumberForeground      *Color
+	EditorCursorForeground          *Color
+	EditorSelectionBackground       *Color
+	Foreground                      *Color
+	DescriptionForeground           *Color
+	IconForeground                  *Color
+	FocusBorder                     *Color
+	WindowActiveBorder              *Color
+	WidgetBorder                    *Color
+	WidgetShadow                    *Color
+	ErrorForeground                 *Color
+	InputValidationErrorBackground  *Color
+	ButtonBackground                *Color
+	ButtonForeground                *Color
+	ButtonBorder                    *Color
+	ButtonHoverBackground           *Color
+	ButtonSecondaryBackground       *Color
+	ButtonSecondaryForeground       *Color
+	ButtonSecondaryHoverBackground  *Color
+	DropdownBackground              *Color
+	DropdownForeground              *Color
+	DropdownBorder                  *Color
+	InputBackground                 *Color
+	InputForeground                 *Color
+	InputBorder                     *Color
+	TitleBarActiveBackground        *Color
+	TitleBarActiveForeground        *Color
+	SideBarBackground               *Color
+	SideBarForeground               *Color
+	SideBarSectionHeaderBackground  *Color
+	SideBarSectionHeaderForeground  *Color
+	ListActiveSelectionBackground   *Color
+	ListActiveSelectionForeground   *Color
+	ListInactiveSelectionBackground *Color
+	ListHoverBackground             *Color
+	ListHoverForeground             *Color
+	EditorGroupHeaderTabsBackground *Color
+	EditorGroupBorder               *Color
+	EditorRulerForeground           *Color
+	TabActiveBackground             *Color
+	TabActiveForeground             *Color
+	TabActiveBorder                 *Color
+	TabBorder                       *Color
+	TabInactiveBackground           *Color
+	TabInactiveForeground           *Color
+	TabHoverBackground              *Color
+	TabHoverForeground              *Color
+	StatusBarBackground             *Color
+	StatusBarForeground             *Color
+	EditorWidgetBackground          *Color
+	EditorWidgetForeground          *Color
+	EditorWidgetBorder              *Color
+	QuickInputBackground            *Color
+	QuickInputForeground            *Color
+	QuickInputListFocusBackground   *Color
+	QuickInputListFocusForeground   *Color
+	ScrollbarSliderBackground       *Color
+	ToolbarHoverBackground          *Color
+	SettingsHeaderForeground        *Color
+	SettingsHeaderBorder            *Color
+	SettingsDropdownBackground      *Color
+	SettingsDropdownForeground      *Color
+	SettingsDropdownBorder          *Color
+	TextLinkForeground              *Color
+	Custom                          []NamedColor
 }
 
-type themeRule struct {
-	Settings themeSettings   `json:"settings"`
-	Scope    json.RawMessage `json:"scope"`
+// NamedColor defines an additional UI color under an application-specific name.
+type NamedColor struct {
+	Name  string
+	Color Color
 }
 
-type themeFile struct {
-	Name        string            `json:"name"`
-	Type        string            `json:"type"`
-	Include     string            `json:"include"`
-	Colors      map[string]string `json:"colors"`
-	TokenColors []themeRule       `json:"tokenColors"`
+// ThemeRule selects a leaf scope with optional parent and excluded scopes.
+// Nil style properties inherit. An explicit zero FontStyle clears inherited flags.
+type ThemeRule struct {
+	Foreground *Color
+	FontStyle  *FontStyle
+	Scope      string
+	Parents    []string
+	Exclude    []string
 }
 
-type selector struct {
-	parents []string
-	leaf    string
-	exclude []string
-}
-
-type colorRule struct {
-	selector selector
-	color    Color
-	font     FontStyle
-	hasColor bool
-	hasFont  bool
-}
-
-// Theme is immutable after loading and can be shared by multiple documents.
+// Theme can be shared by documents. Treat its fields and rules as read-only
+// after passing it to a painter.
 type Theme struct {
-	Name         string
-	Type         string
-	colors       map[string]Color
-	rules        []colorRule
-	base         Style
-	hasBaseColor bool
+	Colors         ThemeColors
+	BaseForeground *Color
+	Name           string
+	Type           string
+	Rules          []ThemeRule
+	BaseFontStyle  FontStyle
 }
 
-// LoadTheme reads a JSON/JSONC color theme and resolves relative includes.
-func LoadTheme(source fs.FS, filename string) (*Theme, error) {
-	theme := &Theme{colors: make(map[string]Color), base: Style{Foreground: Color{212, 212, 212, 255}}}
-	if err := theme.load(source, path.Clean(filename), make(map[string]bool)); err != nil {
-		return nil, err
+// CustomColor looks up an application-specific UI color. Later entries win.
+func (c *ThemeColors) CustomColor(name string) (Color, bool) {
+	for i := len(c.Custom) - 1; i >= 0; i-- {
+		if entry := c.Custom[i]; entry.Name == name {
+			return entry.Color, true
+		}
 	}
-	if theme.Name == "" {
-		theme.Name = strings.TrimSuffix(path.Base(filename), path.Ext(filename))
-	}
-	if !theme.hasBaseColor && theme.Type == "light" {
-		theme.base.Foreground = Color{0, 0, 0, 255}
-	}
-	return theme, nil
+	return Color{}, false
 }
 
-func (t *Theme) load(source fs.FS, filename string, visiting map[string]bool) error {
-	if visiting[filename] {
-		return fmt.Errorf("theme include cycle at %q", filename)
+func (t *Theme) EditorBackground() Color {
+	if t.Colors.EditorBackground != nil {
+		return *t.Colors.EditorBackground
 	}
-	visiting[filename] = true
-	defer delete(visiting, filename)
-	data, err := fs.ReadFile(source, filename)
-	if err != nil {
-		return err
+	if t.Type == "light" {
+		return Color{255, 255, 255, 255}
 	}
-	var file themeFile
-	if err := decodeJSON(data, &file); err != nil {
-		return fmt.Errorf("theme %s: %w", filename, err)
-	}
-	if file.Include != "" {
-		if err := t.load(source, path.Join(path.Dir(filename), file.Include), visiting); err != nil {
-			return err
-		}
-	}
-	if file.Name != "" {
-		t.Name = file.Name
-	}
-	if file.Type != "" {
-		t.Type = file.Type
-	}
-	for key, value := range file.Colors {
-		color, err := parseColor(value)
-		if err != nil {
-			return fmt.Errorf("theme %s, %s: %w", filename, key, err)
-		}
-		t.colors[key] = color
-		if key == "editor.foreground" {
-			t.base.Foreground = color
-			t.hasBaseColor = true
-		}
-	}
-	for _, rule := range file.TokenColors {
-		compiled := colorRule{hasColor: rule.Settings.Foreground != "", hasFont: rule.Settings.FontStyle != nil}
-		if compiled.hasColor {
-			compiled.color, err = parseColor(rule.Settings.Foreground)
-			if err != nil {
-				return err
-			}
-		}
-		if compiled.hasFont {
-			for field := range strings.FieldsSeq(*rule.Settings.FontStyle) {
-				switch field {
-				case "italic":
-					compiled.font |= Italic
-				case "bold":
-					compiled.font |= Bold
-				case "underline":
-					compiled.font |= Underline
-				case "strikethrough":
-					compiled.font |= Strikethrough
-				default:
-					return fmt.Errorf("invalid fontStyle %q", field)
-				}
-			}
-		}
-		if len(rule.Scope) == 0 || string(rule.Scope) == "null" {
-			if compiled.hasColor {
-				t.base.Foreground = compiled.color
-				t.hasBaseColor = true
-			}
-			if compiled.hasFont {
-				t.base.FontStyle = compiled.font
-			}
-			continue
-		}
-		var scopes []string
-		if rule.Scope[0] == '"' {
-			var scope string
-			if err := json.Unmarshal(rule.Scope, &scope); err != nil {
-				return err
-			}
-			scopes = []string{scope}
-		} else if err := json.Unmarshal(rule.Scope, &scopes); err != nil {
-			return err
-		}
-		for _, scopes := range scopes {
-			for scope := range strings.SplitSeq(scopes, ",") {
-				parts := strings.Split(scope, " - ")
-				fields := strings.Fields(parts[0])
-				if len(fields) == 0 {
-					continue
-				}
-				compiled.selector = selector{parents: fields[:len(fields)-1], leaf: fields[len(fields)-1]}
-				for _, excluded := range parts[1:] {
-					compiled.selector.exclude = append(compiled.selector.exclude, strings.Fields(excluded)...)
-				}
-				t.rules = append(t.rules, compiled)
-			}
-		}
-	}
-	return nil
+	return Color{30, 30, 30, 255}
 }
 
-// LookupColor distinguishes an omitted color from an explicitly transparent one.
-func (t *Theme) LookupColor(key string) (Color, bool) {
-	color, ok := t.colors[key]
-	return color, ok
+func (t *Theme) EditorGutterBackground() Color {
+	if t.Colors.EditorGutterBackground != nil {
+		return *t.Colors.EditorGutterBackground
+	}
+	return t.EditorBackground()
 }
 
-func (t *Theme) Color(key string) Color {
-	if color, ok := t.colors[key]; ok {
-		return color
+func (t *Theme) EditorForeground() Color {
+	if t.Colors.EditorForeground != nil {
+		return *t.Colors.EditorForeground
 	}
-	switch key {
-	case "editor.background", "editorGutter.background":
-		if key == "editorGutter.background" {
-			return t.Color("editor.background")
-		}
-		if t.Type == "light" {
-			return Color{255, 255, 255, 255}
-		}
-		return Color{30, 30, 30, 255}
-	default:
-		return t.base.Foreground
+	if t.BaseForeground != nil {
+		return *t.BaseForeground
 	}
+	if t.Type == "light" {
+		return Color{0, 0, 0, 255}
+	}
+	return Color{212, 212, 212, 255}
 }
 
 func scopeMatches(selector, scope string) bool {
 	return selector == "*" || scope == selector || strings.HasPrefix(scope, selector) && len(scope) > len(selector) && scope[len(selector)] == '.'
 }
 
-func (s selector) score(stack []string) uint64 {
-	for _, excluded := range s.exclude {
+func (s *ThemeRule) score(stack []string) uint64 {
+	for _, excluded := range s.Exclude {
 		for _, scope := range stack {
 			if scopeMatches(excluded, scope) {
 				return 0
@@ -278,19 +205,19 @@ func (s selector) score(stack []string) uint64 {
 		}
 	}
 	for i := len(stack) - 1; i >= 0; i-- {
-		if !scopeMatches(s.leaf, stack[i]) {
+		if !scopeMatches(s.Scope, stack[i]) {
 			continue
 		}
-		parent := len(s.parents) - 1
+		parent := len(s.Parents) - 1
 		parentSpecificity := 0
 		for j := i - 1; j >= 0 && parent >= 0; j-- {
-			if scopeMatches(s.parents[parent], stack[j]) {
-				parentSpecificity += len(s.parents[parent])
+			if scopeMatches(s.Parents[parent], stack[j]) {
+				parentSpecificity += len(s.Parents[parent])
 				parent--
 			}
 		}
 		if parent < 0 {
-			return uint64(i+1)<<48 | uint64(len(s.leaf))<<32 | uint64(len(s.parents)+1)<<24 | uint64(parentSpecificity)
+			return uint64(i+1)<<48 | uint64(len(s.Scope))<<32 | uint64(len(s.Parents)+1)<<24 | uint64(parentSpecificity)
 		}
 	}
 	return 0
@@ -298,35 +225,39 @@ func (s selector) score(stack []string) uint64 {
 
 // Resolve applies scope specificity, property inheritance and last-rule wins.
 func (t *Theme) Resolve(scopes ...string) Style {
-	style := t.base
+	style := Style{FontStyle: t.BaseFontStyle}
+	if t.BaseForeground != nil {
+		style.Foreground = *t.BaseForeground
+	} else {
+		style.Foreground = t.EditorForeground()
+	}
 	var colorScore, fontScore uint64
-	for _, rule := range t.rules {
-		score := rule.selector.score(scopes)
+	for i := range t.Rules {
+		rule := &t.Rules[i]
+		score := rule.score(scopes)
 		if score == 0 {
 			continue
 		}
-		if rule.hasColor && score >= colorScore {
-			style.Foreground, colorScore = rule.color, score
+		if rule.Foreground != nil && score >= colorScore {
+			style.Foreground, colorScore = *rule.Foreground, score
 		}
-		if rule.hasFont && score >= fontScore {
-			style.FontStyle, fontScore = rule.font, score
+		if rule.FontStyle != nil && score >= fontScore {
+			style.FontStyle, fontScore = *rule.FontStyle, score
 		}
 	}
 	return style
 }
 
-var builtinThemes sync.Map
-
 var BuiltinThemeIDs = [...]string{"monokai", "dark-plus", "light-plus"}
 
 func BuiltinTheme(id string) (*Theme, error) {
-	if theme, ok := builtinThemes.Load(id); ok {
-		return theme.(*Theme), nil
+	switch id {
+	case "monokai":
+		return &builtinThemes.Monokai, nil
+	case "dark-plus":
+		return &builtinThemes.DarkPlus, nil
+	case "light-plus":
+		return &builtinThemes.LightPlus, nil
 	}
-	theme, err := LoadTheme(resources, "resources/themes/"+id+".json")
-	if err != nil {
-		return nil, err
-	}
-	actual, _ := builtinThemes.LoadOrStore(id, theme)
-	return actual.(*Theme), nil
+	return nil, fmt.Errorf("unknown built-in theme %q: %w", id, fs.ErrNotExist)
 }

@@ -17,36 +17,38 @@ func syncForms(context *ecs.SystemContext) error {
 		syncCaretBlink(world)
 	}
 	prepareScrollAreas(world)
-	theme := controlTheme(world)
-	syncHTMLFormText(world)
-	skin := formSkinFor(world, theme)
-	metrics := formSelectorMetrics(world, true)
-	if htmlfeatures.Select {
-		syncSelectors(world, metrics.selectors, true, skin)
+	if htmlfeatures.TextEditing || htmlfeatures.Select {
+		syncHTMLFormText(world)
 	}
-	syncFormVisuals(world, skin, metrics)
+	syncFormVisuals(world, true)
 	return nil
 }
 
 func syncFormsAfterLayout(context *ecs.SystemContext) error {
 	if world := context.World; world != nil {
 		finalizeScrollAreas(world)
-		skin := formSkinFor(world, controlTheme(world))
-		metrics := formSelectorMetrics(world, false)
-		if htmlfeatures.Select {
-			syncSelectors(world, metrics.selectors, false, skin)
-		}
-		syncFormVisuals(world, skin, metrics)
+		syncFormVisuals(world, false)
 	}
 	return nil
 }
 
-func syncFormVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
+func syncFormVisuals(world *ecs.World, beforeLayout bool) {
+	var skin *Skin
+	var metrics syncMetrics
+	if htmlfeatures.TextEditing || htmlfeatures.Select {
+		skin = formSkinFor(world, controlTheme(world))
+		if htmlfeatures.Select {
+			metrics = formSelectorMetrics(world, beforeLayout)
+			syncSelectors(world, metrics.selectors, beforeLayout, skin)
+		}
+	}
 	syncControls(world)
 	if htmlfeatures.TextEditing {
 		syncAuthoredTextPositions(world)
 	}
-	syncControlSurfaces(world, skin, metrics, syncFormPart)
+	if htmlfeatures.TextEditing || htmlfeatures.Select {
+		syncControlSurfaces(world, skin, metrics, syncFormPart)
+	}
 	syncTextVisibility(world)
 	syncSurfaceElementVisibility(world)
 	syncInputBlockers(world)
@@ -54,9 +56,6 @@ func syncFormVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
 }
 
 func formSelectorMetrics(world *ecs.World, measureWidth bool) syncMetrics {
-	if !htmlfeatures.Select {
-		return syncMetrics{}
-	}
 	counts := collectSelectorCounts(world)
 	if !measureWidth {
 		return syncMetrics{selectors: counts}
@@ -110,6 +109,22 @@ func syncHTMLFormText(world *ecs.World) {
 		if control, ok := controlViewFor(world, owner); ok && layoutFieldText(world, entity, owner, &transform, control) {
 			world.SetIfChanged(entity, transform)
 		}
+	}
+}
+
+func syncHTMLTextareaScrollStyle(world *ecs.World, entity ecs.Entity, textarea *Textarea, retained bool) {
+	computed, ok := html.ControlScrollStyle(world, entity)
+	if !ok {
+		return
+	}
+	textarea.BarSize = computed.BarSize
+	textarea.DisableHorizontalScroll = computed.DisableHorizontalScroll
+	if computed.Hidden {
+		textarea.BarSize = -1
+	}
+	// A retained textarea may need its previous color override reset to the skin.
+	if retained || computed.HasTrackColor || computed.HasThumbColor || computed.HasThumbHoverColor {
+		applyHTMLScrollColors(world, entity, computed)
 	}
 }
 

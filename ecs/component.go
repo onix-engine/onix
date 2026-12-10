@@ -324,12 +324,21 @@ func (world *World) identifyComponent(typ reflect.Type) componentID {
 	return id
 }
 
+// Revision reads share a lookup across component types without registering them.
+//
+//go:noinline
+func (world *World) componentInfoFor(typ reflect.Type) *componentInfo {
+	requireWorld(world)
+	if id, ok := world.componentTypes[typ]; ok {
+		return &world.componentInfos[id]
+	}
+	return nil
+}
+
 // ComponentRevision reads the content and structural versions in one lookup.
 // Missing types return zero without registering storage or advancing ticks.
 func (world *World) ComponentRevision[T any]() (version, structure uint64) {
-	requireWorld(world)
-	if id, ok := world.componentTypes[reflect.TypeFor[T]()]; ok {
-		info := &world.componentInfos[id]
+	if info := world.componentInfoFor(reflect.TypeFor[T]()); info != nil {
 		return info.version, info.structure
 	}
 	return 0, 0
@@ -345,9 +354,7 @@ func (world *World) ComponentValueRevision[T any]() (version, membership uint64)
 // ValueRevision reads the value and membership revisions for this component
 // type in world. Reading an unregistered type returns zero for both.
 func (component ComponentType) ValueRevision(world *World) (version, membership uint64) {
-	requireWorld(world)
-	if id, ok := world.componentTypes[component.typ]; ok {
-		info := &world.componentInfos[id]
+	if info := world.componentInfoFor(component.typ); info != nil {
 		return info.values, info.members
 	}
 	return 0, 0
@@ -356,9 +363,8 @@ func (component ComponentType) ValueRevision(world *World) (version, membership 
 // ComponentDetachRevision changes when a component is removed from a live
 // entity. Despawns can be handled separately through EntityChangesSince.
 func (world *World) ComponentDetachRevision[T any]() uint64 {
-	requireWorld(world)
-	if id, ok := world.componentTypes[reflect.TypeFor[T]()]; ok {
-		return world.componentInfos[id].detached
+	if info := world.componentInfoFor(reflect.TypeFor[T]()); info != nil {
+		return info.detached
 	}
 	return 0
 }

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
 func testTheme(t testing.TB, id string) *Theme {
@@ -154,35 +153,29 @@ func TestDocumentCacheAndThemeSwitch(t *testing.T) {
 	}
 }
 
-func TestThemeJSONCIncludesAndScopes(t *testing.T) {
-	files := fstest.MapFS{
-		"resources/base.json": {Data: []byte(`{
-			"colors": {"editor.foreground":"#fff", "editor.background":"#1234"},
-			"tokenColors": [
-				{"scope":"entity.name", "settings":{"foreground":"#111111","fontStyle":"italic"}},
-				{"scope":"entity.name.function", "settings":{"foreground":"#222222"}}
-			]
-		}`)},
-		"resources/child.jsonc": {Data: []byte(`{
-			// VS Code permits both comments and trailing commas.
-			"include": "base.json",
-			"name": "Custom // theme",
-			"tokenColors": [
-				{"scope":"entity", "settings":{"foreground":"#999999"}},
-				{"scope":["string, comment", "source.go entity.name.function"], "settings":{"foreground":"#abcdef","fontStyle":"bold underline"}},
-				{"scope":"source.go entity.name.function", "settings":{"foreground":"#fedcba"}},
-				{"scope":"source entity.name.function", "settings":{"foreground":"#999999"}},
-				{"scope":"variable", "settings":{"fontStyle":"italic"}},
-				{"scope":"variable.parameter", "settings":{"fontStyle":""}},
-			], /* block comment */
-		}`)},
+func TestThemeScopeStyles(t *testing.T) {
+	theme := Theme{
+		Colors: ThemeColors{
+			EditorForeground: &Color{0xff, 0xff, 0xff, 0xff},
+			EditorBackground: &Color{0x11, 0x22, 0x33, 0x44},
+		},
+		Rules: []ThemeRule{
+			{Scope: "entity.name", Foreground: &Color{0x11, 0x11, 0x11, 0xff}, FontStyle: new(Italic)},
+			{Scope: "entity.name.function", Foreground: &Color{0x22, 0x22, 0x22, 0xff}},
+			{Scope: "entity", Foreground: &Color{0x99, 0x99, 0x99, 0xff}},
+			{Scope: "entity.name.function", Parents: []string{"source.go"}, Foreground: &Color{0xab, 0xcd, 0xef, 0xff}, FontStyle: new(Bold | Underline)},
+			{Scope: "entity.name.function", Parents: []string{"source.go"}, Foreground: &Color{0xfe, 0xdc, 0xba, 0xff}},
+			{Scope: "entity.name.function", Parents: []string{"source"}, Foreground: &Color{0x99, 0x99, 0x99, 0xff}},
+			{Scope: "variable", FontStyle: new(Italic)},
+			{Scope: "variable.parameter", FontStyle: new(FontStyle(0))},
+			{Scope: "variable", Exclude: []string{"variable.parameter"}, Foreground: &Color{}},
+		},
 	}
-	theme, err := LoadTheme(files, "resources/child.jsonc")
-	if err != nil {
-		t.Fatal(err)
+	if theme.EditorBackground().Hex() != "#11223344" {
+		t.Fatal("incorrect editor background alpha")
 	}
-	if theme.Name != "Custom // theme" || theme.Color("editor.background").Hex() != "#11223344" {
-		t.Fatal("include or quoted comment marker was corrupted")
+	if got := theme.Resolve("variable"); got.Foreground != (Color{}) || got.FontStyle != Italic {
+		t.Fatalf("incorrect transparent variable style: %+v", got)
 	}
 	goStyle := theme.Resolve("source.go", "entity.name.function.go")
 	if goStyle.Foreground.Hex() != "#fedcba" || goStyle.FontStyle != Bold|Underline {
@@ -192,8 +185,8 @@ func TestThemeJSONCIncludesAndScopes(t *testing.T) {
 	if python.Foreground.Hex() != "#999999" || python.FontStyle != Italic {
 		t.Fatalf("source selector or inherited font style is wrong: %+v", python)
 	}
-	if style := theme.Resolve("source.go", "variable.parameter.go"); style.FontStyle != 0 {
-		t.Fatal("empty fontStyle did not clear inherited style")
+	if style := theme.Resolve("source.go", "variable.parameter.go"); style.FontStyle != 0 || style.Foreground != theme.EditorForeground() {
+		t.Fatal("explicit font reset or excluded scope was ignored")
 	}
 	if allocs := testing.AllocsPerRun(100, func() { theme.Resolve("source.go", "entity.name.function.go") }); allocs != 0 {
 		t.Fatalf("scope matching allocated %g times", allocs)
@@ -225,38 +218,31 @@ func TestContextualCapturesOverrideGenericIdentifiers(t *testing.T) {
 	}
 }
 
-func TestThemeRejectsInvalidConfiguration(t *testing.T) {
-	for _, source := range []string{
-		`{"include":"theme.json"}`,
-		`{"colors":{"editor.foreground":"#zzzzzz"}}`,
-		`{"tokenColors":[{"settings":{"fontStyle":"unknown"}}]}`,
-		`{"tokenColors":[,]}`,
-		`{"tokenColors":[{"settings":,}]}`,
-		`{}/*`,
-	} {
-		_, err := LoadTheme(fstest.MapFS{"theme.json": {Data: []byte(source)}}, "theme.json")
-		if err == nil {
-			t.Fatalf("invalid theme was accepted: %s", source)
-		}
-	}
-}
-
 func TestGutterBackgroundInheritsEditorBackground(t *testing.T) {
-	theme, err := LoadTheme(fstest.MapFS{"theme.json": {Data: []byte(`{"type":"light","colors":{"editor.background":"#f0f0f0"}}`)}}, "theme.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if theme.Color("editorGutter.background") != theme.Color("editor.background") {
+	theme := Theme{Type: "light", Colors: ThemeColors{EditorBackground: &Color{0xf0, 0xf0, 0xf0, 0xff}}}
+	if theme.EditorGutterBackground() != theme.EditorBackground() {
 		t.Fatal("gutter did not inherit the configured editor background")
+	}
+	theme.Colors.EditorGutterBackground = &Color{}
+	if theme.EditorGutterBackground() != (Color{}) {
+		t.Fatal("explicit transparent gutter inherited the editor background")
 	}
 }
 
 func TestCaptureDefinitions(t *testing.T) {
-	definitions, err := ParseDefinitions([]byte(`{"captures":{"function":"entity.name.function","function.method":"entity.name.function.method"}}`))
-	if err != nil {
-		t.Fatal(err)
+	definitions := Definitions{
+		Captures:     []ScopeMapping{{"function", "entity.name.function"}, {"function.method", "entity.name.function.method"}},
+		SourceScopes: []ScopeMapping{{"go", "source.go"}},
 	}
+	overrides := definitions.WithOverrides(&Definitions{
+		Captures:     []ScopeMapping{{"function.method", "custom.method"}},
+		SourceScopes: []ScopeMapping{{"go", "custom.go"}},
+	})
 	if definitions.Scope("function.method.call") != "entity.name.function.method" || definitions.Scope("unknown") != "" {
 		t.Fatal("capture prefix resolution is incorrect")
+	}
+	if overrides.Scope("function.method.call") != "custom.method" || overrides.Scope("function.call") != "entity.name.function" ||
+		overrides.SourceScope("go") != "custom.go" || definitions.SourceScope("go") != "source.go" {
+		t.Fatal("incorrect capture or language scope override")
 	}
 }

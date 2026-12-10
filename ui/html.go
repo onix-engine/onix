@@ -712,16 +712,7 @@ func enrichHTMLControlStates(world *ecs.World) {
 		case isHTMLTextControl(control):
 			if control.Tag == "textarea" {
 				textarea := Textarea{Wrap: control.Wrap}
-				if computed, exists := htmlui.ControlScrollStyle(world, entity); exists {
-					textarea.BarSize = computed.BarSize
-					textarea.DisableHorizontalScroll = computed.DisableHorizontalScroll
-					if computed.Hidden {
-						textarea.BarSize = -1
-					}
-					if computed.HasTrackColor || computed.HasThumbColor || computed.HasThumbHoverColor {
-						applyHTMLScrollColors(world, entity, computed)
-					}
-				}
+				syncHTMLTextareaScrollStyle(world, entity, &textarea, false)
 				_ = world.Insert3(entity, Control{}, runtime, textarea)
 			} else {
 				_ = world.Insert3(entity, Control{}, runtime, Input{})
@@ -1022,15 +1013,10 @@ func updateHTMLKeyboard(world *ecs.World, entity ecs.Entity, inputState *input.S
 // retained control. A select popup is regenerated only when its content or
 // geometry changes; the select itself keeps its identity and keyboard state.
 func refreshRetainedHTMLControl(world *ecs.World, entity ecs.Entity, control htmlui.Control) {
-	if textarea := world.GetMut[Textarea](entity); textarea != nil {
-		textarea.Wrap = control.Wrap
-		if computed, exists := htmlui.ControlScrollStyle(world, entity); exists {
-			textarea.BarSize = computed.BarSize
-			textarea.DisableHorizontalScroll = computed.DisableHorizontalScroll
-			if computed.Hidden {
-				textarea.BarSize = -1
-			}
-			applyHTMLScrollColors(world, entity, computed)
+	if htmlfeatures.TextEditing {
+		if textarea := world.GetMut[Textarea](entity); textarea != nil {
+			textarea.Wrap = control.Wrap
+			syncHTMLTextareaScrollStyle(world, entity, textarea, true)
 		}
 	}
 	if !htmlfeatures.Select || control.Tag != "select" {

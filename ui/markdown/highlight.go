@@ -22,8 +22,8 @@ var markdownSyntaxTheme = sync.OnceValue(func() *syntax.Theme {
 
 func markdownCodeColors() (string, string) {
 	theme := markdownSyntaxTheme()
-	background := theme.Color("editor.background").Hex()
-	return background, ".syntax{color:" + theme.Color("editor.foreground").Hex() + ";background-color:" + background + "}"
+	background := theme.EditorBackground().Hex()
+	return background, ".syntax{color:" + theme.EditorForeground().Hex() + ";background-color:" + background + "}"
 }
 
 func markdownCodeTokens(language []byte, code string) (syntax.TokenSet, bool) {
