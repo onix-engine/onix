@@ -7,7 +7,6 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	graphicshdr "github.com/onix-engine/onix/graphics/codec/hdr"
-	"github.com/onix-engine/onix/graphics/codec/ultrahdr"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene/render3d"
 )
@@ -95,7 +94,7 @@ func (r *Resources) panoramaEnvironmentFromPath(path string) (environmentResourc
 		}
 		bake := graphicshdr.ImportEnvironment
 		if !strings.HasSuffix(strings.ToLower(path), ".hdr") {
-			bake = ultrahdr.ImportEnvironment
+			bake = importUltraHDREnvironment
 		}
 		images, err := bake(data, 256, 256)
 		if err != nil {

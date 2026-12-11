@@ -1,3 +1,5 @@
+//go:build !onix_release || !onix_no_project_source
+
 package project
 
 import (
@@ -208,9 +210,6 @@ func validateSceneFile(id SceneID) error {
 	return nil
 }
 
-// ScenePath resolves a scene ID to its authored file, relative to the project.
-func ScenePath(id SceneID) string { return path.Join(SceneDirectory, string(id)) }
-
 func discoverScenes(source fs.FS, ordered []SceneID) ([]SceneID, error) {
 	entries, err := fs.ReadDir(source, SceneDirectory)
 	if err != nil {
@@ -245,26 +244,6 @@ func discoverScenes(source fs.FS, ordered []SceneID) ([]SceneID, error) {
 		}
 	}
 	return result, nil
-}
-
-func NormalizeModPath(id ModID) (ModID, error) {
-	value := string(id)
-	if !fs.ValidPath(value) || value == "." || strings.ContainsAny(value, `\:`) {
-		return "", fmt.Errorf("module path %q must stay within the project", id)
-	}
-	return id, nil
-}
-
-// ResolveModResourcePath accepts arbitrary module-owned folder layouts.
-// File references cannot escape a module and are never resolved at project scope.
-func ResolveModResourcePath(id ModID, file string) (string, error) {
-	if _, err := NormalizeModPath(id); err != nil {
-		return "", err
-	}
-	if !fs.ValidPath(file) || file == "." || strings.ContainsAny(file, `\:`) {
-		return "", fmt.Errorf("resource path %q must stay within module %q", file, id)
-	}
-	return path.Join(string(id), file), nil
 }
 
 func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
@@ -859,22 +838,6 @@ func compileModTransform(spec ModTransformSpec) (ModTransform, error) {
 		copy(result.Rotation[:], spec.Rotation)
 	}
 	return result, nil
-}
-
-func finiteModValues(values []float32) bool {
-	for _, value := range values {
-		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return false
-		}
-	}
-	return true
-}
-
-func effectiveModSpace(space CoordinateSpace) CoordinateSpace {
-	if space == "" {
-		return CoordinateSpaceUI
-	}
-	return space
 }
 
 func validModName(name string) bool {

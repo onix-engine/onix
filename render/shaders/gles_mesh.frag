@@ -5,63 +5,63 @@ precision highp float;
 precision highp int;
 
 struct PBRUniforms {
-    mat4x4 projection;
-    vec4 cameraPosition;
-    vec4 ambientLight;
-    vec4 drawParams;
-    vec4 reserved;
-    vec4 lightPosition[16];
-    vec4 lightDirections[16];
-    vec4 lightColors[16];
-    vec4 lightParams[16];
-    vec4 lightMeta;
-    vec4 environment;
-    vec4 renderParams;
-    vec4 cameraForward;
-    vec4 lightRight[16];
-    vec4 lightUp[16];
-    mat4x4 shadowMatrices[16];
-    vec4 shadowRects[16];
-    vec4 shadowParams[16];
-    vec4 lightShadows[16];
-    mat4x4 occlusionInverseProjection;
+mat4x4 projection;
+vec4 cameraPosition;
+vec4 ambientLight;
+vec4 drawParams;
+vec4 reserved;
+vec4 lightPosition[16];
+vec4 lightDirections[16];
+vec4 lightColors[16];
+vec4 lightParams[16];
+vec4 lightMeta;
+vec4 environment;
+vec4 renderParams;
+vec4 cameraForward;
+vec4 lightRight[16];
+vec4 lightUp[16];
+mat4x4 shadowMatrices[16];
+vec4 shadowRects[16];
+vec4 shadowParams[16];
+vec4 lightShadows[16];
+mat4x4 occlusionInverseProjection;
 };
 struct PBRInput {
-    vec4 position;
-    bool front;
-    vec3 worldPosition;
-    vec3 normal;
-    vec2 uv;
-    vec4 baseColor;
-    vec4 emissiveMetallic;
-    vec4 material;
-    vec4 custom0_;
-    vec4 custom1_;
-    vec4 custom2_;
-    vec4 custom3_;
-    vec4 tangent;
+vec4 position;
+bool front;
+vec3 worldPosition;
+vec3 normal;
+vec2 uv;
+vec4 baseColor;
+vec4 emissiveMetallic;
+vec4 material;
+vec4 custom0_;
+vec4 custom1_;
+vec4 custom2_;
+vec4 custom3_;
+vec4 tangent;
 };
 struct PBRSurface {
-    vec3 n;
-    vec3 coatNormal;
-    vec3 tangent;
-    vec3 bitangent;
-    vec3 base;
-    float metallic;
-    float roughness;
-    vec3 f0_;
-    float f90_;
-    float diffuseF0_;
-    float diffuseF90_;
-    float coat;
-    float coatRoughness;
-    float coatFresnel;
-    vec3 sheen;
-    float sheenRoughness;
-    float sheenAlbedo;
-    float sheenScale;
-    float sheenG1_;
-    float anisotropy;
+vec3 n;
+vec3 coatNormal;
+vec3 tangent;
+vec3 bitangent;
+vec3 base;
+float metallic;
+float roughness;
+vec3 f0_;
+float f90_;
+float diffuseF0_;
+float diffuseF90_;
+float coat;
+float coatRoughness;
+float coatFresnel;
+vec3 sheen;
+float sheenRoughness;
+float sheenAlbedo;
+float sheenScale;
+float sheenG1_;
+float anisotropy;
 };
 const float PI = 3.1415927;
 const bool SHADOW_FLIP_Y = false;
@@ -135,1846 +135,1846 @@ in vec4 _vs2fs_location10;
 layout(location = 0) out vec4 _fs2p_location0;
 
 vec3 pbr_srgb(vec3 linear) {
-    vec3 c = max(linear, vec3(0.0));
-    return mix(((1.055 * pow(c, vec3(0.41666666))) - vec3(0.055)), (12.92 * c), lessThanEqual(c, vec3(0.0031308)));
+vec3 c = max(linear, vec3(0.0));
+return mix(((1.055 * pow(c, vec3(0.41666666))) - vec3(0.055)), (12.92 * c), lessThanEqual(c, vec3(0.0031308)));
 }
 
 vec3 pbr_tone_map(vec3 linear_1) {
-    float _e4 = renderParams.x;
-    float _e8 = renderParams.x;
-    float exposure = ((_e8 <= 0.0) ? 1.0 : _e4);
-    vec3 hdr = clamp((linear_1 * exposure), vec3(0.0), vec3(1e20));
-    vec3 reinhard = (hdr / (hdr + vec3(1.0)));
-    float _e27 = lightShadows[7].w;
-    if ((_e27 < 0.5)) {
-        return reinhard;
-    }
-    mat3x3 inputMatrix = mat3x3(vec3(0.59719, 0.076, 0.0284), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-    mat3x3 outputMatrix = mat3x3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-    vec3 aces = (inputMatrix * (hdr / vec3(0.6)));
-    vec3 reciprocal = (vec3(1.0) / (aces + vec3(1.0)));
-    vec3 normalized = (aces * reciprocal);
-    vec3 squared = (normalized * normalized);
-    vec3 crossTerm = (normalized * reciprocal);
-    vec3 fit = (((squared + (0.0245786 * crossTerm)) - ((9.0537e-5 * reciprocal) * reciprocal)) / (((0.983729 * squared) + (0.432951 * crossTerm)) + ((0.238081 * reciprocal) * reciprocal)));
-    return clamp((outputMatrix * fit), vec3(0.0), vec3(1.0));
+float _e4 = renderParams.x;
+float _e8 = renderParams.x;
+float exposure = ((_e8 <= 0.0) ? 1.0 : _e4);
+vec3 hdr = clamp((linear_1 * exposure), vec3(0.0), vec3(1e20));
+vec3 reinhard = (hdr / (hdr + vec3(1.0)));
+float _e27 = lightShadows[7].w;
+if ((_e27 < 0.5)) {
+return reinhard;
+}
+mat3x3 inputMatrix = mat3x3(vec3(0.59719, 0.076, 0.0284), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+mat3x3 outputMatrix = mat3x3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+vec3 aces = (inputMatrix * (hdr / vec3(0.6)));
+vec3 reciprocal = (vec3(1.0) / (aces + vec3(1.0)));
+vec3 normalized = (aces * reciprocal);
+vec3 squared = (normalized * normalized);
+vec3 crossTerm = (normalized * reciprocal);
+vec3 fit = (((squared + (0.0245786 * crossTerm)) - ((9.0537e-5 * reciprocal) * reciprocal)) / (((0.983729 * squared) + (0.432951 * crossTerm)) + ((0.238081 * reciprocal) * reciprocal)));
+return clamp((outputMatrix * fit), vec3(0.0), vec3(1.0));
 }
 
 vec4 pbr_encode_radiance(vec3 linear_2) {
-    vec3 c_1 = max(linear_2, vec3(0.0));
-    float exponent = clamp(ceil(log2(max(max(max(c_1.x, c_1.y), c_1.z), 1e-30))), -120.0, 120.0);
-    return vec4((c_1 * exp2(-(exponent))), ((exponent + 128.0) / 255.0));
+vec3 c_1 = max(linear_2, vec3(0.0));
+float exponent = clamp(ceil(log2(max(max(max(c_1.x, c_1.y), c_1.z), 1e-30))), -120.0, 120.0);
+return vec4((c_1 * exp2(-(exponent))), ((exponent + 128.0) / 255.0));
 }
 
 vec4 pbr_output(vec3 linear_3, float alpha) {
-    float _e5 = renderParams.y;
-    if ((_e5 == 3.0)) {
-        vec4 _e8 = pbr_encode_radiance(linear_3);
-        return _e8;
-    }
-    vec3 _e9 = pbr_tone_map(linear_3);
-    vec3 _e10 = pbr_srgb(_e9);
-    return vec4((_e10 * alpha), alpha);
+float _e5 = renderParams.y;
+if ((_e5 == 3.0)) {
+vec4 _e8 = pbr_encode_radiance(linear_3);
+return _e8;
+}
+vec3 _e9 = pbr_tone_map(linear_3);
+vec3 _e10 = pbr_srgb(_e9);
+return vec4((_e10 * alpha), alpha);
 }
 
 vec3 pbr_fog_color() {
-    float _e4 = lightShadows[0].w;
-    float _e9 = lightShadows[1].w;
-    float _e14 = lightShadows[2].w;
-    return vec3(_e4, _e9, _e14);
+float _e4 = lightShadows[0].w;
+float _e9 = lightShadows[1].w;
+float _e14 = lightShadows[2].w;
+return vec3(_e4, _e9, _e14);
 }
 
 float pbr_fog_factor(vec3 position) {
-    float mode = lightShadows[6].w;
-    if ((mode < 0.5)) {
-        return 0.0;
-    }
-    vec4 _e11 = cameraPosition;
-    vec3 delta = (position - _e11.xyz);
-    vec4 _e17 = cameraForward;
-    float _e25 = cameraPosition.w;
-    float distance_ = ((_e25 < 0.0) ? max(dot(delta, _e17.xyz), 0.0) : length(delta));
-    float start = lightShadows[3].w;
-    if ((mode < 1.5)) {
-        float _e41 = lightShadows[4].w;
-        return clamp(((distance_ - start) / max((_e41 - start), 1e-6)), 0.0, 1.0);
-    }
-    float _e56 = lightShadows[5].w;
-    float opticalDepth = (max((distance_ - start), 0.0) * _e56);
-    return (1.0 - exp((-(opticalDepth) * opticalDepth)));
+float mode = lightShadows[6].w;
+if ((mode < 0.5)) {
+return 0.0;
+}
+vec4 _e11 = cameraPosition;
+vec3 delta = (position - _e11.xyz);
+vec4 _e17 = cameraForward;
+float _e25 = cameraPosition.w;
+float distance_ = ((_e25 < 0.0) ? max(dot(delta, _e17.xyz), 0.0) : length(delta));
+float start = lightShadows[3].w;
+if ((mode < 1.5)) {
+float _e41 = lightShadows[4].w;
+return clamp(((distance_ - start) / max((_e41 - start), 1e-6)), 0.0, 1.0);
+}
+float _e56 = lightShadows[5].w;
+float opticalDepth = (max((distance_ - start), 0.0) * _e56);
+return (1.0 - exp((-(opticalDepth) * opticalDepth)));
 }
 
 vec4 pbr_surface_output(vec3 linear_4, float alpha_1, vec3 position_1) {
-    float _e6 = renderParams.y;
-    if ((_e6 == 3.0)) {
-        vec4 _e9 = pbr_encode_radiance(linear_4);
-        return _e9;
-    }
-    vec3 _e10 = pbr_fog_color();
-    float _e11 = pbr_fog_factor(position_1);
-    vec4 _e13 = pbr_output(mix(linear_4, _e10, _e11), alpha_1);
-    return _e13;
+float _e6 = renderParams.y;
+if ((_e6 == 3.0)) {
+vec4 _e9 = pbr_encode_radiance(linear_4);
+return _e9;
+}
+vec3 _e10 = pbr_fog_color();
+float _e11 = pbr_fog_factor(position_1);
+vec4 _e13 = pbr_output(mix(linear_4, _e10, _e11), alpha_1);
+return _e13;
 }
 
 vec4 pbr_decode_radiance(vec4 encoded) {
-    return vec4((encoded.xyz * exp2((roundEven((encoded.w * 255.0)) - 128.0))), ((encoded.w > 0.0) ? 1.0 : 0.0));
+return vec4((encoded.xyz * exp2((roundEven((encoded.w * 255.0)) - 128.0))), ((encoded.w > 0.0) ? 1.0 : 0.0));
 }
 
 vec4 pbr_atlas(vec2 uv, float level) {
-    float _e5 = environment.z;
-    float _e9 = environment.w;
-    vec2 inset = vec2(_e5, _e9);
-    vec2 local_41 = ((clamp(uv, vec2(0.0), vec2(1.0)) * (vec2(1.0) - (2.0 * inset))) + inset);
-    vec4 _e32 = textureLod(environmentTex, vec2(vec2(local_41.x, ((local_41.y + level) / 8.0))), 0.0);
-    return _e32;
+float _e5 = environment.z;
+float _e9 = environment.w;
+vec2 inset = vec2(_e5, _e9);
+vec2 local_41 = ((clamp(uv, vec2(0.0), vec2(1.0)) * (vec2(1.0) - (2.0 * inset))) + inset);
+vec4 _e32 = textureLod(environmentTex, vec2(vec2(local_41.x, ((local_41.y + level) / 8.0))), 0.0);
+return _e32;
 }
 
 vec3 pbr_rgbe_atlas(vec2 uv_1, float level_1) {
-    ivec2 dims_1 = ivec2(uvec2(textureSize(environmentTex, 0).xy));
-    float _e8 = environment.z;
-    float _e12 = environment.w;
-    vec2 inset_1 = vec2(_e8, _e12);
-    vec2 local_42 = ((clamp(uv_1, vec2(0.0), vec2(1.0)) * (vec2(1.0) - (2.0 * inset_1))) + inset_1);
-    vec2 coord = ((vec2(local_42.x, ((local_42.y + level_1) / 8.0)) * vec2(dims_1)) - vec2(0.5));
-    ivec2 base_1 = ivec2(floor(coord));
-    vec2 weight_2 = fract(coord);
-    int tileHeight = (dims_1.y / 8);
-    ivec2 first = ivec2(0, (int(level_1) * tileHeight));
-    ivec2 last = ivec2((dims_1.x - 1), ((first.y + tileHeight) - 1));
-    vec4 _e58 = texelFetch(environmentTex, min(max(base_1, first), last), 0);
-    vec4 _e59 = pbr_decode_radiance(_e58);
-    vec3 a = _e59.xyz;
-    vec4 _e68 = texelFetch(environmentTex, min(max((base_1 + ivec2(1, 0)), first), last), 0);
-    vec4 _e69 = pbr_decode_radiance(_e68);
-    vec3 b_1 = _e69.xyz;
-    vec4 _e78 = texelFetch(environmentTex, min(max((base_1 + ivec2(0, 1)), first), last), 0);
-    vec4 _e79 = pbr_decode_radiance(_e78);
-    vec3 c_2 = _e79.xyz;
-    vec4 _e87 = texelFetch(environmentTex, min(max((base_1 + ivec2(1)), first), last), 0);
-    vec4 _e88 = pbr_decode_radiance(_e87);
-    vec3 d = _e88.xyz;
-    return mix(mix(a, b_1, weight_2.x), mix(c_2, d, weight_2.x), weight_2.y);
+ivec2 dims_1 = ivec2(uvec2(textureSize(environmentTex, 0).xy));
+float _e8 = environment.z;
+float _e12 = environment.w;
+vec2 inset_1 = vec2(_e8, _e12);
+vec2 local_42 = ((clamp(uv_1, vec2(0.0), vec2(1.0)) * (vec2(1.0) - (2.0 * inset_1))) + inset_1);
+vec2 coord = ((vec2(local_42.x, ((local_42.y + level_1) / 8.0)) * vec2(dims_1)) - vec2(0.5));
+ivec2 base_1 = ivec2(floor(coord));
+vec2 weight_2 = fract(coord);
+int tileHeight = (dims_1.y / 8);
+ivec2 first = ivec2(0, (int(level_1) * tileHeight));
+ivec2 last = ivec2((dims_1.x - 1), ((first.y + tileHeight) - 1));
+vec4 _e58 = texelFetch(environmentTex, min(max(base_1, first), last), 0);
+vec4 _e59 = pbr_decode_radiance(_e58);
+vec3 a = _e59.xyz;
+vec4 _e68 = texelFetch(environmentTex, min(max((base_1 + ivec2(1, 0)), first), last), 0);
+vec4 _e69 = pbr_decode_radiance(_e68);
+vec3 b_1 = _e69.xyz;
+vec4 _e78 = texelFetch(environmentTex, min(max((base_1 + ivec2(0, 1)), first), last), 0);
+vec4 _e79 = pbr_decode_radiance(_e78);
+vec3 c_2 = _e79.xyz;
+vec4 _e87 = texelFetch(environmentTex, min(max((base_1 + ivec2(1)), first), last), 0);
+vec4 _e88 = pbr_decode_radiance(_e87);
+vec3 d = _e88.xyz;
+return mix(mix(a, b_1, weight_2.x), mix(c_2, d, weight_2.x), weight_2.y);
 }
 
 vec2 pbr_environment_uv(vec3 direction_1) {
-    float _e11 = environment.y;
-    return vec2(fract((((atan(direction_1.z, direction_1.x) / 6.2831855) + 0.5) + (_e11 / 6.2831855))), (acos(clamp(direction_1.y, -1.0, 1.0)) / PI));
+float _e11 = environment.y;
+return vec2(fract((((atan(direction_1.z, direction_1.x) / 6.2831855) + 0.5) + (_e11 / 6.2831855))), (acos(clamp(direction_1.y, -1.0, 1.0)) / PI));
 }
 
 vec3 pbr_panorama(vec3 direction_2) {
-    ivec2 dims_2 = ivec2(uvec2(textureSize(tex, 0).xy));
-    vec2 _e4 = pbr_environment_uv(direction_2);
-    vec2 coord_1 = ((_e4 * vec2(dims_2)) - vec2(0.5));
-    ivec2 origin = ivec2(floor(coord_1));
-    vec2 weight_3 = fract(coord_1);
-    int x0_ = ((origin.x + dims_2.x) % dims_2.x);
-    int x1_ = ((x0_ + 1) % dims_2.x);
-    int y0_ = min(max(origin.y, 0), (dims_2.y - 1));
-    int y1_ = min(max((origin.y + 1), 0), (dims_2.y - 1));
-    vec4 _e39 = texelFetch(tex, ivec2(x0_, y0_), 0);
-    vec4 _e40 = pbr_decode_radiance(_e39);
-    vec3 a_1 = _e40.xyz;
-    vec4 _e45 = texelFetch(tex, ivec2(x1_, y0_), 0);
-    vec4 _e46 = pbr_decode_radiance(_e45);
-    vec3 b_2 = _e46.xyz;
-    vec4 _e51 = texelFetch(tex, ivec2(x0_, y1_), 0);
-    vec4 _e52 = pbr_decode_radiance(_e51);
-    vec3 c_3 = _e52.xyz;
-    vec4 _e57 = texelFetch(tex, ivec2(x1_, y1_), 0);
-    vec4 _e58 = pbr_decode_radiance(_e57);
-    vec3 d_1 = _e58.xyz;
-    return mix(mix(a_1, b_2, weight_3.x), mix(c_3, d_1, weight_3.x), weight_3.y);
+ivec2 dims_2 = ivec2(uvec2(textureSize(tex, 0).xy));
+vec2 _e4 = pbr_environment_uv(direction_2);
+vec2 coord_1 = ((_e4 * vec2(dims_2)) - vec2(0.5));
+ivec2 origin = ivec2(floor(coord_1));
+vec2 weight_3 = fract(coord_1);
+int x0_ = ((origin.x + dims_2.x) % dims_2.x);
+int x1_ = ((x0_ + 1) % dims_2.x);
+int y0_ = min(max(origin.y, 0), (dims_2.y - 1));
+int y1_ = min(max((origin.y + 1), 0), (dims_2.y - 1));
+vec4 _e39 = texelFetch(tex, ivec2(x0_, y0_), 0);
+vec4 _e40 = pbr_decode_radiance(_e39);
+vec3 a_1 = _e40.xyz;
+vec4 _e45 = texelFetch(tex, ivec2(x1_, y0_), 0);
+vec4 _e46 = pbr_decode_radiance(_e45);
+vec3 b_2 = _e46.xyz;
+vec4 _e51 = texelFetch(tex, ivec2(x0_, y1_), 0);
+vec4 _e52 = pbr_decode_radiance(_e51);
+vec3 c_3 = _e52.xyz;
+vec4 _e57 = texelFetch(tex, ivec2(x1_, y1_), 0);
+vec4 _e58 = pbr_decode_radiance(_e57);
+vec3 d_1 = _e58.xyz;
+return mix(mix(a_1, b_2, weight_3.x), mix(c_3, d_1, weight_3.x), weight_3.y);
 }
 
 vec3 pbr_environment(vec3 direction_3, float level_2) {
-    vec2 _e2 = pbr_environment_uv(direction_3);
-    float _e7 = lightShadows[8].w;
-    if ((_e7 > 0.5)) {
-        float lower = floor(level_2);
-        float upper = ceil(level_2);
-        vec3 _e12 = pbr_rgbe_atlas(_e2, lower);
-        if ((lower == upper)) {
-            return _e12;
-        }
-        vec3 _e14 = pbr_rgbe_atlas(_e2, upper);
-        return mix(_e12, _e14, fract(level_2));
-    }
-    vec4 _e18 = pbr_atlas(_e2, floor(level_2));
-    vec4 _e20 = pbr_atlas(_e2, ceil(level_2));
-    return (mix((_e18.xyz * _e18.w), (_e20.xyz * _e20.w), fract(level_2)) * 16.0);
+vec2 _e2 = pbr_environment_uv(direction_3);
+float _e7 = lightShadows[8].w;
+if ((_e7 > 0.5)) {
+float lower = floor(level_2);
+float upper = ceil(level_2);
+vec3 _e12 = pbr_rgbe_atlas(_e2, lower);
+if ((lower == upper)) {
+return _e12;
+}
+vec3 _e14 = pbr_rgbe_atlas(_e2, upper);
+return mix(_e12, _e14, fract(level_2));
+}
+vec4 _e18 = pbr_atlas(_e2, floor(level_2));
+vec4 _e20 = pbr_atlas(_e2, ceil(level_2));
+return (mix((_e18.xyz * _e18.w), (_e20.xyz * _e20.w), fract(level_2)) * 16.0);
 }
 
 float pbr_shadow_map(uint index_1, vec3 position_2, vec3 normal, mat4x3 receiver) {
-    vec2 gradient = vec2(0.0);
-    bool local_17 = false;
-    bool local_18 = false;
-    bool local_19 = false;
-    float visibility = 0.0;
-    int y = 0;
-    int x = 0;
-    vec4 params = shadowParams[index_1];
-    mat4x4 _e11 = shadowMatrices[index_1];
-    vec4 clip_1 = (_e11 * vec4((position_2 + (normal * params.y)), 1.0));
-    if ((clip_1.w <= 0.0)) {
-        return 1.0;
-    }
-    vec3 ndc = (clip_1.xyz / vec3(clip_1.w));
-    vec2 localUV = vec2(((ndc.x * 0.5) + 0.5), (SHADOW_FLIP_Y ? (0.5 - (ndc.y * 0.5)) : ((ndc.y * 0.5) + 0.5)));
-    vec4 rect = shadowRects[index_1];
-    vec2 origin_1 = vec2(rect.x, (SHADOW_FLIP_Y ? rect.y : ((1.0 - rect.y) - rect.w)));
-    vec2 uv_5 = (origin_1 + (localUV * rect.zw));
-    ivec2 dims_3 = ivec2(uvec2(textureSize(shadowTex, 0).xy));
-    ivec2 tileMin = ivec2(roundEven((origin_1 * vec2(dims_3))));
-    ivec2 tileMax = ((tileMin + ivec2(roundEven((rect.zw * vec2(dims_3))))) - ivec2(1));
-    vec2 texel = ((uv_5 * vec2(dims_3)) - vec2(0.5));
-    vec2 base_2 = floor(texel);
-    vec2 fraction = (texel - base_2);
-    mat4x4 _e87 = shadowMatrices[index_1];
-    vec4 cx = (_e87 * vec4((receiver[0] + (params.y * receiver[2])), 0.0));
-    mat4x4 _e99 = shadowMatrices[index_1];
-    vec4 cy = (_e99 * vec4((receiver[1] + (params.y * receiver[3])), 0.0));
-    vec3 scale_1 = vec3(((vec2(dims_3) * rect.zw) * vec2(0.5, 0.5)), 1.0);
-    vec3 dx = ((cx.xyz - (ndc * cx.w)) * scale_1);
-    vec3 dy = ((cy.xyz - (ndc * cy.w)) * scale_1);
-    float determinant_ = ((dx.x * dy.y) - (dx.y * dy.x));
-    if ((abs(determinant_) > 1e-8)) {
-        gradient = (vec2(((dy.y * dx.z) - (dx.y * dy.z)), ((dx.x * dy.z) - (dy.x * dx.z))) / vec2(determinant_));
-    }
-    if (!(any(lessThan(localUV, vec2(0.0))))) {
-        local_17 = any(greaterThan(localUV, vec2(1.0)));
-    } else {
-        local_17 = true;
-    }
-    bool _e169 = local_17;
-    if (!(_e169)) {
-        local_18 = (ndc.z < 0.0);
-    } else {
-        local_18 = true;
-    }
-    bool _e177 = local_18;
-    if (!(_e177)) {
-        local_19 = (ndc.z > 1.0);
-    } else {
-        local_19 = true;
-    }
-    bool _e185 = local_19;
-    if (_e185) {
-        return 1.0;
-    }
-    vec4 weightsX = vec4((1.0 - fraction.x), 1.0, 1.0, fraction.x);
-    vec4 weightsY = vec4((1.0 - fraction.y), 1.0, 1.0, fraction.y);
-    bool loop_init = true;
-    while(true) {
-        if (!loop_init) {
-            int _e251 = y;
-            y = (_e251 + 1);
-        }
-        loop_init = false;
-        int _e205 = y;
-        if ((_e205 < 4)) {
-        } else {
-            break;
-        }
-        {
-            x = 0;
-            bool loop_init_1 = true;
-            while(true) {
-                if (!loop_init_1) {
-                    int _e248 = x;
-                    x = (_e248 + 1);
-                }
-                loop_init_1 = false;
-                int _e210 = x;
-                if ((_e210 < 4)) {
-                } else {
-                    break;
-                }
-                {
-                    int _e214 = x;
-                    int _e217 = y;
-                    ivec2 pixel_1 = min(max((ivec2(base_2) + ivec2((_e214 - 1), (_e217 - 1))), tileMin), tileMax);
-                    vec4 _e225 = texelFetch(shadowTex, pixel_1, 0);
-                    float depth = _e225.x;
-                    vec2 _e228 = gradient;
-                    float receiverDepth = ((ndc.z + dot(_e228, (vec2(pixel_1) - texel))) + params.x);
-                    float _e235 = visibility;
-                    int _e236 = x;
-                    int _e238 = y;
-                    visibility = (_e235 + ((weightsX[_e236] * weightsY[_e238]) * ((receiverDepth >= depth) ? 1.0 : 0.0)));
-                }
-            }
-        }
-    }
-    float _e253 = visibility;
-    return (_e253 / 9.0);
+vec2 gradient = vec2(0.0);
+bool local_17 = false;
+bool local_18 = false;
+bool local_19 = false;
+float visibility = 0.0;
+int y = 0;
+int x = 0;
+vec4 params = shadowParams[index_1];
+mat4x4 _e11 = shadowMatrices[index_1];
+vec4 clip_1 = (_e11 * vec4((position_2 + (normal * params.y)), 1.0));
+if ((clip_1.w <= 0.0)) {
+return 1.0;
+}
+vec3 ndc = (clip_1.xyz / vec3(clip_1.w));
+vec2 localUV = vec2(((ndc.x * 0.5) + 0.5), (SHADOW_FLIP_Y ? (0.5 - (ndc.y * 0.5)) : ((ndc.y * 0.5) + 0.5)));
+vec4 rect = shadowRects[index_1];
+vec2 origin_1 = vec2(rect.x, (SHADOW_FLIP_Y ? rect.y : ((1.0 - rect.y) - rect.w)));
+vec2 uv_5 = (origin_1 + (localUV * rect.zw));
+ivec2 dims_3 = ivec2(uvec2(textureSize(shadowTex, 0).xy));
+ivec2 tileMin = ivec2(roundEven((origin_1 * vec2(dims_3))));
+ivec2 tileMax = ((tileMin + ivec2(roundEven((rect.zw * vec2(dims_3))))) - ivec2(1));
+vec2 texel = ((uv_5 * vec2(dims_3)) - vec2(0.5));
+vec2 base_2 = floor(texel);
+vec2 fraction = (texel - base_2);
+mat4x4 _e87 = shadowMatrices[index_1];
+vec4 cx = (_e87 * vec4((receiver[0] + (params.y * receiver[2])), 0.0));
+mat4x4 _e99 = shadowMatrices[index_1];
+vec4 cy = (_e99 * vec4((receiver[1] + (params.y * receiver[3])), 0.0));
+vec3 scale_1 = vec3(((vec2(dims_3) * rect.zw) * vec2(0.5, 0.5)), 1.0);
+vec3 dx = ((cx.xyz - (ndc * cx.w)) * scale_1);
+vec3 dy = ((cy.xyz - (ndc * cy.w)) * scale_1);
+float determinant_ = ((dx.x * dy.y) - (dx.y * dy.x));
+if ((abs(determinant_) > 1e-8)) {
+gradient = (vec2(((dy.y * dx.z) - (dx.y * dy.z)), ((dx.x * dy.z) - (dy.x * dx.z))) / vec2(determinant_));
+}
+if (!(any(lessThan(localUV, vec2(0.0))))) {
+local_17 = any(greaterThan(localUV, vec2(1.0)));
+} else {
+local_17 = true;
+}
+bool _e169 = local_17;
+if (!(_e169)) {
+local_18 = (ndc.z < 0.0);
+} else {
+local_18 = true;
+}
+bool _e177 = local_18;
+if (!(_e177)) {
+local_19 = (ndc.z > 1.0);
+} else {
+local_19 = true;
+}
+bool _e185 = local_19;
+if (_e185) {
+return 1.0;
+}
+vec4 weightsX = vec4((1.0 - fraction.x), 1.0, 1.0, fraction.x);
+vec4 weightsY = vec4((1.0 - fraction.y), 1.0, 1.0, fraction.y);
+bool loop_init = true;
+while(true) {
+if (!loop_init) {
+int _e251 = y;
+y = (_e251 + 1);
+}
+loop_init = false;
+int _e205 = y;
+if ((_e205 < 4)) {
+} else {
+break;
+}
+{
+x = 0;
+bool loop_init_1 = true;
+while(true) {
+if (!loop_init_1) {
+int _e248 = x;
+x = (_e248 + 1);
+}
+loop_init_1 = false;
+int _e210 = x;
+if ((_e210 < 4)) {
+} else {
+break;
+}
+{
+int _e214 = x;
+int _e217 = y;
+ivec2 pixel_1 = min(max((ivec2(base_2) + ivec2((_e214 - 1), (_e217 - 1))), tileMin), tileMax);
+vec4 _e225 = texelFetch(shadowTex, pixel_1, 0);
+float depth = _e225.x;
+vec2 _e228 = gradient;
+float receiverDepth = ((ndc.z + dot(_e228, (vec2(pixel_1) - texel))) + params.x);
+float _e235 = visibility;
+int _e236 = x;
+int _e238 = y;
+visibility = (_e235 + ((weightsX[_e236] * weightsY[_e238]) * ((receiverDepth >= depth) ? 1.0 : 0.0)));
+}
+}
+}
+}
+float _e253 = visibility;
+return (_e253 / 9.0);
 }
 
 float pbr_light_shadow(uint light, vec3 position_3, vec3 normal_1, mat4x3 receiver_1) {
-    uint face = 0u;
-    bool local_20 = false;
-    bool local_21 = false;
-    uint cascade = 0u;
-    float next = 0.0;
-    bool local_22 = false;
-    vec4 mapping = lightShadows[light];
-    if ((mapping.x < 0.5)) {
-        return 1.0;
-    }
-    uint first_1 = (uint(mapping.x) - 1u);
-    uint count = uint(mapping.y);
-    if ((count == 1u)) {
-        float _e20 = pbr_shadow_map(first_1, position_3, normal_1, receiver_1);
-        return _e20;
-    }
-    float _e25 = lightDirections[light].w;
-    if ((_e25 == 2.0)) {
-        vec4 _e31 = lightPosition[light];
-        vec3 delta_1 = (position_3 - _e31.xyz);
-        vec3 axis_1 = abs(delta_1);
-        face = ((delta_1.x >= 0.0) ? 0u : 1u);
-        if ((axis_1.y > axis_1.x)) {
-            local_20 = (axis_1.y >= axis_1.z);
-        } else {
-            local_20 = false;
-        }
-        bool _e51 = local_20;
-        if (_e51) {
-            face = ((delta_1.y >= 0.0) ? 2u : 3u);
-        } else {
-            if ((axis_1.z > axis_1.x)) {
-                local_21 = (axis_1.z > axis_1.y);
-            } else {
-                local_21 = false;
-            }
-            bool _e67 = local_21;
-            if (_e67) {
-                face = ((delta_1.z >= 0.0) ? 4u : 5u);
-            }
-        }
-        uint _e74 = face;
-        float _e76 = pbr_shadow_map((first_1 + _e74), position_3, normal_1, receiver_1);
-        return _e76;
-    }
-    vec4 _e79 = cameraPosition;
-    vec4 _e84 = cameraForward;
-    float distance_1 = dot((position_3 - _e79.xyz), _e84.xyz);
-    float _e91 = shadowParams[first_1].z;
-    if ((distance_1 < _e91)) {
-        return 1.0;
-    }
-    bool loop_init_2 = true;
-    while(true) {
-        if (!loop_init_2) {
-            uint _e139 = cascade;
-            cascade = (_e139 + 1u);
-        }
-        loop_init_2 = false;
-        uint _e96 = cascade;
-        if ((_e96 < 4u)) {
-        } else {
-            break;
-        }
-        {
-            uint _e99 = cascade;
-            if ((_e99 >= count)) {
-                break;
-            }
-            uint _e101 = cascade;
-            uint index_4 = (first_1 + _e101);
-            vec4 params_1 = shadowParams[index_4];
-            if ((distance_1 <= params_1.w)) {
-                float _e109 = pbr_shadow_map(index_4, position_3, normal_1, receiver_1);
-                float blendWidth = ((params_1.w - params_1.z) * mapping.z);
-                if ((blendWidth <= 0.0)) {
-                    return _e109;
-                }
-                float blend = smoothstep((params_1.w - blendWidth), params_1.w, distance_1);
-                next = 1.0;
-                uint _e123 = cascade;
-                if (((_e123 + 1u) < count)) {
-                    local_22 = (blend > 0.0);
-                } else {
-                    local_22 = false;
-                }
-                bool _e132 = local_22;
-                if (_e132) {
-                    float _e135 = pbr_shadow_map((index_4 + 1u), position_3, normal_1, receiver_1);
-                    next = _e135;
-                }
-                float _e136 = next;
-                return mix(_e109, _e136, blend);
-            }
-        }
-    }
-    return 1.0;
+uint face = 0u;
+bool local_20 = false;
+bool local_21 = false;
+uint cascade = 0u;
+float next = 0.0;
+bool local_22 = false;
+vec4 mapping = lightShadows[light];
+if ((mapping.x < 0.5)) {
+return 1.0;
+}
+uint first_1 = (uint(mapping.x) - 1u);
+uint count = uint(mapping.y);
+if ((count == 1u)) {
+float _e20 = pbr_shadow_map(first_1, position_3, normal_1, receiver_1);
+return _e20;
+}
+float _e25 = lightDirections[light].w;
+if ((_e25 == 2.0)) {
+vec4 _e31 = lightPosition[light];
+vec3 delta_1 = (position_3 - _e31.xyz);
+vec3 axis_1 = abs(delta_1);
+face = ((delta_1.x >= 0.0) ? 0u : 1u);
+if ((axis_1.y > axis_1.x)) {
+local_20 = (axis_1.y >= axis_1.z);
+} else {
+local_20 = false;
+}
+bool _e51 = local_20;
+if (_e51) {
+face = ((delta_1.y >= 0.0) ? 2u : 3u);
+} else {
+if ((axis_1.z > axis_1.x)) {
+local_21 = (axis_1.z > axis_1.y);
+} else {
+local_21 = false;
+}
+bool _e67 = local_21;
+if (_e67) {
+face = ((delta_1.z >= 0.0) ? 4u : 5u);
+}
+}
+uint _e74 = face;
+float _e76 = pbr_shadow_map((first_1 + _e74), position_3, normal_1, receiver_1);
+return _e76;
+}
+vec4 _e79 = cameraPosition;
+vec4 _e84 = cameraForward;
+float distance_1 = dot((position_3 - _e79.xyz), _e84.xyz);
+float _e91 = shadowParams[first_1].z;
+if ((distance_1 < _e91)) {
+return 1.0;
+}
+bool loop_init_2 = true;
+while(true) {
+if (!loop_init_2) {
+uint _e139 = cascade;
+cascade = (_e139 + 1u);
+}
+loop_init_2 = false;
+uint _e96 = cascade;
+if ((_e96 < 4u)) {
+} else {
+break;
+}
+{
+uint _e99 = cascade;
+if ((_e99 >= count)) {
+break;
+}
+uint _e101 = cascade;
+uint index_4 = (first_1 + _e101);
+vec4 params_1 = shadowParams[index_4];
+if ((distance_1 <= params_1.w)) {
+float _e109 = pbr_shadow_map(index_4, position_3, normal_1, receiver_1);
+float blendWidth = ((params_1.w - params_1.z) * mapping.z);
+if ((blendWidth <= 0.0)) {
+return _e109;
+}
+float blend = smoothstep((params_1.w - blendWidth), params_1.w, distance_1);
+next = 1.0;
+uint _e123 = cascade;
+if (((_e123 + 1u) < count)) {
+local_22 = (blend > 0.0);
+} else {
+local_22 = false;
+}
+bool _e132 = local_22;
+if (_e132) {
+float _e135 = pbr_shadow_map((index_4 + 1u), position_3, normal_1, receiver_1);
+next = _e135;
+}
+float _e136 = next;
+return mix(_e109, _e136, blend);
+}
+}
+}
+return 1.0;
 }
 
 vec3 pbr_occlusion_clip(vec3 position_4) {
-    mat4x4 m = occlusionInverseProjection;
-    vec3 a_2 = (m[0].xyz - (position_4 * m[0].w));
-    vec3 b_3 = (m[1].xyz - (position_4 * m[1].w));
-    vec3 c_4 = (m[2].xyz - (position_4 * m[2].w));
-    vec3 d_2 = ((position_4 * m[3].w) - m[3].xyz);
-    float determinant_1 = dot(a_2, cross(b_3, c_4));
-    return (vec3(dot(d_2, cross(b_3, c_4)), dot(a_2, cross(d_2, c_4)), dot(a_2, cross(b_3, d_2))) / vec3(determinant_1));
+mat4x4 m = occlusionInverseProjection;
+vec3 a_2 = (m[0].xyz - (position_4 * m[0].w));
+vec3 b_3 = (m[1].xyz - (position_4 * m[1].w));
+vec3 c_4 = (m[2].xyz - (position_4 * m[2].w));
+vec3 d_2 = ((position_4 * m[3].w) - m[3].xyz);
+float determinant_1 = dot(a_2, cross(b_3, c_4));
+return (vec3(dot(d_2, cross(b_3, c_4)), dot(a_2, cross(d_2, c_4)), dot(a_2, cross(b_3, d_2))) / vec3(determinant_1));
 }
 
 float pbr_screen_occlusion(vec3 position_5, vec3 normal_2) {
-    bool local_23 = false;
-    float blocked = 0.0;
-    uint sampleIndex = 0u;
-    bool local_24 = false;
-    float radius_1 = lightMeta.z;
-    float strength = renderParams.z;
-    if (!((strength <= 0.0))) {
-        local_23 = (radius_1 <= 0.0);
-    } else {
-        local_23 = true;
-    }
-    bool _e18 = local_23;
-    if (_e18) {
-        return 1.0;
-    }
-    mat4x4 m_1 = occlusionInverseProjection;
-    vec3 _e23 = pbr_occlusion_clip(position_5);
-    vec2 uv_6 = vec2(((_e23.x * 0.5) + 0.5), (SHADOW_FLIP_Y ? (0.5 - (_e23.y * 0.5)) : ((_e23.y * 0.5) + 0.5)));
-    vec2 dims_4 = vec2(uvec2(textureSize(screenDepthTex, 0).xy));
-    vec4 homogeneous = (m_1 * vec4(_e23, 1.0));
-    vec2 axes = vec2(length((m_1[0].xyz - (position_5 * m_1[0].w))), length((m_1[1].xyz - (position_5 * m_1[1].w))));
-    vec2 denominator = (axes - (radius_1 * vec2(m_1[0].w, m_1[1].w)));
-    vec2 extent_1 = max((abs((vec2((radius_1 * homogeneous.w)) / denominator)) * 0.5), (vec2(1.0) / dims_4));
-    float _e84 = cameraForward.w;
-    uint count_1 = uint(clamp(_e84, 8.0, 32.0));
-    float diskScale = inversesqrt(float(count_1));
-    bool loop_init_3 = true;
-    while(true) {
-        if (!loop_init_3) {
-            uint _e183 = sampleIndex;
-            sampleIndex = (_e183 + 1u);
-        }
-        loop_init_3 = false;
-        uint _e95 = sampleIndex;
-        if ((_e95 < 32u)) {
-        } else {
-            break;
-        }
-        {
-            uint _e98 = sampleIndex;
-            if ((_e98 >= count_1)) {
-                break;
-            }
-            uint _e101 = sampleIndex;
-            vec2 sampleUV = (uv_6 + ((SSAO_DISK[_e101] * diskScale) * extent_1));
-            if (!(any(lessThan(sampleUV, vec2(0.0))))) {
-                local_24 = any(greaterThanEqual(sampleUV, vec2(1.0)));
-            } else {
-                local_24 = true;
-            }
-            bool _e118 = local_24;
-            if (_e118) {
-                continue;
-            }
-            ivec2 pixel_2 = ivec2((sampleUV * dims_4));
-            vec4 _e123 = texelFetch(screenDepthTex, pixel_2, 0);
-            float depth_1 = _e123.x;
-            if ((depth_1 <= 0.0)) {
-                continue;
-            }
-            vec2 center = ((vec2(pixel_2) + vec2(0.5)) / dims_4);
-            vec3 ndc_1 = vec3(((center.x * 2.0) - 1.0), (SHADOW_FLIP_Y ? (1.0 - (center.y * 2.0)) : ((center.y * 2.0) - 1.0)), depth_1);
-            vec4 world = (m_1 * vec4(ndc_1, 1.0));
-            if ((abs(world.w) < 1e-8)) {
-                continue;
-            }
-            vec3 delta_2 = ((world.xyz / vec3(world.w)) - position_5);
-            float distance_2 = length(delta_2);
-            float _e167 = lightMeta.w;
-            float horizon = (max((dot(normal_2, delta_2) - _e167), 0.0) / max(distance_2, 1e-6));
-            float _e174 = blocked;
-            blocked = (_e174 + (horizon * (1.0 - smoothstep((radius_1 * 0.5), radius_1, distance_2))));
-        }
-    }
-    float _e187 = blocked;
-    return clamp((1.0 - (((strength * 2.0) * _e187) / float(count_1))), 0.0, 1.0);
+bool local_23 = false;
+float blocked = 0.0;
+uint sampleIndex = 0u;
+bool local_24 = false;
+float radius_1 = lightMeta.z;
+float strength = renderParams.z;
+if (!((strength <= 0.0))) {
+local_23 = (radius_1 <= 0.0);
+} else {
+local_23 = true;
+}
+bool _e18 = local_23;
+if (_e18) {
+return 1.0;
+}
+mat4x4 m_1 = occlusionInverseProjection;
+vec3 _e23 = pbr_occlusion_clip(position_5);
+vec2 uv_6 = vec2(((_e23.x * 0.5) + 0.5), (SHADOW_FLIP_Y ? (0.5 - (_e23.y * 0.5)) : ((_e23.y * 0.5) + 0.5)));
+vec2 dims_4 = vec2(uvec2(textureSize(screenDepthTex, 0).xy));
+vec4 homogeneous = (m_1 * vec4(_e23, 1.0));
+vec2 axes = vec2(length((m_1[0].xyz - (position_5 * m_1[0].w))), length((m_1[1].xyz - (position_5 * m_1[1].w))));
+vec2 denominator = (axes - (radius_1 * vec2(m_1[0].w, m_1[1].w)));
+vec2 extent_1 = max((abs((vec2((radius_1 * homogeneous.w)) / denominator)) * 0.5), (vec2(1.0) / dims_4));
+float _e84 = cameraForward.w;
+uint count_1 = uint(clamp(_e84, 8.0, 32.0));
+float diskScale = inversesqrt(float(count_1));
+bool loop_init_3 = true;
+while(true) {
+if (!loop_init_3) {
+uint _e183 = sampleIndex;
+sampleIndex = (_e183 + 1u);
+}
+loop_init_3 = false;
+uint _e95 = sampleIndex;
+if ((_e95 < 32u)) {
+} else {
+break;
+}
+{
+uint _e98 = sampleIndex;
+if ((_e98 >= count_1)) {
+break;
+}
+uint _e101 = sampleIndex;
+vec2 sampleUV = (uv_6 + ((SSAO_DISK[_e101] * diskScale) * extent_1));
+if (!(any(lessThan(sampleUV, vec2(0.0))))) {
+local_24 = any(greaterThanEqual(sampleUV, vec2(1.0)));
+} else {
+local_24 = true;
+}
+bool _e118 = local_24;
+if (_e118) {
+continue;
+}
+ivec2 pixel_2 = ivec2((sampleUV * dims_4));
+vec4 _e123 = texelFetch(screenDepthTex, pixel_2, 0);
+float depth_1 = _e123.x;
+if ((depth_1 <= 0.0)) {
+continue;
+}
+vec2 center = ((vec2(pixel_2) + vec2(0.5)) / dims_4);
+vec3 ndc_1 = vec3(((center.x * 2.0) - 1.0), (SHADOW_FLIP_Y ? (1.0 - (center.y * 2.0)) : ((center.y * 2.0) - 1.0)), depth_1);
+vec4 world = (m_1 * vec4(ndc_1, 1.0));
+if ((abs(world.w) < 1e-8)) {
+continue;
+}
+vec3 delta_2 = ((world.xyz / vec3(world.w)) - position_5);
+float distance_2 = length(delta_2);
+float _e167 = lightMeta.w;
+float horizon = (max((dot(normal_2, delta_2) - _e167), 0.0) / max(distance_2, 1e-6));
+float _e174 = blocked;
+blocked = (_e174 + (horizon * (1.0 - smoothstep((radius_1 * 0.5), radius_1, distance_2))));
+}
+}
+float _e187 = blocked;
+return clamp((1.0 - (((strength * 2.0) * _e187) / float(count_1))), 0.0, 1.0);
 }
 
 vec3 pbr_fresnel(float cosine, vec3 f0_, float f90_) {
-    return (f0_ + ((vec3(f90_) - f0_) * pow((1.0 - clamp(cosine, 0.0, 1.0)), 5.0)));
+return (f0_ + ((vec3(f90_) - f0_) * pow((1.0 - clamp(cosine, 0.0, 1.0)), 5.0)));
 }
 
 vec2 pbr_sheen_response(float nv, float roughness_1) {
-    vec2 coord_2 = vec2((pow(clamp(nv, 0.0, 1.0), 0.33333334) * 31.0), (sqrt(((clamp(roughness_1, 0.045, 1.0) - 0.045) / 0.955)) * 15.0));
-    uvec2 cell = uvec2(min(floor(coord_2), vec2(30.0, 14.0)));
-    vec2 weight_4 = (coord_2 - vec2(cell));
-    uint i = ((cell.y * 32u) + cell.x);
-    return mix(mix(SHEEN_ALBEDO[i], SHEEN_ALBEDO[(i + 1u)], weight_4.x), mix(SHEEN_ALBEDO[(i + 32u)], SHEEN_ALBEDO[(i + 33u)], weight_4.x), weight_4.y);
+vec2 coord_2 = vec2((pow(clamp(nv, 0.0, 1.0), 0.33333334) * 31.0), (sqrt(((clamp(roughness_1, 0.045, 1.0) - 0.045) / 0.955)) * 15.0));
+uvec2 cell = uvec2(min(floor(coord_2), vec2(30.0, 14.0)));
+vec2 weight_4 = (coord_2 - vec2(cell));
+uint i = ((cell.y * 32u) + cell.x);
+return mix(mix(SHEEN_ALBEDO[i], SHEEN_ALBEDO[(i + 1u)], weight_4.x), mix(SHEEN_ALBEDO[(i + 32u)], SHEEN_ALBEDO[(i + 33u)], weight_4.x), weight_4.y);
 }
 
 float pbr_ggx(float nl, float nv_1, float nh, float roughness_2) {
-    float a_3 = (roughness_2 * roughness_2);
-    float a2_ = (a_3 * a_3);
-    float denominator_1 = (((nh * nh) * (a2_ - 1.0)) + 1.0);
-    float d_3 = (a2_ / max(((PI * denominator_1) * denominator_1), 1e-7));
-    float gv = (nl * sqrt((((nv_1 * nv_1) * (1.0 - a2_)) + a2_)));
-    float maskingLight = (nv_1 * sqrt((((nl * nl) * (1.0 - a2_)) + a2_)));
-    return ((d_3 * 0.5) / max((gv + maskingLight), 0.0001));
+float a_3 = (roughness_2 * roughness_2);
+float a2_ = (a_3 * a_3);
+float denominator_1 = (((nh * nh) * (a2_ - 1.0)) + 1.0);
+float d_3 = (a2_ / max(((PI * denominator_1) * denominator_1), 1e-7));
+float gv = (nl * sqrt((((nv_1 * nv_1) * (1.0 - a2_)) + a2_)));
+float maskingLight = (nv_1 * sqrt((((nl * nl) * (1.0 - a2_)) + a2_)));
+return ((d_3 * 0.5) / max((gv + maskingLight), 0.0001));
 }
 
 vec3 pbr_reflection_normal(PBRSurface s, vec3 v) {
-    if ((s.anisotropy > 0.0)) {
-        vec3 projected = (v - (s.bitangent * dot(v, s.bitangent)));
-        if ((dot(projected, projected) > 1e-8)) {
-            float stretch = (s.anisotropy * (1.0 - s.roughness));
-            return normalize(mix(s.n, normalize(projected), (((stretch * stretch) * stretch) * stretch)));
-        }
-    }
-    return s.n;
+if ((s.anisotropy > 0.0)) {
+vec3 projected = (v - (s.bitangent * dot(v, s.bitangent)));
+if ((dot(projected, projected) > 1e-8)) {
+float stretch = (s.anisotropy * (1.0 - s.roughness));
+return normalize(mix(s.n, normalize(projected), (((stretch * stretch) * stretch) * stretch)));
+}
+}
+return s.n;
 }
 
 vec2 pbr_screen_uv(vec4 clip) {
-    vec2 ndc_2 = (clip.xy / vec2(clip.w));
-    return vec2(((ndc_2.x * 0.5) + 0.5), (SHADOW_FLIP_Y ? (0.5 - (ndc_2.y * 0.5)) : ((ndc_2.y * 0.5) + 0.5)));
+vec2 ndc_2 = (clip.xy / vec2(clip.w));
+return vec2(((ndc_2.x * 0.5) + 0.5), (SHADOW_FLIP_Y ? (0.5 - (ndc_2.y * 0.5)) : ((ndc_2.y * 0.5) + 0.5)));
 }
 
 ivec2 pbr_scene_dimensions() {
-    ivec2 dims = ivec2(0);
-    dims = ivec2(uvec2(textureSize(shadowTex, 0).xy));
-    float _e8 = shadowRects[0].z;
-    if ((_e8 > 0.5)) {
-        int _e12 = dims.x;
-        dims.x = (_e12 / 2);
-    }
-    ivec2 _e15 = dims;
-    return _e15;
+ivec2 dims = ivec2(0);
+dims = ivec2(uvec2(textureSize(shadowTex, 0).xy));
+float _e8 = shadowRects[0].z;
+if ((_e8 > 0.5)) {
+int _e12 = dims.x;
+dims.x = (_e12 / 2);
+}
+ivec2 _e15 = dims;
+return _e15;
 }
 
 vec4 pbr_scene_color(vec2 uv_2) {
-    ivec2 _e1 = pbr_scene_dimensions();
-    vec2 coord_3 = ((uv_2 * vec2(_e1)) - vec2(0.5));
-    ivec2 base_3 = ivec2(floor(coord_3));
-    vec2 weight_5 = fract(coord_3);
-    ivec2 last_1 = (_e1 - ivec2(1));
-    vec4 _e18 = texelFetch(shadowTex, min(max(base_3, ivec2(0)), last_1), 0);
-    vec4 _e19 = pbr_decode_radiance(_e18);
-    vec4 _e29 = texelFetch(shadowTex, min(max((base_3 + ivec2(1, 0)), ivec2(0)), last_1), 0);
-    vec4 _e30 = pbr_decode_radiance(_e29);
-    vec4 _e40 = texelFetch(shadowTex, min(max((base_3 + ivec2(0, 1)), ivec2(0)), last_1), 0);
-    vec4 _e41 = pbr_decode_radiance(_e40);
-    vec4 _e50 = texelFetch(shadowTex, min(max((base_3 + ivec2(1)), ivec2(0)), last_1), 0);
-    vec4 _e51 = pbr_decode_radiance(_e50);
-    return mix(mix(_e19, _e30, weight_5.x), mix(_e41, _e51, weight_5.x), weight_5.y);
+ivec2 _e1 = pbr_scene_dimensions();
+vec2 coord_3 = ((uv_2 * vec2(_e1)) - vec2(0.5));
+ivec2 base_3 = ivec2(floor(coord_3));
+vec2 weight_5 = fract(coord_3);
+ivec2 last_1 = (_e1 - ivec2(1));
+vec4 _e18 = texelFetch(shadowTex, min(max(base_3, ivec2(0)), last_1), 0);
+vec4 _e19 = pbr_decode_radiance(_e18);
+vec4 _e29 = texelFetch(shadowTex, min(max((base_3 + ivec2(1, 0)), ivec2(0)), last_1), 0);
+vec4 _e30 = pbr_decode_radiance(_e29);
+vec4 _e40 = texelFetch(shadowTex, min(max((base_3 + ivec2(0, 1)), ivec2(0)), last_1), 0);
+vec4 _e41 = pbr_decode_radiance(_e40);
+vec4 _e50 = texelFetch(shadowTex, min(max((base_3 + ivec2(1)), ivec2(0)), last_1), 0);
+vec4 _e51 = pbr_decode_radiance(_e50);
+return mix(mix(_e19, _e30, weight_5.x), mix(_e41, _e51, weight_5.x), weight_5.y);
 }
 
 vec2 pbr_scene_depth(vec2 uv_3) {
-    ivec2 dims_5 = ivec2(uvec2(textureSize(screenDepthTex, 0).xy));
-    ivec2 pixel_3 = min(max(ivec2((uv_3 * vec2(dims_5))), ivec2(0)), (dims_5 - ivec2(1)));
-    vec4 _e15 = texelFetch(screenDepthTex, pixel_3, 0);
-    float depth_2 = _e15.x;
-    if ((depth_2 <= 0.0)) {
-        return vec2(0.0);
-    }
-    vec2 center_1 = ((vec2(pixel_3) + vec2(0.5)) / vec2(dims_5));
-    mat4x4 _e29 = occlusionInverseProjection;
-    vec4 world_1 = (_e29 * vec4(((center_1.x * 2.0) - 1.0), (SHADOW_FLIP_Y ? (1.0 - (center_1.y * 2.0)) : ((center_1.y * 2.0) - 1.0)), depth_2, 1.0));
-    if ((abs(world_1.w) < 1e-8)) {
-        return vec2(0.0);
-    }
-    vec4 _e62 = cameraPosition;
-    vec4 _e67 = cameraForward;
-    return vec2(dot(((world_1.xyz / vec3(world_1.w)) - _e62.xyz), _e67.xyz), 1.0);
+ivec2 dims_5 = ivec2(uvec2(textureSize(screenDepthTex, 0).xy));
+ivec2 pixel_3 = min(max(ivec2((uv_3 * vec2(dims_5))), ivec2(0)), (dims_5 - ivec2(1)));
+vec4 _e15 = texelFetch(screenDepthTex, pixel_3, 0);
+float depth_2 = _e15.x;
+if ((depth_2 <= 0.0)) {
+return vec2(0.0);
+}
+vec2 center_1 = ((vec2(pixel_3) + vec2(0.5)) / vec2(dims_5));
+mat4x4 _e29 = occlusionInverseProjection;
+vec4 world_1 = (_e29 * vec4(((center_1.x * 2.0) - 1.0), (SHADOW_FLIP_Y ? (1.0 - (center_1.y * 2.0)) : ((center_1.y * 2.0) - 1.0)), depth_2, 1.0));
+if ((abs(world_1.w) < 1e-8)) {
+return vec2(0.0);
+}
+vec4 _e62 = cameraPosition;
+vec4 _e67 = cameraForward;
+return vec2(dot(((world_1.xyz / vec3(world_1.w)) - _e62.xyz), _e67.xyz), 1.0);
 }
 
 vec4 pbr_screen_reflection(vec3 position_6, vec3 normal_3, vec3 v_1, float roughness_3) {
-    bool local_25 = false;
-    vec3 end = vec3(0.0);
-    vec4 b = vec4(0.0);
-    bool local_26 = false;
-    bool local_27 = false;
-    float extent = 1.0;
-    bool local_28 = false;
-    float limit = 1.0;
-    uint axis = 0u;
-    float previous = 0.0;
-    float previousDelta = 0.0;
-    uint index_2 = 1u;
-    bool local_29 = false;
-    bool local_30 = false;
-    bool local_31 = false;
-    float lo = 0.0;
-    float hi = 0.0;
-    uint refine = 0u;
-    bool local_32 = false;
-    bool local_33 = false;
-    bool local_34 = false;
-    bool local_35 = false;
-    bool local_36 = false;
-    vec4 settings = shadowParams[0];
-    float maxDistance = settings.x;
-    float thickness = settings.y;
-    if (!((roughness_3 >= settings.w))) {
-        local_25 = (settings.z <= 0.0);
-    } else {
-        local_25 = true;
-    }
-    bool _e19 = local_25;
-    if (_e19) {
-        return vec4(0.0);
-    }
-    vec3 ray = reflect(-(v_1), normal_3);
-    vec3 start_1 = (position_6 + (normal_3 * (thickness * 0.25)));
-    end = (start_1 + (ray * maxDistance));
-    mat4x4 projection = shadowMatrices[0];
-    vec4 a_4 = (projection * vec4(start_1, 1.0));
-    vec3 _e38 = end;
-    b = (projection * vec4(_e38, 1.0));
-    if (!((a_4.w <= 1e-6))) {
-        local_26 = (a_4.z < 0.0);
-    } else {
-        local_26 = true;
-    }
-    bool _e53 = local_26;
-    if (!(_e53)) {
-        local_27 = (a_4.z > a_4.w);
-    } else {
-        local_27 = true;
-    }
-    bool _e61 = local_27;
-    if (_e61) {
-        return vec4(0.0);
-    }
-    float _e67 = b.w;
-    float _e69 = b.z;
-    if (((_e67 - _e69) < 1e-6)) {
-        float _e73 = extent;
-        float _e83 = b.w;
-        float _e86 = b.z;
-        extent = min(_e73, (((a_4.w - a_4.z) - 1e-6) / max((((a_4.w - a_4.z) - _e83) + _e86), 1e-6)));
-    }
-    float _e93 = b.z;
-    if ((_e93 < 0.0)) {
-        float _e96 = extent;
-        float _e100 = b.z;
-        extent = min(_e96, (a_4.z / max((a_4.z - _e100), 1e-6)));
-    }
-    vec3 _e106 = end;
-    float _e107 = extent;
-    end = mix(start_1, _e106, clamp(_e107, 0.0, 1.0));
-    vec3 _e112 = end;
-    b = (projection * vec4(_e112, 1.0));
-    float _e117 = b.w;
-    if ((_e117 <= 1e-6)) {
-        return vec4(0.0);
-    }
-    vec2 _e122 = pbr_screen_uv(a_4);
-    vec4 _e123 = b;
-    vec2 _e124 = pbr_screen_uv(_e123);
-    vec2 deltaUV = (_e124 - _e122);
-    if (!(any(lessThan(_e122, vec2(0.0))))) {
-        local_28 = any(greaterThanEqual(_e122, vec2(1.0)));
-    } else {
-        local_28 = true;
-    }
-    bool _e138 = local_28;
-    if (_e138) {
-        return vec4(0.0);
-    }
-    bool loop_init_4 = true;
-    while(true) {
-        if (!loop_init_4) {
-            uint _e174 = axis;
-            axis = (_e174 + 1u);
-        }
-        loop_init_4 = false;
-        uint _e145 = axis;
-        if ((_e145 < 2u)) {
-        } else {
-            break;
-        }
-        {
-            uint _e148 = axis;
-            if ((deltaUV[_e148] > 1e-6)) {
-                float _e152 = limit;
-                uint _e153 = axis;
-                uint _e157 = axis;
-                limit = min(_e152, ((1.0 - _e122[_e153]) / deltaUV[_e157]));
-            }
-            uint _e161 = axis;
-            if ((deltaUV[_e161] < -1e-6)) {
-                float _e165 = limit;
-                uint _e166 = axis;
-                uint _e169 = axis;
-                limit = min(_e165, (-(_e122[_e166]) / deltaUV[_e169]));
-            }
-        }
-    }
-    float _e181 = limit;
-    float pixels_1 = (length((deltaUV * vec2(uvec2(textureSize(screenDepthTex, 0).xy)))) * _e181);
-    if ((pixels_1 < 2.0)) {
-        return vec4(0.0);
-    }
-    float _e192 = shadowRects[0].x;
-    uint steps = uint(min(ceil(pixels_1), _e192));
-    vec3 q0_ = (start_1 / vec3(a_4.w));
-    vec3 _e198 = end;
-    float _e200 = b.w;
-    vec3 q1_ = (_e198 / vec3(_e200));
-    float k0_ = (1.0 / a_4.w);
-    float _e207 = b.w;
-    float k1_ = (1.0 / _e207);
-    previousDelta = -(thickness);
-    bool loop_init_5 = true;
-    while(true) {
-        if (!loop_init_5) {
-            uint _e417 = index_2;
-            index_2 = (_e417 + 1u);
-        }
-        loop_init_5 = false;
-        uint _e216 = index_2;
-        if ((_e216 <= 128u)) {
-        } else {
-            break;
-        }
-        {
-            uint _e219 = index_2;
-            if ((_e219 > steps)) {
-                break;
-            }
-            uint _e221 = index_2;
-            float _e223 = limit;
-            float t_1 = ((float(_e221) * _e223) / float(steps));
-            vec2 uv_7 = (_e122 + (deltaUV * t_1));
-            if (!(any(lessThanEqual(uv_7, vec2(0.0))))) {
-                local_29 = any(greaterThanEqual(uv_7, vec2(1.0)));
-            } else {
-                local_29 = true;
-            }
-            bool _e241 = local_29;
-            if (_e241) {
-                break;
-            }
-            vec3 point_1 = (mix(q0_, q1_, t_1) / vec3(mix(k0_, k1_, t_1)));
-            vec2 _e246 = pbr_scene_depth(uv_7);
-            vec4 _e249 = cameraPosition;
-            vec4 _e254 = cameraForward;
-            float difference = (dot((point_1 - _e249.xyz), _e254.xyz) - _e246.x);
-            if ((_e246.y > 0.5)) {
-                local_30 = (difference >= 0.0);
-            } else {
-                local_30 = false;
-            }
-            bool _e267 = local_30;
-            if (_e267) {
-                float _e270 = previousDelta;
-                local_31 = (_e270 < 0.0);
-            } else {
-                local_31 = false;
-            }
-            bool _e274 = local_31;
-            if (_e274) {
-                float _e275 = previous;
-                lo = _e275;
-                hi = t_1;
-                refine = 0u;
-                bool loop_init_6 = true;
-                while(true) {
-                    if (!loop_init_6) {
-                        uint _e317 = refine;
-                        refine = (_e317 + 1u);
-                    }
-                    loop_init_6 = false;
-                    uint _e280 = refine;
-                    if ((_e280 < 6u)) {
-                    } else {
-                        break;
-                    }
-                    {
-                        float _e283 = lo;
-                        float _e284 = hi;
-                        float mid = ((_e283 + _e284) * 0.5);
-                        vec2 _e290 = pbr_scene_depth((_e122 + (deltaUV * mid)));
-                        vec3 midPoint = (mix(q0_, q1_, mid) / vec3(mix(k0_, k1_, mid)));
-                        vec4 _e297 = cameraPosition;
-                        vec4 _e302 = cameraForward;
-                        float midDelta = (dot((midPoint - _e297.xyz), _e302.xyz) - _e290.x);
-                        if ((_e290.y > 0.5)) {
-                            local_32 = (midDelta >= 0.0);
-                        } else {
-                            local_32 = false;
-                        }
-                        bool _e315 = local_32;
-                        if (_e315) {
-                            hi = mid;
-                        } else {
-                            lo = mid;
-                        }
-                    }
-                }
-                float _e319 = hi;
-                vec2 hitUV = (_e122 + (deltaUV * _e319));
-                float _e322 = hi;
-                float _e324 = hi;
-                vec3 hitPoint = (mix(q0_, q1_, _e322) / vec3(mix(k0_, k1_, _e324)));
-                vec2 _e328 = pbr_scene_depth(hitUV);
-                vec4 _e331 = cameraPosition;
-                vec4 _e336 = cameraForward;
-                float hitDelta = (dot((hitPoint - _e331.xyz), _e336.xyz) - _e328.x);
-                float distance_3 = length((hitPoint - position_6));
-                if ((_e328.y > 0.5)) {
-                    local_33 = (hitDelta >= 0.0);
-                } else {
-                    local_33 = false;
-                }
-                bool _e351 = local_33;
-                if (_e351) {
-                    local_34 = (hitDelta <= thickness);
-                } else {
-                    local_34 = false;
-                }
-                bool _e356 = local_34;
-                if (_e356) {
-                    local_35 = (distance_3 > thickness);
-                } else {
-                    local_35 = false;
-                }
-                bool _e361 = local_35;
-                if (_e361) {
-                    float _e364 = hi;
-                    float _e366 = limit;
-                    local_36 = (((pixels_1 * _e364) / _e366) >= 2.0);
-                } else {
-                    local_36 = false;
-                }
-                bool _e371 = local_36;
-                if (_e371) {
-                    float edge = min(min(hitUV.x, hitUV.y), min((1.0 - hitUV.x), (1.0 - hitUV.y)));
-                    float _e387 = shadowRects[0].y;
-                    float fade = (((smoothstep(0.0, _e387, edge) * (1.0 - smoothstep((maxDistance * 0.8), maxDistance, distance_3))) * (1.0 - smoothstep((settings.w * 0.75), settings.w, roughness_3))) * settings.z);
-                    vec4 _e406 = pbr_scene_color(hitUV);
-                    return vec4(_e406.xyz, (fade * _e406.w));
-                }
-            }
-            previous = t_1;
-            previousDelta = ((_e246.y > 0.5) ? difference : -(thickness));
-        }
-    }
-    return vec4(0.0);
+bool local_25 = false;
+vec3 end = vec3(0.0);
+vec4 b = vec4(0.0);
+bool local_26 = false;
+bool local_27 = false;
+float extent = 1.0;
+bool local_28 = false;
+float limit = 1.0;
+uint axis = 0u;
+float previous = 0.0;
+float previousDelta = 0.0;
+uint index_2 = 1u;
+bool local_29 = false;
+bool local_30 = false;
+bool local_31 = false;
+float lo = 0.0;
+float hi = 0.0;
+uint refine = 0u;
+bool local_32 = false;
+bool local_33 = false;
+bool local_34 = false;
+bool local_35 = false;
+bool local_36 = false;
+vec4 settings = shadowParams[0];
+float maxDistance = settings.x;
+float thickness = settings.y;
+if (!((roughness_3 >= settings.w))) {
+local_25 = (settings.z <= 0.0);
+} else {
+local_25 = true;
+}
+bool _e19 = local_25;
+if (_e19) {
+return vec4(0.0);
+}
+vec3 ray = reflect(-(v_1), normal_3);
+vec3 start_1 = (position_6 + (normal_3 * (thickness * 0.25)));
+end = (start_1 + (ray * maxDistance));
+mat4x4 projection = shadowMatrices[0];
+vec4 a_4 = (projection * vec4(start_1, 1.0));
+vec3 _e38 = end;
+b = (projection * vec4(_e38, 1.0));
+if (!((a_4.w <= 1e-6))) {
+local_26 = (a_4.z < 0.0);
+} else {
+local_26 = true;
+}
+bool _e53 = local_26;
+if (!(_e53)) {
+local_27 = (a_4.z > a_4.w);
+} else {
+local_27 = true;
+}
+bool _e61 = local_27;
+if (_e61) {
+return vec4(0.0);
+}
+float _e67 = b.w;
+float _e69 = b.z;
+if (((_e67 - _e69) < 1e-6)) {
+float _e73 = extent;
+float _e83 = b.w;
+float _e86 = b.z;
+extent = min(_e73, (((a_4.w - a_4.z) - 1e-6) / max((((a_4.w - a_4.z) - _e83) + _e86), 1e-6)));
+}
+float _e93 = b.z;
+if ((_e93 < 0.0)) {
+float _e96 = extent;
+float _e100 = b.z;
+extent = min(_e96, (a_4.z / max((a_4.z - _e100), 1e-6)));
+}
+vec3 _e106 = end;
+float _e107 = extent;
+end = mix(start_1, _e106, clamp(_e107, 0.0, 1.0));
+vec3 _e112 = end;
+b = (projection * vec4(_e112, 1.0));
+float _e117 = b.w;
+if ((_e117 <= 1e-6)) {
+return vec4(0.0);
+}
+vec2 _e122 = pbr_screen_uv(a_4);
+vec4 _e123 = b;
+vec2 _e124 = pbr_screen_uv(_e123);
+vec2 deltaUV = (_e124 - _e122);
+if (!(any(lessThan(_e122, vec2(0.0))))) {
+local_28 = any(greaterThanEqual(_e122, vec2(1.0)));
+} else {
+local_28 = true;
+}
+bool _e138 = local_28;
+if (_e138) {
+return vec4(0.0);
+}
+bool loop_init_4 = true;
+while(true) {
+if (!loop_init_4) {
+uint _e174 = axis;
+axis = (_e174 + 1u);
+}
+loop_init_4 = false;
+uint _e145 = axis;
+if ((_e145 < 2u)) {
+} else {
+break;
+}
+{
+uint _e148 = axis;
+if ((deltaUV[_e148] > 1e-6)) {
+float _e152 = limit;
+uint _e153 = axis;
+uint _e157 = axis;
+limit = min(_e152, ((1.0 - _e122[_e153]) / deltaUV[_e157]));
+}
+uint _e161 = axis;
+if ((deltaUV[_e161] < -1e-6)) {
+float _e165 = limit;
+uint _e166 = axis;
+uint _e169 = axis;
+limit = min(_e165, (-(_e122[_e166]) / deltaUV[_e169]));
+}
+}
+}
+float _e181 = limit;
+float pixels_1 = (length((deltaUV * vec2(uvec2(textureSize(screenDepthTex, 0).xy)))) * _e181);
+if ((pixels_1 < 2.0)) {
+return vec4(0.0);
+}
+float _e192 = shadowRects[0].x;
+uint steps = uint(min(ceil(pixels_1), _e192));
+vec3 q0_ = (start_1 / vec3(a_4.w));
+vec3 _e198 = end;
+float _e200 = b.w;
+vec3 q1_ = (_e198 / vec3(_e200));
+float k0_ = (1.0 / a_4.w);
+float _e207 = b.w;
+float k1_ = (1.0 / _e207);
+previousDelta = -(thickness);
+bool loop_init_5 = true;
+while(true) {
+if (!loop_init_5) {
+uint _e417 = index_2;
+index_2 = (_e417 + 1u);
+}
+loop_init_5 = false;
+uint _e216 = index_2;
+if ((_e216 <= 128u)) {
+} else {
+break;
+}
+{
+uint _e219 = index_2;
+if ((_e219 > steps)) {
+break;
+}
+uint _e221 = index_2;
+float _e223 = limit;
+float t_1 = ((float(_e221) * _e223) / float(steps));
+vec2 uv_7 = (_e122 + (deltaUV * t_1));
+if (!(any(lessThanEqual(uv_7, vec2(0.0))))) {
+local_29 = any(greaterThanEqual(uv_7, vec2(1.0)));
+} else {
+local_29 = true;
+}
+bool _e241 = local_29;
+if (_e241) {
+break;
+}
+vec3 point_1 = (mix(q0_, q1_, t_1) / vec3(mix(k0_, k1_, t_1)));
+vec2 _e246 = pbr_scene_depth(uv_7);
+vec4 _e249 = cameraPosition;
+vec4 _e254 = cameraForward;
+float difference = (dot((point_1 - _e249.xyz), _e254.xyz) - _e246.x);
+if ((_e246.y > 0.5)) {
+local_30 = (difference >= 0.0);
+} else {
+local_30 = false;
+}
+bool _e267 = local_30;
+if (_e267) {
+float _e270 = previousDelta;
+local_31 = (_e270 < 0.0);
+} else {
+local_31 = false;
+}
+bool _e274 = local_31;
+if (_e274) {
+float _e275 = previous;
+lo = _e275;
+hi = t_1;
+refine = 0u;
+bool loop_init_6 = true;
+while(true) {
+if (!loop_init_6) {
+uint _e317 = refine;
+refine = (_e317 + 1u);
+}
+loop_init_6 = false;
+uint _e280 = refine;
+if ((_e280 < 6u)) {
+} else {
+break;
+}
+{
+float _e283 = lo;
+float _e284 = hi;
+float mid = ((_e283 + _e284) * 0.5);
+vec2 _e290 = pbr_scene_depth((_e122 + (deltaUV * mid)));
+vec3 midPoint = (mix(q0_, q1_, mid) / vec3(mix(k0_, k1_, mid)));
+vec4 _e297 = cameraPosition;
+vec4 _e302 = cameraForward;
+float midDelta = (dot((midPoint - _e297.xyz), _e302.xyz) - _e290.x);
+if ((_e290.y > 0.5)) {
+local_32 = (midDelta >= 0.0);
+} else {
+local_32 = false;
+}
+bool _e315 = local_32;
+if (_e315) {
+hi = mid;
+} else {
+lo = mid;
+}
+}
+}
+float _e319 = hi;
+vec2 hitUV = (_e122 + (deltaUV * _e319));
+float _e322 = hi;
+float _e324 = hi;
+vec3 hitPoint = (mix(q0_, q1_, _e322) / vec3(mix(k0_, k1_, _e324)));
+vec2 _e328 = pbr_scene_depth(hitUV);
+vec4 _e331 = cameraPosition;
+vec4 _e336 = cameraForward;
+float hitDelta = (dot((hitPoint - _e331.xyz), _e336.xyz) - _e328.x);
+float distance_3 = length((hitPoint - position_6));
+if ((_e328.y > 0.5)) {
+local_33 = (hitDelta >= 0.0);
+} else {
+local_33 = false;
+}
+bool _e351 = local_33;
+if (_e351) {
+local_34 = (hitDelta <= thickness);
+} else {
+local_34 = false;
+}
+bool _e356 = local_34;
+if (_e356) {
+local_35 = (distance_3 > thickness);
+} else {
+local_35 = false;
+}
+bool _e361 = local_35;
+if (_e361) {
+float _e364 = hi;
+float _e366 = limit;
+local_36 = (((pixels_1 * _e364) / _e366) >= 2.0);
+} else {
+local_36 = false;
+}
+bool _e371 = local_36;
+if (_e371) {
+float edge = min(min(hitUV.x, hitUV.y), min((1.0 - hitUV.x), (1.0 - hitUV.y)));
+float _e387 = shadowRects[0].y;
+float fade = (((smoothstep(0.0, _e387, edge) * (1.0 - smoothstep((maxDistance * 0.8), maxDistance, distance_3))) * (1.0 - smoothstep((settings.w * 0.75), settings.w, roughness_3))) * settings.z);
+vec4 _e406 = pbr_scene_color(hitUV);
+return vec4(_e406.xyz, (fade * _e406.w));
+}
+}
+previous = t_1;
+previousDelta = ((_e246.y > 0.5) ? difference : -(thickness));
+}
+}
+return vec4(0.0);
 }
 
 vec3 pbr_environment_reflection(vec3 normal_4, vec3 v_2, float roughness_4) {
-    float roughnessSquared = (roughness_4 * roughness_4);
-    vec3 direction_5 = normalize(mix(reflect(-(v_2), normal_4), normal_4, (roughnessSquared * roughnessSquared)));
-    vec3 _e11 = pbr_environment(direction_5, (roughness_4 * 5.0));
-    return _e11;
+float roughnessSquared = (roughness_4 * roughness_4);
+vec3 direction_5 = normalize(mix(reflect(-(v_2), normal_4), normal_4, (roughnessSquared * roughnessSquared)));
+vec3 _e11 = pbr_environment(direction_5, (roughness_4 * 5.0));
+return _e11;
 }
 
 vec3 pbr_multiscattering(vec3 f0_1, float f90_1, vec2 brdf) {
-    vec3 single = ((f0_1 * brdf.x) + vec3((f90_1 * brdf.y)));
-    float missing = max(0.0, ((1.0 - brdf.x) - brdf.y));
-    vec3 average = (f0_1 + ((vec3(1.0) - f0_1) / vec3(21.0)));
-    return (((single * average) * missing) / max(vec3(0.0001), (vec3(1.0) - (average * missing))));
+vec3 single = ((f0_1 * brdf.x) + vec3((f90_1 * brdf.y)));
+float missing = max(0.0, ((1.0 - brdf.x) - brdf.y));
+vec3 average = (f0_1 + ((vec3(1.0) - f0_1) / vec3(21.0)));
+return (((single * average) * missing) / max(vec3(0.0001), (vec3(1.0) - (average * missing))));
 }
 
 vec2 pbr_environment_brdf(float nv_2, float roughness_5) {
-    float _e5 = environment.z;
-    if ((_e5 > 0.0)) {
-        vec4 _e10 = pbr_atlas(vec2(nv_2, roughness_5), 7.0);
-        return _e10.xy;
-    }
-    vec4 r = ((roughness_5 * vec4(-1.0, -0.0275, -0.572, 0.022)) + vec4(1.0, 0.0425, 1.04, -0.04));
-    float a_5 = ((min((r.x * r.x), exp2((-9.28 * nv_2))) * r.x) + r.y);
-    return ((vec2(-1.04, 1.04) * a_5) + r.zw);
+float _e5 = environment.z;
+if ((_e5 > 0.0)) {
+vec4 _e10 = pbr_atlas(vec2(nv_2, roughness_5), 7.0);
+return _e10.xy;
+}
+vec4 r = ((roughness_5 * vec4(-1.0, -0.0275, -0.572, 0.022)) + vec4(1.0, 0.0425, 1.04, -0.04));
+float a_5 = ((min((r.x * r.x), exp2((-9.28 * nv_2))) * r.x) + r.y);
+return ((vec2(-1.04, 1.04) * a_5) + r.zw);
 }
 
 vec3 pbr_reflection_delta(vec3 position_7, vec3 normal_5, vec3 v_3, float roughness_6, vec3 weight) {
-    vec3 fallback = vec3(0.0);
-    if (!(any(greaterThan(weight, vec3(0.0))))) {
-        return vec3(0.0);
-    }
-    vec4 _e12 = pbr_screen_reflection(position_7, normal_5, v_3, roughness_6);
-    if ((_e12.w <= 0.0)) {
-        return vec3(0.0);
-    }
-    float _e24 = environment.x;
-    if ((_e24 > 0.0)) {
-        vec3 _e27 = pbr_environment_reflection(normal_5, v_3, roughness_6);
-        float _e31 = environment.x;
-        fallback = (_e27 * _e31);
-    }
-    vec3 _e34 = fallback;
-    return (((_e12.xyz - _e34) * weight) * _e12.w);
+vec3 fallback = vec3(0.0);
+if (!(any(greaterThan(weight, vec3(0.0))))) {
+return vec3(0.0);
+}
+vec4 _e12 = pbr_screen_reflection(position_7, normal_5, v_3, roughness_6);
+if ((_e12.w <= 0.0)) {
+return vec3(0.0);
+}
+float _e24 = environment.x;
+if ((_e24 > 0.0)) {
+vec3 _e27 = pbr_environment_reflection(normal_5, v_3, roughness_6);
+float _e31 = environment.x;
+fallback = (_e27 * _e31);
+}
+vec3 _e34 = fallback;
+return (((_e12.xyz - _e34) * weight) * _e12.w);
 }
 
 vec4 pbr_resolve_reflections(PBRInput input_1, PBRSurface s_1, vec3 v_4, float materialAO, uint flags) {
-    vec3 lit_1 = vec3(0.0);
-    float ao_1 = 0.0;
-    mat4x4 _e8 = shadowMatrices[0];
-    vec2 _e13 = pbr_screen_uv((_e8 * vec4(input_1.worldPosition, 1.0)));
-    ivec2 _e14 = pbr_scene_dimensions();
-    ivec2 pixel_4 = min(max(ivec2((_e13 * vec2(_e14))), ivec2(0)), (_e14 - ivec2(1)));
-    vec4 _e26 = texelFetch(shadowTex, pixel_4, 0);
-    vec4 _e27 = pbr_decode_radiance(_e26);
-    lit_1 = _e27.xyz;
-    if (((flags & 4194304u) != 0u)) {
-        vec3 _e34 = lit_1;
-        vec4 _e37 = pbr_surface_output(_e34, 1.0, input_1.worldPosition);
-        return _e37;
-    }
-    ao_1 = materialAO;
-    float _e43 = shadowRects[0].z;
-    if ((_e43 > 0.5)) {
-        vec4 _e52 = texelFetch(shadowTex, (pixel_4 + ivec2(_e14.x, 0)), 0);
-        ao_1 = _e52.x;
-    }
-    vec2 _e59 = pbr_environment_brdf(max(dot(s_1.n, v_4), 0.0001), s_1.roughness);
-    vec3 _e60 = lit_1;
-    vec3 _e62 = pbr_reflection_normal(s_1, v_4);
-    float _e78 = ao_1;
-    vec3 _e80 = pbr_reflection_delta(input_1.worldPosition, _e62, v_4, s_1.roughness, (((((s_1.f0_ * _e59.x) + vec3((s_1.f90_ * _e59.y))) * s_1.sheenScale) * (1.0 - s_1.coatFresnel)) * _e78));
-    lit_1 = (_e60 + _e80);
-    if (any(greaterThan(s_1.sheen, vec3(0.0)))) {
-        vec3 _e87 = lit_1;
-        float _e98 = ao_1;
-        vec3 _e100 = pbr_reflection_delta(input_1.worldPosition, s_1.n, v_4, s_1.sheenRoughness, (((s_1.sheen * s_1.sheenAlbedo) * (1.0 - s_1.coatFresnel)) * _e98));
-        lit_1 = (_e87 + _e100);
-    }
-    if ((s_1.coat > 0.0)) {
-        vec2 _e110 = pbr_environment_brdf(max(dot(s_1.coatNormal, v_4), 0.0001), s_1.coatRoughness);
-        vec3 _e111 = lit_1;
-        float _e122 = ao_1;
-        vec3 _e125 = pbr_reflection_delta(input_1.worldPosition, s_1.coatNormal, v_4, s_1.coatRoughness, vec3(((s_1.coat * ((0.04 * _e110.x) + _e110.y)) * _e122)));
-        lit_1 = (_e111 + _e125);
-    }
-    vec3 _e127 = lit_1;
-    vec4 _e130 = pbr_surface_output(_e127, 1.0, input_1.worldPosition);
-    return _e130;
+vec3 lit_1 = vec3(0.0);
+float ao_1 = 0.0;
+mat4x4 _e8 = shadowMatrices[0];
+vec2 _e13 = pbr_screen_uv((_e8 * vec4(input_1.worldPosition, 1.0)));
+ivec2 _e14 = pbr_scene_dimensions();
+ivec2 pixel_4 = min(max(ivec2((_e13 * vec2(_e14))), ivec2(0)), (_e14 - ivec2(1)));
+vec4 _e26 = texelFetch(shadowTex, pixel_4, 0);
+vec4 _e27 = pbr_decode_radiance(_e26);
+lit_1 = _e27.xyz;
+if (((flags & 4194304u) != 0u)) {
+vec3 _e34 = lit_1;
+vec4 _e37 = pbr_surface_output(_e34, 1.0, input_1.worldPosition);
+return _e37;
+}
+ao_1 = materialAO;
+float _e43 = shadowRects[0].z;
+if ((_e43 > 0.5)) {
+vec4 _e52 = texelFetch(shadowTex, (pixel_4 + ivec2(_e14.x, 0)), 0);
+ao_1 = _e52.x;
+}
+vec2 _e59 = pbr_environment_brdf(max(dot(s_1.n, v_4), 0.0001), s_1.roughness);
+vec3 _e60 = lit_1;
+vec3 _e62 = pbr_reflection_normal(s_1, v_4);
+float _e78 = ao_1;
+vec3 _e80 = pbr_reflection_delta(input_1.worldPosition, _e62, v_4, s_1.roughness, (((((s_1.f0_ * _e59.x) + vec3((s_1.f90_ * _e59.y))) * s_1.sheenScale) * (1.0 - s_1.coatFresnel)) * _e78));
+lit_1 = (_e60 + _e80);
+if (any(greaterThan(s_1.sheen, vec3(0.0)))) {
+vec3 _e87 = lit_1;
+float _e98 = ao_1;
+vec3 _e100 = pbr_reflection_delta(input_1.worldPosition, s_1.n, v_4, s_1.sheenRoughness, (((s_1.sheen * s_1.sheenAlbedo) * (1.0 - s_1.coatFresnel)) * _e98));
+lit_1 = (_e87 + _e100);
+}
+if ((s_1.coat > 0.0)) {
+vec2 _e110 = pbr_environment_brdf(max(dot(s_1.coatNormal, v_4), 0.0001), s_1.coatRoughness);
+vec3 _e111 = lit_1;
+float _e122 = ao_1;
+vec3 _e125 = pbr_reflection_delta(input_1.worldPosition, s_1.coatNormal, v_4, s_1.coatRoughness, vec3(((s_1.coat * ((0.04 * _e110.x) + _e110.y)) * _e122)));
+lit_1 = (_e111 + _e125);
+}
+vec3 _e127 = lit_1;
+vec4 _e130 = pbr_surface_output(_e127, 1.0, input_1.worldPosition);
+return _e130;
 }
 
 vec3 pbr_brdf(PBRSurface s_2, vec3 v_5, vec3 l_1) {
-    float specular_1 = 0.0;
-    vec3 result = vec3(0.0);
-    bool local_37 = false;
-    float nl_1 = max(dot(s_2.n, l_1), 0.0);
-    float nv_3 = max(dot(s_2.n, v_5), 0.0001);
-    vec3 halfSum = (v_5 + l_1);
-    vec3 h = (halfSum / vec3(max(length(halfSum), 0.0001)));
-    float nh_1 = max(dot(s_2.n, h), 0.0);
-    float vh = max(dot(v_5, h), 0.0);
-    float _e25 = pbr_ggx(nl_1, nv_3, nh_1, s_2.roughness);
-    specular_1 = _e25;
-    if ((s_2.anisotropy > 0.0)) {
-        float ab = (s_2.roughness * s_2.roughness);
-        float at = mix(ab, 1.0, (s_2.anisotropy * s_2.anisotropy));
-        float ht = dot(h, s_2.tangent);
-        float hb = dot(h, s_2.bitangent);
-        float denominator_2 = ((((ht * ht) / (at * at)) + ((hb * hb) / (ab * ab))) + (nh_1 * nh_1));
-        float d_4 = (1.0 / max(((((PI * at) * ab) * denominator_2) * denominator_2), 1e-7));
-        vec3 vv = vec3((at * dot(v_5, s_2.tangent)), (ab * dot(v_5, s_2.bitangent)), nv_3);
-        vec3 ll = vec3((at * dot(l_1, s_2.tangent)), (ab * dot(l_1, s_2.bitangent)), nl_1);
-        specular_1 = ((d_4 * 0.5) / max(((nl_1 * length(vv)) + (nv_3 * length(ll))), 0.0001));
-    }
-    vec3 _e86 = pbr_fresnel(vh, s_2.f0_, s_2.f90_);
-    float diffuseF = (s_2.diffuseF0_ + ((s_2.diffuseF90_ - s_2.diffuseF0_) * pow((1.0 - clamp(vh, 0.0, 1.0)), 5.0)));
-    vec3 diffuse = ((((1.0 - diffuseF) * (1.0 - s_2.metallic)) * s_2.base) / vec3(3.1415927));
-    float _e111 = specular_1;
-    result = ((diffuse + (_e111 * _e86)) * nl_1);
-    if (any(greaterThan(s_2.sheen, vec3(0.0)))) {
-        local_37 = (nl_1 > 0.0);
-    } else {
-        local_37 = false;
-    }
-    bool _e126 = local_37;
-    if (_e126) {
-        float alpha_2 = (s_2.sheenRoughness * s_2.sheenRoughness);
-        float inverse_ = (1.0 / alpha_2);
-        float distribution = (((2.0 + inverse_) * pow(max((1.0 - (nh_1 * nh_1)), 0.0), (0.5 * inverse_))) / 6.2831855);
-        vec2 _e146 = pbr_sheen_response(nl_1, s_2.sheenRoughness);
-        float maskingLight_1 = min((_e146.x * nl_1), 1.0);
-        float gv_1 = s_2.sheenG1_;
-        float visibility_1 = (((gv_1 * maskingLight_1) / max(((gv_1 + maskingLight_1) - (gv_1 * maskingLight_1)), 1e-8)) / ((4.0 * nv_3) * nl_1));
-        vec3 _e163 = result;
-        result = ((_e163 * s_2.sheenScale) + (((s_2.sheen * distribution) * visibility_1) * nl_1));
-    }
-    if ((s_2.coat > 0.0)) {
-        float cnl = max(dot(s_2.coatNormal, l_1), 0.0);
-        float cnv = max(dot(s_2.coatNormal, v_5), 0.0001);
-        float cnh = max(dot(s_2.coatNormal, h), 0.0);
-        vec3 _e186 = result;
-        float _e193 = pbr_ggx(cnl, cnv, cnh, s_2.coatRoughness);
-        result = ((_e186 * (1.0 - s_2.coatFresnel)) + vec3(((s_2.coatFresnel * _e193) * cnl)));
-    }
-    vec3 _e198 = result;
-    return _e198;
+float specular_1 = 0.0;
+vec3 result = vec3(0.0);
+bool local_37 = false;
+float nl_1 = max(dot(s_2.n, l_1), 0.0);
+float nv_3 = max(dot(s_2.n, v_5), 0.0001);
+vec3 halfSum = (v_5 + l_1);
+vec3 h = (halfSum / vec3(max(length(halfSum), 0.0001)));
+float nh_1 = max(dot(s_2.n, h), 0.0);
+float vh = max(dot(v_5, h), 0.0);
+float _e25 = pbr_ggx(nl_1, nv_3, nh_1, s_2.roughness);
+specular_1 = _e25;
+if ((s_2.anisotropy > 0.0)) {
+float ab = (s_2.roughness * s_2.roughness);
+float at = mix(ab, 1.0, (s_2.anisotropy * s_2.anisotropy));
+float ht = dot(h, s_2.tangent);
+float hb = dot(h, s_2.bitangent);
+float denominator_2 = ((((ht * ht) / (at * at)) + ((hb * hb) / (ab * ab))) + (nh_1 * nh_1));
+float d_4 = (1.0 / max(((((PI * at) * ab) * denominator_2) * denominator_2), 1e-7));
+vec3 vv = vec3((at * dot(v_5, s_2.tangent)), (ab * dot(v_5, s_2.bitangent)), nv_3);
+vec3 ll = vec3((at * dot(l_1, s_2.tangent)), (ab * dot(l_1, s_2.bitangent)), nl_1);
+specular_1 = ((d_4 * 0.5) / max(((nl_1 * length(vv)) + (nv_3 * length(ll))), 0.0001));
+}
+vec3 _e86 = pbr_fresnel(vh, s_2.f0_, s_2.f90_);
+float diffuseF = (s_2.diffuseF0_ + ((s_2.diffuseF90_ - s_2.diffuseF0_) * pow((1.0 - clamp(vh, 0.0, 1.0)), 5.0)));
+vec3 diffuse = ((((1.0 - diffuseF) * (1.0 - s_2.metallic)) * s_2.base) / vec3(3.1415927));
+float _e111 = specular_1;
+result = ((diffuse + (_e111 * _e86)) * nl_1);
+if (any(greaterThan(s_2.sheen, vec3(0.0)))) {
+local_37 = (nl_1 > 0.0);
+} else {
+local_37 = false;
+}
+bool _e126 = local_37;
+if (_e126) {
+float alpha_2 = (s_2.sheenRoughness * s_2.sheenRoughness);
+float inverse_ = (1.0 / alpha_2);
+float distribution = (((2.0 + inverse_) * pow(max((1.0 - (nh_1 * nh_1)), 0.0), (0.5 * inverse_))) / 6.2831855);
+vec2 _e146 = pbr_sheen_response(nl_1, s_2.sheenRoughness);
+float maskingLight_1 = min((_e146.x * nl_1), 1.0);
+float gv_1 = s_2.sheenG1_;
+float visibility_1 = (((gv_1 * maskingLight_1) / max(((gv_1 + maskingLight_1) - (gv_1 * maskingLight_1)), 1e-8)) / ((4.0 * nv_3) * nl_1));
+vec3 _e163 = result;
+result = ((_e163 * s_2.sheenScale) + (((s_2.sheen * distribution) * visibility_1) * nl_1));
+}
+if ((s_2.coat > 0.0)) {
+float cnl = max(dot(s_2.coatNormal, l_1), 0.0);
+float cnv = max(dot(s_2.coatNormal, v_5), 0.0001);
+float cnh = max(dot(s_2.coatNormal, h), 0.0);
+vec3 _e186 = result;
+float _e193 = pbr_ggx(cnl, cnv, cnh, s_2.coatRoughness);
+result = ((_e186 * (1.0 - s_2.coatFresnel)) + vec3(((s_2.coatFresnel * _e193) * cnl)));
+}
+vec3 _e198 = result;
+return _e198;
 }
 
 mat3x3 pbr_basis(PBRInput input_2, vec3 n_1) {
-    vec3 t = vec3(0.0);
-    float handedness = 0.0;
-    bool local_38 = false;
-    bool local_39 = false;
-    t = (input_2.tangent.xyz - (n_1 * dot(n_1, input_2.tangent.xyz)));
-    handedness = ((input_2.tangent.w >= 0.0) ? 1.0 : -1.0);
-    if (!((abs(input_2.tangent.w) < 0.5))) {
-        vec3 _e26 = t;
-        vec3 _e27 = t;
-        local_38 = (dot(_e26, _e27) < 1e-8);
-    } else {
-        local_38 = true;
-    }
-    bool _e32 = local_38;
-    if (_e32) {
-        vec3 dp1_ = dFdx(input_2.worldPosition);
-        vec3 dp2_ = dFdy(input_2.worldPosition);
-        vec2 duv1_ = dFdx(input_2.uv);
-        vec2 duv2_ = dFdy(input_2.uv);
-        float determinant_2 = ((duv1_.x * duv2_.y) - (duv1_.y * duv2_.x));
-        float signUV = ((determinant_2 >= 0.0) ? 1.0 : -1.0);
-        vec3 raw = (((dp1_ * duv2_.y) - (dp2_ * duv1_.y)) * signUV);
-        t = (raw - (n_1 * dot(n_1, raw)));
-        vec3 b_4 = (((dp2_ * duv1_.x) - (dp1_ * duv2_.x)) * signUV);
-        vec3 _e68 = t;
-        handedness = ((dot(cross(n_1, _e68), b_4) >= 0.0) ? 1.0 : -1.0);
-        vec3 _e76 = t;
-        vec3 _e77 = t;
-        if (!((dot(_e76, _e77) < 1e-8))) {
-            local_39 = (abs(determinant_2) < 1e-8);
-        } else {
-            local_39 = true;
-        }
-        bool _e88 = local_39;
-        if (_e88) {
-            vec3 axis_2 = ((abs(n_1.y) > 0.99) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
-            t = cross(axis_2, n_1);
-            handedness = 1.0;
-        }
-    }
-    vec3 _e104 = t;
-    t = normalize(_e104);
-    vec3 _e106 = t;
-    vec3 _e107 = t;
-    float _e109 = handedness;
-    return mat3x3(_e106, (cross(n_1, _e107) * _e109), n_1);
+vec3 t = vec3(0.0);
+float handedness = 0.0;
+bool local_38 = false;
+bool local_39 = false;
+t = (input_2.tangent.xyz - (n_1 * dot(n_1, input_2.tangent.xyz)));
+handedness = ((input_2.tangent.w >= 0.0) ? 1.0 : -1.0);
+if (!((abs(input_2.tangent.w) < 0.5))) {
+vec3 _e26 = t;
+vec3 _e27 = t;
+local_38 = (dot(_e26, _e27) < 1e-8);
+} else {
+local_38 = true;
+}
+bool _e32 = local_38;
+if (_e32) {
+vec3 dp1_ = dFdx(input_2.worldPosition);
+vec3 dp2_ = dFdy(input_2.worldPosition);
+vec2 duv1_ = dFdx(input_2.uv);
+vec2 duv2_ = dFdy(input_2.uv);
+float determinant_2 = ((duv1_.x * duv2_.y) - (duv1_.y * duv2_.x));
+float signUV = ((determinant_2 >= 0.0) ? 1.0 : -1.0);
+vec3 raw = (((dp1_ * duv2_.y) - (dp2_ * duv1_.y)) * signUV);
+t = (raw - (n_1 * dot(n_1, raw)));
+vec3 b_4 = (((dp2_ * duv1_.x) - (dp1_ * duv2_.x)) * signUV);
+vec3 _e68 = t;
+handedness = ((dot(cross(n_1, _e68), b_4) >= 0.0) ? 1.0 : -1.0);
+vec3 _e76 = t;
+vec3 _e77 = t;
+if (!((dot(_e76, _e77) < 1e-8))) {
+local_39 = (abs(determinant_2) < 1e-8);
+} else {
+local_39 = true;
+}
+bool _e88 = local_39;
+if (_e88) {
+vec3 axis_2 = ((abs(n_1.y) > 0.99) ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
+t = cross(axis_2, n_1);
+handedness = 1.0;
+}
+}
+vec3 _e104 = t;
+t = normalize(_e104);
+vec3 _e106 = t;
+vec3 _e107 = t;
+float _e109 = handedness;
+return mat3x3(_e106, (cross(n_1, _e107) * _e109), n_1);
 }
 
 vec3 pbr_mapped_normal(mat3x3 frame_1, vec3 mapped, float scale) {
-    vec3 value = (frame_1 * vec3((mapped.xy * scale), mapped.z));
-    return ((dot(value, value) > 1e-8) ? (value / vec3(max(length(value), 1e-6))) : frame_1[2]);
+vec3 value = (frame_1 * vec3((mapped.xy * scale), mapped.z));
+return ((dot(value, value) > 1e-8) ? (value / vec3(max(length(value), 1e-6))) : frame_1[2]);
 }
 
 float light_range_window(float distanceSquared, float range) {
-    float ratio = (distanceSquared / max((range * range), 1e-8));
-    float window = max((1.0 - (ratio * ratio)), 0.0);
-    return (window * window);
+float ratio = (distanceSquared / max((range * range), 1e-8));
+float window = max((1.0 - (ratio * ratio)), 0.0);
+return (window * window);
 }
 
 float light_distance_attenuation(float distanceSquared_1, float range_1, float radius) {
-    float _e3 = light_range_window(distanceSquared_1, range_1);
-    return (_e3 / max(distanceSquared_1, max((radius * radius), 0.0001)));
+float _e3 = light_range_window(distanceSquared_1, range_1);
+return (_e3 / max(distanceSquared_1, max((radius * radius), 0.0001)));
 }
 
 vec3 area_lighting(uint index_3, vec3 position_8, PBRSurface s_3, vec3 v_6) {
-    vec3 result_1 = vec3(0.0);
-    uint sampleIndex_1 = 0u;
-    vec3 offset = vec3(0.0);
-    float measure = 0.0;
-    float weight_1 = 0.0;
-    float kind = lightDirections[index_3].w;
-    vec4 _e12 = lightPosition[index_3];
-    vec3 center_2 = _e12.xyz;
-    vec4 right = lightRight[index_3];
-    vec4 up = lightUp[index_3];
-    vec4 _e25 = lightDirections[index_3];
-    vec3 forward = _e25.xyz;
-    bool loop_init_7 = true;
-    while(true) {
-        if (!loop_init_7) {
-            uint _e152 = sampleIndex_1;
-            sampleIndex_1 = (_e152 + 1u);
-        }
-        loop_init_7 = false;
-        uint _e32 = sampleIndex_1;
-        if ((_e32 < 16u)) {
-        } else {
-            break;
-        }
-        {
-            offset = vec3(0.0);
-            measure = ((right.w * up.w) / 16.0);
-            if ((kind == 6.0)) {
-                uint _e46 = sampleIndex_1;
-                uint _e50 = sampleIndex_1;
-                vec2 uv_8 = (((vec2(float((_e46 % 4u)), float((_e50 / 4u))) + vec2(0.5)) / vec2(4.0)) - vec2(0.5));
-                offset = ((right.xyz * (uv_8.x * right.w)) + (up.xyz * (uv_8.y * up.w)));
-            } else {
-                if ((kind == 7.0)) {
-                    uint _e77 = sampleIndex_1;
-                    float radius_2 = (sqrt(((float(_e77) + 0.5) / 16.0)) * right.w);
-                    uint _e86 = sampleIndex_1;
-                    float angle_1 = (float(_e86) * 2.3999631);
-                    offset = (radius_2 * ((cos(angle_1) * right.xyz) + (sin(angle_1) * up.xyz)));
-                    measure = (((PI * right.w) * right.w) / 16.0);
-                } else {
-                    uint _e106 = sampleIndex_1;
-                    offset = (right.xyz * ((((float(_e106) + 0.5) / 16.0) - 0.5) * right.w));
-                    measure = (right.w / 16.0);
-                }
-            }
-            vec3 _e120 = offset;
-            vec3 delta_3 = ((center_2 + _e120) - position_8);
-            float distanceSquared_2 = dot(delta_3, delta_3);
-            vec3 l_2 = (delta_3 * inversesqrt(max(distanceSquared_2, 1e-8)));
-            float _e128 = measure;
-            float _e133 = lightParams[index_3].x;
-            float _e135 = light_distance_attenuation(distanceSquared_2, _e133, 0.0);
-            weight_1 = (_e128 * _e135);
-            if ((kind != 8.0)) {
-                float _e140 = weight_1;
-                weight_1 = (_e140 * max(dot(forward, -(l_2)), 0.0));
-            }
-            vec3 _e146 = result_1;
-            vec3 _e147 = pbr_brdf(s_3, v_6, l_2);
-            float _e148 = weight_1;
-            result_1 = (_e146 + (_e147 * _e148));
-        }
-    }
-    vec3 _e154 = result_1;
-    vec4 _e158 = lightColors[index_3];
-    float _e165 = lightParams[index_3].y;
-    return ((_e154 * _e158.xyz) * _e165);
+vec3 result_1 = vec3(0.0);
+uint sampleIndex_1 = 0u;
+vec3 offset = vec3(0.0);
+float measure = 0.0;
+float weight_1 = 0.0;
+float kind = lightDirections[index_3].w;
+vec4 _e12 = lightPosition[index_3];
+vec3 center_2 = _e12.xyz;
+vec4 right = lightRight[index_3];
+vec4 up = lightUp[index_3];
+vec4 _e25 = lightDirections[index_3];
+vec3 forward = _e25.xyz;
+bool loop_init_7 = true;
+while(true) {
+if (!loop_init_7) {
+uint _e152 = sampleIndex_1;
+sampleIndex_1 = (_e152 + 1u);
+}
+loop_init_7 = false;
+uint _e32 = sampleIndex_1;
+if ((_e32 < 16u)) {
+} else {
+break;
+}
+{
+offset = vec3(0.0);
+measure = ((right.w * up.w) / 16.0);
+if ((kind == 6.0)) {
+uint _e46 = sampleIndex_1;
+uint _e50 = sampleIndex_1;
+vec2 uv_8 = (((vec2(float((_e46 % 4u)), float((_e50 / 4u))) + vec2(0.5)) / vec2(4.0)) - vec2(0.5));
+offset = ((right.xyz * (uv_8.x * right.w)) + (up.xyz * (uv_8.y * up.w)));
+} else {
+if ((kind == 7.0)) {
+uint _e77 = sampleIndex_1;
+float radius_2 = (sqrt(((float(_e77) + 0.5) / 16.0)) * right.w);
+uint _e86 = sampleIndex_1;
+float angle_1 = (float(_e86) * 2.3999631);
+offset = (radius_2 * ((cos(angle_1) * right.xyz) + (sin(angle_1) * up.xyz)));
+measure = (((PI * right.w) * right.w) / 16.0);
+} else {
+uint _e106 = sampleIndex_1;
+offset = (right.xyz * ((((float(_e106) + 0.5) / 16.0) - 0.5) * right.w));
+measure = (right.w / 16.0);
+}
+}
+vec3 _e120 = offset;
+vec3 delta_3 = ((center_2 + _e120) - position_8);
+float distanceSquared_2 = dot(delta_3, delta_3);
+vec3 l_2 = (delta_3 * inversesqrt(max(distanceSquared_2, 1e-8)));
+float _e128 = measure;
+float _e133 = lightParams[index_3].x;
+float _e135 = light_distance_attenuation(distanceSquared_2, _e133, 0.0);
+weight_1 = (_e128 * _e135);
+if ((kind != 8.0)) {
+float _e140 = weight_1;
+weight_1 = (_e140 * max(dot(forward, -(l_2)), 0.0));
+}
+vec3 _e146 = result_1;
+vec3 _e147 = pbr_brdf(s_3, v_6, l_2);
+float _e148 = weight_1;
+result_1 = (_e146 + (_e147 * _e148));
+}
+}
+vec3 _e154 = result_1;
+vec4 _e158 = lightColors[index_3];
+float _e165 = lightParams[index_3].y;
+return ((_e154 * _e158.xyz) * _e165);
 }
 
 float grid_coverage(vec2 point, float step_, float pixels) {
-    vec2 uv_9 = (point / vec2(step_));
-    vec2 _e5 = fwidth(uv_9);
-    vec2 footprint = max(_e5, vec2(1e-6));
-    vec2 distance_4 = (abs((fract((uv_9 - vec2(0.5))) - vec2(0.5))) / footprint);
-    vec2 lines = (vec2(1.0) - smoothstep(vec2(((pixels * 0.5) - 0.5)), vec2(((pixels * 0.5) + 0.5)), distance_4));
-    vec2 visibility_2 = (vec2(1.0) - smoothstep(vec2(0.25), vec2(0.75), footprint));
-    return max((lines.x * visibility_2.x), (lines.y * visibility_2.y));
+vec2 uv_9 = (point / vec2(step_));
+vec2 _e5 = fwidth(uv_9);
+vec2 footprint = max(_e5, vec2(1e-6));
+vec2 distance_4 = (abs((fract((uv_9 - vec2(0.5))) - vec2(0.5))) / footprint);
+vec2 lines = (vec2(1.0) - smoothstep(vec2(((pixels * 0.5) - 0.5)), vec2(((pixels * 0.5) + 0.5)), distance_4));
+vec2 visibility_2 = (vec2(1.0) - smoothstep(vec2(0.25), vec2(0.75), footprint));
+return max((lines.x * visibility_2.x), (lines.y * visibility_2.y));
 }
 
 vec4 editor_grid(PBRInput input_3) {
-    float step_1 = input_3.custom0_.x;
-    float blend_1 = input_3.custom0_.y;
-    float pixels_2 = input_3.custom0_.z;
-    uint axis_3 = uint(input_3.custom0_.w);
-    vec2 point_2 = vec2(input_3.worldPosition[((axis_3 + 1u) % 3u)], input_3.worldPosition[((axis_3 + 2u) % 3u)]);
-    float _e23 = grid_coverage(point_2, step_1, pixels_2);
-    float _e26 = grid_coverage(point_2, (step_1 * 10.0), pixels_2);
-    float _e29 = grid_coverage(point_2, (step_1 * 100.0), pixels_2);
-    float coverage = mix(max((_e23 * 0.24), (_e26 * 0.48)), max((_e26 * 0.24), (_e29 * 0.48)), blend_1);
-    float distance_5 = length((point_2 - input_3.custom1_.xy));
-    float fade_1 = (1.0 - smoothstep((input_3.custom1_.z * 0.4), input_3.custom1_.z, distance_5));
-    vec4 _e56 = cameraPosition;
-    vec3 delta_4 = (_e56.xyz - input_3.worldPosition);
-    vec3 direction_6 = ((input_3.custom2_.w > 0.5) ? input_3.custom2_.xyz : (delta_4 / vec3(max(length(delta_4), 1e-6))));
-    float angle_2 = smoothstep(0.015, 0.15, abs(direction_6[axis_3]));
-    float alpha_3 = (((coverage * fade_1) * angle_2) * input_3.baseColor.w);
-    return vec4((input_3.baseColor.xyz * alpha_3), alpha_3);
+float step_1 = input_3.custom0_.x;
+float blend_1 = input_3.custom0_.y;
+float pixels_2 = input_3.custom0_.z;
+uint axis_3 = uint(input_3.custom0_.w);
+vec2 point_2 = vec2(input_3.worldPosition[((axis_3 + 1u) % 3u)], input_3.worldPosition[((axis_3 + 2u) % 3u)]);
+float _e23 = grid_coverage(point_2, step_1, pixels_2);
+float _e26 = grid_coverage(point_2, (step_1 * 10.0), pixels_2);
+float _e29 = grid_coverage(point_2, (step_1 * 100.0), pixels_2);
+float coverage = mix(max((_e23 * 0.24), (_e26 * 0.48)), max((_e26 * 0.24), (_e29 * 0.48)), blend_1);
+float distance_5 = length((point_2 - input_3.custom1_.xy));
+float fade_1 = (1.0 - smoothstep((input_3.custom1_.z * 0.4), input_3.custom1_.z, distance_5));
+vec4 _e56 = cameraPosition;
+vec3 delta_4 = (_e56.xyz - input_3.worldPosition);
+vec3 direction_6 = ((input_3.custom2_.w > 0.5) ? input_3.custom2_.xyz : (delta_4 / vec3(max(length(delta_4), 1e-6))));
+float angle_2 = smoothstep(0.015, 0.15, abs(direction_6[axis_3]));
+float alpha_3 = (((coverage * fade_1) * angle_2) * input_3.baseColor.w);
+return vec4((input_3.baseColor.xyz * alpha_3), alpha_3);
 }
 
 vec4 fxaa_sample(vec2 uv_4, vec2 pixel) {
-    vec4 _e13 = textureLod(tex, vec2(clamp(uv_4, (pixel * 0.5), (vec2(1.0) - (pixel * 0.5)))), 0.0);
-    return _e13;
+vec4 _e13 = textureLod(tex, vec2(clamp(uv_4, (pixel * 0.5), (vec2(1.0) - (pixel * 0.5)))), 0.0);
+return _e13;
 }
 
 float fxaa_luma(vec4 color) {
-    return (dot(color.xyz, vec3(0.299, 0.587, 0.114)) + (color.w * 0.25));
+return (dot(color.xyz, vec3(0.299, 0.587, 0.114)) + (color.w * 0.25));
 }
 
 vec4 fxaa(vec2 uvIn) {
-    vec2 direction_4 = vec2(0.0);
-    bool local_40 = false;
-    vec2 uv_10 = vec2(uvIn.x, (SHADOW_FLIP_Y ? (1.0 - uvIn.y) : uvIn.y));
-    vec2 pixel_5 = (vec2(1.0) / vec2(uvec2(textureSize(tex, 0).xy)));
-    vec4 _e16 = fxaa_sample(uv_10, pixel_5);
-    vec4 _e22 = fxaa_sample((uv_10 + (vec2(-1.0, -1.0) * pixel_5)), pixel_5);
-    float _e23 = fxaa_luma(_e22);
-    vec4 _e29 = fxaa_sample((uv_10 + (vec2(1.0, -1.0) * pixel_5)), pixel_5);
-    float _e30 = fxaa_luma(_e29);
-    vec4 _e36 = fxaa_sample((uv_10 + (vec2(-1.0, 1.0) * pixel_5)), pixel_5);
-    float _e37 = fxaa_luma(_e36);
-    vec4 _e39 = fxaa_sample((uv_10 + pixel_5), pixel_5);
-    float _e40 = fxaa_luma(_e39);
-    float _e41 = fxaa_luma(_e16);
-    float low = min(_e41, min(min(_e23, _e30), min(_e37, _e40)));
-    float high = max(_e41, max(max(_e23, _e30), max(_e37, _e40)));
-    if (((high - low) < max(0.03125, (high * 0.125)))) {
-        return _e16;
-    }
-    direction_4 = vec2(-((((_e23 + _e30) - _e37) - _e40)), (((_e23 + _e37) - _e30) - _e40));
-    float reduction = max(((((_e23 + _e30) + _e37) + _e40) * 0.03125), 0.0078125);
-    vec2 _e72 = direction_4;
-    float _e74 = direction_4.x;
-    float _e77 = direction_4.y;
-    direction_4 = (clamp((_e72 / vec2((min(abs(_e74), abs(_e77)) + reduction))), vec2(-8.0), vec2(8.0)) * pixel_5);
-    vec2 _e89 = direction_4;
-    vec4 _e94 = fxaa_sample((uv_10 - (_e89 / vec2(6.0))), pixel_5);
-    vec2 _e95 = direction_4;
-    vec4 _e100 = fxaa_sample((uv_10 + (_e95 / vec2(6.0))), pixel_5);
-    vec4 narrow = ((_e94 + _e100) * 0.5);
-    vec2 _e106 = direction_4;
-    vec4 _e110 = fxaa_sample((uv_10 - (_e106 * 0.5)), pixel_5);
-    vec2 _e111 = direction_4;
-    vec4 _e115 = fxaa_sample((uv_10 + (_e111 * 0.5)), pixel_5);
-    vec4 wide = ((narrow * 0.5) + ((_e110 + _e115) * 0.25));
-    float _e120 = fxaa_luma(wide);
-    if (!((_e120 < low))) {
-        local_40 = (_e120 > high);
-    } else {
-        local_40 = true;
-    }
-    bool _e127 = local_40;
-    return (_e127 ? narrow : wide);
+vec2 direction_4 = vec2(0.0);
+bool local_40 = false;
+vec2 uv_10 = vec2(uvIn.x, (SHADOW_FLIP_Y ? (1.0 - uvIn.y) : uvIn.y));
+vec2 pixel_5 = (vec2(1.0) / vec2(uvec2(textureSize(tex, 0).xy)));
+vec4 _e16 = fxaa_sample(uv_10, pixel_5);
+vec4 _e22 = fxaa_sample((uv_10 + (vec2(-1.0, -1.0) * pixel_5)), pixel_5);
+float _e23 = fxaa_luma(_e22);
+vec4 _e29 = fxaa_sample((uv_10 + (vec2(1.0, -1.0) * pixel_5)), pixel_5);
+float _e30 = fxaa_luma(_e29);
+vec4 _e36 = fxaa_sample((uv_10 + (vec2(-1.0, 1.0) * pixel_5)), pixel_5);
+float _e37 = fxaa_luma(_e36);
+vec4 _e39 = fxaa_sample((uv_10 + pixel_5), pixel_5);
+float _e40 = fxaa_luma(_e39);
+float _e41 = fxaa_luma(_e16);
+float low = min(_e41, min(min(_e23, _e30), min(_e37, _e40)));
+float high = max(_e41, max(max(_e23, _e30), max(_e37, _e40)));
+if (((high - low) < max(0.03125, (high * 0.125)))) {
+return _e16;
+}
+direction_4 = vec2(-((((_e23 + _e30) - _e37) - _e40)), (((_e23 + _e37) - _e30) - _e40));
+float reduction = max(((((_e23 + _e30) + _e37) + _e40) * 0.03125), 0.0078125);
+vec2 _e72 = direction_4;
+float _e74 = direction_4.x;
+float _e77 = direction_4.y;
+direction_4 = (clamp((_e72 / vec2((min(abs(_e74), abs(_e77)) + reduction))), vec2(-8.0), vec2(8.0)) * pixel_5);
+vec2 _e89 = direction_4;
+vec4 _e94 = fxaa_sample((uv_10 - (_e89 / vec2(6.0))), pixel_5);
+vec2 _e95 = direction_4;
+vec4 _e100 = fxaa_sample((uv_10 + (_e95 / vec2(6.0))), pixel_5);
+vec4 narrow = ((_e94 + _e100) * 0.5);
+vec2 _e106 = direction_4;
+vec4 _e110 = fxaa_sample((uv_10 - (_e106 * 0.5)), pixel_5);
+vec2 _e111 = direction_4;
+vec4 _e115 = fxaa_sample((uv_10 + (_e111 * 0.5)), pixel_5);
+vec4 wide = ((narrow * 0.5) + ((_e110 + _e115) * 0.25));
+float _e120 = fxaa_luma(wide);
+if (!((_e120 < low))) {
+local_40 = (_e120 > high);
+} else {
+local_40 = true;
+}
+bool _e127 = local_40;
+return (_e127 ? narrow : wide);
 }
 
 void main() {
-    PBRInput input_ = PBRInput(gl_FragCoord, gl_FrontFacing, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4, _vs2fs_location5, _vs2fs_location6, _vs2fs_location7, _vs2fs_location8, _vs2fs_location9, _vs2fs_location10);
-    vec4 base = vec4(0.0);
-    bool local = false;
-    bool local_1 = false;
-    bool local_2 = false;
-    bool local_3 = false;
-    bool local_4 = false;
-    float metallic = 0.0;
-    float roughness = 0.0;
-    vec3 n = vec3(0.0);
-    bool local_5 = false;
-    float ao = 1.0;
-    bool local_6 = false;
-    bool local_7 = false;
-    mat3x3 frame = mat3x3(0.0);
-    bool local_8 = false;
-    bool local_9 = false;
-    bool local_10 = false;
-    vec3 coatNormal = vec3(0.0);
-    float coat = 0.0;
-    float coatRoughness = 0.0;
-    vec3 sheen = vec3(0.0);
-    float sheenRoughness = 0.0;
-    float anisotropy = 0.0;
-    vec2 direction = vec2(1.0, 0.0);
-    bool local_11 = false;
-    vec3 tangent = vec3(0.0);
-    vec3 bitangent = vec3(0.0);
-    vec2 rotation = vec2(0.0);
-    vec3 projectedTangent = vec3(0.0);
-    float specular = 0.0;
-    vec3 specColor = vec3(0.0);
-    vec3 emission = vec3(0.0);
-    vec2 sheenResponse = vec2(0.0);
-    vec3 lit = vec3(0.0);
-    vec3 indirect = vec3(0.0);
-    uint index = 0u;
-    vec3 l = vec3(0.0);
-    float attenuation = 0.0;
-    bool local_12 = false;
-    bool local_13 = false;
-    bool local_14 = false;
-    float angle = 0.0;
-    bool local_15 = false;
-    bool local_16 = false;
-    float _e4 = renderParams.y;
-    if ((_e4 == 7.0)) {
-        vec4 _e8 = fxaa(input_.uv);
-        _fs2p_location0 = _e8;
-        return;
-    }
-    vec4 texel_1 = texture(tex, vec2(input_.uv));
-    if ((input_.material.x < -1.5)) {
-        float alpha_4 = (texel_1.w * input_.baseColor.w);
-        vec3 tint = ((input_.custom0_.w > 0.5) ? ((((vec3(texel_1.w) - texel_1.xyz) * input_.custom0_.xyz) + (texel_1.xyz * input_.baseColor.xyz)) * input_.baseColor.w) : ((((vec3(1.0) - texel_1.xyz) * input_.custom0_.xyz) + (texel_1.xyz * input_.baseColor.xyz)) * alpha_4));
-        _fs2p_location0 = vec4(tint, alpha_4);
-        return;
-    }
-    uint flags_1 = uint((input_.material.w + 0.5));
-    if (((flags_1 & 8192u) != 0u)) {
-        vec4 _e64 = editor_grid(input_);
-        _fs2p_location0 = _e64;
-        return;
-    }
-    base = (texel_1 * input_.baseColor);
-    if (((flags_1 & 3u) == 1u)) {
-        float _e75 = base.w;
-        local = (_e75 < input_.material.z);
-    } else {
-        local = false;
-    }
-    bool _e80 = local;
-    if (_e80) {
-        discard;
-    }
-    float _e85 = renderParams.w;
-    bool front = ((input_.front != (_e85 > 0.5)) != ((flags_1 & 1024u) != 0u));
-    if ((input_.material.x >= 0.0)) {
-        if (((flags_1 & 512u) == 0u)) {
-            local_1 = !(front);
-        } else {
-            local_1 = false;
-        }
-        bool _e106 = local_1;
-        if (_e106) {
-            discard;
-        }
-        if (((flags_1 & 3u) != 2u)) {
-            base.w = 1.0;
-        }
-    }
-    float _e116 = renderParams.y;
-    if (!((_e116 == 1.0))) {
-        float _e125 = renderParams.y;
-        local_2 = (_e125 == 2.0);
-    } else {
-        local_2 = true;
-    }
-    bool _e129 = local_2;
-    if (!(_e129)) {
-        float _e136 = renderParams.y;
-        local_3 = (_e136 == 5.0);
-    } else {
-        local_3 = true;
-    }
-    bool _e140 = local_3;
-    if (_e140) {
-        uint depth_3 = uint((clamp(input_.position.z, 0.0, 1.0) * 16777215.0));
-        _fs2p_location0 = vec4((vec3(float(((depth_3 >> 16u) & 255u)), float(((depth_3 >> 8u) & 255u)), float((depth_3 & 255u))) / vec3(255.0)), 1.0);
-        return;
-    }
-    float _e171 = renderParams.y;
-    if ((_e171 == 3.0)) {
-        local_4 = (input_.material.y < 0.0);
-    } else {
-        local_4 = false;
-    }
-    bool _e181 = local_4;
-    if (_e181) {
-        _fs2p_location0 = vec4(0.0);
-        return;
-    }
-    if (((flags_1 & 2048u) != 0u)) {
-        vec4 _e191 = cameraPosition;
-        vec3 direction_7 = ((input_.custom3_.w > 0.5) ? input_.custom3_.xyz : normalize((input_.worldPosition - _e191.xyz)));
-        if (((flags_1 & 16384u) != 0u)) {
-            vec3 pole = ((direction_7.y < 0.0) ? input_.custom2_.xyz : input_.custom0_.xyz);
-            vec4 _e221 = pbr_output(mix(input_.custom1_.xyz, pole, sqrt(abs(direction_7.y))), 1.0);
-            _fs2p_location0 = _e221;
-            return;
-        }
-        if (((flags_1 & 8388608u) != 0u)) {
-            vec3 _e226 = pbr_panorama(direction_7);
-            vec4 _e228 = pbr_output(_e226, 1.0);
-            _fs2p_location0 = _e228;
-            return;
-        }
-        vec3 _e230 = pbr_environment(direction_7, 0.0);
-        vec4 _e232 = pbr_output(_e230, 1.0);
-        _fs2p_location0 = _e232;
-        return;
-    }
-    if ((input_.material.x < 0.0)) {
-        vec4 _e237 = base;
-        float _e240 = base.w;
-        float _e243 = base.w;
-        _fs2p_location0 = vec4((_e237.xyz * _e240), _e243);
-        return;
-    }
-    if (((flags_1 & 256u) != 0u)) {
-        float _e252 = renderParams.y;
-        if ((_e252 == 3.0)) {
-            vec4 _e255 = base;
-            vec4 _e257 = pbr_encode_radiance(_e255.xyz);
-            _fs2p_location0 = _e257;
-            return;
-        }
-        float _e261 = renderParams.y;
-        if ((_e261 == 6.0)) {
-            _fs2p_location0 = vec4(1.0);
-            return;
-        }
-        vec4 _e266 = base;
-        vec3 _e268 = pbr_fog_color();
-        vec3 _e269 = pbr_tone_map(_e268);
-        float _e271 = pbr_fog_factor(input_.worldPosition);
-        vec3 color_1 = mix(_e266.xyz, _e269, _e271);
-        vec3 _e273 = pbr_srgb(color_1);
-        float _e275 = base.w;
-        float _e278 = base.w;
-        _fs2p_location0 = vec4((_e273 * _e275), _e278);
-        return;
-    }
-    metallic = input_.emissiveMetallic.w;
-    roughness = input_.material.x;
-    if (((flags_1 & 8u) != 0u)) {
-        vec4 mr = texture(metallicRoughnessTex, vec2(input_.uv));
-        float _e294 = metallic;
-        metallic = (_e294 * mr.z);
-        float _e297 = roughness;
-        roughness = clamp((_e297 * mr.y), 0.045, 1.0);
-    }
-    vec3 _e304 = dFdx(input_.normal);
-    vec3 _e307 = dFdy(input_.normal);
-    vec3 normalVariation = max(abs(_e304), abs(_e307));
-    float geometryRoughness = max(max(normalVariation.x, normalVariation.y), normalVariation.z);
-    float _e315 = roughness;
-    roughness = min(1.0, (max(_e315, 0.0525) + geometryRoughness));
-    n = normalize(input_.normal);
-    if (((flags_1 & 512u) != 0u)) {
-        local_5 = !(front);
-    } else {
-        local_5 = false;
-    }
-    bool _e332 = local_5;
-    if (_e332) {
-        vec3 _e333 = n;
-        n = -(_e333);
-    }
-    vec3 shadowNormal = n;
-    vec3 _e337 = dFdx(input_.worldPosition);
-    vec3 _e339 = dFdy(input_.worldPosition);
-    vec3 _e340 = n;
-    vec3 _e341 = dFdx(_e340);
-    vec3 _e342 = n;
-    vec3 _e343 = dFdy(_e342);
-    mat4x3 receiver_2 = mat4x3(_e337, _e339, _e341, _e343);
-    if (((flags_1 & 16u) != 0u)) {
-        vec4 _e354 = texture(occlusionTex, vec2(input_.uv));
-        ao = mix(1.0, _e354.x, input_.custom0_.y);
-    }
-    float _e363 = renderParams.y;
-    if ((_e363 != 4.0)) {
-        local_6 = ((flags_1 & 32768u) == 0u);
-    } else {
-        local_6 = false;
-    }
-    bool _e373 = local_6;
-    if (_e373) {
-        local_7 = ((flags_1 & 3u) != 2u);
-    } else {
-        local_7 = false;
-    }
-    bool _e381 = local_7;
-    if (_e381) {
-        float _e382 = ao;
-        float _e384 = pbr_screen_occlusion(input_.worldPosition, shadowNormal);
-        ao = (_e382 * _e384);
-    }
-    float _e389 = renderParams.y;
-    if ((_e389 == 6.0)) {
-        float _e392 = ao;
-        _fs2p_location0 = vec4(_e392, 0.0, 0.0, 1.0);
-        return;
-    }
-    vec3 _e405 = n;
-    frame = mat3x3(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), _e405);
-    if (!(((flags_1 & 4u) != 0u))) {
-        if ((input_.custom0_.w > 0.0)) {
-            local_9 = ((flags_1 & 262144u) != 0u);
-        } else {
-            local_9 = false;
-        }
-        bool _e426 = local_9;
-        local_8 = _e426;
-    } else {
-        local_8 = true;
-    }
-    bool _e428 = local_8;
-    if (!(_e428)) {
-        local_10 = (input_.custom3_.x > 0.0);
-    } else {
-        local_10 = true;
-    }
-    bool _e437 = local_10;
-    if (_e437) {
-        vec3 _e438 = n;
-        mat3x3 _e439 = pbr_basis(input_, _e438);
-        frame = _e439;
-    }
-    vec3 _e440 = n;
-    coatNormal = _e440;
-    if (((flags_1 & 4u) != 0u)) {
-        mat3x3 _e446 = frame;
-        vec4 _e450 = texture(normalTex, vec2(input_.uv));
-        vec3 _e459 = pbr_mapped_normal(_e446, ((_e450.xyz * 2.0) - vec3(1.0)), input_.custom0_.x);
-        n = _e459;
-    }
-    coat = clamp(input_.custom0_.w, 0.0, 1.0);
-    coatRoughness = input_.custom1_.w;
-    float _e469 = coat;
-    if ((_e469 > 0.0)) {
-        if (((flags_1 & 65536u) != 0u)) {
-            float _e476 = coat;
-            vec4 _e480 = texture(clearcoatTex, vec2(input_.uv));
-            coat = (_e476 * _e480.x);
-        }
-        if (((flags_1 & 131072u) != 0u)) {
-            float _e487 = coatRoughness;
-            vec4 _e491 = texture(clearcoatRoughnessTex, vec2(input_.uv));
-            coatRoughness = (_e487 * _e491.y);
-        }
-        if (((flags_1 & 262144u) != 0u)) {
-            mat3x3 _e498 = frame;
-            vec4 _e502 = texture(clearcoatNormalTex, vec2(input_.uv));
-            vec3 _e511 = pbr_mapped_normal(_e498, ((_e502.xyz * 2.0) - vec3(1.0)), input_.custom3_.w);
-            coatNormal = _e511;
-        }
-    }
-    float _e512 = coatRoughness;
-    coatRoughness = min(1.0, (max(_e512, 0.0525) + geometryRoughness));
-    sheen = clamp(input_.custom2_.xyz, vec3(0.0), vec3(1.0));
-    sheenRoughness = input_.custom2_.w;
-    vec3 _e529 = sheen;
-    if (any(greaterThan(_e529, vec3(0.0)))) {
-        if (((flags_1 & 524288u) != 0u)) {
-            vec3 _e538 = sheen;
-            vec4 _e542 = texture(sheenColorTex, vec2(input_.uv));
-            sheen = (_e538 * _e542.xyz);
-        }
-        if (((flags_1 & 1048576u) != 0u)) {
-            float _e549 = sheenRoughness;
-            vec4 _e553 = texture(sheenRoughnessTex, vec2(input_.uv));
-            sheenRoughness = (_e549 * _e553.w);
-        }
-    }
-    anisotropy = clamp(input_.custom3_.x, 0.0, 1.0);
-    float _e566 = anisotropy;
-    if ((_e566 > 0.0)) {
-        local_11 = ((flags_1 & 2097152u) != 0u);
-    } else {
-        local_11 = false;
-    }
-    bool _e576 = local_11;
-    if (_e576) {
-        vec4 sample_ = texture(anisotropyTex, vec2(input_.uv));
-        vec2 encoded_1 = ((sample_.xy * 2.0) - vec2(1.0));
-        if ((dot(encoded_1, encoded_1) > 1e-8)) {
-            direction = normalize(encoded_1);
-        }
-        float _e591 = anisotropy;
-        anisotropy = (_e591 * sample_.z);
-    }
-    vec3 _e595 = frame[0];
-    tangent = _e595;
-    vec3 _e598 = frame[1];
-    bitangent = _e598;
-    float _e600 = anisotropy;
-    if ((_e600 > 0.0)) {
-        rotation = input_.custom3_.yz;
-        vec2 _e609 = rotation;
-        vec2 _e610 = rotation;
-        vec2 _e611 = rotation;
-        rotation = ((dot(_e610, _e611) > 1e-8) ? _e609 : vec2(1.0, 0.0));
-        float _e617 = rotation.x;
-        float _e619 = direction.x;
-        float _e622 = rotation.y;
-        float _e624 = direction.y;
-        float _e628 = rotation.y;
-        float _e630 = direction.x;
-        float _e633 = rotation.x;
-        float _e635 = direction.y;
-        direction = vec2(((_e617 * _e619) - (_e622 * _e624)), ((_e628 * _e630) + (_e633 * _e635)));
-        vec3 _e640 = frame[0];
-        float _e642 = direction.x;
-        vec3 _e645 = frame[1];
-        float _e647 = direction.y;
-        vec3 rawTangent = ((_e640 * _e642) + (_e645 * _e647));
-        vec3 _e650 = n;
-        vec3 _e651 = n;
-        projectedTangent = (rawTangent - (_e650 * dot(_e651, rawTangent)));
-        vec3 _e656 = projectedTangent;
-        vec3 _e657 = projectedTangent;
-        if ((dot(_e656, _e657) < 1e-8)) {
-            vec3 _e662 = frame[1];
-            vec3 _e663 = n;
-            projectedTangent = cross(_e662, _e663);
-        }
-        vec3 _e665 = projectedTangent;
-        tangent = normalize(_e665);
-        vec3 _e667 = n;
-        vec3 _e668 = tangent;
-        bitangent = cross(_e667, _e668);
-    }
-    vec4 _e672 = cameraPosition;
-    vec4 _e679 = cameraForward;
-    float _e685 = cameraPosition.w;
-    vec3 v_7 = ((_e685 < 0.0) ? -(_e679.xyz) : normalize((_e672.xyz - input_.worldPosition)));
-    specular = input_.custom0_.z;
-    specColor = input_.custom1_.xyz;
-    if (((flags_1 & 64u) != 0u)) {
-        float _e699 = specular;
-        vec4 _e703 = texture(specularTex, vec2(input_.uv));
-        specular = (_e699 * _e703.w);
-    }
-    if (((flags_1 & 128u) != 0u)) {
-        vec3 _e710 = specColor;
-        vec4 _e714 = texture(specularColorTex, vec2(input_.uv));
-        specColor = (_e710 * _e714.xyz);
-    }
-    float iorRatio = ((input_.material.y == 0.0) ? 1.0 : (1.0 - (2.0 / (max(input_.material.y, 1.0) + 1.0))));
-    vec3 _e735 = specColor;
-    float _e740 = specular;
-    vec3 dielectricF0_ = (min((vec3((iorRatio * iorRatio)) * _e735), vec3(1.0)) * _e740);
-    float diffuseF0_ = max(max(dielectricF0_.x, dielectricF0_.y), dielectricF0_.z);
-    vec4 _e747 = base;
-    float _e749 = metallic;
-    vec3 f0_2 = mix(dielectricF0_, _e747.xyz, _e749);
-    float _e751 = specular;
-    float _e752 = metallic;
-    float f90_2 = mix(_e751, 1.0, _e752);
-    emission = input_.emissiveMetallic.xyz;
-    if (((flags_1 & 32u) != 0u)) {
-        vec3 _e762 = emission;
-        vec4 _e766 = texture(emissiveTex, vec2(input_.uv));
-        emission = (_e762 * _e766.xyz);
-    }
-    vec3 _e769 = n;
-    float nv_4 = max(dot(_e769, v_7), 0.0001);
-    float _e776 = sheenRoughness;
-    sheenRoughness = clamp(_e776, 0.045, 1.0);
-    vec3 _e780 = sheen;
-    if (any(greaterThan(_e780, vec3(0.0)))) {
-        float _e785 = sheenRoughness;
-        vec2 _e786 = pbr_sheen_response(nv_4, _e785);
-        sheenResponse = _e786;
-    }
-    float sheenAlbedo = sheenResponse.y;
-    float _e790 = sheen.x;
-    float _e792 = sheen.y;
-    float _e795 = sheen.z;
-    float sheenScale = (1.0 - (max(max(_e790, _e792), _e795) * sheenAlbedo));
-    float _e800 = coat;
-    vec3 _e801 = coatNormal;
-    float coatFresnel = (_e800 * (0.04 + (0.96 * pow((1.0 - clamp(abs(dot(_e801, v_7)), 0.0, 1.0)), 5.0))));
-    vec3 _e816 = n;
-    vec3 _e817 = coatNormal;
-    vec3 _e818 = tangent;
-    vec3 _e819 = bitangent;
-    vec4 _e820 = base;
-    float _e822 = metallic;
-    float _e823 = roughness;
-    float _e824 = specular;
-    float _e825 = coat;
-    float _e826 = coatRoughness;
-    vec3 _e830 = sheen;
-    float _e831 = sheenRoughness;
-    float _e833 = sheenResponse.x;
-    float _e837 = anisotropy;
-    PBRSurface surface = PBRSurface(_e816, _e817, _e818, _e819, _e820.xyz, _e822, _e823, f0_2, f90_2, diffuseF0_, _e824, _e825, clamp(_e826, 0.045, 1.0), coatFresnel, _e830, _e831, sheenAlbedo, sheenScale, min((_e833 * nv_4), 1.0), _e837);
-    float _e842 = renderParams.y;
-    if ((_e842 == 4.0)) {
-        float _e845 = ao;
-        vec4 _e846 = pbr_resolve_reflections(input_, surface, v_7, _e845, flags_1);
-        _fs2p_location0 = _e846;
-        return;
-    }
-    float _e847 = specular;
-    float ambientF = (diffuseF0_ + ((_e847 - diffuseF0_) * pow((1.0 - clamp(nv_4, 0.0, 1.0)), 5.0)));
-    float _e860 = metallic;
-    float diffuseWeight = ((1.0 - ambientF) * (1.0 - _e860));
-    vec4 _e864 = base;
-    vec4 _e868 = ambientLight;
-    float _e873 = ao;
-    vec3 _e875 = emission;
-    lit = ((((((_e864.xyz * _e868.xyz) * diffuseWeight) * sheenScale) * _e873) + _e875) * (1.0 - coatFresnel));
-    float _e884 = environment.x;
-    if ((_e884 > 0.0)) {
-        vec3 _e887 = n;
-        vec3 _e889 = pbr_environment(_e887, 6.0);
-        vec3 _e890 = pbr_reflection_normal(surface, v_7);
-        float _e891 = roughness;
-        vec3 _e892 = pbr_environment_reflection(_e890, v_7, _e891);
-        float _e893 = roughness;
-        vec4 _e896 = pbr_atlas(vec2(nv_4, _e893), 7.0);
-        vec2 brdf_1 = _e896.xy;
-        vec3 dielectricSingle = ((dielectricF0_ * brdf_1.x) + vec3((f90_2 * brdf_1.y)));
-        vec4 _e904 = base;
-        vec3 metallicSingle = ((_e904.xyz * brdf_1.x) + vec3((f90_2 * brdf_1.y)));
-        vec3 _e912 = pbr_multiscattering(dielectricF0_, f90_2, brdf_1);
-        vec4 _e913 = base;
-        vec3 _e915 = pbr_multiscattering(_e913.xyz, f90_2, brdf_1);
-        float _e916 = metallic;
-        vec3 single_1 = mix(dielectricSingle, metallicSingle, _e916);
-        float _e918 = metallic;
-        vec3 multiple = mix(_e912, _e915, _e918);
-        vec4 _e920 = base;
-        float _e922 = metallic;
-        vec3 diffuse_1 = ((_e920.xyz * (1.0 - _e922)) * max(vec3(0.0), ((vec3(1.0) - dielectricSingle) - _e912)));
-        indirect = (((_e892 * single_1) + (_e889 * (multiple + diffuse_1))) * sheenScale);
-        vec3 _e940 = sheen;
-        if (any(greaterThan(_e940, vec3(0.0)))) {
-            vec3 _e945 = indirect;
-            vec3 _e946 = n;
-            float _e947 = sheenRoughness;
-            vec3 _e948 = pbr_environment_reflection(_e946, v_7, _e947);
-            vec3 _e949 = sheen;
-            indirect = (_e945 + ((_e948 * _e949) * sheenAlbedo));
-        }
-        vec3 _e953 = indirect;
-        indirect = (_e953 * (1.0 - coatFresnel));
-        float _e957 = coat;
-        if ((_e957 > 0.0)) {
-            vec3 _e960 = coatNormal;
-            float cnv_1 = max(dot(_e960, v_7), 0.0001);
-            vec4 _e967 = pbr_atlas(vec2(cnv_1, surface.coatRoughness), 7.0);
-            vec2 coatBRDF = _e967.xy;
-            vec3 _e969 = indirect;
-            vec3 _e970 = coatNormal;
-            vec3 _e972 = pbr_environment_reflection(_e970, v_7, surface.coatRoughness);
-            float _e973 = coat;
-            indirect = (_e969 + ((_e972 * _e973) * ((0.04 * coatBRDF.x) + coatBRDF.y)));
-        }
-        vec3 _e982 = lit;
-        vec3 _e983 = indirect;
-        float _e987 = environment.x;
-        float _e989 = ao;
-        lit = (_e982 + ((_e983 * _e987) * _e989));
-    }
-    bool loop_init_8 = true;
-    while(true) {
-        if (!loop_init_8) {
-            uint _e1218 = index;
-            index = (_e1218 + 1u);
-        }
-        loop_init_8 = false;
-        uint _e994 = index;
-        if ((_e994 < 16u)) {
-        } else {
-            break;
-        }
-        {
-            uint _e997 = index;
-            float _e1002 = lightMeta.x;
-            if ((float(_e997) >= _e1002)) {
-                break;
-            }
-            uint _e1006 = index;
-            float kind_1 = lightDirections[_e1006].w;
-            if ((kind_1 == 0.0)) {
-                continue;
-            }
-            if ((kind_1 >= 6.0)) {
-                vec3 _e1014 = lit;
-                uint _e1015 = index;
-                vec3 _e1017 = area_lighting(_e1015, input_.worldPosition, surface, v_7);
-                lit = (_e1014 + _e1017);
-                continue;
-            }
-            uint _e1021 = index;
-            vec4 _e1023 = lightDirections[_e1021];
-            l = -(_e1023.xyz);
-            attenuation = 1.0;
-            if ((kind_1 >= 2.0)) {
-                uint _e1033 = index;
-                vec4 _e1035 = lightPosition[_e1033];
-                vec3 delta_5 = (_e1035.xyz - input_.worldPosition);
-                float distanceSquared_3 = dot(delta_5, delta_5);
-                uint _e1042 = index;
-                float range_2 = lightParams[_e1042].x;
-                uint _e1048 = index;
-                vec4 _e1050 = lightDirections[_e1048];
-                vec3 forward_1 = _e1050.xyz;
-                uint _e1054 = index;
-                vec4 right_1 = lightRight[_e1054];
-                uint _e1059 = index;
-                vec4 up_1 = lightUp[_e1059];
-                if ((kind_1 == 5.0)) {
-                    float depth_4 = dot(-(delta_5), forward_1);
-                    if (!((depth_4 < 0.0))) {
-                        local_12 = (depth_4 >= range_2);
-                    } else {
-                        local_12 = true;
-                    }
-                    bool _e1073 = local_12;
-                    if (!(_e1073)) {
-                        local_13 = (abs(dot(delta_5, right_1.xyz)) > right_1.w);
-                    } else {
-                        local_13 = true;
-                    }
-                    bool _e1083 = local_13;
-                    if (!(_e1083)) {
-                        local_14 = (abs(dot(delta_5, up_1.xyz)) > up_1.w);
-                    } else {
-                        local_14 = true;
-                    }
-                    bool _e1093 = local_14;
-                    if (_e1093) {
-                        continue;
-                    }
-                    l = -(forward_1);
-                    uint _e1097 = index;
-                    float _e1100 = lightParams[_e1097].y;
-                    attenuation = _e1100;
-                    uint _e1103 = index;
-                    float _e1106 = lightParams[_e1103].z;
-                    if ((_e1106 > 0.5)) {
-                        float _e1109 = attenuation;
-                        float _e1111 = light_range_window((depth_4 * depth_4), range_2);
-                        attenuation = (_e1109 * _e1111);
-                    }
-                } else {
-                    if ((distanceSquared_3 >= (range_2 * range_2))) {
-                        continue;
-                    }
-                    l = (delta_5 * inversesqrt(max(distanceSquared_3, 1e-8)));
-                    uint _e1121 = index;
-                    float _e1124 = lightColors[_e1121].w;
-                    float _e1125 = light_distance_attenuation(distanceSquared_3, range_2, _e1124);
-                    uint _e1128 = index;
-                    float _e1131 = lightParams[_e1128].y;
-                    attenuation = (_e1125 * _e1131);
-                    if ((kind_1 == 3.0)) {
-                        vec3 _e1135 = l;
-                        float cone = dot(forward_1, -(_e1135));
-                        uint _e1140 = index;
-                        float inner = lightParams[_e1140].z;
-                        uint _e1146 = index;
-                        float outer = lightParams[_e1146].w;
-                        angle = ((cone >= outer) ? 1.0 : 0.0);
-                        if ((inner > outer)) {
-                            angle = clamp(((cone - outer) / (inner - outer)), 0.0, 1.0);
-                        }
-                        float _e1162 = attenuation;
-                        float _e1163 = angle;
-                        float _e1164 = angle;
-                        attenuation = (_e1162 * (_e1163 * _e1164));
-                    } else {
-                        if ((kind_1 == 4.0)) {
-                            float depth_5 = dot(-(delta_5), forward_1);
-                            if (!((depth_5 <= 0.0))) {
-                                local_15 = (abs(dot(delta_5, right_1.xyz)) > (depth_5 * right_1.w));
-                            } else {
-                                local_15 = true;
-                            }
-                            bool _e1183 = local_15;
-                            if (!(_e1183)) {
-                                local_16 = (abs(dot(delta_5, up_1.xyz)) > (depth_5 * up_1.w));
-                            } else {
-                                local_16 = true;
-                            }
-                            bool _e1194 = local_16;
-                            if (_e1194) {
-                                continue;
-                            }
-                        }
-                    }
-                }
-            }
-            if (((flags_1 & 4096u) == 0u)) {
-                float _e1199 = attenuation;
-                uint _e1200 = index;
-                float _e1202 = pbr_light_shadow(_e1200, input_.worldPosition, shadowNormal, receiver_2);
-                attenuation = (_e1199 * _e1202);
-            }
-            vec3 _e1204 = lit;
-            vec3 _e1205 = l;
-            vec3 _e1206 = pbr_brdf(surface, v_7, _e1205);
-            uint _e1209 = index;
-            vec4 _e1211 = lightColors[_e1209];
-            float _e1214 = attenuation;
-            lit = (_e1204 + ((_e1206 * _e1211.xyz) * _e1214));
-        }
-    }
-    vec3 _e1220 = lit;
-    float _e1222 = base.w;
-    vec4 _e1224 = pbr_surface_output(_e1220, _e1222, input_.worldPosition);
-    _fs2p_location0 = _e1224;
-    return;
+PBRInput input_ = PBRInput(gl_FragCoord, gl_FrontFacing, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4, _vs2fs_location5, _vs2fs_location6, _vs2fs_location7, _vs2fs_location8, _vs2fs_location9, _vs2fs_location10);
+vec4 base = vec4(0.0);
+bool local = false;
+bool local_1 = false;
+bool local_2 = false;
+bool local_3 = false;
+bool local_4 = false;
+float metallic = 0.0;
+float roughness = 0.0;
+vec3 n = vec3(0.0);
+bool local_5 = false;
+float ao = 1.0;
+bool local_6 = false;
+bool local_7 = false;
+mat3x3 frame = mat3x3(0.0);
+bool local_8 = false;
+bool local_9 = false;
+bool local_10 = false;
+vec3 coatNormal = vec3(0.0);
+float coat = 0.0;
+float coatRoughness = 0.0;
+vec3 sheen = vec3(0.0);
+float sheenRoughness = 0.0;
+float anisotropy = 0.0;
+vec2 direction = vec2(1.0, 0.0);
+bool local_11 = false;
+vec3 tangent = vec3(0.0);
+vec3 bitangent = vec3(0.0);
+vec2 rotation = vec2(0.0);
+vec3 projectedTangent = vec3(0.0);
+float specular = 0.0;
+vec3 specColor = vec3(0.0);
+vec3 emission = vec3(0.0);
+vec2 sheenResponse = vec2(0.0);
+vec3 lit = vec3(0.0);
+vec3 indirect = vec3(0.0);
+uint index = 0u;
+vec3 l = vec3(0.0);
+float attenuation = 0.0;
+bool local_12 = false;
+bool local_13 = false;
+bool local_14 = false;
+float angle = 0.0;
+bool local_15 = false;
+bool local_16 = false;
+float _e4 = renderParams.y;
+if ((_e4 == 7.0)) {
+vec4 _e8 = fxaa(input_.uv);
+_fs2p_location0 = _e8;
+return;
+}
+vec4 texel_1 = texture(tex, vec2(input_.uv));
+if ((input_.material.x < -1.5)) {
+float alpha_4 = (texel_1.w * input_.baseColor.w);
+vec3 tint = ((input_.custom0_.w > 0.5) ? ((((vec3(texel_1.w) - texel_1.xyz) * input_.custom0_.xyz) + (texel_1.xyz * input_.baseColor.xyz)) * input_.baseColor.w) : ((((vec3(1.0) - texel_1.xyz) * input_.custom0_.xyz) + (texel_1.xyz * input_.baseColor.xyz)) * alpha_4));
+_fs2p_location0 = vec4(tint, alpha_4);
+return;
+}
+uint flags_1 = uint((input_.material.w + 0.5));
+if (((flags_1 & 8192u) != 0u)) {
+vec4 _e64 = editor_grid(input_);
+_fs2p_location0 = _e64;
+return;
+}
+base = (texel_1 * input_.baseColor);
+if (((flags_1 & 3u) == 1u)) {
+float _e75 = base.w;
+local = (_e75 < input_.material.z);
+} else {
+local = false;
+}
+bool _e80 = local;
+if (_e80) {
+discard;
+}
+float _e85 = renderParams.w;
+bool front = ((input_.front != (_e85 > 0.5)) != ((flags_1 & 1024u) != 0u));
+if ((input_.material.x >= 0.0)) {
+if (((flags_1 & 512u) == 0u)) {
+local_1 = !(front);
+} else {
+local_1 = false;
+}
+bool _e106 = local_1;
+if (_e106) {
+discard;
+}
+if (((flags_1 & 3u) != 2u)) {
+base.w = 1.0;
+}
+}
+float _e116 = renderParams.y;
+if (!((_e116 == 1.0))) {
+float _e125 = renderParams.y;
+local_2 = (_e125 == 2.0);
+} else {
+local_2 = true;
+}
+bool _e129 = local_2;
+if (!(_e129)) {
+float _e136 = renderParams.y;
+local_3 = (_e136 == 5.0);
+} else {
+local_3 = true;
+}
+bool _e140 = local_3;
+if (_e140) {
+uint depth_3 = uint((clamp(input_.position.z, 0.0, 1.0) * 16777215.0));
+_fs2p_location0 = vec4((vec3(float(((depth_3 >> 16u) & 255u)), float(((depth_3 >> 8u) & 255u)), float((depth_3 & 255u))) / vec3(255.0)), 1.0);
+return;
+}
+float _e171 = renderParams.y;
+if ((_e171 == 3.0)) {
+local_4 = (input_.material.y < 0.0);
+} else {
+local_4 = false;
+}
+bool _e181 = local_4;
+if (_e181) {
+_fs2p_location0 = vec4(0.0);
+return;
+}
+if (((flags_1 & 2048u) != 0u)) {
+vec4 _e191 = cameraPosition;
+vec3 direction_7 = ((input_.custom3_.w > 0.5) ? input_.custom3_.xyz : normalize((input_.worldPosition - _e191.xyz)));
+if (((flags_1 & 16384u) != 0u)) {
+vec3 pole = ((direction_7.y < 0.0) ? input_.custom2_.xyz : input_.custom0_.xyz);
+vec4 _e221 = pbr_output(mix(input_.custom1_.xyz, pole, sqrt(abs(direction_7.y))), 1.0);
+_fs2p_location0 = _e221;
+return;
+}
+if (((flags_1 & 8388608u) != 0u)) {
+vec3 _e226 = pbr_panorama(direction_7);
+vec4 _e228 = pbr_output(_e226, 1.0);
+_fs2p_location0 = _e228;
+return;
+}
+vec3 _e230 = pbr_environment(direction_7, 0.0);
+vec4 _e232 = pbr_output(_e230, 1.0);
+_fs2p_location0 = _e232;
+return;
+}
+if ((input_.material.x < 0.0)) {
+vec4 _e237 = base;
+float _e240 = base.w;
+float _e243 = base.w;
+_fs2p_location0 = vec4((_e237.xyz * _e240), _e243);
+return;
+}
+if (((flags_1 & 256u) != 0u)) {
+float _e252 = renderParams.y;
+if ((_e252 == 3.0)) {
+vec4 _e255 = base;
+vec4 _e257 = pbr_encode_radiance(_e255.xyz);
+_fs2p_location0 = _e257;
+return;
+}
+float _e261 = renderParams.y;
+if ((_e261 == 6.0)) {
+_fs2p_location0 = vec4(1.0);
+return;
+}
+vec4 _e266 = base;
+vec3 _e268 = pbr_fog_color();
+vec3 _e269 = pbr_tone_map(_e268);
+float _e271 = pbr_fog_factor(input_.worldPosition);
+vec3 color_1 = mix(_e266.xyz, _e269, _e271);
+vec3 _e273 = pbr_srgb(color_1);
+float _e275 = base.w;
+float _e278 = base.w;
+_fs2p_location0 = vec4((_e273 * _e275), _e278);
+return;
+}
+metallic = input_.emissiveMetallic.w;
+roughness = input_.material.x;
+if (((flags_1 & 8u) != 0u)) {
+vec4 mr = texture(metallicRoughnessTex, vec2(input_.uv));
+float _e294 = metallic;
+metallic = (_e294 * mr.z);
+float _e297 = roughness;
+roughness = clamp((_e297 * mr.y), 0.045, 1.0);
+}
+vec3 _e304 = dFdx(input_.normal);
+vec3 _e307 = dFdy(input_.normal);
+vec3 normalVariation = max(abs(_e304), abs(_e307));
+float geometryRoughness = max(max(normalVariation.x, normalVariation.y), normalVariation.z);
+float _e315 = roughness;
+roughness = min(1.0, (max(_e315, 0.0525) + geometryRoughness));
+n = normalize(input_.normal);
+if (((flags_1 & 512u) != 0u)) {
+local_5 = !(front);
+} else {
+local_5 = false;
+}
+bool _e332 = local_5;
+if (_e332) {
+vec3 _e333 = n;
+n = -(_e333);
+}
+vec3 shadowNormal = n;
+vec3 _e337 = dFdx(input_.worldPosition);
+vec3 _e339 = dFdy(input_.worldPosition);
+vec3 _e340 = n;
+vec3 _e341 = dFdx(_e340);
+vec3 _e342 = n;
+vec3 _e343 = dFdy(_e342);
+mat4x3 receiver_2 = mat4x3(_e337, _e339, _e341, _e343);
+if (((flags_1 & 16u) != 0u)) {
+vec4 _e354 = texture(occlusionTex, vec2(input_.uv));
+ao = mix(1.0, _e354.x, input_.custom0_.y);
+}
+float _e363 = renderParams.y;
+if ((_e363 != 4.0)) {
+local_6 = ((flags_1 & 32768u) == 0u);
+} else {
+local_6 = false;
+}
+bool _e373 = local_6;
+if (_e373) {
+local_7 = ((flags_1 & 3u) != 2u);
+} else {
+local_7 = false;
+}
+bool _e381 = local_7;
+if (_e381) {
+float _e382 = ao;
+float _e384 = pbr_screen_occlusion(input_.worldPosition, shadowNormal);
+ao = (_e382 * _e384);
+}
+float _e389 = renderParams.y;
+if ((_e389 == 6.0)) {
+float _e392 = ao;
+_fs2p_location0 = vec4(_e392, 0.0, 0.0, 1.0);
+return;
+}
+vec3 _e405 = n;
+frame = mat3x3(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), _e405);
+if (!(((flags_1 & 4u) != 0u))) {
+if ((input_.custom0_.w > 0.0)) {
+local_9 = ((flags_1 & 262144u) != 0u);
+} else {
+local_9 = false;
+}
+bool _e426 = local_9;
+local_8 = _e426;
+} else {
+local_8 = true;
+}
+bool _e428 = local_8;
+if (!(_e428)) {
+local_10 = (input_.custom3_.x > 0.0);
+} else {
+local_10 = true;
+}
+bool _e437 = local_10;
+if (_e437) {
+vec3 _e438 = n;
+mat3x3 _e439 = pbr_basis(input_, _e438);
+frame = _e439;
+}
+vec3 _e440 = n;
+coatNormal = _e440;
+if (((flags_1 & 4u) != 0u)) {
+mat3x3 _e446 = frame;
+vec4 _e450 = texture(normalTex, vec2(input_.uv));
+vec3 _e459 = pbr_mapped_normal(_e446, ((_e450.xyz * 2.0) - vec3(1.0)), input_.custom0_.x);
+n = _e459;
+}
+coat = clamp(input_.custom0_.w, 0.0, 1.0);
+coatRoughness = input_.custom1_.w;
+float _e469 = coat;
+if ((_e469 > 0.0)) {
+if (((flags_1 & 65536u) != 0u)) {
+float _e476 = coat;
+vec4 _e480 = texture(clearcoatTex, vec2(input_.uv));
+coat = (_e476 * _e480.x);
+}
+if (((flags_1 & 131072u) != 0u)) {
+float _e487 = coatRoughness;
+vec4 _e491 = texture(clearcoatRoughnessTex, vec2(input_.uv));
+coatRoughness = (_e487 * _e491.y);
+}
+if (((flags_1 & 262144u) != 0u)) {
+mat3x3 _e498 = frame;
+vec4 _e502 = texture(clearcoatNormalTex, vec2(input_.uv));
+vec3 _e511 = pbr_mapped_normal(_e498, ((_e502.xyz * 2.0) - vec3(1.0)), input_.custom3_.w);
+coatNormal = _e511;
+}
+}
+float _e512 = coatRoughness;
+coatRoughness = min(1.0, (max(_e512, 0.0525) + geometryRoughness));
+sheen = clamp(input_.custom2_.xyz, vec3(0.0), vec3(1.0));
+sheenRoughness = input_.custom2_.w;
+vec3 _e529 = sheen;
+if (any(greaterThan(_e529, vec3(0.0)))) {
+if (((flags_1 & 524288u) != 0u)) {
+vec3 _e538 = sheen;
+vec4 _e542 = texture(sheenColorTex, vec2(input_.uv));
+sheen = (_e538 * _e542.xyz);
+}
+if (((flags_1 & 1048576u) != 0u)) {
+float _e549 = sheenRoughness;
+vec4 _e553 = texture(sheenRoughnessTex, vec2(input_.uv));
+sheenRoughness = (_e549 * _e553.w);
+}
+}
+anisotropy = clamp(input_.custom3_.x, 0.0, 1.0);
+float _e566 = anisotropy;
+if ((_e566 > 0.0)) {
+local_11 = ((flags_1 & 2097152u) != 0u);
+} else {
+local_11 = false;
+}
+bool _e576 = local_11;
+if (_e576) {
+vec4 sample_ = texture(anisotropyTex, vec2(input_.uv));
+vec2 encoded_1 = ((sample_.xy * 2.0) - vec2(1.0));
+if ((dot(encoded_1, encoded_1) > 1e-8)) {
+direction = normalize(encoded_1);
+}
+float _e591 = anisotropy;
+anisotropy = (_e591 * sample_.z);
+}
+vec3 _e595 = frame[0];
+tangent = _e595;
+vec3 _e598 = frame[1];
+bitangent = _e598;
+float _e600 = anisotropy;
+if ((_e600 > 0.0)) {
+rotation = input_.custom3_.yz;
+vec2 _e609 = rotation;
+vec2 _e610 = rotation;
+vec2 _e611 = rotation;
+rotation = ((dot(_e610, _e611) > 1e-8) ? _e609 : vec2(1.0, 0.0));
+float _e617 = rotation.x;
+float _e619 = direction.x;
+float _e622 = rotation.y;
+float _e624 = direction.y;
+float _e628 = rotation.y;
+float _e630 = direction.x;
+float _e633 = rotation.x;
+float _e635 = direction.y;
+direction = vec2(((_e617 * _e619) - (_e622 * _e624)), ((_e628 * _e630) + (_e633 * _e635)));
+vec3 _e640 = frame[0];
+float _e642 = direction.x;
+vec3 _e645 = frame[1];
+float _e647 = direction.y;
+vec3 rawTangent = ((_e640 * _e642) + (_e645 * _e647));
+vec3 _e650 = n;
+vec3 _e651 = n;
+projectedTangent = (rawTangent - (_e650 * dot(_e651, rawTangent)));
+vec3 _e656 = projectedTangent;
+vec3 _e657 = projectedTangent;
+if ((dot(_e656, _e657) < 1e-8)) {
+vec3 _e662 = frame[1];
+vec3 _e663 = n;
+projectedTangent = cross(_e662, _e663);
+}
+vec3 _e665 = projectedTangent;
+tangent = normalize(_e665);
+vec3 _e667 = n;
+vec3 _e668 = tangent;
+bitangent = cross(_e667, _e668);
+}
+vec4 _e672 = cameraPosition;
+vec4 _e679 = cameraForward;
+float _e685 = cameraPosition.w;
+vec3 v_7 = ((_e685 < 0.0) ? -(_e679.xyz) : normalize((_e672.xyz - input_.worldPosition)));
+specular = input_.custom0_.z;
+specColor = input_.custom1_.xyz;
+if (((flags_1 & 64u) != 0u)) {
+float _e699 = specular;
+vec4 _e703 = texture(specularTex, vec2(input_.uv));
+specular = (_e699 * _e703.w);
+}
+if (((flags_1 & 128u) != 0u)) {
+vec3 _e710 = specColor;
+vec4 _e714 = texture(specularColorTex, vec2(input_.uv));
+specColor = (_e710 * _e714.xyz);
+}
+float iorRatio = ((input_.material.y == 0.0) ? 1.0 : (1.0 - (2.0 / (max(input_.material.y, 1.0) + 1.0))));
+vec3 _e735 = specColor;
+float _e740 = specular;
+vec3 dielectricF0_ = (min((vec3((iorRatio * iorRatio)) * _e735), vec3(1.0)) * _e740);
+float diffuseF0_ = max(max(dielectricF0_.x, dielectricF0_.y), dielectricF0_.z);
+vec4 _e747 = base;
+float _e749 = metallic;
+vec3 f0_2 = mix(dielectricF0_, _e747.xyz, _e749);
+float _e751 = specular;
+float _e752 = metallic;
+float f90_2 = mix(_e751, 1.0, _e752);
+emission = input_.emissiveMetallic.xyz;
+if (((flags_1 & 32u) != 0u)) {
+vec3 _e762 = emission;
+vec4 _e766 = texture(emissiveTex, vec2(input_.uv));
+emission = (_e762 * _e766.xyz);
+}
+vec3 _e769 = n;
+float nv_4 = max(dot(_e769, v_7), 0.0001);
+float _e776 = sheenRoughness;
+sheenRoughness = clamp(_e776, 0.045, 1.0);
+vec3 _e780 = sheen;
+if (any(greaterThan(_e780, vec3(0.0)))) {
+float _e785 = sheenRoughness;
+vec2 _e786 = pbr_sheen_response(nv_4, _e785);
+sheenResponse = _e786;
+}
+float sheenAlbedo = sheenResponse.y;
+float _e790 = sheen.x;
+float _e792 = sheen.y;
+float _e795 = sheen.z;
+float sheenScale = (1.0 - (max(max(_e790, _e792), _e795) * sheenAlbedo));
+float _e800 = coat;
+vec3 _e801 = coatNormal;
+float coatFresnel = (_e800 * (0.04 + (0.96 * pow((1.0 - clamp(abs(dot(_e801, v_7)), 0.0, 1.0)), 5.0))));
+vec3 _e816 = n;
+vec3 _e817 = coatNormal;
+vec3 _e818 = tangent;
+vec3 _e819 = bitangent;
+vec4 _e820 = base;
+float _e822 = metallic;
+float _e823 = roughness;
+float _e824 = specular;
+float _e825 = coat;
+float _e826 = coatRoughness;
+vec3 _e830 = sheen;
+float _e831 = sheenRoughness;
+float _e833 = sheenResponse.x;
+float _e837 = anisotropy;
+PBRSurface surface = PBRSurface(_e816, _e817, _e818, _e819, _e820.xyz, _e822, _e823, f0_2, f90_2, diffuseF0_, _e824, _e825, clamp(_e826, 0.045, 1.0), coatFresnel, _e830, _e831, sheenAlbedo, sheenScale, min((_e833 * nv_4), 1.0), _e837);
+float _e842 = renderParams.y;
+if ((_e842 == 4.0)) {
+float _e845 = ao;
+vec4 _e846 = pbr_resolve_reflections(input_, surface, v_7, _e845, flags_1);
+_fs2p_location0 = _e846;
+return;
+}
+float _e847 = specular;
+float ambientF = (diffuseF0_ + ((_e847 - diffuseF0_) * pow((1.0 - clamp(nv_4, 0.0, 1.0)), 5.0)));
+float _e860 = metallic;
+float diffuseWeight = ((1.0 - ambientF) * (1.0 - _e860));
+vec4 _e864 = base;
+vec4 _e868 = ambientLight;
+float _e873 = ao;
+vec3 _e875 = emission;
+lit = ((((((_e864.xyz * _e868.xyz) * diffuseWeight) * sheenScale) * _e873) + _e875) * (1.0 - coatFresnel));
+float _e884 = environment.x;
+if ((_e884 > 0.0)) {
+vec3 _e887 = n;
+vec3 _e889 = pbr_environment(_e887, 6.0);
+vec3 _e890 = pbr_reflection_normal(surface, v_7);
+float _e891 = roughness;
+vec3 _e892 = pbr_environment_reflection(_e890, v_7, _e891);
+float _e893 = roughness;
+vec4 _e896 = pbr_atlas(vec2(nv_4, _e893), 7.0);
+vec2 brdf_1 = _e896.xy;
+vec3 dielectricSingle = ((dielectricF0_ * brdf_1.x) + vec3((f90_2 * brdf_1.y)));
+vec4 _e904 = base;
+vec3 metallicSingle = ((_e904.xyz * brdf_1.x) + vec3((f90_2 * brdf_1.y)));
+vec3 _e912 = pbr_multiscattering(dielectricF0_, f90_2, brdf_1);
+vec4 _e913 = base;
+vec3 _e915 = pbr_multiscattering(_e913.xyz, f90_2, brdf_1);
+float _e916 = metallic;
+vec3 single_1 = mix(dielectricSingle, metallicSingle, _e916);
+float _e918 = metallic;
+vec3 multiple = mix(_e912, _e915, _e918);
+vec4 _e920 = base;
+float _e922 = metallic;
+vec3 diffuse_1 = ((_e920.xyz * (1.0 - _e922)) * max(vec3(0.0), ((vec3(1.0) - dielectricSingle) - _e912)));
+indirect = (((_e892 * single_1) + (_e889 * (multiple + diffuse_1))) * sheenScale);
+vec3 _e940 = sheen;
+if (any(greaterThan(_e940, vec3(0.0)))) {
+vec3 _e945 = indirect;
+vec3 _e946 = n;
+float _e947 = sheenRoughness;
+vec3 _e948 = pbr_environment_reflection(_e946, v_7, _e947);
+vec3 _e949 = sheen;
+indirect = (_e945 + ((_e948 * _e949) * sheenAlbedo));
+}
+vec3 _e953 = indirect;
+indirect = (_e953 * (1.0 - coatFresnel));
+float _e957 = coat;
+if ((_e957 > 0.0)) {
+vec3 _e960 = coatNormal;
+float cnv_1 = max(dot(_e960, v_7), 0.0001);
+vec4 _e967 = pbr_atlas(vec2(cnv_1, surface.coatRoughness), 7.0);
+vec2 coatBRDF = _e967.xy;
+vec3 _e969 = indirect;
+vec3 _e970 = coatNormal;
+vec3 _e972 = pbr_environment_reflection(_e970, v_7, surface.coatRoughness);
+float _e973 = coat;
+indirect = (_e969 + ((_e972 * _e973) * ((0.04 * coatBRDF.x) + coatBRDF.y)));
+}
+vec3 _e982 = lit;
+vec3 _e983 = indirect;
+float _e987 = environment.x;
+float _e989 = ao;
+lit = (_e982 + ((_e983 * _e987) * _e989));
+}
+bool loop_init_8 = true;
+while(true) {
+if (!loop_init_8) {
+uint _e1218 = index;
+index = (_e1218 + 1u);
+}
+loop_init_8 = false;
+uint _e994 = index;
+if ((_e994 < 16u)) {
+} else {
+break;
+}
+{
+uint _e997 = index;
+float _e1002 = lightMeta.x;
+if ((float(_e997) >= _e1002)) {
+break;
+}
+uint _e1006 = index;
+float kind_1 = lightDirections[_e1006].w;
+if ((kind_1 == 0.0)) {
+continue;
+}
+if ((kind_1 >= 6.0)) {
+vec3 _e1014 = lit;
+uint _e1015 = index;
+vec3 _e1017 = area_lighting(_e1015, input_.worldPosition, surface, v_7);
+lit = (_e1014 + _e1017);
+continue;
+}
+uint _e1021 = index;
+vec4 _e1023 = lightDirections[_e1021];
+l = -(_e1023.xyz);
+attenuation = 1.0;
+if ((kind_1 >= 2.0)) {
+uint _e1033 = index;
+vec4 _e1035 = lightPosition[_e1033];
+vec3 delta_5 = (_e1035.xyz - input_.worldPosition);
+float distanceSquared_3 = dot(delta_5, delta_5);
+uint _e1042 = index;
+float range_2 = lightParams[_e1042].x;
+uint _e1048 = index;
+vec4 _e1050 = lightDirections[_e1048];
+vec3 forward_1 = _e1050.xyz;
+uint _e1054 = index;
+vec4 right_1 = lightRight[_e1054];
+uint _e1059 = index;
+vec4 up_1 = lightUp[_e1059];
+if ((kind_1 == 5.0)) {
+float depth_4 = dot(-(delta_5), forward_1);
+if (!((depth_4 < 0.0))) {
+local_12 = (depth_4 >= range_2);
+} else {
+local_12 = true;
+}
+bool _e1073 = local_12;
+if (!(_e1073)) {
+local_13 = (abs(dot(delta_5, right_1.xyz)) > right_1.w);
+} else {
+local_13 = true;
+}
+bool _e1083 = local_13;
+if (!(_e1083)) {
+local_14 = (abs(dot(delta_5, up_1.xyz)) > up_1.w);
+} else {
+local_14 = true;
+}
+bool _e1093 = local_14;
+if (_e1093) {
+continue;
+}
+l = -(forward_1);
+uint _e1097 = index;
+float _e1100 = lightParams[_e1097].y;
+attenuation = _e1100;
+uint _e1103 = index;
+float _e1106 = lightParams[_e1103].z;
+if ((_e1106 > 0.5)) {
+float _e1109 = attenuation;
+float _e1111 = light_range_window((depth_4 * depth_4), range_2);
+attenuation = (_e1109 * _e1111);
+}
+} else {
+if ((distanceSquared_3 >= (range_2 * range_2))) {
+continue;
+}
+l = (delta_5 * inversesqrt(max(distanceSquared_3, 1e-8)));
+uint _e1121 = index;
+float _e1124 = lightColors[_e1121].w;
+float _e1125 = light_distance_attenuation(distanceSquared_3, range_2, _e1124);
+uint _e1128 = index;
+float _e1131 = lightParams[_e1128].y;
+attenuation = (_e1125 * _e1131);
+if ((kind_1 == 3.0)) {
+vec3 _e1135 = l;
+float cone = dot(forward_1, -(_e1135));
+uint _e1140 = index;
+float inner = lightParams[_e1140].z;
+uint _e1146 = index;
+float outer = lightParams[_e1146].w;
+angle = ((cone >= outer) ? 1.0 : 0.0);
+if ((inner > outer)) {
+angle = clamp(((cone - outer) / (inner - outer)), 0.0, 1.0);
+}
+float _e1162 = attenuation;
+float _e1163 = angle;
+float _e1164 = angle;
+attenuation = (_e1162 * (_e1163 * _e1164));
+} else {
+if ((kind_1 == 4.0)) {
+float depth_5 = dot(-(delta_5), forward_1);
+if (!((depth_5 <= 0.0))) {
+local_15 = (abs(dot(delta_5, right_1.xyz)) > (depth_5 * right_1.w));
+} else {
+local_15 = true;
+}
+bool _e1183 = local_15;
+if (!(_e1183)) {
+local_16 = (abs(dot(delta_5, up_1.xyz)) > (depth_5 * up_1.w));
+} else {
+local_16 = true;
+}
+bool _e1194 = local_16;
+if (_e1194) {
+continue;
+}
+}
+}
+}
+}
+if (((flags_1 & 4096u) == 0u)) {
+float _e1199 = attenuation;
+uint _e1200 = index;
+float _e1202 = pbr_light_shadow(_e1200, input_.worldPosition, shadowNormal, receiver_2);
+attenuation = (_e1199 * _e1202);
+}
+vec3 _e1204 = lit;
+vec3 _e1205 = l;
+vec3 _e1206 = pbr_brdf(surface, v_7, _e1205);
+uint _e1209 = index;
+vec4 _e1211 = lightColors[_e1209];
+float _e1214 = attenuation;
+lit = (_e1204 + ((_e1206 * _e1211.xyz) * _e1214));
+}
+}
+vec3 _e1220 = lit;
+float _e1222 = base.w;
+vec4 _e1224 = pbr_surface_output(_e1220, _e1222, input_.worldPosition);
+_fs2p_location0 = _e1224;
+return;
 }

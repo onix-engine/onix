@@ -8,11 +8,11 @@ import (
 	"sync"
 
 	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	graphicswebp "github.com/onix-engine/onix/graphics/codec/webp"
 )
 
-//go:embed images/file-icons.png
-var fileIconsPNG []byte
+//go:embed images/file-icons.webp
+var fileIconsWebP []byte
 
 //go:embed images/file-icons.atlas.json
 var fileIconsMetadata []byte
@@ -23,7 +23,7 @@ var fileIcons struct {
 }
 
 // FileIconTexture reuses regions of one shared texture; warmed lookups allocate
-// nothing. The retained PNG can recreate the atlas after a device is disposed.
+// nothing. The retained WebP can recreate the atlas after a device is disposed.
 func FileIconTexture(name string) *graphics.Texture {
 	fileIcons.Lock()
 	defer fileIcons.Unlock()
@@ -32,7 +32,7 @@ func FileIconTexture(name string) *graphics.Texture {
 		if err := json.Unmarshal(fileIconsMetadata, &metadata); err != nil {
 			panic(err)
 		}
-		texture, err := graphicspng.Decode(fileIconsPNG, graphics.TextureOptions{Mipmap: true, Usage: graphics.ResourceUsageDefault})
+		texture, err := (graphicswebp.Decoder{}).DecodeImage(fileIconsWebP, graphics.TextureOptions{Mipmap: true, Usage: graphics.ResourceUsageDefault})
 		if err != nil {
 			panic(err)
 		}

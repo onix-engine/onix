@@ -409,7 +409,7 @@ func TestPreprocessCompilesGLTFModel(t *testing.T) {
 			continue
 		}
 		if !typedbin.IsEncoded(file.Data) {
-			t.Fatal("model resource was not encoded as ONIXBIN1")
+			t.Fatal("model resource was not encoded as ONIXBIN2")
 		}
 		resource, decodeErr := typedbin.Unmarshal[compiledModelResource](file.Data)
 		if decodeErr != nil || len(resource.Vertices) != 3 || len(resource.Indices) != 3 {

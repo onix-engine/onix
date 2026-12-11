@@ -19,6 +19,9 @@ func TestBackendBuildFlagsAndShaderTargets(t *testing.T) {
 				} else if platform == BuildPlatformMacOS {
 					args = macOSBuildArgs(mode, backend.BuildTag())
 				}
+				if slices.Contains(args, "-gcflags=all=-d=maxshapelen=64") != (mode == BuildModeRelease) {
+					t.Fatalf("%s/%s %s: unexpected shape name flags %v", platform, backend, mode, args)
+				}
 				index := slices.Index(args, "-tags")
 				if index < 0 || index+1 == len(args) {
 					t.Fatalf("%s/%s has no backend tag: %v", platform, backend, args)

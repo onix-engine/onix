@@ -8,6 +8,38 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
+func TestStaticSceneUltraHDRBuildTag(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	out := t.TempDir()
+	check := func(mode BuildMode, wantOmitted bool) {
+		t.Helper()
+		var omitted buildOmissions
+		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_no_ultra_hdr") != wantOmitted {
+			t.Fatalf("%s tags %v, want Ultra HDR omitted %t", mode, tags, wantOmitted)
+		}
+	}
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{}}`)
+	check(BuildModeRelease, true)
+	check(BuildModeRelease, true) // Cached resource package.
+	check(BuildModeDebug, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{"ultraHDR":true}}`)
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{},"dynamicPackages":true}`)
+	check(BuildModeRelease, false)
+
+	// Only the second registered scene instantiates this camera's module.
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{}}`)
+	moduleBuildFile(t, dir, "asset/mod.json", `{"space":"world","elements":[{"id":"camera","components":{"camera":{"fov":1,"near":0.1,"clearColor":"#000000","environment":{"path":"sky.JpEg"}}}}]}`)
+	moduleBuildFile(t, dir, "asset/sky.JpEg", "packaged panorama")
+	check(BuildModeRelease, false)
+}
+
 func TestStaticSceneReleaseBuildTags(t *testing.T) {
 	dir := moduleBuildFixture(t)
 	out := filepath.Join(t.TempDir(), "resources")

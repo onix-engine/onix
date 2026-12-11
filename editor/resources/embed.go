@@ -1,7 +1,10 @@
 package resources
 
 import (
+	"compress/flate"
 	"embed"
+	"encoding/json"
+	"strings"
 	"sync"
 
 	"github.com/onix-engine/onix/graphics"
@@ -79,16 +82,26 @@ func LogoTexture(size LogoSize) *graphics.Texture {
 	return texture
 }
 
-// dialogHTML contains the HTML component templates used by editor modal
-// dialogs. Each dialog owns its markup, styles and native form controls.
+// Pack the dialogs together so their repeated markup and styles compress once.
 //
-//go:embed dialog/*.html
-var dialogHTML embed.FS
+//go:generate go run gen_dialogs.go
+//go:embed dialog/templates.deflate
+var packedDialogs string
 
-func DialogHTML(name string) string {
-	data, err := dialogHTML.ReadFile("dialog/" + name + ".html")
-	if err != nil {
+var dialogTemplates = sync.OnceValue(func() map[string]string {
+	reader := flate.NewReader(strings.NewReader(packedDialogs))
+	defer reader.Close()
+	var templates map[string]string
+	if err := json.NewDecoder(reader).Decode(&templates); err != nil {
 		panic(err)
 	}
-	return string(data)
+	return templates
+})
+
+func DialogHTML(name string) string {
+	source, ok := dialogTemplates()[name]
+	if !ok {
+		panic("unknown editor dialog: " + name)
+	}
+	return source
 }

@@ -268,7 +268,7 @@ func TestReleasePackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer build.Cleanup()
-	cmd := exec.Command("go", "test", "-mod=mod", "-tags", "onix_release", "-overlay", build.OverlayPath, ".")
+	cmd := exec.Command("go", "test", "-mod=mod", "-tags", "onix_release,onix_no_project_source", "-overlay", build.OverlayPath, ".")
 	cmd.Dir = d
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "ONIX_RESOURCE_DIR="+build.ResourceDir)
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -276,7 +276,7 @@ func TestReleasePackage(t *testing.T) {
 	}
 
 	binary := filepath.Join(t.TempDir(), "game")
-	compile := exec.Command("go", "build", "-p", "2", "-mod=mod", "-buildvcs=false", "-trimpath", "-tags", "onix_release", "-overlay", build.OverlayPath, "-o", binary, ".")
+	compile := exec.Command("go", "build", "-p", "2", "-mod=mod", "-buildvcs=false", "-trimpath", "-tags", "onix_release,onix_no_project_source", "-overlay", build.OverlayPath, "-o", binary, ".")
 	compile.Dir, compile.Env = d, cmd.Env
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("build release for link inspection: %v\n%s", err, output)
@@ -289,6 +289,8 @@ func TestReleasePackage(t *testing.T) {
 		t.Fatal("native widget runtime missing from release")
 	}
 	for _, forbidden := range []string{
+		"encoding/json/v2.init",
+		"encoding/json.transformUnmarshalError",
 		"github.com/onix-engine/onix/project.(*Resources).ModContent",
 		"github.com/onix-engine/onix/ui/html.renderHTML",
 		"github.com/onix-engine/onix/ui/html.recomputeHTMLStyles",

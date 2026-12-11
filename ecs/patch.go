@@ -108,7 +108,8 @@ func (row patchRow) writePatchColumn[T any](index int, value T) {
 	entry := t.writes[index]
 	target := entry.target.typed[T]()
 	if t.source == t.target {
-		target.replace(row.targetRow, value, row.tick)
+		target.values[row.targetRow] = value
+		target.state.markChanged(row.targetRow, row.tick)
 		return
 	}
 	added := row.tick

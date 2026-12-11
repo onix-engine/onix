@@ -1,3 +1,5 @@
+//go:build !onix_release || !onix_no_project_source
+
 package project
 
 import (

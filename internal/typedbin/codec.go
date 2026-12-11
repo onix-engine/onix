@@ -23,7 +23,7 @@ const (
 	schemaReference       = '#'
 )
 
-var magic = [8]byte{'O', 'N', 'I', 'X', 'B', 'I', 'N', '1'}
+var magic = [8]byte{'O', 'N', 'I', 'X', 'B', 'I', 'N', '2'}
 
 type schemaResult struct {
 	err         error
@@ -212,8 +212,12 @@ func (e *valueEncoder) encode(value reflect.Value, typeOf reflect.Type) error {
 			return nil
 		}
 		e.appendUvarint(uint64(value.Len()) + 1)
+		if typeOf.Elem().Kind() == reflect.Uint8 {
+			e.data = append(e.data, value.Bytes()...)
+			return nil
+		}
 		if typeOf.Elem().Kind() == reflect.Uint32 && value.Len() != 0 {
-			e.encodeUint32s(unsafe.Slice((*uint32)(value.UnsafePointer()), value.Len()))
+			e.encodeUint32Slice(unsafe.Slice((*uint32)(value.UnsafePointer()), value.Len()))
 			return nil
 		}
 		if nativeLittleEndian && typeOf.Elem().Kind() == reflect.Float32 && value.Len() != 0 {
@@ -424,12 +428,20 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if !isNil {
+			if typeOf.Elem().Kind() == reflect.Uint8 {
+				encoded, err := d.take(length)
+				if err != nil {
+					return err
+				}
+				value.SetBytes(bytes.Clone(encoded))
+				return nil
+			}
 			if err := d.validateCollectionLength(length, minimumEncodedSize(typeOf.Elem())); err != nil {
 				return err
 			}
 			value.Set(reflect.MakeSlice(typeOf, length, length))
 			if typeOf.Elem().Kind() == reflect.Uint32 && length != 0 {
-				return d.decodeUint32s(unsafe.Slice((*uint32)(value.UnsafePointer()), length), typeOf.Elem())
+				return d.decodeUint32Slice(unsafe.Slice((*uint32)(value.UnsafePointer()), length), typeOf.Elem())
 			}
 			if nativeLittleEndian && typeOf.Elem().Kind() == reflect.Float32 && length != 0 {
 				encoded, err := d.take(length * 4)

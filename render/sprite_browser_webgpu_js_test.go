@@ -16,19 +16,19 @@ func newSpriteBrowserDriver(t *testing.T, canvas js.Value) (Driver, [2]ShaderDes
 	device := driver.(*webGPUDriver).device
 	device.Call("pushErrorScope", "validation")
 	return driver, [2]ShaderDescriptor{
-			{WebGPUVertexSource: webGPUSpriteVertex},
-			{WebGPUFragmentSource: "@fragment fn sprite_fragment(@location(2) @interpolate(flat) custom: vec4<f32>) -> @location(0) vec4<f32> { return custom; }"},
-		}, func() {
-			t.Helper()
-			value, err := awaitWebGPU(device.Call("popErrorScope"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if value.Truthy() {
-				t.Fatal(value.Get("message").String())
-			}
-			device.Call("pushErrorScope", "validation")
+		{WebGPUVertexSource: webGPUSpriteVertex},
+		{WebGPUFragmentSource: "@fragment fn sprite_fragment(@location(2) @interpolate(flat) custom: vec4<f32>) -> @location(0) vec4<f32> { return custom; }"},
+	}, func() {
+		t.Helper()
+		value, err := awaitWebGPU(device.Call("popErrorScope"))
+		if err != nil {
+			t.Fatal(err)
 		}
+		if value.Truthy() {
+			t.Fatal(value.Get("message").String())
+		}
+		device.Call("pushErrorScope", "validation")
+	}
 }
 
 func meshBrowserFragment() ShaderDescriptor {
@@ -49,10 +49,11 @@ func assertLazyBrowserResources(t *testing.T, driver Driver, depth, mesh bool) {
 	if d.pickingPipeline.Truthy() {
 		t.Fatal("ordinary rendering compiled picking pipeline")
 	}
+	if !mesh && (d.meshVertexModule.Truthy() || d.meshFragmentModule.Truthy()) {
+		t.Fatal("2D rendering compiled a built-in mesh shader stage")
+	}
 	found := false
-	programs := [meshVariantCount]*webGPUShader{d.programs[PipelineMesh]}
-	copy(programs[1:], d.meshBuiltins[:])
-	for _, program := range programs {
+	for _, program := range d.meshBuiltins {
 		if program == nil {
 			continue
 		}

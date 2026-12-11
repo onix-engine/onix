@@ -102,6 +102,38 @@ static void pixel(const uint8_t *pixels, uint32_t x, uint32_t y, int b, int g, i
 	}
 }
 
+static void sprite_argument_buffer_pixels(OnixMetalDriver *driver, uint32_t material) {
+	const uint8_t red[] = {255, 0, 0, 255}, green[] = {0, 255, 0, 255}, mask = 128;
+	uint32_t r = onix_metal_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_RGBA8, 0, red, sizeof(red), 0, 0);
+	uint32_t g = onix_metal_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_RGBA8, 0, green, sizeof(green), 1, 1);
+	uint32_t a = onix_metal_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_R8, 0, &mask, 1, 0, 0);
+	require(r && g && a, "create sprite argument textures");
+	OnixMetalInstance instances[6];
+	for (uint32_t i = 0; i < 6; i++) {
+		instances[i] = (OnixMetalInstance){
+			.model = {.5f, 0, -1 + .5f * (i % 4), 0, 1, i < 4 ? 0 : -1},
+			.texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}, .texture_slot = i % 4,
+		};
+	}
+	OnixNativeSpriteDraw draws[] = {
+		{.texture = r, .additional_textures = {g, a, white_texture}, .instance_count = 4},
+		{.shader = material, .texture = g, .first_instance = 4, .instance_count = 1},
+		{.texture = r, .first_instance = 5, .instance_count = 1},
+	};
+	require(onix_metal_begin_frame(driver, blue), "begin sprite argument buffer pass");
+	require(onix_metal_draw_sprites(driver, &sprite_uniforms, instances, 6, draws, 3), "draw indirect, custom, then indirect sprites");
+	require(onix_metal_destroy_texture(driver, a), "retire an indirect texture before submission");
+	uint8_t pixels[32 * 256];
+	finish_frame(driver, pixels);
+	pixel(pixels, 4, 8, 0, 0, 255, "slot zero");
+	pixel(pixels, 12, 8, 0, 255, 0, "slot one");
+	pixel(pixels, 20, 8, 255, 128, 128, "R8 mask blends over blue");
+	pixel(pixels, 28, 8, 255, 255, 255, "slot three");
+	pixel(pixels, 4, 24, 0, 255, 0, "custom shader uses direct texture binding");
+	pixel(pixels, 12, 24, 0, 0, 255, "return to indirect binding with a missing slot");
+	require(onix_metal_destroy_texture(driver, r) && onix_metal_destroy_texture(driver, g), "release sprite textures");
+}
+
 int main(void) {
 	@autoreleasepool {
 		OnixTestLayer *layer = [[OnixTestLayer alloc] init];
@@ -117,6 +149,7 @@ int main(void) {
 		require(white_texture != 0, "create texture");
 		uint32_t material = onix_metal_create_material2d_shader(driver, onix_metal_source, strlen(onix_metal_source));
 		require(material != 0, "create custom Material2D");
+		sprite_argument_buffer_pixels(driver, material);
 		uint32_t texture, flat = onix_metal_create_render_target(driver, 32, 32, 0, 0, &texture);
 		uint32_t depth = onix_metal_create_render_target(driver, 32, 32, 0, 1, &texture);
 		uint32_t picking = onix_metal_create_render_target(driver, 32, 32, 1, 1, &texture);

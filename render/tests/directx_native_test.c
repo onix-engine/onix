@@ -251,7 +251,7 @@ int main(void) {
         load_shader("shaders/directx_mesh_unlit.frag.cso"),   load_shader("shaders/directx_mesh_depth.frag.cso"),
         load_shader("shaders/directx_mesh_basic.frag.cso"),   load_shader("shaders/directx_picking.vert.cso"),
         load_shader("shaders/directx_picking.frag.cso")};
-    OnixGPUDriver *d = onix_gpu_create(
+    OnixGPUDriver *d = onix_dx_create(
         (OnixGPUSurface){.kind = ONIX_GPU_SURFACE_WIN32, .window = (uintptr_t)window, .width = 16, .height = 16},
         shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8],
         shaders[9], shaders[10]);
@@ -276,7 +276,7 @@ int main(void) {
     check_picking(d);
     require(onix_gpu_present(d), "present");
     onix_gpu_destroy(d);
-    d = onix_gpu_create(
+    d = onix_dx_create(
         (OnixGPUSurface){.kind = ONIX_GPU_SURFACE_WIN32, .window = (uintptr_t)window, .width = 16, .height = 16, .transparent = 1},
         shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8],
         shaders[9], shaders[10]);

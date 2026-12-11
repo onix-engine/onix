@@ -38,19 +38,21 @@ import (
 )
 
 type nativeGPUDriver struct {
-	driverStatistics
 	native     *C.OnixGPUDriver
 	deviceName string
+	updates    []C.OnixGPUTextureUpdate
 	nativeDrawState
+	driverStatistics
 	spritePush C.OnixGPUSpritePush
 	shapePush  C.OnixGPUSpritePush
 	lighting3D [meshLightUniformFloatCount]float32
-	updates    []C.OnixGPUTextureUpdate
 	width      int
 	height     int
 	nativeRasterState
 
-	updateRetention scratchRetention
+	updateRetention     scratchRetention
+	meshShadersBound    bool
+	pickingShadersBound bool
 }
 
 func newNativeGPUDriver(surface NativeSurface) (Driver, error) {
@@ -64,30 +66,17 @@ func newNativeGPUDriver(surface NativeSurface) (Driver, error) {
 	} else if surface.Window == 0 {
 		return nil, errors.New("render: invalid GPU window")
 	}
-	native := C.onix_gpu_create(
-		C.OnixGPUSurface{
-			kind:             C.int(surface.Kind),
-			display:          surface.Display,
-			window:           C.uintptr_t(surface.Window),
-			width:            C.uint32_t(surface.Width),
-			height:           C.uint32_t(surface.Height),
-			transparent:      C.int(boolInt(surface.Transparent)),
-			drm_fd:           C.int32_t(surface.DRMFD),
-			drm_connector_id: C.uint32_t(surface.DRMConnectorID),
-			drm_refresh_rate: C.uint32_t(surface.DRMRefreshRate),
-		},
-		nativeGPUShader(nativeGPUShaders[2]),
-		nativeGPUShader(nativeGPUShaders[3]),
-		nativeGPUShader(nativeGPUShaders[4]),
-		nativeGPUShader(nativeGPUShaders[5]),
-		nativeGPUShader(nativeGPUShaders[6]),
-		nativeGPUShader(nativeGPUShaders[7]),
-		nativeGPUShader(nativeGPUShaders[8]),
-		nativeGPUShader(nativeGPUShaders[9]),
-		nativeGPUShader(nativeGPUShaders[10]),
-		nativeGPUShader(nativeGPUShaders[11]),
-		nativeGPUShader(nativeGPUShaders[12]),
-	)
+	native := createNativeGPU(C.OnixGPUSurface{
+		kind:             C.int(surface.Kind),
+		display:          surface.Display,
+		window:           C.uintptr_t(surface.Window),
+		width:            C.uint32_t(surface.Width),
+		height:           C.uint32_t(surface.Height),
+		transparent:      C.int(boolInt(surface.Transparent)),
+		drm_fd:           C.int32_t(surface.DRMFD),
+		drm_connector_id: C.uint32_t(surface.DRMConnectorID),
+		drm_refresh_rate: C.uint32_t(surface.DRMRefreshRate),
+	})
 	if native == nil {
 		return nil, nativeGPUError("create driver")
 	}
@@ -426,7 +415,7 @@ func (d *nativeGPUDriver) DrawSprites(batch SpriteBatch) error {
 }
 
 func (d *nativeGPUDriver) CreateMaterial2DShader(descriptor ShaderDescriptor) (Material2DShaderHandle, error) {
-	return createNativeGPUShader(descriptor, nativeGPUShaders[0], nativeGPUShaders[1], "Material2D", &d.shaders2D, func(vertex, fragment C.OnixGPUShader) C.uint32_t {
+	return createNativeGPUShader(descriptor, nativeSpriteVertex, nativeSpriteFragment, "Material2D", &d.shaders2D, func(vertex, fragment C.OnixGPUShader) C.uint32_t {
 		return C.onix_gpu_create_material2d_shader(d.native, vertex, fragment)
 	})
 }
@@ -529,6 +518,7 @@ func (d *nativeGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 		vertices = (*C.OnixGPUVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
 		indices = (*C.uint32_t)(unsafe.Pointer(&batch.Indices[0]))
 	}
+	d.bindPickingShaders()
 	if C.onix_gpu_draw_mesh_picking(
 		d.native,
 		&push,
@@ -580,6 +570,7 @@ func (d *nativeGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) err
 	lighting := d.lighting3D[:]
 	copy(lighting[:16], batch.ViewProjection[:])
 	writeMeshSceneUniforms(lighting, &batch)
+	d.bindMeshShaders()
 	if C.onix_gpu_draw_meshes(
 		d.native,
 		&push,
@@ -597,7 +588,7 @@ func (d *nativeGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) err
 }
 
 func (d *nativeGPUDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	return createNativeGPUShader(descriptor, nativeGPUShaders[6], nativeGPUShaders[7], "mesh", &d.shaders, func(vertex, fragment C.OnixGPUShader) C.uint32_t {
+	return createNativeGPUShader(descriptor, nativeMeshVertex, nativeMeshFragment, "mesh", &d.shaders, func(vertex, fragment C.OnixGPUShader) C.uint32_t {
 		return C.onix_gpu_create_mesh_shader(d.native, vertex, fragment)
 	})
 }

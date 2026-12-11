@@ -77,13 +77,9 @@ int main(int argc, char **argv) {
 	OnixGPUShader shaders[] = {
 		load_shader("shaders/vulkan_sprite_multi.vert.spv"), load_shader("shaders/vulkan_sprite_multi.frag.spv"),
 		load_shader("shaders/vulkan_shape.vert.spv"), load_shader("shaders/vulkan_shape.frag.spv"),
-		load_shader("shaders/vulkan_mesh.vert.spv"), load_shader("shaders/vulkan_mesh.frag.spv"),
-		load_shader("shaders/vulkan_mesh_unlit.frag.spv"),
-        load_shader("shaders/vulkan_mesh_depth.frag.spv"), load_shader("shaders/vulkan_mesh_basic.frag.spv"),
-		load_shader("shaders/vulkan_picking.vert.spv"), load_shader("shaders/vulkan_picking.frag.spv"),
 	};
 	OnixGPUSurface surface = {.kind = ONIX_GPU_SURFACE_XLIB, .display = display, .window = window, .width = 960, .height = 540};
-	OnixGPUDriver *driver = onix_gpu_create(surface, shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8], shaders[9], shaders[10]);
+	OnixGPUDriver *driver = onix_vk_create(surface, shaders[0], shaders[1], shaders[2], shaders[3]);
 	check(driver != NULL, "create probe driver");
 	check(driver->physical_device_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU, "probe requires a CPU Vulkan ICD");
 	fprintf(stderr, "device: %s\n", onix_gpu_device_name(driver));

@@ -2015,7 +2015,7 @@ int main(void) {
 	OnixGPUSurface surface = {.kind = ONIX_GPU_SURFACE_XLIB, .display = display, .window = window, .width = 64, .height = 64};
 	OnixGPUShader unlit_shader = load_shader("shaders/vulkan_mesh_unlit.frag.spv");
 	OnixGPUShader depth_shader = load_shader("shaders/vulkan_mesh_depth.frag.spv"), basic_shader = load_shader("shaders/vulkan_mesh_basic.frag.spv");
-	OnixGPUDriver *driver = onix_gpu_create(surface, shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], unlit_shader, depth_shader, basic_shader, shaders[6], shaders[7]);
+	OnixGPUDriver *driver = onix_vk_create(surface, shaders[0], shaders[1], shaders[2], shaders[3]);
 	require(driver != NULL, "create Vulkan driver");
 	require(driver->texture_descriptor_pool_count == 0, "startup reserves no texture descriptor pool before first texture");
 	test_texture_descriptor_pools(driver);
@@ -2033,6 +2033,9 @@ int main(void) {
 	for (uint32_t index = 0; index < ONIX_VK_FRAMES_IN_FLIGHT; index++) {
 		require(driver->frames[index].deformation_pools[0] == VK_NULL_HANDLE, "2D avoids mesh descriptor pools");
 	}
+	require(driver->mesh_vertex_shader.code == NULL && driver->picking_vertex_shader.code == NULL, "2D requires no mesh or picking shaders");
+	onix_vk_set_mesh_shaders(driver, shaders[4], shaders[5], unlit_shader, depth_shader, basic_shader);
+	onix_vk_set_picking_shaders(driver, shaders[6], shaders[7]);
 	test_mesh_pipeline_laziness(driver);
 	test_surface_depth(driver);
 	test_idle_trim(driver);

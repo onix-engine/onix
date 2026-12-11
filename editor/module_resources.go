@@ -78,6 +78,7 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			}
 		}
 		if scene := config.StaticScene; scene != nil {
+			omissions.omitUltraHDR = !scene.UltraHDR && !config.DynamicPackages
 			omissions.renderOutputs = !scene.RenderOutputs && !engine.HasResource(project.ResourceFonts)
 			omissions.paintLists = !scene.PaintLists && !engine.HasFeature(project.FeatureUIHTML) && !engine.HasFeature(project.FeatureUIMarkdown)
 			omissions.defaultSpriteLayers = scene.OmitUnusedSpriteLayers
@@ -178,6 +179,10 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			}
 			if camera := components.Camera; camera != nil && camera.Environment != nil && camera.Environment.Path != "" {
 				name := path.Join(owner, camera.Environment.Path)
+				if omissions != nil && omissions.omitUltraHDR {
+					ext := path.Ext(name)
+					omissions.omitUltraHDR = !strings.EqualFold(ext, ".jpg") && !strings.EqualFold(ext, ".jpeg")
+				}
 				if err := c.add(owner, name); err != nil {
 					return err
 				}

@@ -297,7 +297,7 @@ func TestNativeHTMLGPUBlurCacheInvalidationAndOrientation(t *testing.T) {
 	wide := read()
 	reference := image.NewRGBA(source.Rect)
 	copy(reference.Pix, source.Pix)
-	htmlGaussianBlur(reference, htmlGPUBlurMaxSigma, &htmlFilterScratch{})
+	htmlGaussianBlurExact(reference, htmlGPUBlurMaxSigma, &htmlFilterScratch{})
 	for i := 3; i < len(wide); i += 4 {
 		// Each GPU pass writes to an 8-bit attachment.
 		if diff := int(wide[i]) - int(reference.Pix[i]); diff < -1 || diff > 1 {

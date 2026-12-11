@@ -323,8 +323,12 @@ WebGPU MSAA and editor supersampling remain independent.
 ## Shader generation and verification
 
 The builtin fragment source is render/shaders/mesh.frag.wgsl. The generator needs
-naga and glslangValidator or glslc on PATH, updating GLES/WebGL2, Vulkan GLSL/SPIR-V
-and Metal includes. WebGPU embeds WGSL. Custom shaders compile separately during
+naga, spirv-opt and either glslangValidator or glslc on PATH, updating GLES/WebGL2, Vulkan GLSL/SPIR-V
+and Metal includes. After editing `render/shaders/gles_mesh.vert`, rerun the
+generator to update the compact vertex shader embedded by GLES and WebGL2.
+The generator strips debug information from the built-in SPIR-V. Vulkan links
+mesh and picking shader data through the corresponding draw methods.
+WebGPU embeds WGSL. Custom shaders compile separately during
 resource builds. Use bounded serial package checks on small machines. Pixel tests
 use small offscreen targets; editor visual acceptance and Metal behavior are manual.
 See [custom shader ABI](custom-shaders.md) and the [performance guide](../engine/performance.md).

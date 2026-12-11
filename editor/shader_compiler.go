@@ -4,17 +4,17 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/onix-engine/onix/internal/shaderhlsl"
-	"github.com/onix-engine/onix/project"
 	"github.com/gogpu/naga"
 	"github.com/gogpu/naga/glsl"
 	"github.com/gogpu/naga/ir"
 	"github.com/gogpu/naga/msl"
 	"github.com/gogpu/naga/spirv"
+	"github.com/onix-engine/onix/internal/shaderhlsl"
+	"github.com/onix-engine/onix/project"
 )
 
 const (
-	onixNagaCompilerVersion = "gogpu-naga-v0.18.0-onix-1"
+	onixNagaCompilerVersion = "gogpu-naga-v0.20.3-onix-2"
 	webGLCoordinateEpilogue = "gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);"
 	webGLDepthOnlyEpilogue  = "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;"
 	missingShaderEntrypoint = -1
@@ -194,7 +194,7 @@ func compileNagaMSL(module *ir.Module, entrypoints nagaShaderEntrypoints) ([]byt
 		ImmediatesBuffer: &immediateSlot,
 	}
 	options := msl.DefaultOptions()
-	options.LangVersion = msl.Version2_3
+	options.LangVersion = msl.Version3_0
 	options.PerEntryPointMap = make(map[string]msl.EntryPointResources, len(native.EntryPoints))
 	for index := range native.EntryPoints {
 		options.PerEntryPointMap[native.EntryPoints[index].Name] = resources

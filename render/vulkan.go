@@ -21,10 +21,10 @@ import (
 )
 
 //go:embed shaders/vulkan_sprite.vert.spv
-var vulkanSpriteVertex []byte
+var nativeSpriteVertex []byte
 
 //go:embed shaders/vulkan_sprite.frag.spv
-var vulkanSpriteFragment []byte
+var nativeSpriteFragment []byte
 
 //go:embed shaders/vulkan_sprite_multi.vert.spv
 var vulkanSpriteMultiVertex []byte
@@ -39,10 +39,10 @@ var vulkanShapeVertex []byte
 var vulkanShapeFragment []byte
 
 //go:embed shaders/vulkan_mesh.vert.spv
-var vulkanMeshVertex []byte
+var nativeMeshVertex []byte
 
 //go:embed shaders/vulkan_mesh.frag.spv
-var vulkanMeshFragment []byte
+var nativeMeshFragment []byte
 
 //go:embed shaders/vulkan_mesh_unlit.frag.spv
 var vulkanMeshUnlitFragment []byte
@@ -59,7 +59,26 @@ var vulkanPickingVertex []byte
 //go:embed shaders/vulkan_picking.frag.spv
 var vulkanPickingFragment []byte
 
-var nativeGPUShaders = [13][]byte{vulkanSpriteVertex, vulkanSpriteFragment, vulkanSpriteMultiVertex, vulkanSpriteMultiFragment, vulkanShapeVertex, vulkanShapeFragment, vulkanMeshVertex, vulkanMeshFragment, vulkanMeshUnlitFragment, vulkanMeshDepthFragment, vulkanMeshBasicFragment, vulkanPickingVertex, vulkanPickingFragment}
+func createNativeGPU(surface C.OnixGPUSurface) *C.OnixGPUDriver {
+	return C.onix_vk_create(surface, nativeGPUShader(vulkanSpriteMultiVertex), nativeGPUShader(vulkanSpriteMultiFragment),
+		nativeGPUShader(vulkanShapeVertex), nativeGPUShader(vulkanShapeFragment))
+}
+
+// Keep these embeddings reachable only from their corresponding draw paths.
+func (d *nativeGPUDriver) bindMeshShaders() {
+	if !d.meshShadersBound {
+		C.onix_vk_set_mesh_shaders(d.native, nativeGPUShader(nativeMeshVertex), nativeGPUShader(nativeMeshFragment),
+			nativeGPUShader(vulkanMeshUnlitFragment), nativeGPUShader(vulkanMeshDepthFragment), nativeGPUShader(vulkanMeshBasicFragment))
+		d.meshShadersBound = true
+	}
+}
+
+func (d *nativeGPUDriver) bindPickingShaders() {
+	if !d.pickingShadersBound {
+		C.onix_vk_set_picking_shaders(d.native, nativeGPUShader(vulkanPickingVertex), nativeGPUShader(vulkanPickingFragment))
+		d.pickingShadersBound = true
+	}
+}
 
 const compiledNativeBackend = nativeVulkan
 

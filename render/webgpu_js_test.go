@@ -64,6 +64,34 @@ func TestWebGPUCustomMeshPipelinesAreCreatedOnDemand(t *testing.T) {
 	}
 }
 
+func TestWebGPUMeshShadersShareMissingStages(t *testing.T) {
+	modules := 0
+	module := js.FuncOf(func(_ js.Value, args []js.Value) any { modules++; return args[0] })
+	defer module.Release()
+	d := webGPUDriver{device: webGPUObject("createShaderModule", module)}
+	custom := func(descriptor ShaderDescriptor) *webGPUShader {
+		t.Helper()
+		handle, err := d.CreateMeshShader(descriptor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shader, _ := d.meshShaders.Get(handle)
+		return shader
+	}
+	fragment := custom(ShaderDescriptor{WebGPUFragmentSource: "custom fragment"})
+	if modules != 2 || d.meshFragmentModule.Truthy() || fragment.vertex.Get("code").String() != webGPUMeshVertex {
+		t.Fatal("fragment-only shader should compile only the built-in vertex and the custom fragment")
+	}
+	vertex := custom(ShaderDescriptor{WebGPUVertexSource: "custom vertex"})
+	if modules != 4 || vertex.fragment.Get("code").String() != webGPUMeshFragment {
+		t.Fatal("vertex-only shader should inherit the built-in fragment")
+	}
+	full, err := d.newMeshShader("", "")
+	if err != nil || modules != 4 || !full.vertex.Equal(fragment.vertex) || !full.fragment.Equal(vertex.fragment) {
+		t.Fatalf("built-in mesh shader did not reuse both stages: %v", err)
+	}
+}
+
 func TestWebGPULCDColorsSharePipeline(t *testing.T) {
 	pipelines := 0
 	module := js.FuncOf(func(_ js.Value, args []js.Value) any { return args[0] })

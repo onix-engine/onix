@@ -203,7 +203,7 @@ int main(void) {
         load_shader("shaders/vulkan_picking.vert.spv"), load_shader("shaders/vulkan_picking.frag.spv"),
     };
     OnixGPUSurface surface = {.kind = ONIX_GPU_SURFACE_WIN32, .window = (uintptr_t)window, .width = 64, .height = 64};
-    OnixGPUDriver *driver = onix_gpu_create(surface, shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8], shaders[9], shaders[10]);
+    OnixGPUDriver *driver = onix_vk_create(surface, shaders[0], shaders[1], shaders[2], shaders[3]);
     require(driver != NULL, "create Vulkan driver");
     check_mesh_resources_cold(driver);
     for (int i = 0; i < 18; i++) require(driver->texture_samplers[i] == VK_NULL_HANDLE, "samplers start lazy");
@@ -218,11 +218,15 @@ int main(void) {
     vkCreateGraphicsPipelines = create_graphics_pipelines;
     check_mesh_resources_cold(driver);
     check_lazy_samplers(driver);
+    onix_vk_set_mesh_shaders(driver, shaders[4], shaders[5], shaders[6], shaders[7], shaders[8]);
+    onix_vk_set_picking_shaders(driver, shaders[9], shaders[10]);
     check_mesh_retry_and_picking(driver);
     onix_gpu_destroy(driver);
     // Exercise normal mesh rendering from a fresh driver as well as picking.
-    driver = onix_gpu_create(surface, shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8], shaders[9], shaders[10]);
+    driver = onix_vk_create(surface, shaders[0], shaders[1], shaders[2], shaders[3]);
     require(driver != NULL, "recreate Vulkan driver for mesh-first rendering");
+    onix_vk_set_mesh_shaders(driver, shaders[4], shaders[5], shaders[6], shaders[7], shaders[8]);
+    onix_vk_set_picking_shaders(driver, shaders[9], shaders[10]);
     check_mesh_resources_cold(driver);
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(driver->physical_device, &props);

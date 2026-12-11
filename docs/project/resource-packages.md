@@ -6,6 +6,10 @@ Default output is `resources/catalog.bin` plus `resources/base.dat`. `ONIXCAT2` 
 
 ## Build preprocessing
 
+For model indices and other `uint32` slices the packer uses signed differences
+between consecutive values when the entire block is smaller, including its
+marker. Both encodings decode directly into the destination slice.
+
 Manifest decoding rejects unknown fields and invalid paths. Statically compilable structures become typed Onix binaries, avoiding runtime JSON field scanning and normalization. Scene spawn plans resolve hierarchy, camera references and animation bindings to indexes and precompute component presence, base transforms, UI layout, colors and static rendering parameters. Numeric animation tracks validate on bundle load; texture keys resolve on scene preload or first instantiation.
 
 Tilemap RLE is used only if smaller. Spine skeletons/atlases link into one IR containing mipmap options; source atlases are omitted. TexturePacker metadata becomes `ONIXATL1`. Release PNG recompression must preserve pixels and reduce size. Pure Go `github.com/gogpu/naga` compiles WGSL into Vulkan, Metal or WebGL2 target forms without CGO or external tools. Android retains Vulkan and GLSL ES fallback artifacts; WebGPU retains WGSL. Package configuration is build-only. Encoded media and platform shaders retain their formats; Wasm Brotli compression is unrelated to `.dat`.
@@ -33,6 +37,8 @@ Resources unmatched by named packages enter `base.dat`. Configure `resources/pac
 `keep` retains untraceable dynamic paths. `name` accepts lowercase letters, digits, `-` and `_`. `include` is required and both collects files and assigns ownership; `exclude` subtracts matches. `dependencies` must load first. `required` defaults to false and marks startup packages. Dynamic files already included by a package need no duplicate keep rule. Startup manifests and package configuration are assigned to base.
 
 ## Static scene rendering
+
+For a release using `staticScene`, a JPEG camera environment in any registered scene retains the Ultra HDR importer. Set `"staticScene": {"ultraHDR": true}` in `resources/packages.json` when Go code supplies JPEG environments at runtime. Dynamic-package builds also retain the importer.
 
 Add `"staticScene": {}` to `resources/packages.json` to let release builds omit unused cached text outputs and UI paint lists. Visual slots and declared font resources keep cached outputs. HTML components and the `ui-html` and `ui-markdown` engine features keep paint lists. The builder checks modules used by every registered scene, including their child elements.
 

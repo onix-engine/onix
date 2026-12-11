@@ -4,8 +4,9 @@ The Build Project panel supports Linux, Windows and macOS. Output lives under
 `dist/<project-name>/<platform>/`, excluding the project's parent directories.
 Every format includes binary `catalog.bin` and `.dat` resource packages. Staging,
 generated Go source and `overlay.json` are removed after building. Release uses
-`onix_release`; manifests, ordinary atlases and Spine require preprocessed binary
-resources.
+`onix_release,onix_no_project_source` to compile games that read preprocessed
+binary resources. The second tag omits the project JSON compiler and scaffolding.
+Tools that compile project source can use `onix_release` alone.
 
 ## Graphics backends
 
@@ -41,7 +42,9 @@ WebGL output excludes the WebGPU JavaScript bridge.
 The Vulkan backend requires a Vulkan 1.1 device and loader. On macOS it requires MoltenVK; OpenGL uses the system OpenGL framework.
 Linux OpenGL uses GLX through X11/XWayland and requires OpenGL development
 libraries. Windows OpenGL uses WGL. Android defaults to Vulkan and can select
-OpenGL ES with `onix_opengl`; iOS uses Metal.
+OpenGL ES with `onix_opengl`. The Metal backend requires a Metal 3 GPU with
+Tier 2 argument buffers on macOS 13.3+ or iOS 16+. Built-in and project shaders
+target Metal Shading Language 3.0.
 
 DirectX builtin shaders embed precompiled DXBC. After editing their WGSL sources,
 regenerate HLSL with `go run ./render/internal/hlslgen`, then compile the bytecode

@@ -103,7 +103,7 @@ func TestHTMLShadowMaskBlurMatchesGaussian(t *testing.T) {
 		}
 		var fast, reference htmlFilterScratch
 		htmlBlurShadowMask(got, sigma, &fast)
-		htmlGaussianBlur(want, sigma, &reference)
+		htmlGaussianBlurExact(want, sigma, &reference)
 		for y := range got.Rect.Dy() {
 			for x := range got.Rect.Dx() {
 				actual, expected := got.RGBAAt(x, y), want.RGBAAt(x, y)

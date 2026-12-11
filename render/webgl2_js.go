@@ -1930,7 +1930,7 @@ void main() {
     color.rgb *= color.a;
 }`
 
-//go:embed shaders/gles_mesh.vert
+//go:embed shaders/gles_mesh.compact.vert
 var webGLMeshVertex string
 
 //go:embed shaders/gles_mesh.frag

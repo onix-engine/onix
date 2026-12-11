@@ -59,19 +59,7 @@ func htmlBlurShadowCoverage(dst *image.Alpha, sigma float64, scratch *htmlFilter
 		}
 		return
 	}
-	lower := int(math.Floor(math.Sqrt(4*sigma*sigma + 1)))
-	if lower%2 == 0 {
-		lower--
-	}
-	lower = max(lower, 1)
-	count := int(math.Round((12*sigma*sigma - float64(3*lower*lower+12*lower+9)) / float64(-4*lower-4)))
-	var radii [3]int
-	for pass := range radii {
-		radii[pass] = (lower - 1) / 2
-		if pass >= count {
-			radii[pass]++
-		}
-	}
+	radii := htmlBoxBlurRadii(sigma)
 	// Each pass needs one row of sums and a window of horizontally blurred rows.
 	// For very broad kernels a full image takes less space.
 	if h >= 7 && radii[2] <= (h-7)/6 {

@@ -147,8 +147,10 @@ type webGPURenderTarget struct {
 }
 
 type webGPUDriver struct {
-	programs              [3]*webGPUShader
-	meshBuiltins          [meshVariantCount - 1]*webGPUShader
+	programs              [2]*webGPUShader
+	meshBuiltins          [meshVariantCount]*webGPUShader
+	meshVertexModule      js.Value
+	meshFragmentModule    js.Value
 	depthAttachment       js.Value
 	renderPassDescriptor  js.Value
 	emptyDeformation      js.Value
@@ -296,7 +298,7 @@ func NewWebGPUDriver(canvas js.Value, transparent, antialias bool) (Driver, erro
 		d.Destroy()
 		return nil, err
 	}
-	programs := [3][2]string{{spriteMultiWGSL, spriteMultiWGSL}, {webGPUShapeVertex, webGPUShapeFragment}, {webGPUMeshVertex, webGPUMeshFragment}}
+	programs := [...][2]string{{spriteMultiWGSL, spriteMultiWGSL}, {webGPUShapeVertex, webGPUShapeFragment}}
 	for pipeline, source := range programs {
 		shader, err := d.newShader(Pipeline(pipeline), source[0], source[1])
 		if err != nil {
@@ -304,11 +306,9 @@ func NewWebGPUDriver(canvas js.Value, transparent, antialias bool) (Driver, erro
 			return nil, err
 		}
 		d.programs[pipeline] = shader
-		if pipeline != int(PipelineMesh) {
-			if _, err := d.pipeline(shader, d.blendOrDefault()); err != nil {
-				d.Destroy()
-				return nil, err
-			}
+		if _, err := d.pipeline(shader, d.blendOrDefault()); err != nil {
+			d.Destroy()
+			return nil, err
 		}
 	}
 	return d, nil
@@ -1216,19 +1216,20 @@ func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error 
 			d.frame.Call("setVertexBuffer", 0, frame.buffer.value, vertexOffset)
 			d.frame.Call("setIndexBuffer", frame.buffer.value, "uint32", indexOffset)
 		}
-		program := d.programs[PipelineMesh]
+		var program *webGPUShader
 		if draw.Shader.Valid() {
 			program, _ = d.meshShaders.Get(draw.Shader)
-		} else if variant := meshBuiltinVariant(&batch, &draw); variant != meshVariantFull {
-			program = d.meshBuiltins[variant-1]
+		} else {
+			variant := meshBuiltinVariant(&batch, &draw)
+			program = d.meshBuiltins[variant]
 			if program == nil {
-				source := [meshVariantCount - 1]string{webGPUMeshUnlitFragment, webGPUMeshDepthFragment, webGPUMeshBasicFragment}[variant-1]
+				source := [meshVariantCount]string{"", webGPUMeshUnlitFragment, webGPUMeshDepthFragment, webGPUMeshBasicFragment}[variant]
 				var err error
-				program, err = d.newShader(PipelineMesh, "", source)
+				program, err = d.newMeshShader("", source)
 				if err != nil {
 					return err
 				}
-				d.meshBuiltins[variant-1] = program
+				d.meshBuiltins[variant] = program
 			}
 		}
 		isTransparent := draw.AlphaMode == 2
@@ -1279,7 +1280,17 @@ func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error 
 }
 
 func (d *webGPUDriver) CreateMaterial2DShader(descriptor ShaderDescriptor) (Material2DShaderHandle, error) {
-	shader, err := d.createCustomShader(PipelineSprite, descriptor, "Material2D")
+	if err := validateWebGPUShader(descriptor, "Material2D"); err != nil {
+		return Material2DShaderHandle{}, err
+	}
+	vertex, fragment := descriptor.WebGPUVertexSource, descriptor.WebGPUFragmentSource
+	if vertex == "" {
+		vertex = webGPUSpriteVertex
+	}
+	if fragment == "" {
+		fragment = webGPUSpriteFragment
+	}
+	shader, err := d.newShader(PipelineSprite, vertex, fragment)
 	if err != nil {
 		return Material2DShaderHandle{}, err
 	}
@@ -1297,7 +1308,10 @@ func (d *webGPUDriver) DestroyMaterial2DShader(handle Material2DShaderHandle) er
 }
 
 func (d *webGPUDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	shader, err := d.createCustomShader(PipelineMesh, descriptor, "mesh")
+	if err := validateWebGPUShader(descriptor, "mesh"); err != nil {
+		return MeshShaderHandle{}, err
+	}
+	shader, err := d.newMeshShader(descriptor.WebGPUVertexSource, descriptor.WebGPUFragmentSource)
 	if err != nil {
 		return MeshShaderHandle{}, err
 	}
@@ -1311,44 +1325,45 @@ func (d *webGPUDriver) DestroyMeshShader(handle MeshShaderHandle) error {
 	return nil
 }
 
-func (d *webGPUDriver) createCustomShader(kind Pipeline, descriptor ShaderDescriptor, label string) (*webGPUShader, error) {
+func validateWebGPUShader(descriptor ShaderDescriptor, label string) error {
 	if err := descriptor.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	vertex, fragment := descriptor.WebGPUVertexSource, descriptor.WebGPUFragmentSource
-	if vertex == "" && fragment == "" {
-		return nil, fmt.Errorf("render: %s shader has no WebGPU source", label)
+	if descriptor.WebGPUVertexSource == "" && descriptor.WebGPUFragmentSource == "" {
+		return fmt.Errorf("render: %s shader has no WebGPU source", label)
 	}
-	if kind == PipelineSprite {
-		if vertex == "" {
-			vertex = webGPUSpriteVertex
-		}
-		if fragment == "" {
-			fragment = webGPUSpriteFragment
-		}
-	}
-	shader, err := d.newShader(kind, vertex, fragment)
-	if err != nil {
-		return nil, err
-	}
-	return shader, nil
+	return nil
 }
 
-func (d *webGPUDriver) newShader(kind Pipeline, vertexSource, fragmentSource string) (*webGPUShader, error) {
-	shader := &webGPUShader{pipelineKind: kind, blendPipelines: make(map[webGPUPipelineKey]js.Value)}
-	if base := d.programs[kind]; base != nil {
-		shader.vertex, shader.fragment = base.vertex, base.fragment
+func (d *webGPUDriver) shaderModule(source string) js.Value {
+	return d.device.Call("createShaderModule", webGPUObject("code", source))
+}
+
+func (d *webGPUDriver) newShader(kind Pipeline, vertex, fragment string) (*webGPUShader, error) {
+	return webGPUShaderFromModules(kind, d.shaderModule(vertex), d.shaderModule(fragment))
+}
+
+func (d *webGPUDriver) newMeshShader(vertex, fragment string) (*webGPUShader, error) {
+	v := d.meshShaderStage(vertex, webGPUMeshVertex, &d.meshVertexModule)
+	f := d.meshShaderStage(fragment, webGPUMeshFragment, &d.meshFragmentModule)
+	return webGPUShaderFromModules(PipelineMesh, v, f)
+}
+
+func (d *webGPUDriver) meshShaderStage(source, builtin string, cached *js.Value) js.Value {
+	if source != "" {
+		return d.shaderModule(source)
 	}
-	if vertexSource != "" {
-		shader.vertex = d.device.Call("createShaderModule", webGPUObject("code", vertexSource))
+	if !cached.Truthy() {
+		*cached = d.shaderModule(builtin)
 	}
-	if fragmentSource != "" {
-		shader.fragment = d.device.Call("createShaderModule", webGPUObject("code", fragmentSource))
-	}
-	if !shader.vertex.Truthy() || !shader.fragment.Truthy() {
+	return *cached
+}
+
+func webGPUShaderFromModules(kind Pipeline, vertex, fragment js.Value) (*webGPUShader, error) {
+	if !vertex.Truthy() || !fragment.Truthy() {
 		return nil, errors.New("render: WebGPU shader is missing a stage")
 	}
-	return shader, nil
+	return &webGPUShader{pipelineKind: kind, vertex: vertex, fragment: fragment, blendPipelines: make(map[webGPUPipelineKey]js.Value)}, nil
 }
 
 func (d *webGPUDriver) Present() error {
@@ -1436,7 +1451,8 @@ func (d *webGPUDriver) Destroy() {
 	d.textures.Clear()
 	d.targets.Clear()
 	d.meshes.Clear()
-	d.meshBuiltins = [meshVariantCount - 1]*webGPUShader{}
+	clear(d.meshBuiltins[:])
+	d.meshVertexModule, d.meshFragmentModule = js.Undefined(), js.Undefined()
 	d.meshShaders.Clear()
 	d.material2DShaders.Clear()
 	if d.context.Truthy() {

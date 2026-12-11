@@ -24,6 +24,7 @@
 typedef struct {
     id<MTLTexture> texture;
 	CVMetalTextureRef external;
+	MTLResourceID resource_id;
 	uint32_t format;
 	uint32_t sampler;
 	uint32_t last_update;
@@ -86,6 +87,8 @@ struct OnixMetalDriver {
 	CAMetalLayer *caret_layer;
     id<MTLDevice> device;
 	id<MTLSamplerState> samplers[18];
+	MTLResourceID sampler_ids[18];
+	MTLCompileOptions *compile_options;
 	id<MTLCommandQueue> queue;
 	CVMetalTextureCacheRef texture_cache;
 	id<MTLLibrary> default_library;
@@ -182,24 +185,18 @@ static const char *onix_metal_source =
 "  float4 color = sampled * in.color;\n"
 "  color.rgb *= color.a; return color;\n"
 "}\n"
-"struct MultiSpriteUniforms { float4x4 projection; float4 coverage; };\n"
+"struct SpriteTextures { array<texture2d<float>, 4> textures; array<sampler, 4> samplers; float coverage[4]; };\n"
 "struct MultiSpriteOut { float4 position [[position]]; float2 uv; float2 position2D; float4 color; uint slot [[flat]]; float4 clipRect [[flat]]; float4 clipParams [[flat]]; };\n"
-"vertex MultiSpriteOut sprite_multi_vertex(SpriteIn in [[stage_in]], constant MultiSpriteUniforms &u [[buffer(2)]]) {\n"
+"vertex MultiSpriteOut sprite_multi_vertex(SpriteIn in [[stage_in]], constant float4x4 &projection [[buffer(2)]]) {\n"
 "  MultiSpriteOut out; float3 p=float3(in.position.xy,1.0f),uv=float3(in.texture_coord,1.0f);\n"
 "  out.position2D=float2(dot(in.model0,p),dot(in.model1,p));\n"
-"  out.position=u.projection*float4(out.position2D,0.0f,1.0f);\n"
+"  out.position=projection*float4(out.position2D,0.0f,1.0f);\n"
 "  out.clipRect=in.custom2; out.clipParams=in.custom3;\n"
-"  out.uv=float2(dot(in.texture0,uv),dot(in.texture1,uv)); out.color=in.color; out.slot=uint(in.texture_slot); return out;\n"
+"  out.uv=float2(dot(in.texture0,uv),dot(in.texture1,uv)); out.color=in.color; out.slot=in.texture_slot>=0 && in.texture_slot<4 ? uint(in.texture_slot) : 0u; return out;\n"
 "}\n"
-"fragment float4 sprite_multi_fragment(MultiSpriteOut in [[stage_in]], constant MultiSpriteUniforms &u [[buffer(2)]], texture2d<float> tex [[texture(0)]], texture2d<float> tex1 [[texture(1)]], texture2d<float> tex2 [[texture(2)]], texture2d<float> tex3 [[texture(3)]], sampler s [[sampler(0)]], sampler s1 [[sampler(1)]], sampler s2 [[sampler(2)]], sampler s3 [[sampler(3)]]) {\n"
-"  float2 dx=dfdx(in.uv),dy=dfdy(in.uv); float4 sampled;\n"
-"  switch(in.slot) {\n"
-"    case 1u: sampled=tex1.sample(s1,in.uv,gradient2d(dx,dy)); break;\n"
-"    case 2u: sampled=tex2.sample(s2,in.uv,gradient2d(dx,dy)); break;\n"
-"    case 3u: sampled=tex3.sample(s3,in.uv,gradient2d(dx,dy)); break;\n"
-"    default: sampled=tex.sample(s,in.uv,gradient2d(dx,dy)); break;\n"
-"  }\n"
-"  if(u.coverage[in.slot]>0.5f) sampled=float4(1.0f,1.0f,1.0f,sampled.r);\n"
+"fragment float4 sprite_multi_fragment(MultiSpriteOut in [[stage_in]], constant SpriteTextures &bindings [[buffer(2)]]) {\n"
+"  float4 sampled=bindings.textures[in.slot].sample(bindings.samplers[in.slot],in.uv,gradient2d(dfdx(in.uv),dfdy(in.uv)));\n"
+"  if(bindings.coverage[in.slot]>0.5f) sampled=float4(1.0f,1.0f,1.0f,sampled.r);\n"
 "  float4 color=sampled*in.color;\n"
 "  float2 halfSize=(in.clipRect.zw-in.clipRect.xy)*0.5f;\n"
 "  float radius=in.clipParams.x;\n"
@@ -449,7 +446,7 @@ static id<MTLLibrary> onix_metal_mesh_library(OnixMetalDriver *driver, int varia
     if (driver->mesh_libraries[variant] == nil) {
         NSError *error = nil;
         NSString *source = [NSString stringWithUTF8String:onix_metal_mesh_sources[variant]];
-        driver->mesh_libraries[variant] = [driver->device newLibraryWithSource:source options:nil error:&error];
+        driver->mesh_libraries[variant] = [driver->device newLibraryWithSource:source options:driver->compile_options error:&error];
         if (driver->mesh_libraries[variant] == nil) onix_metal_set_error("Metal mesh compilation failed: %s", error.localizedDescription.UTF8String);
     }
     return driver->mesh_libraries[variant];
@@ -467,7 +464,7 @@ uint32_t onix_metal_create_mesh_shader(OnixMetalDriver *driver, const char *sour
 			return 0;
 		}
 		NSError *error = nil;
-		id<MTLLibrary> library = [driver->device newLibraryWithSource:text options:nil error:&error];
+		id<MTLLibrary> library = [driver->device newLibraryWithSource:text options:driver->compile_options error:&error];
 		if (library == nil) {
 			onix_metal_set_error("Metal shader compilation failed: %s", error.localizedDescription.UTF8String);
 			return 0;
@@ -532,7 +529,7 @@ uint32_t onix_metal_create_material2d_shader(OnixMetalDriver *driver, const char
 			return 0;
 		}
 		NSError *error = nil;
-		id<MTLLibrary> library = [driver->device newLibraryWithSource:text options:nil error:&error];
+		id<MTLLibrary> library = [driver->device newLibraryWithSource:text options:driver->compile_options error:&error];
 		if (library == nil) {
 			onix_metal_set_error("Metal Material2D shader compilation failed: %s", error.localizedDescription.UTF8String);
 			return 0;
@@ -728,6 +725,18 @@ OnixMetalDriver *onix_metal_create(void *layer_pointer, uint32_t width, uint32_t
             onix_metal_destroy(driver);
             return NULL;
         }
+        if (@available(macOS 13.0, iOS 16.0, *)) {
+            if ([driver->device supportsFamily:MTLGPUFamilyMetal3] &&
+                driver->device.argumentBuffersSupport == MTLArgumentBuffersTier2) {
+                driver->compile_options = [[MTLCompileOptions alloc] init];
+                driver->compile_options.languageVersion = MTLLanguageVersion3_0;
+            }
+        }
+        if (driver->compile_options == nil) {
+            onix_metal_set_error("Metal 3 with Tier 2 argument buffers is required");
+            onix_metal_destroy(driver);
+            return NULL;
+        }
         driver->layer.device = driver->device;
         driver->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         driver->layer.framebufferOnly = YES;
@@ -735,6 +744,7 @@ OnixMetalDriver *onix_metal_create(void *layer_pointer, uint32_t width, uint32_t
         driver->layer.drawableSize = CGSizeMake(width, height);
         MTLSamplerAddressMode modes[] = {MTLSamplerAddressModeClampToEdge, MTLSamplerAddressModeRepeat, MTLSamplerAddressModeMirrorRepeat};
         MTLSamplerDescriptor *sampler = [[MTLSamplerDescriptor alloc] init];
+        sampler.supportArgumentBuffers = YES;
         sampler.minFilter = MTLSamplerMinMagFilterLinear;
         sampler.magFilter = MTLSamplerMinMagFilterLinear;
         for (int mipmap = 0; mipmap < 2; mipmap++) {
@@ -751,6 +761,7 @@ OnixMetalDriver *onix_metal_create(void *layer_pointer, uint32_t width, uint32_t
                         onix_metal_destroy(driver);
                         return NULL;
                     }
+                    driver->sampler_ids[index] = driver->samplers[index].gpuResourceID;
                 }
             }
         }
@@ -779,7 +790,7 @@ OnixMetalDriver *onix_metal_create(void *layer_pointer, uint32_t width, uint32_t
 
         NSError *error = nil;
         NSString *source = [NSString stringWithUTF8String:onix_metal_source];
-        id<MTLLibrary> library = [driver->device newLibraryWithSource:source options:nil error:&error];
+        id<MTLLibrary> library = [driver->device newLibraryWithSource:source options:driver->compile_options error:&error];
         if (library == nil) {
             onix_metal_set_error("Metal shader compilation failed: %s", error.localizedDescription.UTF8String);
             onix_metal_destroy(driver);
@@ -955,6 +966,7 @@ void onix_metal_destroy(OnixMetalDriver *driver) {
 	}
     [driver->queue release];
     for (int i = 0; i < 18; i++) [driver->samplers[i] release];
+    [driver->compile_options release];
     [driver->device release];
 	[driver->layer release];
 	free(driver->textures);
@@ -1243,7 +1255,7 @@ uint32_t onix_metal_create_texture_with_format(OnixMetalDriver *driver, uint32_t
 		onix_metal_set_error("Metal texture table allocation failed");
 		return 0;
 	}
-	onix_metal_textures_insert(driver->textures, &driver->texture_slots, slot, (OnixMetalTexture){.texture = texture, .format = format, .sampler = (uint32_t)mipmap*9+wrap_u*3+wrap_v});
+	onix_metal_textures_insert(driver->textures, &driver->texture_slots, slot, (OnixMetalTexture){.texture = texture, .resource_id = texture.gpuResourceID, .format = format, .sampler = (uint32_t)mipmap*9+wrap_u*3+wrap_v});
 	return slot + 1;
 }
 
@@ -1273,7 +1285,7 @@ uint32_t onix_metal_create_external_cv_texture(OnixMetalDriver *driver, uintptr_
 		onix_metal_set_error("Metal external texture table allocation failed");
 		return 0;
 	}
-	onix_metal_textures_insert(driver->textures, &driver->texture_slots, slot, (OnixMetalTexture){.texture = [texture retain], .format = ONIX_TEXTURE_FORMAT_RGBA8, .external = external});
+	onix_metal_textures_insert(driver->textures, &driver->texture_slots, slot, (OnixMetalTexture){.texture = [texture retain], .resource_id = texture.gpuResourceID, .format = ONIX_TEXTURE_FORMAT_RGBA8, .external = external});
 	return slot + 1;
 }
 
@@ -1332,6 +1344,8 @@ int onix_metal_destroy_texture(OnixMetalDriver *driver, uint32_t handle) {
 	[driver->frame_resources[frame_index] addObject:driver->textures[handle - 1].texture];
 	[driver->textures[handle - 1].texture release];
 	if (driver->textures[handle - 1].external != NULL) {
+		// CoreVideo can recycle the image once its CVMetalTexture is released.
+		[driver->frame_resources[frame_index] addObject:(id)driver->textures[handle - 1].external];
 		CFRelease(driver->textures[handle - 1].external);
 		driver->textures[handle - 1].external = NULL;
 	}
@@ -1398,7 +1412,7 @@ static int onix_metal_create_render_target_resources(
 		onix_metal_set_error("Metal render target texture table allocation failed");
 		return 0;
 	}
-	onix_metal_textures_insert(driver->textures, &driver->texture_slots, texture_slot, (OnixMetalTexture){.texture = color, .format = color_format == 2 ? ONIX_TEXTURE_FORMAT_R8 : ONIX_TEXTURE_FORMAT_RGBA8});
+	onix_metal_textures_insert(driver->textures, &driver->texture_slots, texture_slot, (OnixMetalTexture){.texture = color, .resource_id = color.gpuResourceID, .format = color_format == 2 ? ONIX_TEXTURE_FORMAT_R8 : ONIX_TEXTURE_FORMAT_RGBA8});
 	*target = (OnixMetalRenderTarget){
 		.color_texture = texture_slot + 1,
 		.color_format = color_format,
@@ -1696,6 +1710,33 @@ static int onix_metal_upload(OnixMetalDriver *driver, const void *data, NSUInteg
 	return onix_metal_upload(driver, data, size, alignment, cached, upload);
 }
 
+// Metal 3 Tier 2 argument buffers use the native C layout of SpriteTextures.
+typedef struct {
+	MTLResourceID textures[4], samplers[4];
+	float coverage[4];
+} OnixMetalSpriteTextures;
+
+_Static_assert(offsetof(OnixMetalSpriteTextures, samplers) == 32 &&
+	offsetof(OnixMetalSpriteTextures, coverage) == 64 && sizeof(OnixMetalSpriteTextures) == 80,
+	"Metal sprite argument buffer must match SpriteTextures");
+
+static void onix_metal_bind_sprite_textures(OnixMetalDriver *driver, const OnixNativeSpriteDraw *draw) {
+	OnixMetalTexture *texture = &driver->textures[draw->texture - 1];
+	OnixMetalSpriteTextures bindings;
+	id<MTLResource> resources[4];
+	NSUInteger count = 0;
+	for (uint32_t slot = 0; slot < 4; slot++) {
+		uint32_t handle = slot ? draw->additional_textures[slot - 1] : draw->texture;
+		OnixMetalTexture *entry = handle ? &driver->textures[handle - 1] : texture;
+		bindings.textures[slot] = entry->resource_id;
+		bindings.samplers[slot] = driver->sampler_ids[entry->sampler];
+		bindings.coverage[slot] = entry->format == ONIX_TEXTURE_FORMAT_R8;
+		if (slot == 0 || entry != texture) resources[count++] = entry->texture;
+	}
+	[driver->encoder useResources:resources count:count usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
+	[driver->encoder setFragmentBytes:&bindings length:sizeof(bindings) atIndex:2];
+}
+
 int onix_metal_draw_sprites(OnixMetalDriver *driver, const OnixMetalSpriteUniforms *uniforms, const OnixMetalInstance *instances, uint32_t instance_count, const OnixNativeSpriteDraw *draws, uint32_t draw_count) {
 	if (driver == NULL || (driver->command_buffer == nil && driver->encoder == nil) || uniforms == NULL || instances == NULL || instance_count == 0 || draws == NULL || draw_count == 0) {
 		onix_metal_set_error("invalid Metal sprite draw");
@@ -1756,29 +1797,26 @@ int onix_metal_draw_sprites(OnixMetalDriver *driver, const OnixMetalSpriteUnifor
 		if (pipeline != next_pipeline) {
 			pipeline = next_pipeline;
 			[driver->encoder setRenderPipelineState:pipeline];
+			if (draw->shader == 0) {
+				[driver->encoder setVertexBytes:uniforms->projection length:sizeof(uniforms->projection) atIndex:2];
+			}
 		}
 		if (draw->shader && packed_offset < (NSUInteger)draw->first_instance * ONIX_SPRITE_CUSTOM_BYTES) packed_offset = (NSUInteger)draw->first_instance * ONIX_SPRITE_CUSTOM_BYTES;
 		onix_sprite_copy((uint8_t *)instance_upload.data + packed_offset, instances + draw->first_instance, draw->instance_count, draw->shader);
 		[driver->encoder setVertexBuffer:instance_buffer offset:instance_offset + packed_offset atIndex:1];
 		packed_offset += (NSUInteger)draw->instance_count * onix_sprite_stride(draw->shader);
-		OnixMetalTexture *texture = &driver->textures[draw->texture - 1];
-		OnixMetalSpriteUniforms draw_uniforms = *uniforms;
-		draw_uniforms.texture_coverage[0] = texture->format == ONIX_TEXTURE_FORMAT_R8 ? 1.0f : 0.0f;
 		if (draw->shader == 0) {
-			for (uint32_t slot = 1; slot < 4; slot++) {
-				uint32_t handle = draw->additional_textures[slot - 1];
-				OnixMetalTexture *extra = handle == 0 ? texture : &driver->textures[handle - 1];
-				draw_uniforms.texture_coverage[slot] = extra->format == ONIX_TEXTURE_FORMAT_R8 ? 1.0f : 0.0f;
-				[driver->encoder setFragmentTexture:extra->texture atIndex:slot];
-		[driver->encoder setFragmentSamplerState:driver->samplers[extra->sampler] atIndex:slot];
-			}
+			onix_metal_bind_sprite_textures(driver, draw);
+		} else {
+			OnixMetalTexture *texture = &driver->textures[draw->texture - 1];
+			OnixMetalSpriteUniforms draw_uniforms = *uniforms;
+			draw_uniforms.texture_coverage[0] = texture->format == ONIX_TEXTURE_FORMAT_R8;
+			[driver->encoder setVertexBytes:&draw_uniforms length:sizeof(draw_uniforms) atIndex:2];
+			[driver->encoder setFragmentBytes:&draw_uniforms length:sizeof(draw_uniforms) atIndex:2];
+			[driver->encoder setVertexTexture:texture->texture atIndex:0];
+			[driver->encoder setFragmentTexture:texture->texture atIndex:0];
+			[driver->encoder setFragmentSamplerState:driver->samplers[texture->sampler] atIndex:0];
 		}
-		[driver->encoder setVertexBytes:&draw_uniforms length:sizeof(draw_uniforms) atIndex:2];
-		[driver->encoder setFragmentBytes:&draw_uniforms length:sizeof(draw_uniforms) atIndex:2];
-		id<MTLTexture> base_texture = texture->texture;
-		[driver->encoder setFragmentTexture:base_texture atIndex:0];
-		[driver->encoder setFragmentSamplerState:driver->samplers[driver->textures[draw->texture-1].sampler] atIndex:0];
-		[driver->encoder setVertexTexture:base_texture atIndex:0];
 		[driver->encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:6 indexType:MTLIndexTypeUInt16 indexBuffer:driver->quad_indices indexBufferOffset:0 instanceCount:draw->instance_count];
 	}
 	return 1;
@@ -1811,6 +1849,27 @@ int onix_metal_draw_shapes(OnixMetalDriver *driver, const OnixMetalSpriteUniform
 	[driver->encoder setVertexBuffer:instance_buffer offset:instance_offset atIndex:1];
 	[driver->encoder setVertexBytes:uniforms length:sizeof(*uniforms) atIndex:2];
 	[driver->encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:6 indexType:MTLIndexTypeUInt16 indexBuffer:driver->quad_indices indexBufferOffset:0 instanceCount:instance_count];
+	return 1;
+}
+
+static int onix_metal_bind_mesh_textures(OnixMetalDriver *driver, const OnixNativeMeshDraw3D *draw) {
+	uint32_t handles[16] = {draw->texture, draw->normal_texture, draw->metallic_roughness_texture};
+	memcpy(handles + 3, draw->extra_textures, sizeof(draw->extra_textures));
+	id<MTLTexture> textures[16];
+	id<MTLSamplerState> samplers[16];
+	for (uint32_t slot = 0; slot < 16; slot++) {
+		uint32_t handle = handles[slot] ? handles[slot] : draw->texture;
+		if (handle > driver->texture_slots.count || driver->textures[handle - 1].texture == nil) {
+			onix_metal_set_error("invalid surface texture");
+			return 0;
+		}
+		OnixMetalTexture *entry = &driver->textures[handle - 1];
+		textures[slot] = entry->texture;
+		samplers[slot] = driver->samplers[entry->sampler];
+	}
+	[driver->encoder setFragmentTextures:textures withRange:NSMakeRange(0, 16)];
+	[driver->encoder setFragmentSamplerStates:samplers withRange:NSMakeRange(0, 16)];
+	[driver->encoder setVertexTexture:textures[0] atIndex:0];
 	return 1;
 }
 
@@ -1930,22 +1989,12 @@ int onix_metal_draw_meshes(
 		id<MTLBuffer> static_buffer = draw->deformation_index == 0 ? buffer : driver->meshes[draw->mesh-1].deformation;
 		if (static_buffer == nil) { onix_metal_set_error("missing static mesh deformation"); return 0; }
 		[driver->encoder setVertexBuffer:static_buffer offset:0 atIndex:5];
-		id<MTLTexture> base_texture = driver->textures[draw->texture - 1].texture;
-		id<MTLTexture> normal_texture = draw->normal_texture == 0 ? base_texture : driver->textures[draw->normal_texture - 1].texture;
-		id<MTLTexture> metallic_roughness_texture = draw->metallic_roughness_texture == 0 ? base_texture : driver->textures[draw->metallic_roughness_texture - 1].texture;
-		[driver->encoder setFragmentTexture:base_texture atIndex:0];
-		[driver->encoder setFragmentSamplerState:driver->samplers[driver->textures[draw->texture-1].sampler] atIndex:0];
-		[driver->encoder setFragmentTexture:normal_texture atIndex:1];
-		[driver->encoder setFragmentSamplerState:driver->samplers[driver->textures[(draw->normal_texture ? draw->normal_texture : draw->texture)-1].sampler] atIndex:1];
-		[driver->encoder setFragmentTexture:metallic_roughness_texture atIndex:2];
-		for (uint32_t slot = 0; slot < 13; slot++) {
-			uint32_t texture_handle = draw->extra_textures[slot] ? draw->extra_textures[slot] : draw->texture;
-			if (texture_handle > driver->texture_slots.count || driver->textures[texture_handle-1].texture == nil) { onix_metal_set_error("invalid surface texture"); return 0; }
-			[driver->encoder setFragmentTexture:driver->textures[texture_handle-1].texture atIndex:3+slot];
-			[driver->encoder setFragmentSamplerState:driver->samplers[driver->textures[texture_handle-1].sampler] atIndex:3+slot];
+		const OnixNativeMeshDraw3D *previous = index ? draw - 1 : NULL;
+		if (previous == NULL || draw->texture != previous->texture || draw->normal_texture != previous->normal_texture ||
+			draw->metallic_roughness_texture != previous->metallic_roughness_texture ||
+			memcmp(draw->extra_textures, previous->extra_textures, sizeof(draw->extra_textures)) != 0) {
+			if (!onix_metal_bind_mesh_textures(driver, draw)) return 0;
 		}
-		[driver->encoder setFragmentSamplerState:driver->samplers[driver->textures[(draw->metallic_roughness_texture ? draw->metallic_roughness_texture : draw->texture)-1].sampler] atIndex:2];
-		[driver->encoder setVertexTexture:base_texture atIndex:0];
 		id<MTLBuffer> index_buffer = draw->mesh == 0 ? (id<MTLBuffer>)(uintptr_t)index_upload.resource : driver->meshes[draw->mesh - 1].indices;
 		unsigned stride = draw->mesh ? driver->meshes[draw->mesh - 1].index_stride : 4;
 		NSUInteger draw_index_offset = draw->mesh == 0 ? index_offset : 0;

@@ -3,10 +3,36 @@ package resources
 import (
 	"bytes"
 	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/onix-engine/onix/images/svg"
 )
+
+func TestPackedDialogsMatchSource(t *testing.T) {
+	files, err := filepath.Glob("dialog/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != len(dialogTemplates()) {
+		t.Fatal("dialog template count changed; run go generate ./editor/resources")
+	}
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := strings.TrimSuffix(filepath.Base(file), ".html")
+		if dialogTemplates()[name] != string(source) {
+			t.Fatalf("%s changed; run go generate ./editor/resources", file)
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() { _ = DialogHTML("about") }); n != 0 {
+		t.Fatalf("warm dialog lookup allocated %v times", n)
+	}
+}
 
 func TestLogoResourcesMatchTheirDeclaredSizes(t *testing.T) {
 	for _, size := range []LogoSize{Logo16, Logo32, Logo48, Logo64, Logo128, Logo512, Logo1024} {

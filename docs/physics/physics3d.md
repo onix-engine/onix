@@ -100,7 +100,7 @@ and degenerate/nonconvex FBX n-gons are rejected.
 }
 ```
 
-PreprocessModuleAssets converts model and collision JSON to validated ONIXBIN1.
+PreprocessModuleAssets converts model and collision JSON to validated ONIXBIN2.
 Release builds load preprocessed binaries without source-format parsers.
 
 ## Forces and messages

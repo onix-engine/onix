@@ -10,10 +10,10 @@ import "C"
 import _ "embed"
 
 //go:embed shaders/directx_sprite.vert.cso
-var directXSpriteVertex []byte
+var nativeSpriteVertex []byte
 
 //go:embed shaders/directx_sprite.frag.cso
-var directXSpriteFragment []byte
+var nativeSpriteFragment []byte
 
 //go:embed shaders/directx_sprite_multi.vert.cso
 var directXSpriteMultiVertex []byte
@@ -28,10 +28,10 @@ var directXShapeVertex []byte
 var directXShapeFragment []byte
 
 //go:embed shaders/directx_mesh.vert.cso
-var directXMeshVertex []byte
+var nativeMeshVertex []byte
 
 //go:embed shaders/directx_mesh.frag.cso
-var directXMeshFragment []byte
+var nativeMeshFragment []byte
 
 //go:embed shaders/directx_mesh_unlit.frag.cso
 var directXMeshUnlitFragment []byte
@@ -48,7 +48,17 @@ var directXPickingVertex []byte
 //go:embed shaders/directx_picking.frag.cso
 var directXPickingFragment []byte
 
-var nativeGPUShaders = [13][]byte{directXSpriteVertex, directXSpriteFragment, directXSpriteMultiVertex, directXSpriteMultiFragment, directXShapeVertex, directXShapeFragment, directXMeshVertex, directXMeshFragment, directXMeshUnlitFragment, directXMeshDepthFragment, directXMeshBasicFragment, directXPickingVertex, directXPickingFragment}
+func createNativeGPU(surface C.OnixGPUSurface) *C.OnixGPUDriver {
+	return C.onix_dx_create(surface, nativeGPUShader(directXSpriteMultiVertex), nativeGPUShader(directXSpriteMultiFragment),
+		nativeGPUShader(directXShapeVertex), nativeGPUShader(directXShapeFragment),
+		nativeGPUShader(nativeMeshVertex), nativeGPUShader(nativeMeshFragment), nativeGPUShader(directXMeshUnlitFragment),
+		nativeGPUShader(directXMeshDepthFragment), nativeGPUShader(directXMeshBasicFragment),
+		nativeGPUShader(directXPickingVertex), nativeGPUShader(directXPickingFragment))
+}
+
+// DirectX creates these programs with the device.
+func (*nativeGPUDriver) bindMeshShaders()    {}
+func (*nativeGPUDriver) bindPickingShaders() {}
 
 const compiledNativeBackend = nativeDirectX
 

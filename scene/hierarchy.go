@@ -1,11 +1,10 @@
 package scene
 
 import (
-	"slices"
-
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/entityorder"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 const (
@@ -346,7 +345,7 @@ func (h *Hierarchy) sortChildren(world *ecs.World, parent *hierarchyNode) {
 	if len(siblings) <= 1 {
 		return
 	}
-	slices.SortFunc(siblings, entityorder.Compare)
+	smallsort.SortFunc(siblings, entityorder.Compare)
 	parent.firstChild = siblings[0].Entity
 	var previous *hierarchyNode
 	for _, sibling := range siblings {

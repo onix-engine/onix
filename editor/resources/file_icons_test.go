@@ -3,16 +3,15 @@ package resources
 import (
 	"bytes"
 	"encoding/json"
-	"image"
-	"image/png"
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/images/webp"
 	"github.com/onix-engine/onix/render"
 )
 
 func TestFileIconsAtlasBoundsAndSharedTexture(t *testing.T) {
-	config, _, err := image.DecodeConfig(bytes.NewReader(fileIconsPNG))
+	pixels, err := webp.Decode(bytes.NewReader(fileIconsWebP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,18 +19,15 @@ func TestFileIconsAtlasBoundsAndSharedTexture(t *testing.T) {
 	if err := json.Unmarshal(fileIconsMetadata, &metadata); err != nil {
 		t.Fatal(err)
 	}
-	if metadata.Meta.Size.W != config.Width || metadata.Meta.Size.H != config.Height || len(metadata.Frames) != 16 {
+	width, height := pixels.Bounds().Dx(), pixels.Bounds().Dy()
+	if metadata.Meta.Image != "file-icons.webp" || metadata.Meta.Size.W != width || metadata.Meta.Size.H != height || len(metadata.Frames) != 16 {
 		t.Fatal("atlas does not match the supplied icon sheet")
-	}
-	pixels, err := png.Decode(bytes.NewReader(fileIconsPNG))
-	if err != nil {
-		t.Fatal(err)
 	}
 	seen := make(map[string]bool)
 	base := FileIconTexture("json")
 	for _, frame := range metadata.Frames {
 		bounds := frame.Bounds
-		if seen[frame.Filename] || bounds.X < 0 || bounds.Y < 0 || bounds.W <= 0 || bounds.H <= 0 || bounds.X+bounds.W > config.Width || bounds.Y+bounds.H > config.Height {
+		if seen[frame.Filename] || bounds.X < 0 || bounds.Y < 0 || bounds.W <= 0 || bounds.H <= 0 || bounds.X+bounds.W > width || bounds.Y+bounds.H > height {
 			t.Fatalf("invalid icon frame: %+v", frame)
 		}
 		seen[frame.Filename] = true

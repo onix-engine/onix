@@ -57,7 +57,7 @@ func TestFloat32ArrayResourceRetainsExactBits(t *testing.T) {
 	}
 }
 
-func TestFloatArrayStructSliceKeepsONIXBIN1Layout(t *testing.T) {
+func TestFloatArrayStructSliceKeepsStructLayout(t *testing.T) {
 	type vertex struct {
 		Position [3]float32
 		Normal   [3]float32

@@ -491,7 +491,7 @@ var glesSpriteFragment string
 //go:embed shaders/gles_shape.frag
 var glesShapeFragment string
 
-//go:embed shaders/gles_mesh.vert
+//go:embed shaders/gles_mesh.compact.vert
 var glesMeshVertex string
 
 //go:embed shaders/gles_mesh.frag

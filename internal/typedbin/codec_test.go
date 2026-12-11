@@ -59,6 +59,38 @@ func TestMarshalIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestByteSliceWireFormat(t *testing.T) {
+	type octet uint8
+	type blob []octet
+	for _, tc := range []struct {
+		value   blob
+		payload []byte
+	}{
+		{nil, []byte{0}},
+		{blob{}, []byte{1}},
+		{blob{0, 127, 128, 255}, []byte{5, 0, 127, 128, 255}},
+	} {
+		data, err := Marshal(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(data[headerSize:], tc.payload) {
+			t.Fatalf("encoded %v as %x, want %x", tc.value, data[headerSize:], tc.payload)
+		}
+		got, err := Unmarshal[blob](data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Unmarshal[blob](data[:len(data)-1]); err == nil {
+			t.Fatal("accepted truncated byte slice")
+		}
+		clear(data[headerSize:])
+		if !reflect.DeepEqual(got, tc.value) {
+			t.Fatalf("decoded %v, want %v after clearing input", got, tc.value)
+		}
+	}
+}
+
 func TestUnmarshalRejectsWrongSchemaAndCorruption(t *testing.T) {
 	data, err := Marshal(recursiveValue{Name: "value"})
 	if err != nil {

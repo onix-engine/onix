@@ -83,3 +83,26 @@ func normalizeResourcePath[T resourcePathScope](value string) (string, error) {
 func windowsDrivePath(value string) bool {
 	return len(value) >= 2 && value[1] == ':' && (value[0] >= 'A' && value[0] <= 'Z' || value[0] >= 'a' && value[0] <= 'z')
 }
+
+// ScenePath resolves a scene ID to its authored file, relative to the project.
+func ScenePath(id SceneID) string { return pathpkg.Join(SceneDirectory, string(id)) }
+
+func NormalizeModPath(id ModID) (ModID, error) {
+	value := string(id)
+	if !iofs.ValidPath(value) || value == "." || strings.ContainsAny(value, `\:`) {
+		return "", fmt.Errorf("module path %q must stay within the project", id)
+	}
+	return id, nil
+}
+
+// ResolveModResourcePath accepts arbitrary module-owned folder layouts.
+// File references cannot escape a module and are never resolved at project scope.
+func ResolveModResourcePath(id ModID, file string) (string, error) {
+	if _, err := NormalizeModPath(id); err != nil {
+		return "", err
+	}
+	if !iofs.ValidPath(file) || file == "." || strings.ContainsAny(file, `\:`) {
+		return "", fmt.Errorf("resource path %q must stay within module %q", file, id)
+	}
+	return pathpkg.Join(string(id), file), nil
+}

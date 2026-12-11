@@ -44,7 +44,7 @@ var inputPickInputs2D = [...]inputPickInput2D{
 type inputPickCache2D struct {
 	renderState      *RenderWorld
 	changes          ecs.SystemContext
-	targets          []inputPickTarget2D
+	targets          inputPickList2D
 	cameras          []inputCamera2D
 	lookup           inputCaptureLookup2D
 	versions         [len(inputPickInputs2D)]uint64
@@ -128,7 +128,7 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 	}
 	if changes&inputPickTargets2D != 0 {
 		previous := cache.targets
-		cache.targets = collectInputTargetsInto2D(world, cache.targets, &lookup)
+		cache.targets.collect(world, &lookup)
 		clearSnapshotTail(cache.targets, len(previous))
 	} else if lookup.cameraFound && entity != 0 {
 		for i := range cache.targets {

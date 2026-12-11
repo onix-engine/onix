@@ -7,7 +7,7 @@ import (
 )
 
 // Compiled vertices and skin weights use fixed numeric fields. The per-type
-// layout is resolved once per slice; each row keeps its ONIXBIN1 field bitmap.
+// layout is resolved once per slice; each row keeps its field bitmap.
 type numericFieldKind uint8
 
 const (

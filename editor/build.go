@@ -370,6 +370,7 @@ type buildOmissions struct {
 	defaultSpriteLayers      bool
 	omitHTMLSource           bool
 	omitMarkdownHighlighting bool
+	omitUltraHDR             bool
 	dynamicPackages          bool
 }
 
@@ -399,6 +400,9 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 	}
 	if omitted.omitHTMLSource {
 		tags = append(tags, "onix_no_html_source")
+	}
+	if omitted.omitUltraHDR {
+		tags = append(tags, "onix_no_ultra_hdr")
 	}
 	if omitted.renderOutputs {
 		tags = append(tags, "onix_no_render_outputs")
@@ -585,16 +589,21 @@ func macOSBuildArgs(mode BuildMode, tags ...string) []string {
 	return appendBuildFlags([]string{"build", "-buildvcs=false", "-trimpath"}, mode, tags...)
 }
 
+// Hash long generic shape names to reduce release binary metadata.
+const releaseShapeFlag = "-gcflags=all=-d=maxshapelen=64"
+
 func windowsBuildArgs(mode BuildMode, resourceFile string, tags ...string) []string {
+	args := []string{"build", "-buildvcs=false", "-trimpath"}
 	ldflags := []string{"-H=windowsgui"}
 	if mode == BuildModeRelease {
+		args = append(args, releaseShapeFlag)
 		ldflags = append([]string{"-s", "-w"}, ldflags...)
 	}
 	if resourceFile != "" {
 		resourcePath := strings.ReplaceAll(filepath.ToSlash(resourceFile), `\`, "/")
 		ldflags = append(ldflags, "-linkmode=external", "-extldflags="+strconv.Quote(resourcePath))
 	}
-	return appendBuildTags([]string{"build", "-buildvcs=false", "-trimpath", "-ldflags", strings.Join(ldflags, " ")}, mode, tags...)
+	return appendBuildTags(append(args, "-ldflags", strings.Join(ldflags, " ")), mode, tags...)
 }
 
 func buildWASM(root string, options BuildOptions) (string, error) {
@@ -806,14 +815,14 @@ func appendReleaseFlags(args []string, mode BuildMode) []string {
 func appendBuildFlags(args []string, mode BuildMode, tags ...string) []string {
 	args = appendBuildTags(args, mode, tags...)
 	if mode == BuildModeRelease {
-		return append(args, "-ldflags", "-s -w")
+		return append(args, releaseShapeFlag, "-ldflags", "-s -w")
 	}
 	return args
 }
 
 func appendBuildTags(args []string, mode BuildMode, tags ...string) []string {
 	if mode == BuildModeRelease {
-		tags = append(tags, "onix_release")
+		tags = append(tags, "onix_release", "onix_no_project_source")
 	}
 	if len(tags) == 0 {
 		return args

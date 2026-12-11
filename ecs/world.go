@@ -383,7 +383,8 @@ func (world *World) Insert[T any](entity Entity, value T) error {
 	if row < 0 {
 		column.append(value, tick)
 	} else {
-		column.replace(row, value, tick)
+		column.values[row] = value
+		column.state.markChanged(row, tick)
 	}
 	return nil
 }
@@ -565,7 +566,8 @@ func (world *World) SetIfChanged[T comparable](entity Entity, value T) bool {
 	if column == nil || column.values[row] == value {
 		return false
 	}
-	column.replace(row, value, 0)
+	column.values[row] = value
+	column.state.markChanged(row, 0)
 	return true
 }
 

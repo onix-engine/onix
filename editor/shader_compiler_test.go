@@ -1,11 +1,25 @@
 package editor
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
 	"github.com/onix-engine/onix/project"
 )
+
+func TestNagaShaderCompilerTargetsMetal3(t *testing.T) {
+	result, err := (NagaShaderCompiler{}).CompileShader(project.ShaderCompileRequest{
+		ID: "sprite", SourcePath: "sprite.wgsl", Target: project.ShaderTargetMetal,
+		Source: []byte(`@fragment fn sprite_fragment() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(result.Metal, []byte("// language: metal3.0\n")) {
+		t.Fatalf("unexpected Metal shader target:\n%s", result.Metal)
+	}
+}
 
 func TestNagaShaderCompilerUsesOnixWebGLClipSpace(t *testing.T) {
 	compiler := NagaShaderCompiler{}

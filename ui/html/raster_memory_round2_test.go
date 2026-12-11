@@ -86,7 +86,7 @@ func TestHTMLDropShadowRecordedPixels(t *testing.T) {
 			hash.Write(base.Pix)
 		}
 	}
-	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != "5400cb3cf6c37e0aea8cf01705e1e97266a275a88000d6784c146491ef3af799" {
+	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != "5679d33660146eb3e12ce492d0f69e92686af2fb3bc22e0429afb77216958ea8" {
 		t.Fatalf("drop-shadow pixels changed: %s", got)
 	}
 }

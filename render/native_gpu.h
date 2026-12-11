@@ -106,7 +106,13 @@ typedef struct {
 const char *onix_gpu_last_error(void);
 const char *onix_gpu_device_name(OnixGPUDriver *driver);
 
-OnixGPUDriver *onix_gpu_create(
+OnixGPUDriver *onix_vk_create(OnixGPUSurface surface, OnixGPUShader sprite_vertex, OnixGPUShader sprite_fragment,
+    OnixGPUShader shape_vertex, OnixGPUShader shape_fragment);
+void onix_vk_set_mesh_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment,
+    OnixGPUShader unlit, OnixGPUShader depth, OnixGPUShader basic);
+void onix_vk_set_picking_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment);
+
+OnixGPUDriver *onix_dx_create(
     OnixGPUSurface surface,
     OnixGPUShader sprite_vertex,
 	OnixGPUShader sprite_fragment,

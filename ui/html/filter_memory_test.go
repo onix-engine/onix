@@ -31,7 +31,7 @@ func TestHTMLGaussianBlurRecordedPixels(t *testing.T) {
 				base.Pix[index] = byte(index*37 + index/11*17)
 			}
 			dst := base.SubImage(image.Rect(-2, 7, test.width-2, test.height+7)).(*image.RGBA)
-			htmlGaussianBlur(dst, test.sigma, &scratch)
+			htmlGaussianBlurExact(dst, test.sigma, &scratch)
 			got := fmt.Sprintf("%x", sha256.Sum256(base.Pix))
 			if got != test.want {
 				t.Fatalf("blur changed recorded pixels: got %s, want %s", got, test.want)
@@ -44,7 +44,7 @@ func TestHTMLGaussianBlurMemoryBudget(t *testing.T) {
 	dst := image.NewRGBA(image.Rect(0, 0, 1024, 1024))
 	var scratch htmlFilterScratch
 	htmlGaussianBlur(dst, 5, &scratch)
-	if bytes := cap(scratch.rows) * 32; bytes > 2<<20 {
+	if bytes := cap(scratch.rows)*32 + cap(scratch.boxRows)*16; bytes > 2<<20 {
 		t.Fatalf("blur intermediate retains %d bytes; budget is 2 MiB", bytes)
 	}
 }

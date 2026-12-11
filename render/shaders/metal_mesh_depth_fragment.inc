@@ -1,5 +1,5 @@
 // Generated from mesh.frag.wgsl.
-"// language: metal1.0\n"
+"// language: metal3.0\n"
 "#include <metal_stdlib>\n"
 "#include <simd/simd.h>\n"
 "\n"

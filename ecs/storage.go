@@ -61,7 +61,7 @@ func (w *World) Maintain() {
 }
 
 func (c *columnState) compact(capacity int) {
-	if ptr := c.storage.sliceForResize(); ptr != nil {
+	if ptr := c.valuesForResize; ptr != nil {
 		column := reflect.ValueOf(ptr).Elem()
 		if capacity == 0 {
 			column.SetZero()

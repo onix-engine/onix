@@ -1,8 +1,6 @@
 package project
 
 import (
-	"encoding/json"
-
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
@@ -74,13 +72,13 @@ type ModSpec struct {
 }
 
 type ModInstanceSpec struct {
-	Slots     map[string]json.RawMessage `json:"slots,omitempty"`
-	Enabled   *bool                      `json:"enabled,omitempty"`
-	Visible   *bool                      `json:"visible,omitempty"`
-	ID        string                     `json:"id"`
-	Mod       ModID                      `json:"mod"`
-	Placement ModTransformSpec           `json:"placement,omitzero"`
-	Children  []ModInstanceSpec          `json:"children,omitempty"`
+	Slots     map[string]rawSlotValue `json:"slots,omitempty"`
+	Enabled   *bool                   `json:"enabled,omitempty"`
+	Visible   *bool                   `json:"visible,omitempty"`
+	ID        string                  `json:"id"`
+	Mod       ModID                   `json:"mod"`
+	Placement ModTransformSpec        `json:"placement,omitzero"`
+	Children  []ModInstanceSpec       `json:"children,omitempty"`
 }
 
 type ModTransformSpec struct {
@@ -204,7 +202,7 @@ type ModResourceSpec struct {
 
 type SlotSpec struct {
 	Type      ValueType        `json:"type"`
-	Default   json.RawMessage  `json:"default,omitempty"`
+	Default   rawSlotValue     `json:"default,omitempty"`
 	Writable  *bool            `json:"writable,omitempty"`
 	Placement ModTransformSpec `json:"placement,omitzero"`
 }

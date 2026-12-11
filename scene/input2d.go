@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
@@ -162,7 +163,7 @@ func (c *inputCaptureLookup2D) consider(target *inputPickTarget2D) {
 	if c == nil || !c.cameraFound || target.entity != c.entity || !inputTargetVisibleInCamera(target, c.camera, c.defaultUICamera) {
 		return
 	}
-	if !c.targetFound || compareInputPickTarget2D(*target, c.target) < 0 {
+	if !c.targetFound || compareInputPickTargetKeys2D(target, &c.target) < 0 {
 		c.target, c.targetFound = *target, true
 	}
 }
@@ -189,9 +190,14 @@ func compareInputCamera2D(a, b inputCamera2D) int {
 	return cmp.Compare(a.entity, b.entity)
 }
 
-func compareInputPickTarget2D(a, b inputPickTarget2D) int {
-	return compareInputPickTargetKeys2D(&a, &b)
+// Compare keys in place so sorting does not copy the transforms on each comparison.
+type inputPickList2D []inputPickTarget2D
+
+func (list inputPickList2D) Len() int { return len(list) }
+func (list inputPickList2D) Less(i, j int) bool {
+	return compareInputPickTargetKeys2D(&list[i], &list[j]) < 0
 }
+func (list inputPickList2D) Swap(i, j int) { list[i], list[j] = list[j], list[i] }
 
 func compareInputPickTargetKeys2D(a, b *inputPickTarget2D) int {
 	if a.ui != b.ui {
@@ -561,15 +567,15 @@ func collectInputCamerasInto2D(world *ecs.World, cameras []inputCamera2D, captur
 	return cameras, defaultCamera.entity
 }
 
-func collectInputTargetsInto2D(world *ecs.World, targets []inputPickTarget2D, capture *inputCaptureLookup2D) []inputPickTarget2D {
-	targets = targets[:0]
+func (list *inputPickList2D) collect(world *ecs.World, capture *inputCaptureLookup2D) {
+	targets := (*list)[:0]
 	hierarchy := frameRenderHierarchy2DCachePtr(world)
 	targets = hierarchy.collectInputTargetsWithTransform2D[GlobalTransform](world, targets, false, capture)
 	targets = hierarchy.collectInputTargetsWithTransform2D[UIGlobalTransform](world, targets, true, capture)
 	targets = hierarchy.collectInputBlockersWithTransform2D[GlobalTransform](world, targets, false, capture)
 	targets = hierarchy.collectInputBlockersWithTransform2D[UIGlobalTransform](world, targets, true, capture)
-	slices.SortFunc(targets, compareInputPickTarget2D)
-	return targets
+	*list = targets
+	sort.Sort(list)
 }
 
 func (hierarchy *renderHierarchy2DCache) collectInputTargetsWithTransform2D[T renderGlobalTransform2D](world *ecs.World, targets []inputPickTarget2D, ui bool, capture *inputCaptureLookup2D) []inputPickTarget2D {

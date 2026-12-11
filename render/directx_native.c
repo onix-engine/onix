@@ -381,7 +381,7 @@ static int dx_surface(OnixGPUDriver *d) {
     return dx_ok(result, "create swapchain view");
 }
 const char *onix_gpu_device_name(OnixGPUDriver *d) { return d->device_name; }
-OnixGPUDriver *onix_gpu_create(OnixGPUSurface surface, OnixGPUShader sprite_v, OnixGPUShader sprite_f,
+OnixGPUDriver *onix_dx_create(OnixGPUSurface surface, OnixGPUShader sprite_v, OnixGPUShader sprite_f,
                                OnixGPUShader shape_v, OnixGPUShader shape_f, OnixGPUShader mesh_v, OnixGPUShader mesh_f,
                                OnixGPUShader unlit_f, OnixGPUShader depth_f, OnixGPUShader basic_f,
                                OnixGPUShader picking_v, OnixGPUShader picking_f) {

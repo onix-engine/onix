@@ -2232,19 +2232,22 @@ static int onix_vk_create_geometry(OnixGPUDriver *driver) {
     return 1;
 }
 
-OnixGPUDriver *onix_gpu_create(
-    OnixGPUSurface surface,
-    OnixGPUShader sprite_vertex,
-	OnixGPUShader sprite_fragment,
-	OnixGPUShader shape_vertex,
-	OnixGPUShader shape_fragment,
-	OnixGPUShader mesh_vertex,
-	OnixGPUShader mesh_fragment,
-	OnixGPUShader mesh_unlit_fragment,
-	OnixGPUShader mesh_depth_fragment,
-	OnixGPUShader mesh_basic_fragment,
-	OnixGPUShader picking_vertex,
-	OnixGPUShader picking_fragment) {
+void onix_vk_set_mesh_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment,
+    OnixGPUShader unlit, OnixGPUShader depth, OnixGPUShader basic) {
+	driver->mesh_vertex_shader = vertex;
+	driver->mesh_fragment_shader = fragment;
+	driver->mesh_unlit_fragment_shader = unlit;
+	driver->mesh_depth_fragment_shader = depth;
+	driver->mesh_basic_fragment_shader = basic;
+}
+
+void onix_vk_set_picking_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment) {
+	driver->picking_vertex_shader = vertex;
+	driver->picking_fragment_shader = fragment;
+}
+
+OnixGPUDriver *onix_vk_create(OnixGPUSurface surface, OnixGPUShader sprite_vertex, OnixGPUShader sprite_fragment,
+    OnixGPUShader shape_vertex, OnixGPUShader shape_fragment) {
     onix_vk_error[0] = '\0';
 #if defined(_WIN32)
     if (!onix_vk_load_library()) {
@@ -2262,13 +2265,6 @@ OnixGPUDriver *onix_gpu_create(
 	driver->sprite_fragment_shader = sprite_fragment;
 	driver->shape_vertex_shader = shape_vertex;
 	driver->shape_fragment_shader = shape_fragment;
-	driver->mesh_vertex_shader = mesh_vertex;
-	driver->mesh_fragment_shader = mesh_fragment;
-	driver->mesh_unlit_fragment_shader = mesh_unlit_fragment;
-	driver->mesh_depth_fragment_shader = mesh_depth_fragment;
-	driver->mesh_basic_fragment_shader = mesh_basic_fragment;
-	driver->picking_vertex_shader = picking_vertex;
-	driver->picking_fragment_shader = picking_fragment;
     if (!onix_vk_create_instance(driver) ||
         !onix_vk_create_surface(driver) ||
         !onix_vk_select_device(driver) ||

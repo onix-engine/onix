@@ -2,12 +2,12 @@ package ui
 
 import (
 	"math"
-	"slices"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/entityorder"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -304,7 +304,7 @@ func refreshUILayoutHierarchy(world *ecs.World, scratch *uiLayoutScratch) bool {
 			}
 			scratch.nodes = append(scratch.nodes, entityorder.Entry{Entity: entity, Order: depth})
 		}
-		slices.SortFunc(scratch.nodes, entityorder.Compare)
+		smallsort.SortFunc(scratch.nodes, entityorder.Compare)
 		scratch.retention[0].Record(len(scratch.nodes))
 	}
 	scratch.hierarchyVersions = versions

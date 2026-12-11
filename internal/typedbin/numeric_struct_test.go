@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestSkinNumericStructKeepsONIXBIN1Layout(t *testing.T) {
+func TestSkinNumericStructKeepsStructLayout(t *testing.T) {
 	type skin struct {
 		Joints  [4]uint32
 		Weights [4]float32

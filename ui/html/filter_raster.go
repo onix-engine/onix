@@ -12,11 +12,12 @@ import (
 
 type htmlFilterScratch struct {
 	rows     [][4]float64
+	boxRows  []htmlBlurPixel
 	kernel   []float64
 	matrices [][20]float64
 	mask     []float64
 	maskLine []float64
-	shadow   image.RGBA
+	shadow   image.Alpha
 	sigma    float64
 }
 
@@ -118,7 +119,9 @@ func htmlFilterMatrix(filter style.Filter) [20]float64 {
 	return m
 }
 
-func htmlGaussianBlur(dst *image.RGBA, sigma float64, scratch *htmlFilterScratch) {
+// htmlGaussianBlurExact convolves with the full Gaussian kernel. It handles narrow
+// blurs and is the reference that the box approximation is checked against.
+func htmlGaussianBlurExact(dst *image.RGBA, sigma float64, scratch *htmlFilterScratch) {
 	if sigma <= 0 || dst.Rect.Empty() {
 		return
 	}
@@ -198,14 +201,18 @@ func addHTMLBlurRow(dst, src [][4]float64, weight float64) {
 }
 
 func htmlRasterDropShadow(dst *image.RGBA, shadow style.Shadow, scratch *htmlFilterScratch) {
-	length := len(dst.Pix)
-	scratch.shadow.Pix = slices.Grow(scratch.shadow.Pix[:0], length)[:length]
-	scratch.shadow.Stride, scratch.shadow.Rect = dst.Stride, dst.Rect
-	for offset := 0; offset < length; offset += 4 {
-		scratch.shadow.Pix[offset], scratch.shadow.Pix[offset+1], scratch.shadow.Pix[offset+2] = shadow.Color.R, shadow.Color.G, shadow.Color.B
-		scratch.shadow.Pix[offset+3] = uint8(math.Round(float64(dst.Pix[offset+3]) * float64(shadow.Color.A) / 255))
+	// Only the shadow's coverage varies, so blur one channel and take the
+	// constant color from the style when compositing.
+	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	scratch.shadow.Pix = slices.Grow(scratch.shadow.Pix[:0], w*h)[:w*h]
+	scratch.shadow.Stride, scratch.shadow.Rect = w, dst.Rect
+	for row := range h {
+		source, coverage := dst.Pix[row*dst.Stride:][:w*4], scratch.shadow.Pix[row*w:][:w]
+		for x := range coverage {
+			coverage[x] = uint8(math.Round(float64(source[x*4+3]) * float64(shadow.Color.A) / 255))
+		}
 	}
-	htmlGaussianBlur(&scratch.shadow, style.ResolveLength(shadow.BlurRadius, 0), scratch)
+	htmlBlurShadowCoverage(&scratch.shadow, style.ResolveLength(shadow.BlurRadius, 0), scratch)
 	x, y := style.ResolveLength(shadow.OffsetX, 0), style.ResolveLength(shadow.OffsetY, 0)
 	for dy := dst.Rect.Min.Y; dy < dst.Rect.Max.Y; dy++ {
 		for dx := dst.Rect.Min.X; dx < dst.Rect.Max.X; dx++ {
@@ -227,7 +234,7 @@ func htmlRasterDropShadow(dst *image.RGBA, shadow style.Shadow, scratch *htmlFil
 					if yy == 1 {
 						wy = fy
 					}
-					alpha += float64(scratch.shadow.Pix[scratch.shadow.PixOffset(point.X, point.Y)+3]) * wx * wy
+					alpha += float64(scratch.shadow.Pix[scratch.shadow.PixOffset(point.X, point.Y)]) * wx * wy
 				}
 			}
 			pixel := dst.PixOffset(dx, dy)

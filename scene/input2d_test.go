@@ -587,7 +587,8 @@ func collectInputCameras2D(world *ecs.World, capture *inputCaptureLookup2D) ([]i
 
 func collectInputTargets2D(world *ecs.World, capture *inputCaptureLookup2D) []inputPickTarget2D {
 	scratch := world.FrameScratch[inputTargets2DScratch, inputPickTarget2D]()
-	scratch.Values = collectInputTargetsInto2D(world, scratch.Reserve(world.EntityCount()), capture)
+	scratch.Reserve(world.EntityCount())
+	(*inputPickList2D)(&scratch.Values).collect(world, capture)
 	scratch.ReleaseUnused()
 	return scratch.Values
 }

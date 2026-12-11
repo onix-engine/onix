@@ -27,14 +27,14 @@ func TestAppendReleaseFlagsOnlyAddsFlagsToReleaseBuilds(t *testing.T) {
 		t.Fatalf("debug build unexpectedly contains ldflags: %v", debug)
 	}
 	release := appendReleaseFlags([]string{"build"}, BuildModeRelease)
-	if !slices.Equal(release, []string{"build", "-tags", "onix_release", "-ldflags", "-s -w"}) {
+	if !slices.Equal(release, []string{"build", "-tags", "onix_release,onix_no_project_source", "-gcflags=all=-d=maxshapelen=64", "-ldflags", "-s -w"}) {
 		t.Fatalf("unexpected release build flags: %v", release)
 	}
 }
 
 func TestAppendBuildFlagsCombinesPlatformAndReleaseTags(t *testing.T) {
 	flags := appendBuildFlags([]string{"build"}, BuildModeRelease, "wechat")
-	want := []string{"build", "-tags", "wechat,onix_release", "-ldflags", "-s -w"}
+	want := []string{"build", "-tags", "wechat,onix_release,onix_no_project_source", "-gcflags=all=-d=maxshapelen=64", "-ldflags", "-s -w"}
 	if !slices.Equal(flags, want) {
 		t.Fatalf("combined build flags = %v, want %v", flags, want)
 	}
@@ -78,7 +78,7 @@ func TestWindowsBuildArgsUseGUISubsystemInEveryMode(t *testing.T) {
 			t.Fatalf("Windows %s build does not use GUI subsystem: %v", mode, args)
 		}
 	}
-	if release := windowsBuildArgs(BuildModeRelease, ""); !slices.Contains(release, "onix_release") {
+	if release := windowsBuildArgs(BuildModeRelease, ""); !slices.Contains(release, "onix_release,onix_no_project_source") {
 		t.Fatalf("Windows release build is missing onix_release tag: %v", release)
 	}
 }
@@ -212,7 +212,7 @@ func TestMacOSBuildArgsApplyReleaseFlags(t *testing.T) {
 		t.Fatalf("debug macOS build unexpectedly contains ldflags: %v", debug)
 	}
 	release := macOSBuildArgs(BuildModeRelease)
-	if !slices.Equal(release, []string{"build", "-buildvcs=false", "-trimpath", "-tags", "onix_release", "-ldflags", "-s -w"}) {
+	if !slices.Equal(release, []string{"build", "-buildvcs=false", "-trimpath", "-tags", "onix_release,onix_no_project_source", "-gcflags=all=-d=maxshapelen=64", "-ldflags", "-s -w"}) {
 		t.Fatalf("unexpected release macOS build flags: %v", release)
 	}
 }

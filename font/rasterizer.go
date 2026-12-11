@@ -4,7 +4,8 @@ import (
 	"cmp"
 	"image"
 	"math"
-	"slices"
+
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 type GlyphBitmap struct {
@@ -149,7 +150,7 @@ func paintCoverage(img *image.Alpha, contours []OutlineContour) {
 		for sample := range scanlines {
 			var winding int
 			intersections, winding = coverageIntersections(intersections[:0], float64(y)+(float64(sample)+0.5)/scanlines, contours)
-			slices.SortFunc(intersections, func(a, b coverageIntersection) int { return cmp.Compare(a.x, b.x) })
+			smallsort.SortFunc(intersections, func(a, b coverageIntersection) int { return cmp.Compare(a.x, b.x) })
 			previous := 0.0
 			for _, crossing := range intersections {
 				end := max(0, min(float64(width), crossing.x))

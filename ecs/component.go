@@ -41,9 +41,8 @@ type componentInfo struct {
 	detached  uint64
 }
 
-// columnValues only dispatches operations that copy or allocate values of T.
+// columnValues moves or removes a row using its concrete component type.
 type columnValues interface {
-	sliceForResize() any
 	removeValue(row int, destination *columnState)
 }
 
@@ -56,13 +55,14 @@ type typedColumn[T any] struct {
 // columnState keeps change tracking independent of the component value type.
 // Query access can hold this metadata and an already resolved value pointer.
 type columnState struct {
-	storage       columnValues
-	world         *World
-	added         []Tick
-	changed       []Tick
-	addedRanges   []tickRange
-	changedRanges []tickRange
-	id            componentID
+	storage         columnValues
+	valuesForResize any // *[]T for reserve and compact, nil for zero-sized markers.
+	world           *World
+	added           []Tick
+	changed         []Tick
+	addedRanges     []tickRange
+	changedRanges   []tickRange
+	id              componentID
 }
 
 const queryTickBlockSize = 64
@@ -145,20 +145,11 @@ func isMarker[T any]() bool {
 	return unsafe.Sizeof(value) == 0
 }
 
-// Capacity changes use the typed slice header so reflection preserves GC
-// write barriers. Marker columns keep a fixed zero-byte backing store.
-func (c *typedColumn[T]) sliceForResize() any {
-	if isMarker[T]() {
-		return nil
-	}
-	return &c.values
-}
-
 func (c *columnState) reserve(additional int) {
 	if additional <= 0 {
 		return
 	}
-	if values := c.storage.sliceForResize(); values != nil {
+	if values := c.valuesForResize; values != nil {
 		reflect.ValueOf(values).Elem().Grow(additional)
 	}
 	c.added = slices.Grow(c.added, additional)
@@ -204,11 +195,6 @@ func (c *columnState) appendTicks(added, changed Tick) {
 	includeTick(c.changedRanges, row, changed)
 	c.touch()
 	c.world.componentInfos[c.id].structure++
-}
-
-func (c *typedColumn[T]) replace(row int, value T, tick Tick) {
-	c.values[row] = value
-	c.state.markChanged(row, tick)
 }
 
 // moveTo transfers one row into target and drops it from the source. Change
@@ -319,6 +305,8 @@ func newTypedColumn[T any]() (*columnState, columnValues) {
 		// Every row can address a T in this zero-byte slice. The table and
 		// tick slices track live rows, including across migration and compaction.
 		c.values = make([]T, math.MaxInt)
+	} else {
+		c.state.valuesForResize = &c.values
 	}
 	// A table keeps the header, while typed queries borrow the same allocation.
 	return &c.state, c

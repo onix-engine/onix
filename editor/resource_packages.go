@@ -19,6 +19,7 @@ type sceneBuildFeatures struct {
 	OmitUnusedSpriteLayers bool `json:"omitUnusedSpriteLayers,omitempty"`
 	RenderOutputs          bool `json:"renderOutputs,omitempty"`
 	PaintLists             bool `json:"paintLists,omitempty"`
+	UltraHDR               bool `json:"ultraHDR,omitempty"`
 }
 
 type resourcePackageConfig struct {

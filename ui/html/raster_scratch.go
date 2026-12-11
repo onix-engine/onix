@@ -21,7 +21,7 @@ func acquireHTMLRasterScratch() *htmlRasterScratch {
 }
 
 func releaseHTMLRasterScratch(scratch *htmlRasterScratch) {
-	bytes := cap(scratch.rows)*32 + cap(scratch.kernel)*8 + cap(scratch.matrices)*160 +
+	bytes := cap(scratch.rows)*32 + cap(scratch.boxRows)*16 + cap(scratch.kernel)*8 + cap(scratch.matrices)*160 +
 		cap(scratch.shadow.Pix) + cap(scratch.mask)*8 + cap(scratch.maskLine)*8 + cap(scratch.paint.Pix)
 	if bytes > htmlRasterScratchByteLimit {
 		*scratch = htmlRasterScratch{}

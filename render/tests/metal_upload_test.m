@@ -75,8 +75,14 @@ __attribute__((objc_root_class))
 }
 @end
 
-@protocol MTLTexture, MTLRenderPipelineState, MTLDepthStencilState, MTLSamplerState, MTLLibrary, MTLCommandQueue, MTLCommandBuffer, CAMetalDrawable;
-@class CAMetalLayer, NSMutableArray, MTLRenderPassDescriptor;
+@protocol MTLResource, MTLRenderPipelineState, MTLDepthStencilState, MTLSamplerState, MTLLibrary, MTLCommandQueue, MTLCommandBuffer, CAMetalDrawable;
+@protocol MTLTexture <MTLResource>
+@end
+@class CAMetalLayer, NSMutableArray, MTLRenderPassDescriptor, MTLCompileOptions;
+typedef struct { uint64_t value; } MTLResourceID;
+typedef struct { NSUInteger location, length; } NSRange;
+#define NSMakeRange(start, count) ((NSRange){start, count})
+enum { MTLResourceUsageRead = 1, MTLRenderStageFragment = 2 };
 typedef void *CVMetalTextureCacheRef;
 typedef void *CVMetalTextureRef;
 typedef struct { double x, y, width, height, near, far; } MTLViewport;
@@ -95,8 +101,10 @@ typedef enum { MTLCullModeNone, MTLCullModeFront, MTLCullModeBack } MTLCullMode;
 - (void)setCullMode:(MTLCullMode)mode;
 - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)pipeline;
 - (void)setDepthStencilState:(id<MTLDepthStencilState>)depth;
-- (void)setFragmentTexture:(id<MTLTexture>)texture atIndex:(NSUInteger)index;
-- (void)setFragmentSamplerState:(id<MTLSamplerState>)sampler atIndex:(NSUInteger)index;
+- (void)setFragmentTextures:(const id<MTLTexture> *)textures withRange:(NSRange)range;
+- (void)setFragmentSamplerStates:(const id<MTLSamplerState> *)samplers withRange:(NSRange)range;
+- (void)setFragmentBytes:(const void *)bytes length:(NSUInteger)length atIndex:(NSUInteger)index;
+- (void)useResources:(const id<MTLResource> *)list count:(NSUInteger)count usage:(NSUInteger)usage stages:(NSUInteger)stages;
 - (void)setVertexTexture:(id<MTLTexture>)texture atIndex:(NSUInteger)index;
 - (void)drawIndexedPrimitives:(NSUInteger)primitive indexCount:(NSUInteger)count indexType:(NSUInteger)type indexBuffer:(id<MTLBuffer>)buffer indexBufferOffset:(NSUInteger)offset instanceCount:(NSUInteger)instances;
 @end
@@ -132,6 +140,10 @@ static const OnixMetalInstance3D *expected_instances;
 static const uint32_t *expected_indices;
 static int expected_picking, expected_compact;
 static size_t draw_calls;
+static size_t texture_binds, sampler_binds;
+static size_t sprite_tables, residency_calls;
+static id<MTLTexture> base_texture, extra_texture;
+static id<MTLSamplerState> base_sampler, extra_sampler;
 
 __attribute__((objc_root_class))
 @interface OnixTestEncoder <MTLRenderCommandEncoder> {
@@ -159,8 +171,31 @@ __attribute__((objc_root_class))
 - (void)setCullMode:(MTLCullMode)mode { require(mode <= MTLCullModeBack, "valid face culling state"); }
 - (void)setRenderPipelineState:(id<MTLRenderPipelineState>)pipeline { (void)pipeline; }
 - (void)setDepthStencilState:(id<MTLDepthStencilState>)depth { (void)depth; }
-- (void)setFragmentTexture:(id<MTLTexture>)texture atIndex:(NSUInteger)index { (void)texture; (void)index; }
-- (void)setFragmentSamplerState:(id<MTLSamplerState>)sampler atIndex:(NSUInteger)index { (void)sampler; (void)index; }
+- (void)setFragmentTextures:(const id<MTLTexture> *)textures withRange:(NSRange)range {
+	require(range.location == 0 && range.length == 16, "mesh fragment texture range");
+	for (NSUInteger i = 0; i < 16; i++) require(textures[i] == (i == 15 ? extra_texture : base_texture), "mesh texture slot");
+	texture_binds++;
+}
+- (void)setFragmentSamplerStates:(const id<MTLSamplerState> *)samplers withRange:(NSRange)range {
+	require(range.location == 0 && range.length == 16, "mesh fragment sampler range");
+	for (NSUInteger i = 0; i < 16; i++) require(samplers[i] == (i == 15 ? extra_sampler : base_sampler), "mesh sampler slot");
+	sampler_binds++;
+}
+- (void)setFragmentBytes:(const void *)bytes length:(NSUInteger)length atIndex:(NSUInteger)index {
+	const OnixMetalSpriteTextures *table = bytes;
+	require(length == sizeof(*table) && index == 2, "sprite argument buffer binding");
+	for (NSUInteger i = 0; i < 4; i++) {
+		require(table->textures[i].value == (i == 1 ? 102 : 101), "sprite texture ID including base fallback");
+		require(table->samplers[i].value == (i == 1 ? 202 : 201), "sprite sampler ID");
+		require(table->coverage[i] == (i == 1), "sprite R8 coverage per slot");
+	}
+	sprite_tables++;
+}
+- (void)useResources:(const id<MTLResource> *)list count:(NSUInteger)count usage:(NSUInteger)usage stages:(NSUInteger)stages {
+	require(usage == MTLResourceUsageRead && stages == MTLRenderStageFragment, "fragment texture residency");
+	require(count == 2 && list[0] == base_texture && list[1] == extra_texture, "both indirect textures resident");
+	residency_calls++;
+}
 - (void)setVertexTexture:(id<MTLTexture>)texture atIndex:(NSUInteger)index { (void)texture; (void)index; }
 - (void)drawIndexedPrimitives:(NSUInteger)primitive indexCount:(NSUInteger)count indexType:(NSUInteger)type indexBuffer:(id<MTLBuffer>)buffer indexBufferOffset:(NSUInteger)offset instanceCount:(NSUInteger)instances {
 	require(primitive == MTLPrimitiveTypeTriangle && type == (expected_compact ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32) && count == 3 && instances == 1, "indexed mesh draw arguments");
@@ -182,12 +217,23 @@ static void test_mesh_bindings(OnixMetalDriver *driver, const void *large) {
 	uint32_t indices[3] = {2, 1, 0}, deformation[16] = {0};
 	OnixMetalInstance3D instance = {.model = {1, 2, 3}};
 	OnixNativeMeshUniforms uniforms = {.view_projection = {3, 2, 1}, .occlusion_inverse = {9, 8, 7}};
-	OnixNativeMeshDraw3D draw = {.texture = 1, .index_count = 3, .instance_count = 1};
-	OnixMetalTexture texture = {.texture = (id<MTLTexture>)driver->device};
-	OnixMetalRenderTarget target = {.color_format = 1, .depth_texture = texture.texture};
 	driver->encoder = class_createInstance(objc_getClass("OnixTestEncoder"), 0);
-	driver->textures = &texture;
-	driver->texture_slots.count = 1;
+	base_texture = (id<MTLTexture>)driver->device;
+	extra_texture = (id<MTLTexture>)driver->encoder;
+	driver->samplers[0] = base_sampler = (id<MTLSamplerState>)driver->device;
+	driver->samplers[1] = extra_sampler = (id<MTLSamplerState>)driver->encoder;
+	driver->sampler_ids[0].value = 201;
+	driver->sampler_ids[1].value = 202;
+	OnixMetalTexture textures[] = {
+		{.texture = base_texture, .resource_id = {101}},
+		{.texture = extra_texture, .resource_id = {102}, .sampler = 1, .format = ONIX_TEXTURE_FORMAT_R8},
+	};
+	driver->textures = textures;
+	driver->texture_slots.count = 2;
+	OnixNativeMeshDraw3D draw = {.texture = 1, .extra_textures = {[12] = 2}, .index_count = 3, .instance_count = 1};
+	OnixMetalRenderTarget target = {.color_format = 1, .depth_texture = base_texture};
+	onix_metal_bind_sprite_textures(driver, &(OnixNativeSpriteDraw){.texture = 1, .additional_textures = {2, 0, 1}});
+	require(sprite_tables == 1 && residency_calls == 1, "one table and one residency declaration per sprite texture group");
 	driver->render_targets = &target;
 	driver->mesh_picking_pipeline = (id<MTLRenderPipelineState>)driver->device;
 	expected_uniform = &uniforms;
@@ -202,7 +248,10 @@ static void test_mesh_bindings(OnixMetalDriver *driver, const void *large) {
 		expected_picking = 0;
 		require(onix_metal_draw_meshes(driver, &uniforms, vertices, 3, indices, 3, &instance, 1, deformation, 16, &draw, 1), "submit production 3D draw");
 		uint32_t unique = driver->uploads[pass].cache.count;
-		require(onix_metal_draw_meshes(driver, &uniforms, vertices, 3, indices, 3, &instance, 1, deformation, 16, &draw, 1), "submit another 3D pass");
+		size_t previous_binds = texture_binds;
+		OnixNativeMeshDraw3D repeated[] = {draw, draw};
+		require(onix_metal_draw_meshes(driver, &uniforms, vertices, 3, indices, 3, &instance, 1, deformation, 16, repeated, 2), "submit another 3D pass");
+		require(texture_binds == previous_binds + 1 && sampler_binds == texture_binds, "consecutive draws with one material bind textures and samplers once");
 		require(driver->uploads[pass].cache.count == unique, "normal passes reuse both geometry and deformation snapshots");
 		expected_picking = 1;
 		driver->active_render_target = 1;
@@ -224,7 +273,7 @@ static void test_mesh_bindings(OnixMetalDriver *driver, const void *large) {
 	free(driver->meshes);
 	driver->meshes = NULL;
 	driver->mesh_slots = (OnixNativeSlots){0};
-	require(draw_calls == 11, "all production draw bindings were checked");
+	require(draw_calls == 14, "all production draw bindings were checked");
 	object_dispose(driver->encoder);
 	driver->encoder = nil;
 }
