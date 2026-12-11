@@ -11,7 +11,7 @@ type selectorLabelsScratch struct{}
 
 func collectButtonLabelWidths(world *ecs.World) map[ecs.Entity]float32 {
 	widths := world.FrameScratchMap[buttonLabelWidthsScratch, ecs.Entity, float32]()
-	for _, access := range world.Query3[Relation[scene.Text2D], scene.Text2D, Part[LabelPart]]().All {
+	for _, access := range world.Query2[Relation[scene.Text2D], scene.Text2D](ecs.With[Part[LabelPart]]()).All {
 		relation := access.A.Ref()
 		text := access.B.Ref()
 

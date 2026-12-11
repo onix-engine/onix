@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/entityorder"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -71,10 +72,10 @@ func TestUILayoutHierarchyCacheInvalidation(t *testing.T) {
 				t.Fatalf("cached topology differs from a fresh traversal: nodes=%v", cache.nodes)
 			}
 			for _, node := range cache.nodes {
-				cache.collectChildren(world, node.entity, &uiLayoutRuntimeState{})
-				fresh.collectChildren(world, node.entity, &uiLayoutRuntimeState{})
+				cache.collectChildren(world, node.Entity, &uiLayoutRuntimeState{})
+				fresh.collectChildren(world, node.Entity, &uiLayoutRuntimeState{})
 				if !slices.Equal(cache.layoutChildren, fresh.layoutChildren) {
-					t.Fatalf("cached child order differs from a fresh traversal at %d", node.entity)
+					t.Fatalf("cached child order differs from a fresh traversal at %d", node.Entity)
 				}
 			}
 			if refreshUILayoutHierarchy(world, &cache) {
@@ -94,11 +95,11 @@ func TestUILayoutHierarchyCacheTracksAncestorsWithoutLayout(t *testing.T) {
 	leaf := layouts.Spawn(scene.Parent{Entity: ancestor}, NewLayout(), scene.NewUITransform())
 	var cache uiLayoutScratch
 	refreshUILayoutHierarchy(world, &cache)
-	if len(cache.nodes) != 1 || cache.nodes[0] != (uiLayoutNode{entity: leaf, depth: 2}) {
+	if len(cache.nodes) != 1 || cache.nodes[0] != (entityorder.Entry{Entity: leaf, Order: 2}) {
 		t.Fatalf("initial layout order=%v, want leaf at depth 2", cache.nodes)
 	}
 	world.Remove[scene.Parent](ancestor)
-	if !refreshUILayoutHierarchy(world, &cache) || cache.nodes[0].depth != 1 {
+	if !refreshUILayoutHierarchy(world, &cache) || cache.nodes[0].Order != 1 {
 		t.Fatalf("ancestor change not reflected: nodes=%v", cache.nodes)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -89,6 +90,14 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		*field = *compiledValueField(parent, property)
 		return
 	}
+	if htmlfeatures.Motion && (property.isTransition() || property.isAnimation()) {
+		inputs := &motionInputs{}
+		if parent.motion != nil {
+			inputs = &parent.motion.motionInputs
+		}
+		applyPreparedMotion(style, property, inputs)
+		return
+	}
 	switch property {
 	case propertyFont:
 		style.FontSize, style.FontFamily, style.FontWeight = parent.FontSize, parent.FontFamily, parent.FontWeight
@@ -135,16 +144,6 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.TransformTranslateCrossX, style.TransformTranslateCrossY = parent.TransformTranslateCrossX, parent.TransformTranslateCrossY
 	case propertyTransformOrigin:
 		style.TransformOriginX, style.TransformOriginY = parent.TransformOriginX, parent.TransformOriginY
-	case propertyTransition:
-		style.mutableMotion().transition = parent.transitionValues()
-	case propertyTransitionProperty, propertyTransitionDuration, propertyTransitionTimingFunction, propertyTransitionDelay:
-		index := property - propertyTransitionProperty
-		style.mutableMotion().transition[index] = parent.transitionValues()[index]
-	case propertyAnimation:
-		style.mutableMotion().animation = parent.animationValues()
-	case propertyAnimationName, propertyAnimationDuration, propertyAnimationTimingFunction, propertyAnimationDelay, propertyAnimationIterationCount, propertyAnimationDirection, propertyAnimationFillMode, propertyAnimationPlayState:
-		index := property - propertyAnimationName
-		style.mutableMotion().animation[index] = parent.animationValues()[index]
 	case propertyOverflow:
 		style.OverflowX, style.OverflowY = parent.OverflowX, parent.OverflowY
 	case propertyScrollbarColor:

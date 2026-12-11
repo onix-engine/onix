@@ -15,6 +15,7 @@ import (
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 	"github.com/onix-engine/onix/spine"
+	engineui "github.com/onix-engine/onix/ui"
 	"github.com/onix-engine/onix/ui/html"
 )
 
@@ -157,7 +158,7 @@ func (r *Resources) AppendModContent(b *ecs.Bundle, c ModComponents) error {
 
 func (r *Resources) AppendModContentLayout(b *ecs.Bundle, c ModComponents) error {
 	if c.Layout != nil {
-		b.Put(*c.Layout)
+		b.Put(engineui.Layout(*c.Layout))
 	}
 	return nil
 }

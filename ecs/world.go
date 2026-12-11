@@ -266,7 +266,9 @@ func (w *World) spawnReserved(entity Entity, entries []preparedBundleEntry, hasB
 		} else {
 			value = prepared.entry.(bundleValue)
 		}
-		value.appendTo(table.columns[i], tick)
+		column := table.columns[i]
+		value.appendTo(column)
+		column.appendNewTicks(tick)
 	}
 	w.commitSpawn(index, table, row)
 	committed = true
@@ -728,7 +730,9 @@ func (w *World) createArchetype(hash uint64, ids []componentID) *archetype {
 	for index, id := range ids {
 		info := &w.componentInfos[id]
 		archetype.mask[int(id)/64] |= uint64(1) << (uint(id) % 64)
-		archetype.columns[index] = info.newColumn(w, id)
+		column, storage := info.newColumn()
+		column.storage, column.world, column.id = storage, w, id
+		archetype.columns[index] = column
 		archetype.hasCleanup = archetype.hasCleanup || info.onRemove != nil
 	}
 	w.archetypes = append(w.archetypes, archetype)

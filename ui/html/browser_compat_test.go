@@ -112,8 +112,8 @@ func TestHTMLBrowserWorkbench(t *testing.T) {
 		t.Fatal(err)
 	}
 	var chromiumDisplays struct {
-		Standalone map[string]string `json:"standalone"`
-		Workbench  map[string]string `json:"workbench"`
+		Standalone map[string]string
+		Workbench  map[string]string
 	}
 	if err := json.Unmarshal(displayData, &chromiumDisplays); err != nil {
 		t.Fatal(err)

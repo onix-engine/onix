@@ -2,6 +2,8 @@ package project
 
 import (
 	"encoding/json"
+
+	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 )
@@ -113,7 +115,7 @@ type ModComponents struct {
 	Emitter                *EmitterSpec                `json:"emitter,omitempty"`
 	Particle               *TextureSpec                `json:"particle,omitempty"`
 	Tilemap                *TilemapSpec                `json:"tilemap,omitempty"`
-	Layout                 *engineui.Layout            `json:"layout,omitempty"`
+	Layout                 *LayoutSpec                 `json:"layout,omitempty"`
 	TriangleMeshCollider3D *TriangleMeshCollider3DSpec `json:"triangleMeshCollider3D,omitempty"`
 	Text                   *TextComponentSpec          `json:"text,omitempty"`
 	Spine                  *ModSpineSpec               `json:"spine,omitempty"`
@@ -131,6 +133,22 @@ type ModComponents struct {
 	CircleCollider2D       *CircleCollider2DSpec       `json:"circleCollider2D,omitempty"`
 	BoxCollider2D          *BoxCollider2DSpec          `json:"boxCollider2D,omitempty"`
 	Size                   []float32                   `json:"size,omitempty"`
+}
+
+type LayoutSpec struct {
+	ConstraintNum       int                                `json:"constraintNum,omitempty"`
+	Padding             scene.UIRect                       `json:"padding,omitzero"`
+	CellSize            mgl32.Vec2                         `json:"cellSize,omitzero"`
+	SpacingY            float32                            `json:"spacingY,omitempty"`
+	SpacingX            float32                            `json:"spacingX,omitempty"`
+	VerticalDirection   engineui.LayoutVerticalDirection   `json:"verticalDirection,omitempty"`
+	HorizontalDirection engineui.LayoutHorizontalDirection `json:"horizontalDirection,omitempty"`
+	Type                engineui.LayoutType                `json:"type,omitempty"`
+	StartAxis           engineui.LayoutStartAxis           `json:"startAxis,omitempty"`
+	AffectedByScale     bool                               `json:"affectedByScale,omitempty"`
+	AutoAlignment       bool                               `json:"autoAlignment,omitempty"`
+	Constraint          engineui.LayoutConstraint          `json:"constraint,omitempty"`
+	ResizeMode          engineui.LayoutResizeMode          `json:"resizeMode,omitempty"`
 }
 
 type ModHTMLSpec struct {

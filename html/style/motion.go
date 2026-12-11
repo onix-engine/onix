@@ -32,13 +32,6 @@ func (computed *ComputedStyle) transitionValues() [4]string {
 	return computed.motion.transition
 }
 
-func (computed *ComputedStyle) animationValues() [8]string {
-	if computed.motion == nil {
-		return [8]string{}
-	}
-	return computed.motion.animation
-}
-
 // Animations returns immutable animation definitions shared by computed styles.
 func (computed *ComputedStyle) Animations() []CSSAnimation {
 	if computed.motion == nil {

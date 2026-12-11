@@ -7,6 +7,7 @@ import (
 	"weak"
 
 	"github.com/onix-engine/onix/html/css"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -137,7 +138,7 @@ func compileStylesheet(stylesheet *css.Stylesheet) *compiledStylesheet {
 			orderBase += len(rule.Declarations)
 		}
 	}
-	if len(stylesheet.Keyframes) != 0 {
+	if htmlfeatures.Motion && len(stylesheet.Keyframes) != 0 {
 		compiled.keyframes = make(map[string]compiledKeyframeGroup, len(stylesheet.Keyframes))
 		for index := range stylesheet.Keyframes {
 			frames := &stylesheet.Keyframes[index]

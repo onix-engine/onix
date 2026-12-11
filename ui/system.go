@@ -859,8 +859,8 @@ func activate(world *ecs.World, entity ecs.Entity) {
 }
 
 func syncPanels(world *ecs.World, skin *Skin) {
-	for entity, access := range world.Query2[Panel, scene.Size2D]().All {
-		size := access.B.Ref()
+	for entity, access := range world.Query[scene.Size2D](ecs.With[Panel]()).All {
+		size := access.Ref()
 
 		style := styleFor(world, entity, &skin.Panel)
 		applySurface(world, entity, size.Width, size.Height, style.Body)
@@ -876,11 +876,9 @@ func syncControls(world *ecs.World) {
 	if state.initialized && state.versions == versions {
 		return
 	}
-	for _, access := range world.Query3[Control, scene.InputTarget2D, scene.Size2D]().All {
-		target := access.B
-		size := access.C
-
-		ecs.CommitComponent(size, scene.Size2D{Width: target.Ref().Width, Height: target.Ref().Height})
+	for _, row := range world.Query2[scene.InputTarget2D, scene.Size2D](ecs.With[Control]()).All {
+		target := row.A.Ref()
+		ecs.CommitComponent(row.B, scene.Size2D{Width: target.Width, Height: target.Height})
 	}
 	versions[2], _ = world.ComponentRevision[scene.Size2D]()
 	state.versions, state.initialized = versions, true
@@ -1673,8 +1671,8 @@ func ensureButtonIcons(world *ecs.World, theme Theme) {
 		return
 	}
 	pending := world.FrameScratch[pendingButtonIcon, ecs.Entity]()
-	for entity, row := range world.Query2[pendingButtonIcon, IconContent]().All {
-		if !row.B.Ref().Value.Empty() {
+	for entity, icon := range world.Query[IconContent](ecs.With[pendingButtonIcon]()).All {
+		if !icon.Ref().Value.Empty() {
 			pending.Values = append(pending.Values, entity)
 		}
 	}

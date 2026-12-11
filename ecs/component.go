@@ -32,7 +32,7 @@ type componentID uint32
 
 type componentInfo struct {
 	typ       reflect.Type
-	newColumn func(*World, componentID) *columnState
+	newColumn func() (*columnState, columnValues)
 	onRemove  func(*World, Entity, *columnState, int)
 	version   uint64
 	structure uint64
@@ -289,15 +289,31 @@ func (c *columnState) ranges(kind filterKind) []tickRange {
 }
 
 func (world *World) registerComponent[T any]() componentID {
-	id := world.identifyComponent(reflect.TypeFor[T]())
-	info := &world.componentInfos[id]
-	if info.newColumn == nil {
+	id, info := world.columnRegistration(reflect.TypeFor[T]())
+	if info != nil {
 		info.newColumn = newTypedColumn[T]
 	}
 	return id
 }
 
-func newTypedColumn[T any](world *World, id componentID) *columnState {
+// Keep the registered fast path shared across component types. Only the
+// first writer needs the slot where it installs its typed column factory.
+//
+//go:noinline
+func (world *World) columnRegistration(typ reflect.Type) (componentID, *componentInfo) {
+	requireWorld(world)
+	id, ok := world.componentTypes[typ]
+	if !ok {
+		id = world.addComponent(typ)
+	}
+	info := &world.componentInfos[id]
+	if info.newColumn != nil {
+		return id, nil
+	}
+	return id, info
+}
+
+func newTypedColumn[T any]() (*columnState, columnValues) {
 	c := new(typedColumn[T])
 	if isMarker[T]() {
 		// Every row can address a T in this zero-byte slice. The table and
@@ -305,8 +321,7 @@ func newTypedColumn[T any](world *World, id componentID) *columnState {
 		c.values = make([]T, math.MaxInt)
 	}
 	// A table keeps the header, while typed queries borrow the same allocation.
-	c.state = columnState{storage: c, world: world, id: id}
-	return &c.state
+	return &c.state, c
 }
 
 // Queries can obtain an ID before a writer installs the column factory.
@@ -318,6 +333,10 @@ func (world *World) identifyComponent(typ reflect.Type) componentID {
 	if id, ok := world.componentTypes[typ]; ok {
 		return id
 	}
+	return world.addComponent(typ)
+}
+
+func (world *World) addComponent(typ reflect.Type) componentID {
 	id := componentID(len(world.componentInfos))
 	world.componentTypes[typ] = id
 	world.componentInfos = append(world.componentInfos, componentInfo{typ: typ})

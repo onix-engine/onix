@@ -2,6 +2,7 @@ package project
 
 import (
 	"image"
+	"os"
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
@@ -10,14 +11,14 @@ import (
 )
 
 func TestModSpineContentAppliesConfiguredAnimationBeforeFirstTick(t *testing.T) {
+	// Generated from startup.json and startup.atlas with spine.Preprocess.
+	skeleton, err := os.ReadFile("../testdata/resources/spine/startup.onix")
+	if err != nil {
+		t.Fatal(err)
+	}
 	texture := graphics.CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 10, 10)), false, graphics.ResourceUsageCPU)
 	t.Cleanup(func() { _ = texture.Dispose() })
-	resource, err := spine.Load([]byte(`{
-		"bones":[{"name":"root"}],
-		"slots":[{"name":"slot","bone":"root","attachment":"region"}],
-		"skins":{"default":{"slot":{"region":{"width":10,"height":10}}}},
-		"animations":{"idle":{},"move":{"bones":{"root":{"translate":[{"time":0,"x":20,"y":30},{"time":1,"x":100,"y":30}]}}}}
-	}`), []byte("page.png\nsize: 10, 10\nregion\n  rotate: false\n  xy: 0, 0\n  size: 10, 10\n  orig: 10, 10\n  offset: 0, 0\n"), texture)
+	resource, err := spine.Load(skeleton, nil, texture)
 	if err != nil {
 		t.Fatal(err)
 	}

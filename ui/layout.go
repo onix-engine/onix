@@ -1,12 +1,12 @@
 package ui
 
 import (
-	"cmp"
 	"math"
 	"slices"
 
 	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/entityorder"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/scene"
 )
@@ -64,19 +64,19 @@ const (
 // order and Entity values provide a deterministic runtime fallback.
 // Padding accepts logical pixels, percentages and viewport-relative units.
 type Layout struct {
-	ConstraintNum       int                       `json:"constraintNum,omitempty"`
-	Padding             scene.UIRect              `json:"padding,omitzero"`
-	CellSize            mgl32.Vec2                `json:"cellSize,omitzero"`
-	SpacingY            float32                   `json:"spacingY,omitempty"`
-	SpacingX            float32                   `json:"spacingX,omitempty"`
-	VerticalDirection   LayoutVerticalDirection   `json:"verticalDirection,omitempty"`
-	HorizontalDirection LayoutHorizontalDirection `json:"horizontalDirection,omitempty"`
-	Type                LayoutType                `json:"type,omitempty"`
-	StartAxis           LayoutStartAxis           `json:"startAxis,omitempty"`
-	AffectedByScale     bool                      `json:"affectedByScale,omitempty"`
-	AutoAlignment       bool                      `json:"autoAlignment,omitempty"`
-	Constraint          LayoutConstraint          `json:"constraint,omitempty"`
-	ResizeMode          LayoutResizeMode          `json:"resizeMode,omitempty"`
+	ConstraintNum       int
+	Padding             scene.UIRect
+	CellSize            mgl32.Vec2
+	SpacingY            float32
+	SpacingX            float32
+	VerticalDirection   LayoutVerticalDirection
+	HorizontalDirection LayoutHorizontalDirection
+	Type                LayoutType
+	StartAxis           LayoutStartAxis
+	AffectedByScale     bool
+	AutoAlignment       bool
+	Constraint          LayoutConstraint
+	ResizeMode          LayoutResizeMode
 }
 
 func NewLayout() Layout {
@@ -96,32 +96,27 @@ const (
 // entity's Parent; an explicit Target supports pinning to another UI node.
 // Margins use Val, so Px, Percent and viewport units can be mixed.
 type Widget struct {
-	Target      ecs.Entity      `json:"-"`
-	Left        scene.Val       `json:"left,omitzero"`
-	Right       scene.Val       `json:"right,omitzero"`
-	Top         scene.Val       `json:"top,omitzero"`
-	Bottom      scene.Val       `json:"bottom,omitzero"`
-	AlignLeft   bool            `json:"alignLeft,omitempty"`
-	AlignRight  bool            `json:"alignRight,omitempty"`
-	AlignTop    bool            `json:"alignTop,omitempty"`
-	AlignBottom bool            `json:"alignBottom,omitempty"`
-	AlignMode   WidgetAlignMode `json:"alignMode,omitempty"`
-	Enabled     bool            `json:"enabled,omitempty"`
+	Target      ecs.Entity
+	Left        scene.Val
+	Right       scene.Val
+	Top         scene.Val
+	Bottom      scene.Val
+	AlignLeft   bool
+	AlignRight  bool
+	AlignTop    bool
+	AlignBottom bool
+	AlignMode   WidgetAlignMode
+	Enabled     bool
 }
 
 func NewWidget() Widget {
 	return Widget{Enabled: true}
 }
 
-type uiLayoutNode struct {
-	entity ecs.Entity
-	depth  int
-}
-
 type uiLayoutScratch struct {
 	runtime            map[ecs.Entity]*uiLayoutRuntimeState
 	scope              *ecs.QueryScope
-	nodes              []uiLayoutNode
+	nodes              []entityorder.Entry
 	layoutChildren     []ecs.Entity
 	mapRetention       reuse.MapRetention
 	retention          [2]reuse.Retention
@@ -264,21 +259,21 @@ func syncUILayouts(context *ecs.SystemContext) error {
 	// children after their new layout positions and sizes are known.
 	syncUIWidgets(world)
 	for _, node := range scratch.nodes {
-		layout, ok := world.Get[Layout](node.entity)
+		layout, ok := world.Get[Layout](node.Entity)
 		if !ok || layout.Type == LayoutNone {
 			continue
 		}
-		state := scratch.runtime[node.entity]
+		state := scratch.runtime[node.Entity]
 		if state == nil {
 			state = &uiLayoutRuntimeState{}
-			scratch.runtime[node.entity] = state
+			scratch.runtime[node.Entity] = state
 		}
-		scratch.collectChildren(world, node.entity, state)
-		if captureUILayoutInputs(world, state, node.entity, layout, scratch.layoutChildren, viewport) {
-			applyUILayout(world, node.entity, layout, scratch.layoutChildren)
+		scratch.collectChildren(world, node.Entity, state)
+		if captureUILayoutInputs(world, state, node.Entity, layout, scratch.layoutChildren, viewport) {
+			applyUILayout(world, node.Entity, layout, scratch.layoutChildren)
 			scratch.recomputed++
 			// Resizing and positioning write inputs consumed by later layout passes.
-			captureUILayoutInputs(world, state, node.entity, layout, scratch.layoutChildren, viewport)
+			captureUILayoutInputs(world, state, node.Entity, layout, scratch.layoutChildren, viewport)
 		}
 	}
 	beforeWidgets := uiLayoutVersions(world)
@@ -307,14 +302,9 @@ func refreshUILayoutHierarchy(world *ecs.World, scratch *uiLayoutScratch) bool {
 			if depth < 0 {
 				depth = world.EntityCount()
 			}
-			scratch.nodes = append(scratch.nodes, uiLayoutNode{entity: entity, depth: depth})
+			scratch.nodes = append(scratch.nodes, entityorder.Entry{Entity: entity, Order: depth})
 		}
-		slices.SortFunc(scratch.nodes, func(a, b uiLayoutNode) int {
-			if value := cmp.Compare(a.depth, b.depth); value != 0 {
-				return value
-			}
-			return cmp.Compare(a.entity, b.entity)
-		})
+		slices.SortFunc(scratch.nodes, entityorder.Compare)
 		scratch.retention[0].Record(len(scratch.nodes))
 	}
 	scratch.hierarchyVersions = versions

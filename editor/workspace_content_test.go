@@ -229,7 +229,7 @@ func TestWorkspaceContentTypedVectorsAndStableSync(t *testing.T) {
 }
 
 func TestWorkspaceContentLegacyPanelsAndControls(t *testing.T) {
-	layout := engineui.NewLayout()
+	layout := project.LayoutSpec(engineui.NewLayout())
 	a := contentEditorFixture(t, project.ModComponents{
 		Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{40, 20}},
 		Text:   &project.TextComponentSpec{Value: "First line\nSecond line", FontSize: 16, Color: "#112233"},

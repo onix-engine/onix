@@ -248,8 +248,10 @@ func computeStyleChildren(node *uinode.Node, computed *ComputedStyle, rootFontSi
 }
 
 func resolveComputedStyle(node *uinode.Node, computed *ComputedStyle, parent *ComputedStyle, hasParent bool, rootFontSize float64, stylesheet *css.Stylesheet, input *css.State, queries *QueryEnvironment, definitions filterDefinitions, scratch *cascadeScratch) error {
-	scratch.motion = motionStyle{}
-	computed.motion = &scratch.motion
+	if htmlfeatures.Motion {
+		scratch.motion = motionStyle{}
+		computed.motion = &scratch.motion
+	}
 	specified, err := collectSpecifiedValuesInto(node, stylesheet, input, queries, scratch)
 	if err != nil {
 		return err
@@ -917,7 +919,7 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 			continue
 		}
 		if parsed := entry.parsed; parsed != nil {
-			if parsed.motion != nil {
+			if htmlfeatures.Motion && parsed.motion != nil {
 				applyPreparedMotion(computed, id, parsed.motion)
 			} else if id == propertyBackground {
 				computed.BackgroundColor = parsed.value
@@ -944,7 +946,7 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 }
 
 func markAnimationImportance(computed *ComputedStyle, entry *cascadedValue) {
-	if entry.weight.important == 0 {
+	if !htmlfeatures.Motion || entry.weight.important == 0 {
 		return
 	}
 	computed.AnimationImportant |= AnimatedProperty(entry.order.id.name())

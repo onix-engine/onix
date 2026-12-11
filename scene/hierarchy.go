@@ -1,10 +1,10 @@
 package scene
 
 import (
-	"cmp"
 	"slices"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/entityorder"
 	"github.com/onix-engine/onix/internal/reuse"
 )
 
@@ -29,11 +29,6 @@ type hierarchyNode struct {
 	local, inherited, state                                  uint8
 }
 
-type hierarchySibling struct {
-	entity ecs.Entity
-	order  SiblingOrder
-}
-
 // Hierarchy is the world-owned parent/child index shared by scene systems.
 // It includes suspended scenes and never retains component storage pointers.
 type Hierarchy struct {
@@ -41,7 +36,7 @@ type Hierarchy struct {
 	changes                 ecs.SystemContext
 	entities, queue, path   []ecs.Entity
 	entityChanges, ordered  []ecs.Entity
-	siblings                []hierarchySibling
+	siblings                []entityorder.Entry
 	nodes                   []hierarchyNode
 	entityPositions         []uint32 // entity slot to one-based position in nodes and entities
 	retention               [7]reuse.Retention
@@ -344,23 +339,18 @@ func (h *Hierarchy) sortChildren(world *ecs.World, parent *hierarchyNode) {
 		if !explicit {
 			order = SiblingOrder(child)
 		}
-		siblings = append(siblings, hierarchySibling{entity: child, order: order})
+		siblings = append(siblings, entityorder.Entry{Entity: child, Order: int(order)})
 	}
 	h.retention[6].Record(len(siblings))
 	h.siblings = siblings
 	if len(siblings) <= 1 {
 		return
 	}
-	slices.SortFunc(siblings, func(a, b hierarchySibling) int {
-		if order := cmp.Compare(a.order, b.order); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.entity, b.entity)
-	})
-	parent.firstChild = siblings[0].entity
+	slices.SortFunc(siblings, entityorder.Compare)
+	parent.firstChild = siblings[0].Entity
 	var previous *hierarchyNode
 	for _, sibling := range siblings {
-		current := h.node(sibling.entity)
+		current := h.node(sibling.Entity)
 		current.previousSibling, current.nextSibling = 0, 0
 		if previous != nil {
 			previous.nextSibling, current.previousSibling = current.entity, previous.entity

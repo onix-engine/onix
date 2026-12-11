@@ -161,7 +161,7 @@ func TestCompileCacheChecksExternalResourceFiles(t *testing.T) {
 
 func TestCompileCacheRevalidatesScenePhysics(t *testing.T) {
 	source := moduleSystemSource()
-	source["empty/mod.json"].Data = []byte(`{"space":"world","elements":[{"id":"body","components":{"rigidBody3D":{"type":"dynamic"}}}]}`)
+	source["empty/mod.json"].Data = []byte(`{"space":"world","elements":[{"id":"body","components":{"rigidBody3D":{"type":"dynamic","mass":1,"gravityScale":1}}}]}`)
 	var cache CompileCache
 	if _, err := cache.Compile(source, ".", nil); err != nil {
 		t.Fatal(err)

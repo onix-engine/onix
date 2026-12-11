@@ -4766,7 +4766,7 @@ func spawnHTMLEditableText(world *ecs.World, owner ecs.Entity, state *htmlRender
 		return true
 	}
 	fragment := layout.TextFragment{Node: ref.Node, Rect: box.Content, Style: box.Style, Text: field.Value}
-	entity := spawnHTMLText(world, owner, 0, 0, editable, layout.Rect{}, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
+	entity := spawnHTMLText(world, owner, state, 0, 0, editable, layout.Rect{}, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
 	if entity != 0 {
 		scene.SetUIShapeFragments2D(world, entity, nil)
 		_ = world.Insert(entity, EditableText{Editable: editable})
@@ -4872,9 +4872,9 @@ func htmlTextPaint(styles style.Map, node *uinode.Node) (bool, float32) {
 	return false, 1
 }
 
-func spawnHTMLText(world *ecs.World, owner, control, receiver, focusOwner ecs.Entity, controlRect layout.Rect, fragment layout.TextFragment, regular, boldFont *onixtext.Font, dpi float64, stackIndex int, passThrough, visible bool) ecs.Entity {
+func spawnHTMLText(world *ecs.World, owner ecs.Entity, state *htmlRenderState, control, receiver, focusOwner ecs.Entity, controlRect layout.Rect, fragment layout.TextFragment, regular, boldFont *onixtext.Font, dpi float64, stackIndex int, passThrough, visible bool) ecs.Entity {
 	fontValue := htmlFontForControl(world, control, regular, boldFont, fragment.Style)
-	_, editable := world.Get[Editable](focusOwner)
+	editable := world.Has[Editable](focusOwner)
 	if fontValue == nil || control == 0 && !editable && strings.TrimSpace(fragment.Text) == "" && !htmlPreservesWhitespace(fragment.Style) {
 		return 0
 	}
@@ -4882,16 +4882,12 @@ func spawnHTMLText(world *ecs.World, owner, control, receiver, focusOwner ecs.En
 	// Static control labels already have CSS glyph positions. A control font
 	// override can use different metrics and needs its own layout.
 	if len(fragment.Glyphs) != 0 && (control == 0 || fontValue == htmlFontForStyle(regular, boldFont, fragment.Style)) {
-		if state := world.GetRef[htmlRenderState](owner); state != nil {
-			text.Prelayout = scene.TextPrelayout2D{
-				Glyphs: fragment.Glyphs, OriginX: fragment.Rect.X, OriginY: fragment.Rect.Y,
-				Width: float32(fragment.Rect.Width), Height: float32(fragment.Rect.Height), Revision: state.RenderGeneration,
-			}
+		text.Prelayout = scene.TextPrelayout2D{
+			Glyphs: fragment.Glyphs, OriginX: fragment.Rect.X, OriginY: fragment.Rect.Y,
+			Width: float32(fragment.Rect.Width), Height: float32(fragment.Rect.Height), Revision: state.RenderGeneration,
 		}
 	}
-	if state, ok := world.Get[htmlRenderState](owner); ok {
-		text.LCD, text.Alpha = htmlTextPaint(state.Styles, fragment.Node)
-	}
+	text.LCD, text.Alpha = htmlTextPaint(state.Styles, fragment.Node)
 
 	text.Font = fontValue
 	text.FontSize = fragmentFontSize(fragment.Style)
@@ -4988,7 +4984,7 @@ func spawnHTMLTextVisuals(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 	if control == 0 && !htmlStyleVisible(fragment.Style) {
 		return
 	}
-	text := spawnHTMLText(world, owner, control, receiver, focusOwner, controlRect, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
+	text := spawnHTMLText(world, owner, state, control, receiver, focusOwner, controlRect, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
 	if text == 0 {
 		return
 	}

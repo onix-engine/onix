@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/html/css"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 )
 
 type preparedValue struct {
@@ -17,7 +18,7 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 	order := lookupCascadeProperty(name)
 	entry := preparedDeclaration{order: order, value: raw, important: important}
 	id := order.id
-	if id == propertyInvalid || raw == "" {
+	if id == propertyInvalid || raw == "" || !htmlfeatures.Motion && (id.isTransition() || id.isAnimation()) {
 		return entry, false
 	}
 	if isCSSWideKeyword(raw) {

@@ -21,10 +21,14 @@ func TestTextureCacheUsesContentIdentityAndSharesAtlasImage(t *testing.T) {
 	image := tinyPNG(t)
 	writeTestBinaryFile(t, directory, "a.png", image)
 	writeTestBinaryFile(t, directory, "b.png", image)
-	writeTestFile(t, directory, "atlas.json", `{
-  "frames": [{"filename":"pixel","frame":{"x":0,"y":0,"w":1,"h":1}}],
-  "meta": {"image":"a.png","size":{"w":1,"h":1}}
-}`)
+	atlasData, err := graphics.MarshalAtlas(&graphics.AtlasMetadata{
+		Meta:   graphics.AtlasMeta{Image: "a.png", Size: graphics.AtlasSize{W: 1, H: 1}},
+		Frames: []graphics.AtlasFrame{{Filename: "pixel", Bounds: graphics.AtlasBounds{W: 1, H: 1}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestBinaryFile(t, directory, "atlas.json", atlasData)
 	resources := newResources()
 	resources.source = os.DirFS(directory)
 	resources.baseDir = "."

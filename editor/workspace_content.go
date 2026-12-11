@@ -41,7 +41,7 @@ func contentDefault[T any](defaults map[reflect.Type]reflect.Value, value T) {
 func contentSchema[T any]() workspaceContentProperty {
 	defaults := make(map[reflect.Type]reflect.Value)
 	contentDefault(defaults, scene.AnchorTopLeft)
-	contentDefault(defaults, engineui.NewLayout())
+	contentDefault(defaults, project.LayoutSpec(engineui.NewLayout()))
 	contentDefault(defaults, project.ModSpriteSpec{Color: "#ffffff", Size: []float32{100, 100}})
 	trail := scene.NewSpriteTrail2D()
 	contentDefault(defaults, project.SpriteTrailSpec{Lifetime: trail.Lifetime, Interval: trail.Interval, MinDistance: trail.MinDistance, AlphaStart: trail.AlphaStart, AlphaEnd: trail.AlphaEnd, MaxSamples: trail.MaxSamples})
@@ -206,7 +206,7 @@ func configureContentProperty(parent reflect.Type, p *workspaceContentProperty) 
 	if parent == reflect.TypeFor[project.EmitterSpec]() && p.Name == "particles" {
 		p.Kind = "elements"
 	}
-	if parent == reflect.TypeFor[engineui.Layout]() && p.Name == "cellSize" {
+	if parent == reflect.TypeFor[project.LayoutSpec]() && p.Name == "cellSize" {
 		p.Axes = []string{"Cell Width", "Cell Height"}
 	}
 	if parent == reflect.TypeFor[project.TilemapSpec]() && p.Name == "tiles" {
