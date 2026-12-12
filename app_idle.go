@@ -185,11 +185,22 @@ func (app *App) nextIdleDeadline() time.Time {
 const idleBufferTrimDelay = 2 * time.Second
 
 func (app *App) scheduleIdleBufferTrim(now time.Time) {
-	if !app.idleEnabled() || !graphics.DeviceFor(app.World).SupportsIdleBufferTrim() {
+	if !app.idleEnabled() {
 		return
 	}
+	device := graphics.DeviceFor(app.World)
+	if !device.SupportsIdleBufferTrim() {
+		return
+	}
+	// A single Metal frame retains its in-flight resources until the next
+	// submission or trim. A second frame restores the normal reuse window.
+	metal := device.RendererInfo().Backend == "Metal"
 	app.idle.Lock()
-	app.idle.bufferDeadline = now.Add(idleBufferTrimDelay)
+	delay := idleBufferTrimDelay
+	if metal && app.idle.bufferDeadline.IsZero() {
+		delay = 500 * time.Millisecond
+	}
+	app.idle.bufferDeadline = now.Add(delay)
 	app.idle.Unlock()
 }
 func (app *App) trimIdleBuffers(now time.Time) error {

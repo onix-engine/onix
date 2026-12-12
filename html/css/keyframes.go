@@ -1,7 +1,7 @@
 package css
 
 import (
-	"fmt"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -42,7 +42,7 @@ func parseKeyframes(tokenizer *Tokenizer, prelude string, conditions []RuleCondi
 			return result, err
 		}
 		if token.Type == TokenEOF {
-			return result, fmt.Errorf("unterminated @keyframes block")
+			return result, errors.New("unterminated @keyframes block")
 		}
 		selectors, end, err := parseAtRulePrelude(tokenizer)
 		if err != nil {

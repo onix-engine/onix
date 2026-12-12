@@ -2,7 +2,6 @@ package onix
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
@@ -68,7 +67,7 @@ func (app *App) Schedule(stage Stage) *ecs.Schedule {
 
 func (app *App) Run() error {
 	if app.Context == nil {
-		return fmt.Errorf("window context is nil; call SetWindowSize before Run")
+		return errors.New("window context is nil; call SetWindowSize before Run")
 	}
 	if appRunOwnsLifecycle() {
 		defer app.Destroy()

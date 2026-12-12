@@ -90,8 +90,7 @@ func layoutTableContainer(box *Box, usedWidth, usedHeight style.Value, containin
 	}
 	scratch.columns = slices.Grow(scratch.columns[:0], columnCount)[:columnCount]
 	clear(scratch.columns)
-	spacingX := resolveLength(box.Style.BorderSpacingX, 0)
-	spacingY := resolveLength(box.Style.BorderSpacingY, 0)
+	spacingX, spacingY := box.Style.BorderSpacingX, box.Style.BorderSpacingY
 	fixed := box.Style.TableLayout.Keyword == "fixed" && style.IsLength(usedWidth)
 	available := maxFloat(box.Content.Width-spacingX*float64(columnCount+1), 0)
 	for _, cell := range scratch.cells {

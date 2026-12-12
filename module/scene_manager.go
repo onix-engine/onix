@@ -3,11 +3,11 @@ package module
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 )
@@ -515,7 +515,7 @@ func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup S
 	for batches := 0; r.Queued() > 0 || r.Pending() > 0; batches++ {
 		events += r.Queued()
 		if batches >= r.options.StartupBatches || events > r.options.StartupEvents {
-			return target, fmt.Errorf("%s: %w", id, ErrStartupLimit)
+			return target, errutil.Wrap(string(id)+": ", ErrStartupLimit)
 		}
 		if err = r.Dispatch(); err != nil {
 			return target, err

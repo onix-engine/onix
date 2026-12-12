@@ -1,7 +1,8 @@
 package project
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
 	"github.com/onix-engine/onix/scene"
 )
@@ -26,21 +27,21 @@ func validateModAnimationTargets(plan *ModPlan) error {
 			}
 			target, exists := content[binding.Path]
 			if !exists {
-				return fmt.Errorf("animation %q: target %q is not private content", owner, binding.Path)
+				return errors.New("animation " + strconv.Quote(owner) + ": target " + strconv.Quote(binding.Path) + " is not private content")
 			}
 			switch binding.Target {
 			case scene.AnimationTargetSpriteTexture, scene.AnimationTargetSpriteAlpha:
 				implicitSprite := target.Animation != nil && len(target.Animation.Clip.TextureTracks) > 0
 				if target.Sprite == nil && !implicitSprite {
-					return fmt.Errorf("animation target %q requires a sprite", binding.Path)
+					return errors.New("animation target " + strconv.Quote(binding.Path) + " requires a sprite")
 				}
 			case scene.AnimationTargetTransformPositionZ, scene.AnimationTargetTransformScaleZ, scene.AnimationTargetTransformRotationX, scene.AnimationTargetTransformRotationY:
 				if effectiveModSpace(plan.Spec.Space) != CoordinateSpaceWorld {
-					return fmt.Errorf("animation target %s requires world space", binding.Target)
+					return errors.New("animation target " + string(binding.Target) + " requires world space")
 				}
 			}
 			if previous, exists := claims[binding]; exists && previous != owner {
-				return fmt.Errorf("animation target %q %s is controlled by both %q and %q", binding.Path, binding.Target, previous, owner)
+				return errors.New("animation target " + strconv.Quote(binding.Path) + " " + string(binding.Target) + " is controlled by both " + strconv.Quote(previous) + " and " + strconv.Quote(owner))
 			}
 			claims[binding] = owner
 			return nil

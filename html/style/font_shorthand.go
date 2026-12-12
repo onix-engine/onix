@@ -1,7 +1,7 @@
 package style
 
 import (
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"strings"
 )
 
@@ -39,5 +39,5 @@ func parseFontShorthandParts(raw string, ctx parseContext) (fontShorthand, error
 		}
 		break
 	}
-	return fontShorthand{}, fmt.Errorf("invalid font shorthand %q", raw)
+	return fontShorthand{}, errutil.Quoted("invalid font shorthand ", raw)
 }

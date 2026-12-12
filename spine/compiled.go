@@ -2,10 +2,12 @@ package spine
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/render"
 )
@@ -268,7 +270,7 @@ func Preprocess(skeletonJSON, atlasData []byte) ([]byte, error) {
 	}
 	data, err := typedbin.Marshal(compiled)
 	if err != nil {
-		return nil, fmt.Errorf("spine: encode compiled skeleton: %w", err)
+		return nil, errutil.Wrap("spine: encode compiled skeleton: ", err)
 	}
 	return data, nil
 }
@@ -277,9 +279,9 @@ func decodeCompiled(data []byte) (compiledResource, bool, error) {
 	if !IsPreprocessed(data) {
 		return compiledResource{}, false, nil
 	}
-	compiled, err := typedbin.Unmarshal[compiledResource](data)
+	compiled, err := typedbin.UnmarshalResource[compiledResource](data)
 	if err != nil {
-		return compiledResource{}, true, fmt.Errorf("spine: decode compiled skeleton: %w", err)
+		return compiledResource{}, true, errutil.Wrap("spine: decode compiled skeleton: ", err)
 	}
 	return compiled, true, nil
 
@@ -296,7 +298,7 @@ func decodePreprocessed(data []byte, texture *graphics.Texture) (*Resource, bool
 
 func compileResource(resource *Resource, mipmapped bool) (compiledResource, error) {
 	if resource == nil {
-		return compiledResource{}, fmt.Errorf("spine: resource is nil")
+		return compiledResource{}, errors.New("spine: resource is nil")
 	}
 	compiled := compiledResource{
 		Mipmapped: mipmapped, Width: resource.Width, Height: resource.Height,
@@ -484,7 +486,7 @@ func compileKeyframe(frame keyframe) compiledKeyframe {
 
 func restoreResource(compiled compiledResource, texture *graphics.Texture) (*Resource, error) {
 	if len(compiled.Bones) == 0 {
-		return nil, fmt.Errorf("spine: compiled skeleton has no bones")
+		return nil, errors.New("spine: compiled skeleton has no bones")
 	}
 	resource := &Resource{
 		Texture: texture, Width: compiled.Width, Height: compiled.Height,
@@ -542,11 +544,11 @@ func restoreResource(compiled compiledResource, texture *graphics.Texture) (*Res
 	var linkAttachment func(int) error
 	linkAttachment = func(index int) error {
 		if index < 0 || index >= len(attachments) {
-			return fmt.Errorf("spine: compiled attachment index %d is invalid", index)
+			return errors.New("spine: compiled attachment index " + strconv.Itoa(index) + " is invalid")
 		}
 		switch states[index] {
 		case 1:
-			return fmt.Errorf("spine: compiled attachment parent cycle at %d", index)
+			return errutil.Int("spine: compiled attachment parent cycle at ", index)
 		case 2:
 			return nil
 		}
@@ -572,18 +574,18 @@ func restoreResource(compiled compiledResource, texture *graphics.Texture) (*Res
 	}
 	attachmentAt := func(id uint32) (*attachment, error) {
 		if id == 0 || id > uint32(len(attachments)) {
-			return nil, fmt.Errorf("spine: compiled attachment ID %d is invalid", id)
+			return nil, errors.New("spine: compiled attachment ID " + strconv.FormatUint(uint64(id), 10) + " is invalid")
 		}
 		return attachments[id-1], nil
 	}
 	for _, skinValue := range compiled.Skins {
 		if _, exists := resource.skins[skinValue.Name]; exists {
-			return nil, fmt.Errorf("spine: compiled skin %q is duplicated", skinValue.Name)
+			return nil, errors.New("spine: compiled skin " + strconv.Quote(skinValue.Name) + " is duplicated")
 		}
 		parsed := make(skin, len(skinValue.Slots))
 		for _, slotValue := range skinValue.Slots {
 			if slotValue.Slot < 0 || slotValue.Slot >= len(resource.slots) {
-				return nil, fmt.Errorf("spine: compiled skin %q slot %d is invalid", skinValue.Name, slotValue.Slot)
+				return nil, errors.New("spine: compiled skin " + strconv.Quote(skinValue.Name) + " slot " + strconv.Itoa(slotValue.Slot) + " is invalid")
 			}
 			entries := make(map[string]*attachment, len(slotValue.Entries))
 			for _, entry := range slotValue.Entries {
@@ -599,17 +601,17 @@ func restoreResource(compiled compiledResource, texture *graphics.Texture) (*Res
 	}
 	for _, named := range compiled.Animations {
 		if _, exists := resource.animations[named.Name]; exists {
-			return nil, fmt.Errorf("spine: compiled animation %q is duplicated", named.Name)
+			return nil, errors.New("spine: compiled animation " + strconv.Quote(named.Name) + " is duplicated")
 		}
 		value, err := restoreAnimation(named.Animation, attachmentAt)
 		if err != nil {
-			return nil, fmt.Errorf("spine: compiled animation %q: %w", named.Name, err)
+			return nil, errutil.Wrap("spine: compiled animation "+strconv.Quote(named.Name)+": ", err)
 		}
 		resource.animations[named.Name] = value
 	}
 	for _, value := range compiled.Atlas {
 		if _, exists := resource.atlas[value.Name]; exists {
-			return nil, fmt.Errorf("spine: compiled atlas region %q is duplicated", value.Name)
+			return nil, errors.New("spine: compiled atlas region " + strconv.Quote(value.Name) + " is duplicated")
 		}
 		resource.atlas[value.Name] = atlasRegion{
 			name: value.Name, x: value.X, y: value.Y, width: value.Width, height: value.Height,

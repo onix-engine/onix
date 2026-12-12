@@ -3,8 +3,8 @@ package html
 import (
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/mgl32"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 

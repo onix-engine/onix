@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
 )
 
 var atlasMagic = [8]byte{'O', 'N', 'I', 'X', 'A', 'T', 'L', '1'}
@@ -60,26 +61,26 @@ func ParseAtlas(data []byte) (*AtlasMetadata, error) {
 	metadata := new(AtlasMetadata)
 	var err error
 	if metadata.Meta.Format, err = decoder.string(); err != nil {
-		return nil, fmt.Errorf("decode atlas format: %w", err)
+		return nil, errutil.Wrap("decode atlas format: ", err)
 	}
 	if metadata.Meta.Image, err = decoder.string(); err != nil {
-		return nil, fmt.Errorf("decode atlas image: %w", err)
+		return nil, errutil.Wrap("decode atlas image: ", err)
 	}
 	if metadata.Meta.Size.W, err = decoder.integer(); err != nil {
-		return nil, fmt.Errorf("decode atlas width: %w", err)
+		return nil, errutil.Wrap("decode atlas width: ", err)
 	}
 	if metadata.Meta.Size.H, err = decoder.integer(); err != nil {
-		return nil, fmt.Errorf("decode atlas height: %w", err)
+		return nil, errutil.Wrap("decode atlas height: ", err)
 	}
 	count, err := decoder.length()
 	if err != nil {
-		return nil, fmt.Errorf("decode atlas frames: %w", err)
+		return nil, errutil.Wrap("decode atlas frames: ", err)
 	}
 	metadata.Frames = make([]AtlasFrame, count)
 	for index := range metadata.Frames {
 		frame := &metadata.Frames[index]
 		if frame.Filename, err = decoder.string(); err != nil {
-			return nil, fmt.Errorf("decode atlas frame %d name: %w", index, err)
+			return nil, errutil.Wrap("decode atlas frame "+strconv.Itoa(index)+" name: ", err)
 		}
 		values := [...]*int{
 			&frame.Bounds.X, &frame.Bounds.Y, &frame.Bounds.W, &frame.Bounds.H,
@@ -88,15 +89,15 @@ func ParseAtlas(data []byte) (*AtlasMetadata, error) {
 		}
 		for valueIndex, target := range values {
 			if *target, err = decoder.integer(); err != nil {
-				return nil, fmt.Errorf("decode atlas frame %q value %d: %w", frame.Filename, valueIndex, err)
+				return nil, errutil.Wrap("decode atlas frame "+strconv.Quote(frame.Filename)+" value "+strconv.Itoa(valueIndex)+": ", err)
 			}
 		}
 		if frame.Rotated, err = decoder.bool(); err != nil {
-			return nil, fmt.Errorf("decode atlas frame %q rotation: %w", frame.Filename, err)
+			return nil, errutil.Wrap("decode atlas frame "+strconv.Quote(frame.Filename)+" rotation: ", err)
 		}
 	}
 	if len(decoder.data) != 0 {
-		return nil, fmt.Errorf("decode atlas metadata: %d trailing bytes", len(decoder.data))
+		return nil, errors.New("decode atlas metadata: " + strconv.Itoa(len(decoder.data)) + " trailing bytes")
 	}
 	return metadata, nil
 }
@@ -119,7 +120,7 @@ func MarshalAtlas(metadata *AtlasMetadata) ([]byte, error) {
 	encoder.uvarint(uint64(len(metadata.Frames)))
 	for index, frame := range metadata.Frames {
 		if frame.Filename == "" {
-			return nil, fmt.Errorf("encode atlas frame %d: filename is empty", index)
+			return nil, errors.New("encode atlas frame " + strconv.Itoa(index) + ": filename is empty")
 		}
 		encoder.string(frame.Filename)
 		for _, value := range [...]int{
@@ -136,10 +137,10 @@ func MarshalAtlas(metadata *AtlasMetadata) ([]byte, error) {
 
 func NewAtlas(texture *Texture, metadata *AtlasMetadata) (*Atlas, error) {
 	if texture == nil {
-		return nil, fmt.Errorf("atlas texture is nil")
+		return nil, errors.New("atlas texture is nil")
 	}
 	if metadata == nil {
-		return nil, fmt.Errorf("atlas metadata is nil")
+		return nil, errors.New("atlas metadata is nil")
 	}
 	atlasWidth, atlasHeight := metadata.Meta.Size.W, metadata.Meta.Size.H
 	if atlasWidth <= 0 {
@@ -149,7 +150,7 @@ func NewAtlas(texture *Texture, metadata *AtlasMetadata) (*Atlas, error) {
 		atlasHeight = texture.Height
 	}
 	if atlasWidth <= 0 || atlasHeight <= 0 {
-		return nil, fmt.Errorf("atlas size must be positive")
+		return nil, errors.New("atlas size must be positive")
 	}
 
 	frames := make(map[string]*Texture, len(metadata.Frames))
@@ -281,7 +282,7 @@ func (d *atlasDecoder) bool() (bool, error) {
 		return false, err
 	}
 	if value[0] > 1 {
-		return false, fmt.Errorf("invalid bool %d", value[0])
+		return false, errors.New("invalid bool " + strconv.FormatUint(uint64(value[0]), 10))
 	}
 	return value[0] == 1, nil
 }

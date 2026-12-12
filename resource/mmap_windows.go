@@ -3,8 +3,9 @@
 package resource
 
 import (
-	"fmt"
+	"errors"
 	"os"
+	"strconv"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -28,7 +29,7 @@ func openPackageFile(name string) (PackageSource, error) {
 	}
 	if info.Size() > int64(maxInt()) {
 		_ = file.Close()
-		return PackageSource{}, fmt.Errorf("resource: package %q is too large to map", name)
+		return PackageSource{}, errors.New("resource: package " + strconv.Quote(name) + " is too large to map")
 	}
 	mapping, err := windows.CreateFileMapping(windows.Handle(file.Fd()), nil, windows.PAGE_READONLY, 0, 0, nil)
 	if err != nil {

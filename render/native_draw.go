@@ -10,7 +10,7 @@ package render
 import "C"
 
 import (
-	"fmt"
+	"errors"
 	"unsafe"
 )
 
@@ -105,12 +105,12 @@ func (d *nativeDrawState) packSpriteDraws(batch *SpriteBatch, backend nativeBack
 			var ok bool
 			shader, ok = d.shaders2D.Get(draw.Shader)
 			if !ok {
-				return 0, nativeResourceError(backend, "render: invalid %s Material2D shader handle %s", draw.Shader)
+				return 0, nativeResourceError(backend, "Material2D shader handle", draw.Shader)
 			}
 		}
 		texture, ok := d.textures.Get(draw.Texture)
 		if !ok {
-			return 0, nativeResourceError(backend, "render: invalid %s texture handle %s", draw.Texture)
+			return 0, nativeResourceError(backend, "texture handle", draw.Texture)
 		}
 		nativeDraw := C.OnixNativeSpriteDraw{
 			shader:         C.uint32_t(shader),
@@ -121,7 +121,7 @@ func (d *nativeDrawState) packSpriteDraws(batch *SpriteBatch, backend nativeBack
 		for slot := 1; slot < SpriteTextureSlots; slot++ {
 			value, ok := d.textures.Get(draw.TextureAt(slot))
 			if !ok {
-				return 0, nativeResourceError(backend, "render: invalid %s sprite texture %s", draw.TextureAt(slot))
+				return 0, nativeResourceError(backend, "sprite texture", draw.TextureAt(slot))
 			}
 			nativeDraw.additional_textures[slot-1] = C.uint32_t(value)
 		}
@@ -134,7 +134,7 @@ func (d *nativeDrawState) packMeshDraws(batch *MeshBatch3D, backend nativeBacken
 	var counts meshDrawStatistics
 	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
 	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return counts, nativeGeometryError(backend, "render: incomplete %s dynamic mesh data")
+		return counts, nativeGeometryError(backend, "render: incomplete ", " dynamic mesh data")
 	}
 	d.draws3D = (&d.meshDrawRetention).resetScratch(d.draws3D)
 	if !gpuDeformation {
@@ -153,29 +153,29 @@ func (d *nativeDrawState) packMeshDraws(batch *MeshBatch3D, backend nativeBacken
 		if draw.Mesh.Valid() {
 			resource := d.meshes.getRef(draw.Mesh)
 			if resource == nil {
-				return counts, nativeResourceError(backend, "render: invalid %s mesh handle %s", draw.Mesh)
+				return counts, nativeResourceError(backend, "mesh handle", draw.Mesh)
 			}
 			mesh = resource.native
 		} else if !dynamic {
-			return counts, nativeGeometryError(backend, "render: %s mesh draw has no geometry")
+			return counts, nativeGeometryError(backend, "render: ", " mesh draw has no geometry")
 		}
 		shader := uint32(0)
 		if draw.Shader.Valid() {
 			var ok bool
 			shader, ok = d.shaders.Get(draw.Shader)
 			if !ok {
-				return counts, nativeResourceError(backend, "render: invalid %s mesh shader handle %s", draw.Shader)
+				return counts, nativeResourceError(backend, "mesh shader handle", draw.Shader)
 			}
 		}
 		texture, ok := d.textures.Get(draw.Texture)
 		if !ok {
-			return counts, nativeResourceError(backend, "render: invalid %s texture handle %s", draw.Texture)
+			return counts, nativeResourceError(backend, "texture handle", draw.Texture)
 		}
 		normalTexture := uint32(0)
 		if draw.NormalTexture.Valid() {
 			value, exists := d.textures.Get(draw.NormalTexture)
 			if !exists {
-				return counts, nativeResourceError(backend, "render: invalid %s normal texture handle %s", draw.NormalTexture)
+				return counts, nativeResourceError(backend, "normal texture handle", draw.NormalTexture)
 			}
 			normalTexture = uint32(value)
 		}
@@ -183,7 +183,7 @@ func (d *nativeDrawState) packMeshDraws(batch *MeshBatch3D, backend nativeBacken
 		if draw.MetallicRoughnessTexture.Valid() {
 			value, exists := d.textures.Get(draw.MetallicRoughnessTexture)
 			if !exists {
-				return counts, nativeResourceError(backend, "render: invalid %s metallic roughness texture handle %s", draw.MetallicRoughnessTexture)
+				return counts, nativeResourceError(backend, "metallic roughness texture handle", draw.MetallicRoughnessTexture)
 			}
 			metallicRoughnessTexture = uint32(value)
 		}
@@ -192,7 +192,7 @@ func (d *nativeDrawState) packMeshDraws(batch *MeshBatch3D, backend nativeBacken
 			if handle.Valid() {
 				value, ok := d.textures.Get(handle)
 				if !ok {
-					return counts, fmt.Errorf("render: invalid surface texture %s", handle)
+					return counts, errors.New("render: invalid surface texture " + handle.String())
 				}
 				extraTextures[slot] = C.uint32_t(value)
 			}
@@ -220,7 +220,7 @@ func (d *nativeDrawState) packMeshDraws(batch *MeshBatch3D, backend nativeBacken
 func (d *nativeDrawState) packMeshPickingDraws(batch *MeshBatch3D, backend nativeBackend) error {
 	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
 	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return nativeGeometryError(backend, "render: incomplete %s dynamic mesh picking data")
+		return nativeGeometryError(backend, "render: incomplete ", " dynamic mesh picking data")
 	}
 	d.draws3D = (&d.meshDrawRetention).resetScratch(d.draws3D)
 	for _, draw := range batch.Draws {
@@ -228,11 +228,11 @@ func (d *nativeDrawState) packMeshPickingDraws(batch *MeshBatch3D, backend nativ
 		if draw.Mesh.Valid() {
 			resource := d.meshes.getRef(draw.Mesh)
 			if resource == nil {
-				return nativeResourceError(backend, "render: invalid %s mesh handle %s", draw.Mesh)
+				return nativeResourceError(backend, "mesh handle", draw.Mesh)
 			}
 			mesh = resource.native
 		} else if !dynamic {
-			return nativeGeometryError(backend, "render: %s mesh picking draw has no geometry")
+			return nativeGeometryError(backend, "render: ", " mesh picking draw has no geometry")
 		}
 		d.draws3D = append(d.draws3D, C.OnixNativeMeshDraw3D{
 			mesh:           C.uint32_t(mesh),
@@ -250,11 +250,11 @@ func (d *nativeDrawState) packMeshPickingDraws(batch *MeshBatch3D, backend nativ
 // stack frames or instruction footprint on successful submissions.
 //
 //go:noinline
-func nativeResourceError[R any](backend nativeBackend, format string, handle Handle[R]) error {
-	return fmt.Errorf(format, backend.name(), handle)
+func nativeResourceError[R any](backend nativeBackend, resource string, handle Handle[R]) error {
+	return errors.New("render: invalid " + backend.name() + " " + resource + " " + handle.String())
 }
 
 //go:noinline
-func nativeGeometryError(backend nativeBackend, format string) error {
-	return fmt.Errorf(format, backend.name())
+func nativeGeometryError(backend nativeBackend, prefix, detail string) error {
+	return errors.New(prefix + backend.name() + detail)
 }

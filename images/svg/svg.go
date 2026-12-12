@@ -4,10 +4,11 @@ package svg
 
 import (
 	"encoding/xml"
-	"fmt"
+	"errors"
 	"image"
 	"image/color"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -59,7 +60,7 @@ func decodeRoot(decoder *xml.Decoder) (xml.StartElement, error) {
 		token, err := decoder.Token()
 		if err != nil {
 			if err == io.EOF {
-				return xml.StartElement{}, fmt.Errorf("svg: missing root element")
+				return xml.StartElement{}, errors.New("svg: missing root element")
 			}
 			return xml.StartElement{}, err
 		}
@@ -68,7 +69,7 @@ func decodeRoot(decoder *xml.Decoder) (xml.StartElement, error) {
 			continue
 		}
 		if localName(start.Name) != "svg" {
-			return xml.StartElement{}, fmt.Errorf("svg: expected <svg>, got <%s>", localName(start.Name))
+			return xml.StartElement{}, errors.New("svg: expected <svg>, got <" + localName(start.Name) + ">")
 		}
 		return start, nil
 	}
@@ -105,11 +106,11 @@ func RenderString(src string, opts Options) (*image.NRGBA, error) {
 
 func (d *Document) Render(opts Options) (*image.NRGBA, error) {
 	if d == nil {
-		return nil, fmt.Errorf("svg: document is nil")
+		return nil, errors.New("svg: document is nil")
 	}
 	width, height := d.outputSize(opts)
 	if width <= 0 || height <= 0 {
-		return nil, fmt.Errorf("svg: invalid render size %dx%d", width, height)
+		return nil, errors.New("svg: invalid render size " + strconv.Itoa(int(width)) + "x" + strconv.Itoa(int(height)))
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, width, height))
 	if opts.Background != nil {

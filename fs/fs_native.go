@@ -3,7 +3,8 @@
 package fs
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
@@ -22,7 +23,7 @@ func platformDefaultRoot() (string, error) {
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", fmt.Errorf("resolve filesystem working directory: %w", err)
+		return "", errutil.Wrap("resolve filesystem working directory: ", err)
 	}
 	if root, ok, err := findResourcesRootFrom(cwd); err != nil {
 		return "", err
@@ -42,21 +43,21 @@ func platformDefaultRoot() (string, error) {
 
 func newPlatformBackend(root string) (backend, error) {
 	if root == "" {
-		return nil, fmt.Errorf("filesystem root is empty")
+		return nil, errors.New("filesystem root is empty")
 	}
 	absolute, err := filepath.Abs(root)
 	if err != nil {
-		return nil, fmt.Errorf("resolve filesystem root: %w", err)
+		return nil, errutil.Wrap("resolve filesystem root: ", err)
 	}
 	if err := os.MkdirAll(absolute, 0o755); err != nil {
-		return nil, fmt.Errorf("create filesystem root: %w", err)
+		return nil, errutil.Wrap("create filesystem root: ", err)
 	}
 	info, err := os.Stat(absolute)
 	if err != nil {
-		return nil, fmt.Errorf("stat filesystem root: %w", err)
+		return nil, errutil.Wrap("stat filesystem root: ", err)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("filesystem root is not a directory: %s", absolute)
+		return nil, errutil.String("filesystem root is not a directory: ", absolute)
 	}
 	return &nativeBackend{root: absolute}, nil
 }

@@ -1,10 +1,11 @@
 package html
 
 import (
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -30,6 +31,9 @@ type htmlStickyRoute struct {
 }
 
 func trackHTMLStickyBox(state *htmlRenderState, box *layout.Box) {
+	if !htmlfeatures.Overflow {
+		return
+	}
 	state.StickyDirty = true
 	if box.Style.Position != style.Keyword("sticky") {
 		delete(state.StickyBindings, box.Node)
@@ -54,6 +58,9 @@ func htmlStickyScrollContainer(box *layout.Box) bool {
 }
 
 func bindHTMLStickyContent(world *ecs.World, state *htmlRenderState) {
+	if !htmlfeatures.Overflow {
+		return
+	}
 	state.StickyDirty = false
 	// Retain the route cache until the last sticky binding has been removed so
 	// previously synthetic ScrollContent links can be cleared in the same pass.

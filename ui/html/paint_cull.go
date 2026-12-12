@@ -5,11 +5,11 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	onixtext "github.com/onix-engine/onix/text"
@@ -398,6 +398,9 @@ func walkHTMLScrollPaintBand(rows []htmlPaintRow, children []*layout.Box, state 
 // Index leaf rows only when their paint bounds are monotonic and their clip is
 // inherited unchanged. General CSS trees continue through the recursive walk.
 func htmlScrollPaintBand(state *htmlRenderState, parent *htmlBoxRendering) []htmlPaintRow {
+	if !htmlfeatures.Overflow {
+		return nil
+	}
 	band := parent.PaintBand
 	if band != nil && band.epoch == state.PaintCullEpoch {
 		return band.rows

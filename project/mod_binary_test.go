@@ -8,6 +8,31 @@ import (
 	"github.com/onix-engine/onix/internal/typedbin"
 )
 
+func TestModulePlanMapDecoders(t *testing.T) {
+	// Read all map types, including authoring fields stripped by MarshalModulePlan.
+	writable := true
+	plan := ProjectPlan{
+		Spec: ProjectSpec{Entry: "main", Types: map[ValueType]ValueSchema{
+			"stats": {Fields: map[string]ValueType{"score": IntValue}},
+		}},
+		Mods: []ModPlan{{Spec: ModSpec{
+			Resources: map[string]ModResourceSpec{"hero": {Kind: "texture", Path: "hero.png"}},
+			Slots:     map[string]SlotSpec{"score": {Type: IntValue, Writable: &writable}},
+		}}},
+		Scenes: []ScenePlan{{ID: "main", Spec: SceneSpec{Modules: []ModInstanceSpec{
+			{Slots: map[string]rawSlotValue{"score": rawSlotValue("12")}},
+		}}}},
+	}
+	data, err := typedbin.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadModulePlan(fstest.MapFS{ModulePlanFile: {Data: data}})
+	if err != nil || !reflect.DeepEqual(got, &plan) {
+		t.Fatalf("read module maps: %+v, %v", got, err)
+	}
+}
+
 func TestModuleBinaryPlanRoundTripAndRejectsInvalidData(t *testing.T) {
 	source := fstest.MapFS{
 		"resources/project.json":     {Data: []byte(`{"entry":"main.json","scenes":["main.json"]}`)},

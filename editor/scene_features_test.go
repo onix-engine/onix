@@ -8,6 +8,30 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
+func TestStaticScenePNGGlyphBuildTag(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	out := t.TempDir()
+	check := func(mode BuildMode, want bool) {
+		t.Helper()
+		var omitted buildOmissions
+		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_no_png_glyphs") != want {
+			t.Fatalf("%s tags %v, want PNG glyphs omitted %t", mode, tags, want)
+		}
+	}
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{"omitPNGGlyphs":true}}`)
+	check(BuildModeRelease, true)
+	check(BuildModeRelease, true)
+	check(BuildModeDebug, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{"omitPNGGlyphs":true},"dynamicPackages":true}`)
+	check(BuildModeRelease, false)
+}
+
 func TestStaticSceneUltraHDRBuildTag(t *testing.T) {
 	dir := moduleBuildFixture(t)
 	out := t.TempDir()

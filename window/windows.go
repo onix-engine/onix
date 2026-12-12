@@ -4,7 +4,6 @@ package window
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"math"
 	"runtime"
@@ -12,8 +11,8 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -222,114 +221,302 @@ type monitorInfo struct {
 var (
 	user32DLL = syscall.NewLazyDLL("user32.dll")
 
-	kernel32 = syscall.NewLazyDLL("kernel32.dll").Handle()
-	user32   = user32DLL.Handle()
-	gdi32    = syscall.NewLazyDLL("gdi32.dll").Handle()
-	imm32    = syscall.NewLazyDLL("imm32.dll").Handle()
-	shell32  = syscall.NewLazyDLL("shell32.dll").Handle()
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	imm32    = syscall.NewLazyDLL("imm32.dll")
+	shell32  = syscall.NewLazyDLL("shell32.dll")
 
-	// The message pump bypasses the registered wrappers below: a pumped event
-	// otherwise pays six allocations, and the queue drains every frame.
 	peekMessageProc      = user32DLL.NewProc("PeekMessageW")
 	translateMessageProc = user32DLL.NewProc("TranslateMessage")
 	dispatchMessageProc  = user32DLL.NewProc("DispatchMessageW")
 
-	getModuleHandleW            func(moduleName *uint16) hinst
-	registerClassExW            func(class *wndClassEx) atom
-	createWindowExW             func(exStyle uint32, className, windowName *uint16, style uint32, x, y, width, height int32, parent hwnd, menu hmenu, instance hinst, param unsafe.Pointer) hwnd
-	showWindow                  func(window hwnd, cmdShow int32) bool
-	defWindowProcW              func(window hwnd, msg uint32, wParam, lParam uintptr) uintptr
-	destroyWindow               func(window hwnd) bool
-	waitMessage                 func() bool
-	postMessageW                func(uintptr, uint32, uintptr, uintptr) bool
-	msgWaitForMultipleObjectsEx func(uint32, uintptr, uint32, uint32, uint32) uint32
-	getClientRect               func(window hwnd, r *rect) bool
-	setWindowTextW              func(window hwnd, text *uint16) bool
-	sendMessageW                func(window hwnd, msg uint32, wParam, lParam uintptr) uintptr
-	setWindowPos                func(window hwnd, insertAfter hwnd, x, y, width, height int32, flags uint32) bool
-	getSystemMetrics            func(index int32) int32
-	setCapture                  func(window hwnd) hwnd
-	getCursorPos                func(point *point) bool
-	monitorFromPoint            func(point uint64, flags uint32) hmonitor
-	monitorFromWindow           func(window hwnd, flags uint32) hmonitor
-	getMonitorInfoW             func(monitor hmonitor, info *monitorInfo) bool
-	loadCursorW                 func(instance hinst, cursorName uintptr) hcursor
-	immGetContext               func(window hwnd) uintptr
-	immAssociateContextEx       func(window hwnd, imc uintptr, flags uint32) bool
-	immGetCompositionStringW    func(imc uintptr, index uint32, buf unsafe.Pointer, length uint32) int32
-	immNotifyIME                func(imc uintptr, action, index, value uint32) bool
-	immSetCandidateWindow       func(imc uintptr, form *candidateForm) bool
-	immReleaseContext           func(window hwnd, imc uintptr) bool
-	createBitmap                func(width, height int32, planes, bitCount uint32, bits unsafe.Pointer) hbitmap
-	createDIBSection            func(dc uintptr, info *bitmapInfo, usage uint32, bits *unsafe.Pointer, section uintptr, offset uint32) hbitmap
-	deleteObject                func(object handle) bool
-	createIconIndirect          func(info *iconInfo) hicon
-	destroyIcon                 func(icon hicon) bool
-	openClipboard               func(window hwnd) bool
-	closeClipboard              func() bool
-	emptyClipboard              func() bool
-	setClipboardData            func(format uint32, memory handle) handle
-	getClipboardData            func(format uint32) handle
-	globalAlloc                 func(flags uint32, bytes uintptr) handle
-	globalLock                  func(memory handle) unsafe.Pointer
-	globalUnlock                func(memory handle) bool
-	globalSize                  func(memory handle) uintptr
-	globalFree                  func(memory handle) handle
-	dragAcceptFiles             func(window hwnd, accept bool)
-	dragQueryFileW              func(drop uintptr, index uint32, path *uint16, capacity uint32) uint32
-	dragQueryPoint              func(drop uintptr, point *point) bool
-	dragFinish                  func(drop uintptr)
+	getModuleHandleWProc            = kernel32.NewProc("GetModuleHandleW")
+	registerClassExWProc            = user32DLL.NewProc("RegisterClassExW")
+	createWindowExWProc             = user32DLL.NewProc("CreateWindowExW")
+	showWindowProc                  = user32DLL.NewProc("ShowWindow")
+	defWindowProcWProc              = user32DLL.NewProc("DefWindowProcW")
+	destroyWindowProc               = user32DLL.NewProc("DestroyWindow")
+	waitMessageProc                 = user32DLL.NewProc("WaitMessage")
+	postMessageWProc                = user32DLL.NewProc("PostMessageW")
+	msgWaitForMultipleObjectsExProc = user32DLL.NewProc("MsgWaitForMultipleObjectsEx")
+	getClientRectProc               = user32DLL.NewProc("GetClientRect")
+	setWindowTextWProc              = user32DLL.NewProc("SetWindowTextW")
+	sendMessageWProc                = user32DLL.NewProc("SendMessageW")
+	setWindowPosProc                = user32DLL.NewProc("SetWindowPos")
+	getSystemMetricsProc            = user32DLL.NewProc("GetSystemMetrics")
+	setCaptureProc                  = user32DLL.NewProc("SetCapture")
+	getCursorPosProc                = user32DLL.NewProc("GetCursorPos")
+	monitorFromPointProc            = user32DLL.NewProc("MonitorFromPoint")
+	monitorFromWindowProc           = user32DLL.NewProc("MonitorFromWindow")
+	getMonitorInfoWProc             = user32DLL.NewProc("GetMonitorInfoW")
+	loadCursorWProc                 = user32DLL.NewProc("LoadCursorW")
+	immGetContextProc               = imm32.NewProc("ImmGetContext")
+	immAssociateContextExProc       = imm32.NewProc("ImmAssociateContextEx")
+	immGetCompositionStringWProc    = imm32.NewProc("ImmGetCompositionStringW")
+	immNotifyIMEProc                = imm32.NewProc("ImmNotifyIME")
+	immSetCandidateWindowProc       = imm32.NewProc("ImmSetCandidateWindow")
+	immReleaseContextProc           = imm32.NewProc("ImmReleaseContext")
+	createBitmapProc                = gdi32.NewProc("CreateBitmap")
+	createDIBSectionProc            = gdi32.NewProc("CreateDIBSection")
+	deleteObjectProc                = gdi32.NewProc("DeleteObject")
+	createIconIndirectProc          = user32DLL.NewProc("CreateIconIndirect")
+	destroyIconProc                 = user32DLL.NewProc("DestroyIcon")
+	openClipboardProc               = user32DLL.NewProc("OpenClipboard")
+	closeClipboardProc              = user32DLL.NewProc("CloseClipboard")
+	emptyClipboardProc              = user32DLL.NewProc("EmptyClipboard")
+	setClipboardDataProc            = user32DLL.NewProc("SetClipboardData")
+	getClipboardDataProc            = user32DLL.NewProc("GetClipboardData")
+	globalAllocProc                 = kernel32.NewProc("GlobalAlloc")
+	globalLockProc                  = kernel32.NewProc("GlobalLock")
+	globalUnlockProc                = kernel32.NewProc("GlobalUnlock")
+	globalSizeProc                  = kernel32.NewProc("GlobalSize")
+	globalFreeProc                  = kernel32.NewProc("GlobalFree")
+	dragAcceptFilesProc             = shell32.NewProc("DragAcceptFiles")
+	dragQueryFileWProc              = shell32.NewProc("DragQueryFileW")
+	dragQueryPointProc              = shell32.NewProc("DragQueryPoint")
+	dragFinishProc                  = shell32.NewProc("DragFinish")
 
 	creatingContext *Context
 	windowContexts  = make(map[hwnd]*Context)
 )
 
-func init() {
-	purego.RegisterLibFunc(&getModuleHandleW, kernel32, "GetModuleHandleW")
-	purego.RegisterLibFunc(&registerClassExW, user32, "RegisterClassExW")
-	purego.RegisterLibFunc(&createWindowExW, user32, "CreateWindowExW")
-	purego.RegisterLibFunc(&showWindow, user32, "ShowWindow")
-	purego.RegisterLibFunc(&defWindowProcW, user32, "DefWindowProcW")
-	purego.RegisterLibFunc(&destroyWindow, user32, "DestroyWindow")
-	purego.RegisterLibFunc(&waitMessage, user32, "WaitMessage")
-	purego.RegisterLibFunc(&postMessageW, user32, "PostMessageW")
-	purego.RegisterLibFunc(&msgWaitForMultipleObjectsEx, user32, "MsgWaitForMultipleObjectsEx")
-	purego.RegisterLibFunc(&getClientRect, user32, "GetClientRect")
-	purego.RegisterLibFunc(&setWindowTextW, user32, "SetWindowTextW")
-	purego.RegisterLibFunc(&sendMessageW, user32, "SendMessageW")
-	purego.RegisterLibFunc(&setWindowPos, user32, "SetWindowPos")
-	purego.RegisterLibFunc(&getSystemMetrics, user32, "GetSystemMetrics")
-	purego.RegisterLibFunc(&setCapture, user32, "SetCapture")
-	purego.RegisterLibFunc(&getCursorPos, user32, "GetCursorPos")
-	purego.RegisterLibFunc(&monitorFromPoint, user32, "MonitorFromPoint")
-	purego.RegisterLibFunc(&monitorFromWindow, user32, "MonitorFromWindow")
-	purego.RegisterLibFunc(&getMonitorInfoW, user32, "GetMonitorInfoW")
-	purego.RegisterLibFunc(&loadCursorW, user32, "LoadCursorW")
-	purego.RegisterLibFunc(&immGetContext, imm32, "ImmGetContext")
-	purego.RegisterLibFunc(&immAssociateContextEx, imm32, "ImmAssociateContextEx")
-	purego.RegisterLibFunc(&immGetCompositionStringW, imm32, "ImmGetCompositionStringW")
-	purego.RegisterLibFunc(&immNotifyIME, imm32, "ImmNotifyIME")
-	purego.RegisterLibFunc(&immSetCandidateWindow, imm32, "ImmSetCandidateWindow")
-	purego.RegisterLibFunc(&immReleaseContext, imm32, "ImmReleaseContext")
-	purego.RegisterLibFunc(&createBitmap, gdi32, "CreateBitmap")
-	purego.RegisterLibFunc(&createDIBSection, gdi32, "CreateDIBSection")
-	purego.RegisterLibFunc(&deleteObject, gdi32, "DeleteObject")
-	purego.RegisterLibFunc(&createIconIndirect, user32, "CreateIconIndirect")
-	purego.RegisterLibFunc(&destroyIcon, user32, "DestroyIcon")
-	purego.RegisterLibFunc(&openClipboard, user32, "OpenClipboard")
-	purego.RegisterLibFunc(&closeClipboard, user32, "CloseClipboard")
-	purego.RegisterLibFunc(&emptyClipboard, user32, "EmptyClipboard")
-	purego.RegisterLibFunc(&setClipboardData, user32, "SetClipboardData")
-	purego.RegisterLibFunc(&getClipboardData, user32, "GetClipboardData")
-	purego.RegisterLibFunc(&globalAlloc, kernel32, "GlobalAlloc")
-	purego.RegisterLibFunc(&globalLock, kernel32, "GlobalLock")
-	purego.RegisterLibFunc(&globalUnlock, kernel32, "GlobalUnlock")
-	purego.RegisterLibFunc(&globalSize, kernel32, "GlobalSize")
-	purego.RegisterLibFunc(&globalFree, kernel32, "GlobalFree")
-	purego.RegisterLibFunc(&dragAcceptFiles, shell32, "DragAcceptFiles")
-	purego.RegisterLibFunc(&dragQueryFileW, shell32, "DragQueryFileW")
-	purego.RegisterLibFunc(&dragQueryPoint, shell32, "DragQueryPoint")
-	purego.RegisterLibFunc(&dragFinish, shell32, "DragFinish")
+func winBool(value bool) uintptr {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func getModuleHandleW(moduleName *uint16) hinst {
+	result, _, _ := syscall.SyscallN(getModuleHandleWProc.Addr(), uintptr(unsafe.Pointer(moduleName)))
+	return hinst(result)
+}
+
+func registerClassExW(class *wndClassEx) atom {
+	result, _, _ := syscall.SyscallN(registerClassExWProc.Addr(), uintptr(unsafe.Pointer(class)))
+	return atom(result)
+}
+
+func createWindowExW(exStyle uint32, className, windowName *uint16, style uint32, x, y, width, height int32, parent hwnd, menu hmenu, instance hinst, param unsafe.Pointer) hwnd {
+	result, _, _ := syscall.SyscallN(createWindowExWProc.Addr(),
+		uintptr(exStyle), uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(windowName)),
+		uintptr(style), uintptr(x), uintptr(y),
+		uintptr(width), uintptr(height), uintptr(parent),
+		uintptr(menu), uintptr(instance), uintptr(param))
+	return hwnd(result)
+}
+
+var showWindow = func(window hwnd, cmdShow int32) bool {
+	result, _, _ := syscall.SyscallN(showWindowProc.Addr(), uintptr(window), uintptr(cmdShow))
+	return int32(result) != 0
+}
+
+var defWindowProcW = func(window hwnd, msg uint32, wParam, lParam uintptr) uintptr {
+	result, _, _ := syscall.SyscallN(defWindowProcWProc.Addr(), uintptr(window), uintptr(msg), wParam, lParam)
+	return result
+}
+
+func destroyWindow(window hwnd) bool {
+	result, _, _ := syscall.SyscallN(destroyWindowProc.Addr(), uintptr(window))
+	return int32(result) != 0
+}
+
+var waitMessage = func() bool {
+	result, _, _ := syscall.SyscallN(waitMessageProc.Addr())
+	return int32(result) != 0
+}
+
+func postMessageW(window uintptr, message uint32, wParam uintptr, lParam uintptr) bool {
+	result, _, _ := syscall.SyscallN(postMessageWProc.Addr(), window, uintptr(message), wParam, lParam)
+	return int32(result) != 0
+}
+
+func msgWaitForMultipleObjectsEx(count uint32, handles uintptr, timeout uint32, mask uint32, flags uint32) uint32 {
+	result, _, _ := syscall.SyscallN(msgWaitForMultipleObjectsExProc.Addr(), uintptr(count), handles, uintptr(timeout), uintptr(mask), uintptr(flags))
+	return uint32(result)
+}
+
+func getClientRect(window hwnd, r *rect) bool {
+	result, _, _ := syscall.SyscallN(getClientRectProc.Addr(), uintptr(window), uintptr(unsafe.Pointer(r)))
+	return int32(result) != 0
+}
+
+func setWindowTextW(window hwnd, text *uint16) bool {
+	result, _, _ := syscall.SyscallN(setWindowTextWProc.Addr(), uintptr(window), uintptr(unsafe.Pointer(text)))
+	return int32(result) != 0
+}
+
+func sendMessageW(window hwnd, msg uint32, wParam, lParam uintptr) uintptr {
+	result, _, _ := syscall.SyscallN(sendMessageWProc.Addr(), uintptr(window), uintptr(msg), wParam, lParam)
+	return result
+}
+
+var setWindowPos = func(window hwnd, insertAfter hwnd, x, y, width, height int32, flags uint32) bool {
+	result, _, _ := syscall.SyscallN(setWindowPosProc.Addr(),
+		uintptr(window), uintptr(insertAfter), uintptr(x),
+		uintptr(y), uintptr(width), uintptr(height),
+		uintptr(flags))
+	return int32(result) != 0
+}
+
+func getSystemMetrics(index int32) int32 {
+	result, _, _ := syscall.SyscallN(getSystemMetricsProc.Addr(), uintptr(index))
+	return int32(result)
+}
+
+var setCapture = func(window hwnd) hwnd {
+	result, _, _ := syscall.SyscallN(setCaptureProc.Addr(), uintptr(window))
+	return hwnd(result)
+}
+
+func getCursorPos(point *point) bool {
+	result, _, _ := syscall.SyscallN(getCursorPosProc.Addr(), uintptr(unsafe.Pointer(point)))
+	return int32(result) != 0
+}
+
+func monitorFromPoint(point uint64, flags uint32) hmonitor {
+	result, _, _ := syscall.SyscallN(monitorFromPointProc.Addr(), uintptr(point), uintptr(flags))
+	return hmonitor(result)
+}
+
+func monitorFromWindow(window hwnd, flags uint32) hmonitor {
+	result, _, _ := syscall.SyscallN(monitorFromWindowProc.Addr(), uintptr(window), uintptr(flags))
+	return hmonitor(result)
+}
+
+func getMonitorInfoW(monitor hmonitor, info *monitorInfo) bool {
+	result, _, _ := syscall.SyscallN(getMonitorInfoWProc.Addr(), uintptr(monitor), uintptr(unsafe.Pointer(info)))
+	return int32(result) != 0
+}
+
+func loadCursorW(instance hinst, cursorName uintptr) hcursor {
+	result, _, _ := syscall.SyscallN(loadCursorWProc.Addr(), uintptr(instance), cursorName)
+	return hcursor(result)
+}
+
+func immGetContext(window hwnd) uintptr {
+	result, _, _ := syscall.SyscallN(immGetContextProc.Addr(), uintptr(window))
+	return result
+}
+
+func immAssociateContextEx(window hwnd, imc uintptr, flags uint32) bool {
+	result, _, _ := syscall.SyscallN(immAssociateContextExProc.Addr(), uintptr(window), imc, uintptr(flags))
+	return int32(result) != 0
+}
+
+func immGetCompositionStringW(imc uintptr, index uint32, buf unsafe.Pointer, length uint32) int32 {
+	result, _, _ := syscall.SyscallN(immGetCompositionStringWProc.Addr(), imc, uintptr(index), uintptr(buf), uintptr(length))
+	return int32(result)
+}
+
+func immNotifyIME(imc uintptr, action, index, value uint32) bool {
+	result, _, _ := syscall.SyscallN(immNotifyIMEProc.Addr(), imc, uintptr(action), uintptr(index), uintptr(value))
+	return int32(result) != 0
+}
+
+func immSetCandidateWindow(imc uintptr, form *candidateForm) bool {
+	result, _, _ := syscall.SyscallN(immSetCandidateWindowProc.Addr(), imc, uintptr(unsafe.Pointer(form)))
+	return int32(result) != 0
+}
+
+func immReleaseContext(window hwnd, imc uintptr) bool {
+	result, _, _ := syscall.SyscallN(immReleaseContextProc.Addr(), uintptr(window), imc)
+	return int32(result) != 0
+}
+
+func createBitmap(width, height int32, planes, bitCount uint32, bits unsafe.Pointer) hbitmap {
+	result, _, _ := syscall.SyscallN(createBitmapProc.Addr(), uintptr(width), uintptr(height), uintptr(planes), uintptr(bitCount), uintptr(bits))
+	return hbitmap(result)
+}
+
+func createDIBSection(dc uintptr, info *bitmapInfo, usage uint32, bits *unsafe.Pointer, section uintptr, offset uint32) hbitmap {
+	result, _, _ := syscall.SyscallN(createDIBSectionProc.Addr(),
+		dc, uintptr(unsafe.Pointer(info)), uintptr(usage),
+		uintptr(unsafe.Pointer(bits)), section, uintptr(offset))
+	return hbitmap(result)
+}
+
+var deleteObject = func(object handle) bool {
+	result, _, _ := syscall.SyscallN(deleteObjectProc.Addr(), uintptr(object))
+	return int32(result) != 0
+}
+
+func createIconIndirect(info *iconInfo) hicon {
+	result, _, _ := syscall.SyscallN(createIconIndirectProc.Addr(), uintptr(unsafe.Pointer(info)))
+	return hicon(result)
+}
+
+func destroyIcon(icon hicon) bool {
+	result, _, _ := syscall.SyscallN(destroyIconProc.Addr(), uintptr(icon))
+	return int32(result) != 0
+}
+
+func openClipboard(window hwnd) bool {
+	result, _, _ := syscall.SyscallN(openClipboardProc.Addr(), uintptr(window))
+	return int32(result) != 0
+}
+
+func closeClipboard() bool {
+	result, _, _ := syscall.SyscallN(closeClipboardProc.Addr())
+	return int32(result) != 0
+}
+
+func emptyClipboard() bool {
+	result, _, _ := syscall.SyscallN(emptyClipboardProc.Addr())
+	return int32(result) != 0
+}
+
+func setClipboardData(format uint32, memory handle) handle {
+	result, _, _ := syscall.SyscallN(setClipboardDataProc.Addr(), uintptr(format), uintptr(memory))
+	return handle(result)
+}
+
+func getClipboardData(format uint32) handle {
+	result, _, _ := syscall.SyscallN(getClipboardDataProc.Addr(), uintptr(format))
+	return handle(result)
+}
+
+func globalAlloc(flags uint32, bytes uintptr) handle {
+	result, _, _ := syscall.SyscallN(globalAllocProc.Addr(), uintptr(flags), bytes)
+	return handle(result)
+}
+
+func globalLock(memory handle) unsafe.Pointer {
+	result, _, _ := syscall.SyscallN(globalLockProc.Addr(), uintptr(memory))
+	return unsafe.Pointer(result)
+}
+
+func globalUnlock(memory handle) bool {
+	result, _, _ := syscall.SyscallN(globalUnlockProc.Addr(), uintptr(memory))
+	return int32(result) != 0
+}
+
+func globalSize(memory handle) uintptr {
+	result, _, _ := syscall.SyscallN(globalSizeProc.Addr(), uintptr(memory))
+	return result
+}
+
+func globalFree(memory handle) handle {
+	result, _, _ := syscall.SyscallN(globalFreeProc.Addr(), uintptr(memory))
+	return handle(result)
+}
+
+func dragAcceptFiles(window hwnd, accept bool) {
+	syscall.SyscallN(dragAcceptFilesProc.Addr(), uintptr(window), winBool(accept))
+}
+
+func dragQueryFileW(drop uintptr, index uint32, path *uint16, capacity uint32) uint32 {
+	result, _, _ := syscall.SyscallN(dragQueryFileWProc.Addr(), drop, uintptr(index), uintptr(unsafe.Pointer(path)), uintptr(capacity))
+	return uint32(result)
+}
+
+func dragQueryPoint(drop uintptr, point *point) bool {
+	result, _, _ := syscall.SyscallN(dragQueryPointProc.Addr(), drop, uintptr(unsafe.Pointer(point)))
+	return int32(result) != 0
+}
+
+func dragFinish(drop uintptr) {
+	syscall.SyscallN(dragFinishProc.Addr(), drop)
 }
 
 func (c *Context) writeClipboardText(text string) bool {
@@ -622,7 +809,7 @@ func (c *Context) SetIcon(data []byte) error {
 	}
 	iconHandle, err := createWindowIcon(iconImage)
 	if err != nil {
-		return fmt.Errorf("create Windows icon: %w", err)
+		return errutil.Wrap("create Windows icon: ", err)
 	}
 
 	sendMessageW(c.window, wmSetIcon, iconSmall, uintptr(iconHandle))
@@ -717,15 +904,15 @@ func (c *Context) pollEvents() bool {
 	c.messageSlots[0] = uintptr(unsafe.Pointer(&c.message))
 	c.messageSlots[4] = pmRemove
 	for {
-		if r, _, _ := purego.SyscallN(peekMessageProc.Addr(), c.messageSlots[:]...); r == 0 {
+		if r, _, _ := syscall.SyscallN(peekMessageProc.Addr(), c.messageSlots[:]...); r == 0 {
 			return false
 		}
 		if c.message.Message == wmQuit {
 			c.shouldClose = true
 			return true
 		}
-		purego.SyscallN(translateMessageProc.Addr(), c.messageSlots[:1]...)
-		purego.SyscallN(dispatchMessageProc.Addr(), c.messageSlots[:1]...)
+		syscall.SyscallN(translateMessageProc.Addr(), c.messageSlots[:1]...)
+		syscall.SyscallN(dispatchMessageProc.Addr(), c.messageSlots[:1]...)
 	}
 }
 

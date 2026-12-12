@@ -6,10 +6,10 @@ import (
 	editorresources "github.com/onix-engine/onix/editor/resources"
 	"github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type viewport3DSettings struct {

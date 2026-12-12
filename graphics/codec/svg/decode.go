@@ -2,7 +2,7 @@ package svg
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/graphics"
 	onixsvg "github.com/onix-engine/onix/images/svg"
@@ -60,7 +60,7 @@ func (ScaledDecoder[S]) DecodeImage(data []byte, options graphics.TextureOptions
 // changing its logical dimensions when used by sprites and nine-slice borders.
 func DecodeAtScale(data []byte, scale int, textureOptions graphics.TextureOptions) (*graphics.Texture, error) {
 	if scale < 1 {
-		return nil, fmt.Errorf("svg: raster scale must be at least 1")
+		return nil, errors.New("svg: raster scale must be at least 1")
 	}
 	if scale == 1 {
 		return Decode(data, onixsvg.Options{}, textureOptions)
@@ -74,7 +74,7 @@ func DecodeAtScale(data []byte, scale int, textureOptions graphics.TextureOption
 
 func decodeDocument(document *onixsvg.Document, scale int, textureOptions graphics.TextureOptions) (*graphics.Texture, error) {
 	if scale < 1 {
-		return nil, fmt.Errorf("svg: raster scale must be at least 1")
+		return nil, errors.New("svg: raster scale must be at least 1")
 	}
 	width, height := int(document.Width+0.5), int(document.Height+0.5)
 	image, err := document.Render(onixsvg.Options{Width: width * scale, Height: height * scale})

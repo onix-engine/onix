@@ -3,9 +3,8 @@
 package window
 
 import (
+	"syscall"
 	"unsafe"
-
-	"github.com/ebitengine/purego"
 )
 
 const wmInput = 0x00FF
@@ -32,21 +31,44 @@ type rawMouseInput struct {
 }
 
 var (
-	registerRawInputDevices func(*rawInputDevice, uint32, uint32) bool
-	getRawInputData         func(uintptr, uint32, unsafe.Pointer, *uint32, uint32) uint32
-	getForegroundWindow     func() hwnd
-	clientToScreen          func(hwnd, *point) bool
-	clipCursor              func(*rect) bool
-	showCursor              func(bool) int32
+	registerRawInputDevicesProc = user32DLL.NewProc("RegisterRawInputDevices")
+	getRawInputDataProc         = user32DLL.NewProc("GetRawInputData")
+	getForegroundWindowProc     = user32DLL.NewProc("GetForegroundWindow")
+	clientToScreenProc          = user32DLL.NewProc("ClientToScreen")
+	clipCursorProc              = user32DLL.NewProc("ClipCursor")
+	showCursorProc              = user32DLL.NewProc("ShowCursor")
 )
 
-func init() {
-	purego.RegisterLibFunc(&registerRawInputDevices, user32, "RegisterRawInputDevices")
-	purego.RegisterLibFunc(&getRawInputData, user32, "GetRawInputData")
-	purego.RegisterLibFunc(&getForegroundWindow, user32, "GetForegroundWindow")
-	purego.RegisterLibFunc(&clientToScreen, user32, "ClientToScreen")
-	purego.RegisterLibFunc(&clipCursor, user32, "ClipCursor")
-	purego.RegisterLibFunc(&showCursor, user32, "ShowCursor")
+func registerRawInputDevices(devices *rawInputDevice, count uint32, size uint32) bool {
+	result, _, _ := syscall.SyscallN(registerRawInputDevicesProc.Addr(), uintptr(unsafe.Pointer(devices)), uintptr(count), uintptr(size))
+	return int32(result) != 0
+}
+
+func getRawInputData(input uintptr, command uint32, data unsafe.Pointer, size *uint32, headerSize uint32) uint32 {
+	result, _, _ := syscall.SyscallN(getRawInputDataProc.Addr(),
+		input, uintptr(command), uintptr(data),
+		uintptr(unsafe.Pointer(size)), uintptr(headerSize))
+	return uint32(result)
+}
+
+func getForegroundWindow() hwnd {
+	result, _, _ := syscall.SyscallN(getForegroundWindowProc.Addr())
+	return hwnd(result)
+}
+
+func clientToScreen(window hwnd, position *point) bool {
+	result, _, _ := syscall.SyscallN(clientToScreenProc.Addr(), uintptr(window), uintptr(unsafe.Pointer(position)))
+	return int32(result) != 0
+}
+
+func clipCursor(bounds *rect) bool {
+	result, _, _ := syscall.SyscallN(clipCursorProc.Addr(), uintptr(unsafe.Pointer(bounds)))
+	return int32(result) != 0
+}
+
+func showCursor(show bool) int32 {
+	result, _, _ := syscall.SyscallN(showCursorProc.Addr(), winBool(show))
+	return int32(result)
 }
 
 func (c *Context) captureMouse(captured bool) bool {

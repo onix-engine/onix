@@ -2,12 +2,13 @@ package audio
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 // Prefix of AudioQueueBuffer. The first word contains mAudioDataBytesCapacity
@@ -76,7 +77,7 @@ type appleOutput struct {
 
 func openNativeOutput() (*appleOutput, error) {
 	if err := loadAudioQueue(); err != nil {
-		return nil, fmt.Errorf("audio: load AudioToolbox: %w", err)
+		return nil, errutil.Wrap("audio: load AudioToolbox: ", err)
 	}
 	format := audioStreamDescription{
 		rate:            outputSampleRate,
@@ -158,5 +159,5 @@ func (o *appleOutput) idle() error {
 }
 
 func queueError(op string, code int32) error {
-	return fmt.Errorf("audio: Audio Queue %s: OSStatus %d", op, code)
+	return errors.New("audio: Audio Queue " + op + ": OSStatus " + strconv.Itoa(int(code)))
 }

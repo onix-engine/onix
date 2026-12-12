@@ -1,10 +1,12 @@
 package module
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 )
@@ -97,7 +99,7 @@ func (r *Runtime) installContent(c *Context) error {
 	}
 	for _, element := range c.definition.Elements {
 		if err := r.bindContent(c, c.elements[element.Spec.ID], element.Spec.ID, element.Spec.Components); err != nil {
-			return fmt.Errorf("element %s: %w", element.Spec.ID, err)
+			return errutil.Wrap("element "+element.Spec.ID+": ", err)
 		}
 	}
 	return nil
@@ -138,7 +140,7 @@ func (r *Runtime) bindContent(c *Context, entity ecs.Entity, name string, compon
 func (c *Context) bindAnimation(entity ecs.Entity) error {
 	a := c.runtime.world.GetMut[scene.Animator](entity)
 	if a == nil || a.Clip == nil {
-		return fmt.Errorf("animation component is missing")
+		return errors.New("animation component is missing")
 	}
 	floats, err := c.bindPrivateTracks(entity, a.Clip.FloatTracks)
 	if err != nil {
@@ -163,13 +165,13 @@ func (c *Context) bindPrivateTracks[T any](owner ecs.Entity, tracks []scene.Anim
 		if track.Binding.Path != "" {
 			e = c.elements[track.Binding.Path]
 			if e == 0 {
-				return nil, fmt.Errorf("animation target %q is not private content", track.Binding.Path)
+				return nil, errors.New("animation target " + strconv.Quote(track.Binding.Path) + " is not private content")
 			}
 		}
 		switch track.Binding.Target {
 		case scene.AnimationTargetSpriteTexture, scene.AnimationTargetSpriteAlpha:
 			if !c.runtime.world.Has[scene.Sprite2D](e) {
-				return nil, fmt.Errorf("animation target %q has no sprite", track.Binding.Path)
+				return nil, errors.New("animation target " + strconv.Quote(track.Binding.Path) + " has no sprite")
 			}
 		case scene.AnimationTargetVisibility:
 			if !c.runtime.world.Has[scene.Visibility](e) {

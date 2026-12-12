@@ -1,9 +1,8 @@
 package project
 
 import (
-	"fmt"
-
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/scene/render3d"
 )
 
@@ -24,7 +23,7 @@ func NewPointLightSpec() PointLightSpec {
 func (s PointLightSpec) Light() (render3d.PointLight, error) {
 	color, err := parseColorValue(s.Color, 1)
 	if err != nil {
-		return render3d.PointLight{}, fmt.Errorf("point light color: %w", err)
+		return render3d.PointLight{}, errutil.Wrap("point light color: ", err)
 	}
 	l := render3d.PointLight{Color: color.Linear(), Intensity: s.Intensity, Unit: s.Unit, LuxDistance: s.LuxDistance, Range: s.Range, Radius: s.Radius}
 	if s.Shadows != nil {
@@ -58,7 +57,7 @@ func NewSpotLightSpec() SpotLightSpec {
 func (s SpotLightSpec) Light() (render3d.SpotLight, error) {
 	color, err := parseColorValue(s.Color, 1)
 	if err != nil {
-		return render3d.SpotLight{}, fmt.Errorf("spot light color: %w", err)
+		return render3d.SpotLight{}, errutil.Wrap("spot light color: ", err)
 	}
 	l := render3d.SpotLight{Color: color.Linear(), Intensity: s.Intensity, Unit: s.Unit, LuxDistance: s.LuxDistance, Range: s.Range, Radius: s.Radius, Shape: s.Shape, InnerConeAngle: s.InnerConeAngle, OuterConeAngle: s.OuterConeAngle, AspectRatio: s.AspectRatio, Width: s.Width, Height: s.Height, Reflector: s.Reflector, RangeAttenuation: s.RangeAttenuation}
 	if s.Shadows != nil {
@@ -101,7 +100,7 @@ func NewAreaLightSpec() AreaLightSpec {
 func (s AreaLightSpec) Light() (render3d.AreaLight, error) {
 	color, err := parseColorValue(s.Color, 1)
 	if err != nil {
-		return render3d.AreaLight{}, fmt.Errorf("area light color: %w", err)
+		return render3d.AreaLight{}, errutil.Wrap("area light color: ", err)
 	}
 	l := render3d.AreaLight{Color: color.Linear(), Intensity: s.Intensity, Unit: s.Unit, Shape: s.Shape, Range: s.Range, Width: s.Width, Height: s.Height, Radius: s.Radius}
 	return l, l.Validate()

@@ -2,7 +2,7 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"slices"
 )
 
@@ -68,7 +68,7 @@ func parseGlyph(data []byte, glyphID uint16) (*Glyph, error) {
 		return &Glyph{GlyphID: glyphID}, nil
 	}
 	if len(data) < 10 {
-		return nil, fmt.Errorf("glyf entry too short")
+		return nil, errors.New("glyf entry too short")
 	}
 	glyph := &Glyph{
 		GlyphID:          glyphID,
@@ -101,7 +101,7 @@ func parseGlyph(data []byte, glyphID uint16) (*Glyph, error) {
 func parseSimpleGlyph(data []byte, numberOfContours int16) (*SimpleGlyph, error) {
 	contourCount := int(numberOfContours)
 	if len(data) < contourCount*2+2 {
-		return nil, fmt.Errorf("simple glyph truncated contours")
+		return nil, errors.New("simple glyph truncated contours")
 	}
 	endPts := make([]uint16, contourCount)
 	offset := 0
@@ -112,7 +112,7 @@ func parseSimpleGlyph(data []byte, numberOfContours int16) (*SimpleGlyph, error)
 	instructionLength := int(binary.BigEndian.Uint16(data[offset : offset+2]))
 	offset += 2
 	if len(data) < offset+instructionLength {
-		return nil, fmt.Errorf("simple glyph truncated instructions")
+		return nil, errors.New("simple glyph truncated instructions")
 	}
 	instructions := append([]byte(nil), data[offset:offset+instructionLength]...)
 	offset += instructionLength
@@ -131,19 +131,19 @@ func parseSimpleGlyph(data []byte, numberOfContours int16) (*SimpleGlyph, error)
 	}
 	for len(flags) < pointCount {
 		if offset >= len(data) {
-			return nil, fmt.Errorf("simple glyph truncated flags")
+			return nil, errors.New("simple glyph truncated flags")
 		}
 		flag := data[offset]
 		offset++
 		flags = append(flags, flag)
 		if flag&flagRepeat != 0 {
 			if offset >= len(data) {
-				return nil, fmt.Errorf("simple glyph truncated repeat flag")
+				return nil, errors.New("simple glyph truncated repeat flag")
 			}
 			repeat := int(data[offset])
 			offset++
 			if repeat > pointCount-len(flags) {
-				return nil, fmt.Errorf("simple glyph repeat exceeds point count")
+				return nil, errors.New("simple glyph repeat exceeds point count")
 			}
 			for i := 0; i < repeat; i++ {
 				flags = append(flags, flag)
@@ -180,7 +180,7 @@ func parseSimpleGlyph(data []byte, numberOfContours int16) (*SimpleGlyph, error)
 func readGlyphCoordinate(data []byte, offset int, flag, shortFlag, sameFlag byte) (int16, int, error) {
 	if flag&shortFlag != 0 {
 		if offset >= len(data) {
-			return 0, offset, fmt.Errorf("glyph coordinate truncated")
+			return 0, offset, errors.New("glyph coordinate truncated")
 		}
 		value := int16(data[offset])
 		offset++
@@ -193,7 +193,7 @@ func readGlyphCoordinate(data []byte, offset int, flag, shortFlag, sameFlag byte
 		return 0, offset, nil
 	}
 	if offset+2 > len(data) {
-		return 0, offset, fmt.Errorf("glyph coordinate truncated")
+		return 0, offset, errors.New("glyph coordinate truncated")
 	}
 	value := int16(binary.BigEndian.Uint16(data[offset : offset+2]))
 	offset += 2
@@ -205,7 +205,7 @@ func parseCompositeGlyph(data []byte) (*CompositeGlyph, error) {
 	offset := 0
 	for {
 		if offset+4 > len(data) {
-			return nil, fmt.Errorf("composite glyph truncated")
+			return nil, errors.New("composite glyph truncated")
 		}
 		flags := binary.BigEndian.Uint16(data[offset : offset+2])
 		glyphID := binary.BigEndian.Uint16(data[offset+2 : offset+4])
@@ -216,7 +216,7 @@ func parseCompositeGlyph(data []byte) (*CompositeGlyph, error) {
 			argSize = 4
 		}
 		if offset+argSize > len(data) {
-			return nil, fmt.Errorf("composite glyph truncated args")
+			return nil, errors.New("composite glyph truncated args")
 		}
 
 		var arg1, arg2 int16
@@ -266,7 +266,7 @@ func parseCompositeTransform(data []byte, offset int, flags uint16) ([4]float64,
 	switch {
 	case flags&compositeWeHaveATwoByTwo != 0:
 		if offset+8 > len(data) {
-			return transform, offset, fmt.Errorf("composite glyph truncated 2x2 transform")
+			return transform, offset, errors.New("composite glyph truncated 2x2 transform")
 		}
 		transform[0] = f2dot14(data[offset : offset+2])
 		transform[1] = f2dot14(data[offset+2 : offset+4])
@@ -275,14 +275,14 @@ func parseCompositeTransform(data []byte, offset int, flags uint16) ([4]float64,
 		offset += 8
 	case flags&compositeWeHaveAnXAndYScale != 0:
 		if offset+4 > len(data) {
-			return transform, offset, fmt.Errorf("composite glyph truncated xy scale")
+			return transform, offset, errors.New("composite glyph truncated xy scale")
 		}
 		transform[0] = f2dot14(data[offset : offset+2])
 		transform[3] = f2dot14(data[offset+2 : offset+4])
 		offset += 4
 	case flags&compositeWeHaveAScale != 0:
 		if offset+2 > len(data) {
-			return transform, offset, fmt.Errorf("composite glyph truncated scale")
+			return transform, offset, errors.New("composite glyph truncated scale")
 		}
 		scale := f2dot14(data[offset : offset+2])
 		transform[0] = scale

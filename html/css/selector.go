@@ -1,11 +1,11 @@
 package css
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/html/element"
+	"github.com/onix-engine/onix/internal/errutil"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -14,29 +14,17 @@ type MatchContext struct {
 	typeCounts map[string]int32
 }
 
-// Keep pointer-bearing fields together and booleans at the end. This cache
-// stores one value per visited node, so padding multiplies across the document.
+// Sibling indices are one-based. Zero marks an uncached direction.
 type nodeMatchData struct {
-	previousElement   *uinode.Node
-	focusWithinState  *State
-	childIndex        int32
-	childReverse      int32
-	typeIndex         int32
-	typeReverse       int32
-	indexFlags        uint8
-	focusWithinLoaded bool
-	focusWithin       bool
+	previousElement *uinode.Node
+	childIndex      int32
+	childReverse    int32
+	typeIndex       int32
+	typeReverse     int32
 }
 
 // Reuse ordinary documents without pooling the largest document ever visited.
 const maxCachedMatchNodes = 8192
-
-const (
-	childIndexLoaded uint8 = 1 << iota
-	childReverseLoaded
-	typeIndexLoaded
-	typeReverseLoaded
-)
 
 func NewMatchContext() *MatchContext {
 	return &MatchContext{}
@@ -255,7 +243,7 @@ func matchesPseudoClass(pseudoClass PseudoClass, node *uinode.Node, state *State
 	case "focus-visible":
 		return isFocused(node, state) && state != nil && state.FocusVisible
 	case "focus-within":
-		return hasFocusWithin(node, state, ctx)
+		return state != nil && isInclusiveAncestor(node, state.Focused)
 	case "hover":
 		return isHovered(node, state)
 	case "active":
@@ -377,35 +365,26 @@ func childIndex(node *uinode.Node, ofType, fromEnd bool, ctx *MatchContext) int 
 		return 0
 	}
 	if ctx != nil {
-		data := ctx.nodes[node]
-		loaded := data.indexFlags&childIndexLoaded != 0
-		index := data.childIndex
-		if ofType {
-			loaded, index = data.indexFlags&typeIndexLoaded != 0, data.typeIndex
-		}
-		if fromEnd {
-			loaded, index = data.indexFlags&childReverseLoaded != 0, data.childReverse
-			if ofType {
-				loaded, index = data.indexFlags&typeReverseLoaded != 0, data.typeReverse
-			}
-		}
-		if loaded {
-			return int(index)
+		if index := ctx.nodes[node].index(ofType, fromEnd); index != 0 {
+			return index
 		}
 		cacheChildIndices(parent, ofType, fromEnd, ctx)
-		data = ctx.nodes[node]
-		if ofType {
-			if fromEnd {
-				return int(data.typeReverse)
-			}
-			return int(data.typeIndex)
-		}
-		if fromEnd {
-			return int(data.childReverse)
-		}
-		return int(data.childIndex)
+		return ctx.nodes[node].index(ofType, fromEnd)
 	}
 	return scanChildIndex(parent, node, ofType, fromEnd)
+}
+
+func (data nodeMatchData) index(ofType, fromEnd bool) int {
+	if ofType {
+		if fromEnd {
+			return int(data.typeReverse)
+		}
+		return int(data.typeIndex)
+	}
+	if fromEnd {
+		return int(data.childReverse)
+	}
+	return int(data.childIndex)
 }
 
 func cacheChildIndices(parent *uinode.Node, ofType, fromEnd bool, ctx *MatchContext) {
@@ -422,7 +401,6 @@ func cacheChildIndices(parent *uinode.Node, ofType, fromEnd bool, ctx *MatchCont
 			}
 			index++
 			data := ctx.nodes[child]
-			data.indexFlags |= childReverseLoaded
 			data.childReverse = int32(index)
 			ctx.store(child, data)
 		}
@@ -435,7 +413,6 @@ func cacheChildIndices(parent *uinode.Node, ofType, fromEnd bool, ctx *MatchCont
 		}
 		index++
 		data := ctx.nodes[child]
-		data.indexFlags |= childIndexLoaded
 		data.childIndex = int32(index)
 		data.previousElement = previous
 		ctx.store(child, data)
@@ -472,10 +449,8 @@ func cacheTypeIndices(parent *uinode.Node, fromEnd bool, ctx *MatchContext) {
 		data := ctx.nodes[child]
 		if fromEnd {
 			data.typeReverse = count
-			data.indexFlags |= typeReverseLoaded
 		} else {
 			data.typeIndex = count
-			data.indexFlags |= typeIndexLoaded
 		}
 		ctx.store(child, data)
 	}
@@ -505,45 +480,6 @@ func scanChildIndex(parent, node *uinode.Node, ofType, fromEnd bool) int {
 		}
 	}
 	return 0
-}
-
-func hasFocusWithin(node *uinode.Node, state *State, ctx *MatchContext) bool {
-	if node == nil {
-		return false
-	}
-	if ctx != nil {
-		data := ctx.nodes[node]
-		if data.focusWithinLoaded && data.focusWithinState == state {
-			return data.focusWithin
-		}
-		data.focusWithinState = state
-		data.focusWithinLoaded = true
-		ctx.store(node, data)
-	}
-	if isFocused(node, state) {
-		if ctx != nil {
-			data := ctx.nodes[node]
-			data.focusWithin = true
-			ctx.store(node, data)
-		}
-		return true
-	}
-	for _, child := range node.Children {
-		if hasFocusWithin(child, state, ctx) {
-			if ctx != nil {
-				data := ctx.nodes[node]
-				data.focusWithin = true
-				ctx.store(node, data)
-			}
-			return true
-		}
-	}
-	if ctx != nil {
-		data := ctx.nodes[node]
-		data.focusWithin = false
-		ctx.store(node, data)
-	}
-	return false
 }
 
 func isFocused(node *uinode.Node, state *State) bool {
@@ -581,7 +517,7 @@ func parseNthExpression(expr string) (int, int, error) {
 	if !strings.Contains(trimmed, "n") {
 		value, err := strconv.Atoi(trimmed)
 		if err != nil {
-			return 0, 0, fmt.Errorf("invalid nth expression %q", expr)
+			return 0, 0, errutil.Quoted("invalid nth expression ", expr)
 		}
 		return 0, value, nil
 	}
@@ -596,13 +532,13 @@ func parseNthExpression(expr string) (int, int, error) {
 	}
 	a, err := strconv.Atoi(aPart)
 	if err != nil {
-		return 0, 0, fmt.Errorf("invalid nth expression %q", expr)
+		return 0, 0, errutil.Quoted("invalid nth expression ", expr)
 	}
 	b := 0
 	if bPart != "" {
 		b, err = strconv.Atoi(bPart)
 		if err != nil {
-			return 0, 0, fmt.Errorf("invalid nth expression %q", expr)
+			return 0, 0, errutil.Quoted("invalid nth expression ", expr)
 		}
 	}
 	return a, b, nil
@@ -614,7 +550,7 @@ func previousElement(node *uinode.Node, ctx *MatchContext) *uinode.Node {
 	}
 	if ctx != nil {
 		// The forward sibling pass also supplies nth-child indices.
-		if data := ctx.nodes[node]; data.indexFlags&childIndexLoaded != 0 {
+		if data := ctx.nodes[node]; data.childIndex != 0 {
 			return data.previousElement
 		}
 		cacheChildIndices(node.Parent, false, false, ctx)

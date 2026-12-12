@@ -22,6 +22,8 @@ func TestStyleHashIncludesEveryCoreProperty(t *testing.T) {
 			field.SetString("changed")
 		case reflect.Float64:
 			field.SetFloat(1)
+		case reflect.Int64:
+			field.SetInt(1)
 		case reflect.Uint8:
 			field.SetUint(1)
 		case reflect.Bool:

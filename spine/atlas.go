@@ -3,7 +3,7 @@ package spine
 import (
 	"bufio"
 	"bytes"
-	"fmt"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -39,7 +39,7 @@ func parseAtlas(data []byte) (atlasPage, map[string]atlasRegion, error) {
 		lines = lines[1:]
 	}
 	if len(lines) == 0 {
-		return atlasPage{}, nil, fmt.Errorf("spine: atlas is empty")
+		return atlasPage{}, nil, errors.New("spine: atlas is empty")
 	}
 	page := atlasPage{name: lines[0]}
 	i := 1
@@ -84,7 +84,7 @@ func parseAtlas(data []byte) (atlasPage, map[string]atlasRegion, error) {
 			i++
 		}
 		if region.width <= 0 || region.height <= 0 {
-			return atlasPage{}, nil, fmt.Errorf("spine: atlas region %q has invalid size", region.name)
+			return atlasPage{}, nil, errors.New("spine: atlas region " + strconv.Quote(region.name) + " has invalid size")
 		}
 		if region.originalWidth <= 0 {
 			region.originalWidth = region.width
@@ -95,7 +95,7 @@ func parseAtlas(data []byte) (atlasPage, map[string]atlasRegion, error) {
 		regions[region.name] = region
 	}
 	if len(regions) == 0 {
-		return atlasPage{}, nil, fmt.Errorf("spine: atlas has no regions")
+		return atlasPage{}, nil, errors.New("spine: atlas has no regions")
 	}
 	return page, regions, nil
 }

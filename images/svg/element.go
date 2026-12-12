@@ -2,7 +2,7 @@ package svg
 
 import (
 	"encoding/xml"
-	"fmt"
+	"errors"
 	"image/color"
 	"math"
 	"strings"
@@ -206,7 +206,7 @@ func parsePoints(raw string) ([]point, error) {
 		return nil, err
 	}
 	if len(values)%2 != 0 {
-		return nil, fmt.Errorf("svg: points needs x/y pairs")
+		return nil, errors.New("svg: points needs x/y pairs")
 	}
 	points := make([]point, 0, len(values)/2)
 	for i := 0; i < len(values); i += 2 {

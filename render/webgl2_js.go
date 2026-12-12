@@ -5,7 +5,7 @@ package render
 import (
 	_ "embed"
 	"errors"
-	"fmt"
+	"strconv"
 	"syscall/js"
 	"unsafe"
 )
@@ -541,7 +541,7 @@ func (d *webGL2Driver) CreateTexture(descriptor TextureDescriptor, pixels []byte
 	if compressed {
 		if !d.SupportsCompressedTexture(descriptor.Format, descriptor.Width, descriptor.Height) {
 			d.gl.Call("deleteTexture", texture)
-			return TextureHandle{}, fmt.Errorf("render: WebGL2 cannot sample %s at %dx%d", descriptor.Format.Name(), descriptor.Width, descriptor.Height)
+			return TextureHandle{}, errors.New("render: WebGL2 cannot sample " + descriptor.Format.Name() + " at " + strconv.Itoa(int(descriptor.Width)) + "x" + strconv.Itoa(int(descriptor.Height)))
 		}
 		d.gl.Call("texParameteri", webGLTexture2D, 0x813D, descriptor.MipLevels()-1) // TEXTURE_MAX_LEVEL
 		data := copyBytesToJS(&d.textureData, &d.textureDataRetention, pixels)
@@ -603,7 +603,7 @@ func (d *webGL2Driver) UpdateTextures(updates []TextureUpdate) error {
 	for _, update := range updates {
 		texture, ok := d.textures.Get(update.Texture)
 		if !ok {
-			return fmt.Errorf("render: invalid WebGL2 texture handle %s", update.Texture)
+			return errors.New("render: invalid WebGL2 texture handle " + update.Texture.String())
 		}
 		region := update.Region
 		if texelBytes := texture.format.TexelBytes(); texelBytes == 0 || region.Width <= 0 || region.Height <= 0 || len(update.Pixels) != region.Width*region.Height*texelBytes {
@@ -686,7 +686,7 @@ return (commandBytes, pixels, count) => {
 func (d *webGL2Driver) DestroyTexture(handle TextureHandle) error {
 	texture, ok := d.textures.Get(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid WebGL2 texture handle %s", handle)
+		return errors.New("render: invalid WebGL2 texture handle " + handle.String())
 	}
 	d.gl.Call("deleteTexture", texture.value)
 	if d.boundTexture.Truthy() && d.boundTexture.Equal(texture.value) {
@@ -717,7 +717,7 @@ func (d *webGL2Driver) ResizeRenderTarget(handle RenderTargetHandle, descriptor 
 	}
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || d.activeTarget.Valid() {
-		return TextureHandle{}, fmt.Errorf("render: invalid WebGL2 render target resize %s", handle)
+		return TextureHandle{}, errors.New("render: invalid WebGL2 render target resize " + handle.String())
 	}
 	replacement, err := d.createRenderTarget(descriptor)
 	if err != nil {
@@ -731,7 +731,7 @@ func (d *webGL2Driver) ResizeRenderTarget(handle RenderTargetHandle, descriptor 
 func (d *webGL2Driver) DestroyRenderTarget(handle RenderTargetHandle) error {
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || d.activeTarget == handle {
-		return fmt.Errorf("render: invalid WebGL2 render target destruction %s", handle)
+		return errors.New("render: invalid WebGL2 render target destruction " + handle.String())
 	}
 	d.deleteRenderTarget(target, true)
 	d.targets.Remove(handle)
@@ -741,7 +741,7 @@ func (d *webGL2Driver) DestroyRenderTarget(handle RenderTargetHandle) error {
 func (d *webGL2Driver) BeginRenderTarget(handle RenderTargetHandle, clear RenderTargetClear) error {
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || d.activeTarget.Valid() {
-		return fmt.Errorf("render: invalid WebGL2 render target begin %s", handle)
+		return errors.New("render: invalid WebGL2 render target begin " + handle.String())
 	}
 	d.gl.Call("bindFramebuffer", webGLFramebuffer, target.framebuffer)
 	d.activeTarget = handle
@@ -792,7 +792,7 @@ func (d *webGL2Driver) EndRenderTarget() error {
 func (d *webGL2Driver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || target.descriptor.ColorFormat == RenderTargetDepth || d.activeTarget.Valid() {
-		return fmt.Errorf("render: invalid WebGL2 render target readback %s", handle)
+		return errors.New("render: invalid WebGL2 render target readback " + handle.String())
 	}
 	d.gl.Call("bindFramebuffer", webGLFramebuffer, target.framebuffer)
 	defer d.gl.Call("bindFramebuffer", webGLFramebuffer, d.surfaceFramebuffer())
@@ -932,7 +932,7 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 		}
 		for slot := range SpriteTextureSlots {
 			if _, ok := d.textures.Get(draw.TextureAt(slot)); !ok {
-				return fmt.Errorf("render: invalid WebGL2 texture handle %s", draw.TextureAt(slot))
+				return errors.New("render: invalid WebGL2 texture handle " + draw.TextureAt(slot).String())
 			}
 		}
 		scratch.data = appendSpriteDrawInstances(scratch.data, batch.Instances, draw)
@@ -951,7 +951,7 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 			var ok bool
 			program, ok = d.material2DShaders.Get(draw.Shader)
 			if !ok {
-				return fmt.Errorf("render: invalid WebGL2 Material2D shader handle %s", draw.Shader)
+				return errors.New("render: invalid WebGL2 Material2D shader handle " + draw.Shader.String())
 			}
 		}
 		if program != currentProgram {
@@ -961,7 +961,7 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 		}
 		texture, ok := d.textures.Get(draw.Texture)
 		if !ok {
-			return fmt.Errorf("render: invalid WebGL2 texture handle %s", draw.Texture)
+			return errors.New("render: invalid WebGL2 texture handle " + draw.Texture.String())
 		}
 		if draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
 			return errors.New("render: invalid WebGL2 sprite draw range")
@@ -1062,7 +1062,7 @@ func (d *webGL2Driver) CreateMesh(vertices []Vertex3D, indices []uint32) (MeshHa
 func (d *webGL2Driver) DestroyMesh(handle MeshHandle) error {
 	mesh, ok := d.meshes.Remove(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid WebGL2 mesh handle %s", handle)
+		return errors.New("render: invalid WebGL2 mesh handle " + handle.String())
 	}
 	d.deleteMesh(mesh)
 	return nil
@@ -1183,7 +1183,7 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 			d.meshCommand[3+slot] = draw.Texture.ID()
 			if handle.Valid() {
 				if _, ok := d.textures.Get(handle); !ok {
-					return fmt.Errorf("render: invalid surface texture %s", handle)
+					return errors.New("render: invalid surface texture " + handle.String())
 				}
 				d.meshCommand[3+slot] = handle.ID()
 			}
@@ -1262,44 +1262,44 @@ func (d *webGL2Driver) validateMeshBatch(batch *MeshBatch3D, picking bool) (mesh
 	}
 	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
 	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return counts, fmt.Errorf("render: incomplete WebGL2 dynamic %s data", meshLabel)
+		return counts, errors.New("render: incomplete WebGL2 dynamic " + meshLabel + " data")
 	}
 	for _, draw := range batch.Draws {
 		indexCount := len(batch.Indices)
 		if draw.Mesh.Valid() {
 			mesh, ok := d.meshes.Get(draw.Mesh)
 			if !ok {
-				return counts, fmt.Errorf("render: invalid WebGL2 %s handle %s", meshLabel, draw.Mesh)
+				return counts, errors.New("render: invalid WebGL2 " + meshLabel + " handle " + draw.Mesh.String())
 			}
 			indexCount = mesh.indexCount
 		} else if !dynamic {
-			return counts, fmt.Errorf("render: WebGL2 %s draw has no geometry", kind)
+			return counts, errors.New("render: WebGL2 " + kind + " draw has no geometry")
 		}
 		if draw.IndexCount == 0 || uint64(draw.FirstIndex)+uint64(draw.IndexCount) > uint64(indexCount) ||
 			draw.BaseVertex != 0 || draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) ||
 			!picking && (draw.AlphaMode > 2 || draw.BlendMode > MeshBlendScreen) {
-			return counts, fmt.Errorf("render: invalid WebGL2 %s draw range", kind)
+			return counts, errors.New("render: invalid WebGL2 " + kind + " draw range")
 		}
 		if picking {
 			continue
 		}
 		counts.add(draw)
 		if _, ok := d.textures.Get(draw.Texture); !ok {
-			return counts, fmt.Errorf("render: invalid WebGL2 texture handle %s", draw.Texture)
+			return counts, errors.New("render: invalid WebGL2 texture handle " + draw.Texture.String())
 		}
 		if draw.NormalTexture.Valid() {
 			if _, ok := d.textures.Get(draw.NormalTexture); !ok {
-				return counts, fmt.Errorf("render: invalid WebGL2 normal texture handle %s", draw.NormalTexture)
+				return counts, errors.New("render: invalid WebGL2 normal texture handle " + draw.NormalTexture.String())
 			}
 		}
 		if draw.MetallicRoughnessTexture.Valid() {
 			if _, ok := d.textures.Get(draw.MetallicRoughnessTexture); !ok {
-				return counts, fmt.Errorf("render: invalid WebGL2 metallic roughness texture handle %s", draw.MetallicRoughnessTexture)
+				return counts, errors.New("render: invalid WebGL2 metallic roughness texture handle " + draw.MetallicRoughnessTexture.String())
 			}
 		}
 		if draw.Shader.Valid() {
 			if _, ok := d.meshShaders.Get(draw.Shader); !ok {
-				return counts, fmt.Errorf("render: invalid WebGL2 mesh shader handle %s", draw.Shader)
+				return counts, errors.New("render: invalid WebGL2 mesh shader handle " + draw.Shader.String())
 			}
 		}
 	}
@@ -1351,7 +1351,7 @@ func (d *webGL2Driver) createWebGLShader[R ShaderResource](descriptor ShaderDesc
 		return Handle[R]{}, err
 	}
 	if descriptor.WebGL2VertexSource == "" && descriptor.WebGL2FragmentSource == "" {
-		return Handle[R]{}, fmt.Errorf("render: %s shader has no WebGL2 source", kind)
+		return Handle[R]{}, errors.New("render: " + kind + " shader has no WebGL2 source")
 	}
 	vertex := descriptor.WebGL2VertexSource
 	if vertex == "" {
@@ -1378,7 +1378,7 @@ func (d *webGL2Driver) createWebGLShader[R ShaderResource](descriptor ShaderDesc
 func (d *webGL2Driver) destroyWebGLShader[R ShaderResource](handle Handle[R], kind string, pool *GenerationPool[R, *webGLProgram]) error {
 	program, ok := pool.Remove(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid WebGL2 %s shader handle %s", kind, handle)
+		return errors.New("render: invalid WebGL2 " + kind + " shader handle " + handle.String())
 	}
 	if d.currentProgram.Truthy() && d.currentProgram.Equal(program.value) {
 		d.currentProgram = js.Undefined()
@@ -1799,7 +1799,7 @@ func (d *webGL2Driver) createProgram(vertexSource, fragmentSource string) (webGL
 	if !d.gl.Call("getProgramParameter", program, webGLLinkStatus).Bool() {
 		log := d.gl.Call("getProgramInfoLog", program).String()
 		d.gl.Call("deleteProgram", program)
-		return webGLProgram{}, fmt.Errorf("render: WebGL2 link failed: %s", log)
+		return webGLProgram{}, errors.New("render: WebGL2 link failed: " + log)
 	}
 	return webGLProgram{value: program, uniforms: make(map[string]js.Value)}, nil
 }
@@ -1811,7 +1811,7 @@ func (d *webGL2Driver) compileShader(kind int, source string) (js.Value, error) 
 	if !d.gl.Call("getShaderParameter", shader, webGLCompileStatus).Bool() {
 		log := d.gl.Call("getShaderInfoLog", shader).String()
 		d.gl.Call("deleteShader", shader)
-		return js.Null(), fmt.Errorf("render: WebGL2 shader compilation failed: %s", log)
+		return js.Null(), errors.New("render: WebGL2 shader compilation failed: " + log)
 	}
 	return shader, nil
 }

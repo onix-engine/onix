@@ -53,5 +53,5 @@ func OnixModuleOptions(source iofs.FS) module.Options {
 }
 
 func OnixOpenWindow(app *onix.App, spec project.ProjectSpec, source iofs.FS) error {
-	return app.OpenModuleWindow(spec, source, nil)
+	return app.OpenProjectWindow(spec)
 }

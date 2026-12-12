@@ -1,15 +1,16 @@
 package spine
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/internal/sourcejson"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -391,14 +392,14 @@ type rawAttachment struct {
 
 func Decode(skeletonJSON, atlasData, textureData []byte, texturePath string, options graphics.TextureOptions, decoder graphics.ImageDecoder) (*Resource, error) {
 	if decoder == nil {
-		return nil, fmt.Errorf("spine: image decoder is not configured")
+		return nil, errors.New("spine: image decoder is not configured")
 	}
 	var texture *graphics.Texture
 	resource, err := LoadWithTexture(skeletonJSON, atlasData, options, func(resolved graphics.TextureOptions) (*graphics.Texture, error) {
 		var err error
 		texture, err = decoder.DecodeImage(textureData, texturePath, resolved)
 		if err != nil {
-			return nil, fmt.Errorf("spine: decode texture: %w", err)
+			return nil, errutil.Wrap("spine: decode texture: ", err)
 		}
 		return texture, nil
 	})
@@ -416,14 +417,14 @@ func Decode(skeletonJSON, atlasData, textureData []byte, texturePath string, opt
 // retains ownership of the returned texture.
 func LoadWithTexture(skeletonJSON, atlasData []byte, options graphics.TextureOptions, loadTexture func(graphics.TextureOptions) (*graphics.Texture, error)) (*Resource, error) {
 	if loadTexture == nil {
-		return nil, fmt.Errorf("spine: texture loader is not configured")
+		return nil, errors.New("spine: texture loader is not configured")
 	}
 	compiled, preprocessed, err := decodeCompiled(skeletonJSON)
 	if err != nil {
 		return nil, err
 	}
 	if !preprocessed && !sourcejson.Enabled {
-		return nil, fmt.Errorf("spine: release builds require preprocessed Spine IR")
+		return nil, errors.New("spine: release builds require preprocessed Spine IR")
 	}
 	var regions map[string]atlasRegion
 	if preprocessed {
@@ -441,7 +442,7 @@ func LoadWithTexture(skeletonJSON, atlasData []byte, options graphics.TextureOpt
 		return nil, err
 	}
 	if texture == nil || !texture.Valid() {
-		return nil, fmt.Errorf("spine: texture is invalid")
+		return nil, errors.New("spine: texture is invalid")
 	}
 	if preprocessed {
 		return restoreResource(compiled, texture)
@@ -451,13 +452,13 @@ func LoadWithTexture(skeletonJSON, atlasData []byte, options graphics.TextureOpt
 
 func Load(skeletonJSON, atlasData []byte, texture *graphics.Texture) (*Resource, error) {
 	if texture == nil || !texture.Valid() {
-		return nil, fmt.Errorf("spine: texture is invalid")
+		return nil, errors.New("spine: texture is invalid")
 	}
 	if resource, preprocessed, err := decodePreprocessed(skeletonJSON, texture); preprocessed {
 		return resource, err
 	}
 	if !sourcejson.Enabled {
-		return nil, fmt.Errorf("spine: release builds require preprocessed Spine IR")
+		return nil, errors.New("spine: release builds require preprocessed Spine IR")
 	}
 	_, regions, err := parseAtlas(atlasData)
 	if err != nil {
@@ -469,7 +470,7 @@ func Load(skeletonJSON, atlasData []byte, texture *graphics.Texture) (*Resource,
 func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, texture *graphics.Texture) (*Resource, error) {
 	var raw rawSkeleton
 	if err := sourcejson.Unmarshal(skeletonJSON, &raw); err != nil {
-		return nil, fmt.Errorf("spine: parse skeleton: %w", err)
+		return nil, errutil.Wrap("spine: parse skeleton: ", err)
 	}
 	resource := &Resource{Texture: texture, Width: raw.Skeleton.Width, Height: raw.Skeleton.Height, atlas: regions, skins: make(map[string]skin), animations: make(map[string]animation)}
 	boneIndex := make(map[string]int, len(raw.Bones))
@@ -479,7 +480,7 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 			var ok bool
 			parent, ok = boneIndex[item.Parent]
 			if !ok {
-				return nil, fmt.Errorf("spine: bone %q has unknown parent %q", item.Name, item.Parent)
+				return nil, errors.New("spine: bone " + strconv.Quote(item.Name) + " has unknown parent " + strconv.Quote(item.Parent))
 			}
 		}
 		boneIndex[item.Name] = i
@@ -499,7 +500,7 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 	for i, item := range raw.Slots {
 		bone, ok := boneIndex[item.Bone]
 		if !ok {
-			return nil, fmt.Errorf("spine: slot %q has unknown bone %q", item.Name, item.Bone)
+			return nil, errors.New("spine: slot " + strconv.Quote(item.Name) + " has unknown bone " + strconv.Quote(item.Bone))
 		}
 		resource.slots = append(resource.slots, slotData{
 			name: item.Name, bone: bone, attachment: item.Attachment,
@@ -510,17 +511,17 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 	ikIndex := make(map[string]int, len(raw.IK))
 	for _, item := range raw.IK {
 		if len(item.Bones) < 1 || len(item.Bones) > 2 {
-			return nil, fmt.Errorf("spine: IK constraint %q must use one or two bones", item.Name)
+			return nil, errors.New("spine: IK constraint " + strconv.Quote(item.Name) + " must use one or two bones")
 		}
 		target, ok := boneIndex[item.Target]
 		if !ok {
-			return nil, fmt.Errorf("spine: IK constraint %q has unknown target %q", item.Name, item.Target)
+			return nil, errors.New("spine: IK constraint " + strconv.Quote(item.Name) + " has unknown target " + strconv.Quote(item.Target))
 		}
 		bones := make([]int, len(item.Bones))
 		for i, name := range item.Bones {
 			bone, ok := boneIndex[name]
 			if !ok {
-				return nil, fmt.Errorf("spine: IK constraint %q has unknown bone %q", item.Name, name)
+				return nil, errors.New("spine: IK constraint " + strconv.Quote(item.Name) + " has unknown bone " + strconv.Quote(name))
 			}
 			bones[i] = bone
 		}
@@ -541,20 +542,20 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 	transformIndex := make(map[string]int, len(raw.Transform))
 	for _, item := range raw.Transform {
 		if len(item.Bones) == 0 {
-			return nil, fmt.Errorf("spine: transform constraint %q has no bones", item.Name)
+			return nil, errors.New("spine: transform constraint " + strconv.Quote(item.Name) + " has no bones")
 		}
 		target, ok := boneIndex[item.Target]
 		if !ok {
-			return nil, fmt.Errorf("spine: transform constraint %q has unknown target %q", item.Name, item.Target)
+			return nil, errors.New("spine: transform constraint " + strconv.Quote(item.Name) + " has unknown target " + strconv.Quote(item.Target))
 		}
 		bones := make([]int, len(item.Bones))
 		for i, name := range item.Bones {
 			bone, ok := boneIndex[name]
 			if !ok {
-				return nil, fmt.Errorf("spine: transform constraint %q has unknown bone %q", item.Name, name)
+				return nil, errors.New("spine: transform constraint " + strconv.Quote(item.Name) + " has unknown bone " + strconv.Quote(name))
 			}
 			if item.Local && resource.bones[bone].parent < 0 {
-				return nil, fmt.Errorf("spine: local transform constraint %q cannot constrain a root bone", item.Name)
+				return nil, errors.New("spine: local transform constraint " + strconv.Quote(item.Name) + " cannot constrain a root bone")
 			}
 			bones[i] = bone
 		}
@@ -570,17 +571,17 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 	pathIndex := make(map[string]int, len(raw.Path))
 	for _, item := range raw.Path {
 		if len(item.Bones) == 0 {
-			return nil, fmt.Errorf("spine: path constraint %q has no bones", item.Name)
+			return nil, errors.New("spine: path constraint " + strconv.Quote(item.Name) + " has no bones")
 		}
 		target, ok := slotIndex[item.Target]
 		if !ok {
-			return nil, fmt.Errorf("spine: path constraint %q has unknown target slot %q", item.Name, item.Target)
+			return nil, errors.New("spine: path constraint " + strconv.Quote(item.Name) + " has unknown target slot " + strconv.Quote(item.Target))
 		}
 		bones := make([]int, len(item.Bones))
 		for i, name := range item.Bones {
 			bone, ok := boneIndex[name]
 			if !ok {
-				return nil, fmt.Errorf("spine: path constraint %q has unknown bone %q", item.Name, name)
+				return nil, errors.New("spine: path constraint " + strconv.Quote(item.Name) + " has unknown bone " + strconv.Quote(name))
 			}
 			bones[i] = bone
 		}
@@ -598,13 +599,13 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 		for slotName, entries := range rawSkin {
 			si, ok := slotIndex[slotName]
 			if !ok {
-				return nil, fmt.Errorf("spine: skin %q uses unknown slot %q", skinName, slotName)
+				return nil, errors.New("spine: skin " + strconv.Quote(skinName) + " uses unknown slot " + strconv.Quote(slotName))
 			}
 			parsed[si] = make(map[string]*attachment)
 			for name, data := range entries {
 				var value rawAttachment
 				if err := sourcejson.Unmarshal(data, &value); err != nil {
-					return nil, fmt.Errorf("spine: attachment %q: %w", name, err)
+					return nil, errutil.Wrap("spine: attachment "+strconv.Quote(name)+": ", err)
 				}
 				if value.Type == "" {
 					value.Type = "region"
@@ -623,7 +624,7 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 					var ok bool
 					endSlot, ok = slotIndex[value.End]
 					if !ok {
-						return nil, fmt.Errorf("spine: clipping attachment %q has unknown end slot %q", name, value.End)
+						return nil, errors.New("spine: clipping attachment " + strconv.Quote(name) + " has unknown end slot " + strconv.Quote(value.End))
 					}
 				}
 				inheritDeform := value.Deform == nil || *value.Deform
@@ -663,7 +664,7 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 				}
 				parent := resource.skins[parentSkin][slotIndex][child.parent]
 				if parent == nil {
-					return nil, fmt.Errorf("spine: linked mesh %q parent %q not found", child.name, child.parent)
+					return nil, errors.New("spine: linked mesh " + strconv.Quote(child.name) + " parent " + strconv.Quote(child.parent) + " not found")
 				}
 				child.kind, child.path = "mesh", parent.path
 				child.parentMesh = parent
@@ -675,12 +676,12 @@ func compileSkeleton(skeletonJSON []byte, regions map[string]atlasRegion, textur
 	for name, data := range raw.Animations {
 		anim, err := parseAnimation(data, resource, boneIndex, slotIndex, ikIndex, transformIndex, pathIndex)
 		if err != nil {
-			return nil, fmt.Errorf("spine: animation %q: %w", name, err)
+			return nil, errutil.Wrap("spine: animation "+strconv.Quote(name)+": ", err)
 		}
 		resource.animations[name] = anim
 	}
 	if len(resource.bones) == 0 {
-		return nil, fmt.Errorf("spine: skeleton has no bones")
+		return nil, errors.New("spine: skeleton has no bones")
 	}
 	return resource, nil
 }
@@ -830,10 +831,10 @@ func NewPlayer(resource *Resource) *Player {
 
 func (p *Player) SetAnimation(name string, loop bool) error {
 	if p == nil || p.Resource == nil {
-		return fmt.Errorf("spine: player has no resource")
+		return errors.New("spine: player has no resource")
 	}
 	if _, ok := p.Resource.animations[name]; !ok {
-		return fmt.Errorf("spine: animation %q not found", name)
+		return errors.New("spine: animation " + strconv.Quote(name) + " not found")
 	}
 	p.Animation, p.Loop, p.time = name, loop, 0
 	return nil
@@ -859,10 +860,10 @@ func (p *Player) AnimationComplete() bool {
 
 func (p *Player) SetSkin(name string) error {
 	if p == nil || p.Resource == nil {
-		return fmt.Errorf("spine: player has no resource")
+		return errors.New("spine: player has no resource")
 	}
 	if _, ok := p.Resource.skins[name]; !ok {
-		return fmt.Errorf("spine: skin %q not found", name)
+		return errors.New("spine: skin " + strconv.Quote(name) + " not found")
 	}
 	p.Skin = name
 	if _, ok := p.Resource.animations[p.Animation]; ok {
@@ -2799,7 +2800,7 @@ func parseAnimation(data []byte, resource *Resource, bones, slots, ik, transform
 	for name, timelines := range boneMaps {
 		bi, ok := bones[name]
 		if !ok {
-			return result, fmt.Errorf("unknown bone %q", name)
+			return result, errutil.Quoted("unknown bone ", name)
 		}
 		for kind, rawFrames := range timelines {
 			frames := parseFrames(rawFrames, kind)
@@ -2812,7 +2813,7 @@ func parseAnimation(data []byte, resource *Resource, bones, slots, ik, transform
 	for name, timelines := range slotMaps {
 		si, ok := slots[name]
 		if !ok {
-			return result, fmt.Errorf("unknown slot %q", name)
+			return result, errutil.Quoted("unknown slot ", name)
 		}
 		for kind, rawFrames := range timelines {
 			frames := parseFrames(rawFrames, kind)
@@ -2825,7 +2826,7 @@ func parseAnimation(data []byte, resource *Resource, bones, slots, ik, transform
 	for name, rawFrames := range ikMaps {
 		constraint, ok := ik[name]
 		if !ok {
-			return result, fmt.Errorf("unknown IK constraint %q", name)
+			return result, errutil.Quoted("unknown IK constraint ", name)
 		}
 		frames := parseIKFrames(rawFrames)
 		result.ik = append(result.ik, ikTimeline{constraint: constraint, frames: frames})
@@ -2836,7 +2837,7 @@ func parseAnimation(data []byte, resource *Resource, bones, slots, ik, transform
 	for name, rawFrames := range transformMaps {
 		constraint, ok := transforms[name]
 		if !ok {
-			return result, fmt.Errorf("unknown transform constraint %q", name)
+			return result, errutil.Quoted("unknown transform constraint ", name)
 		}
 		frames := parseTransformFrames(rawFrames)
 		result.transform = append(result.transform, transformTimeline{constraint: constraint, frames: frames})
@@ -2847,11 +2848,11 @@ func parseAnimation(data []byte, resource *Resource, bones, slots, ik, transform
 	for name, timelines := range pathMaps {
 		constraint, ok := paths[name]
 		if !ok {
-			return result, fmt.Errorf("unknown path constraint %q", name)
+			return result, errutil.Quoted("unknown path constraint ", name)
 		}
 		for kind, rawFrames := range timelines {
 			if kind != "position" && kind != "spacing" && kind != "mix" {
-				return result, fmt.Errorf("unknown path timeline %q", kind)
+				return result, errutil.Quoted("unknown path timeline ", kind)
 			}
 			frames := parsePathFrames(rawFrames, kind)
 			result.paths = append(result.paths, pathTimeline{constraint: constraint, kind: kind, frames: frames})
@@ -2863,12 +2864,12 @@ func parseAnimation(data []byte, resource *Resource, bones, slots, ik, transform
 	for skinName, slotMaps := range deformMaps {
 		skin := resource.skins[skinName]
 		if skin == nil {
-			return result, fmt.Errorf("unknown deform skin %q", skinName)
+			return result, errutil.Quoted("unknown deform skin ", skinName)
 		}
 		for slotName, attachmentMaps := range slotMaps {
 			slot, ok := slots[slotName]
 			if !ok {
-				return result, fmt.Errorf("unknown deform slot %q", slotName)
+				return result, errutil.Quoted("unknown deform slot ", slotName)
 			}
 			for attachmentName, rawFrames := range attachmentMaps {
 				attachment := skin[slot][attachmentName]

@@ -1,6 +1,9 @@
 package render
 
-import "fmt"
+import (
+	"errors"
+	"strconv"
+)
 
 // Backend is selected at compile time with an onix_<backend> build tag.
 type Backend string
@@ -46,7 +49,7 @@ func ResolveBackend(platform string, backend Backend) (Backend, error) {
 			return backend, nil
 		}
 	}
-	return "", fmt.Errorf("render: backend %q is not supported on %s", backend, platform)
+	return "", errors.New("render: backend " + strconv.Quote(string(backend)) + " is not supported on " + platform)
 }
 
 func (backend Backend) BuildTag() string { return "onix_" + string(backend) }

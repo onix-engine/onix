@@ -3,8 +3,8 @@ package editor
 import (
 	"slices"
 
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // PreviewItem is pure authoring data. No module registry, events, requests or Go

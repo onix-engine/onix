@@ -10,9 +10,11 @@
 package texcompress
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 	"sync"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/render"
 )
@@ -58,14 +60,13 @@ func Opaque(pixels []byte) bool {
 // EncodeLevel compresses one mip level of RGBA8 pixels.
 func EncodeLevel(format render.TextureFormat, pixels []byte, width, height int) ([]byte, error) {
 	if !Supported(format) {
-		return nil, fmt.Errorf("texcompress: no encoder for %s", format.Name())
+		return nil, errutil.String("texcompress: no encoder for ", format.Name())
 	}
 	if width <= 0 || height <= 0 {
-		return nil, fmt.Errorf("texcompress: invalid level size %dx%d", width, height)
+		return nil, errors.New("texcompress: invalid level size " + strconv.Itoa(width) + "x" + strconv.Itoa(height))
 	}
 	if len(pixels) != width*height*4 {
-		return nil, fmt.Errorf("texcompress: level %dx%d needs %d bytes, got %d",
-			width, height, width*height*4, len(pixels))
+		return nil, errors.New("texcompress: level " + strconv.Itoa(width) + "x" + strconv.Itoa(height) + " needs " + strconv.Itoa(width*height*4) + " bytes, got " + strconv.Itoa(len(pixels)))
 	}
 	dst := make([]byte, format.LevelSize(width, height))
 	encodeLevelInto(format, dst, pixels, width, height)
@@ -111,15 +112,14 @@ func encodeBlock(format render.TextureFormat, dst []byte, scratch *blockScratch)
 // returns the concatenated payload together with its level count.
 func EncodeChain(format render.TextureFormat, pixels []byte, width, height int) ([]byte, int, error) {
 	if !Supported(format) {
-		return nil, 0, fmt.Errorf("texcompress: no encoder for %s", format.Name())
+		return nil, 0, errutil.String("texcompress: no encoder for ", format.Name())
 	}
 	levels := render.MipLevels(width, height)
 	if levels == 0 {
-		return nil, 0, fmt.Errorf("texcompress: invalid level size %dx%d", width, height)
+		return nil, 0, errors.New("texcompress: invalid level size " + strconv.Itoa(width) + "x" + strconv.Itoa(height))
 	}
 	if len(pixels) != width*height*4 {
-		return nil, 0, fmt.Errorf("texcompress: level %dx%d needs %d bytes, got %d",
-			width, height, width*height*4, len(pixels))
+		return nil, 0, errors.New("texcompress: level " + strconv.Itoa(width) + "x" + strconv.Itoa(height) + " needs " + strconv.Itoa(width*height*4) + " bytes, got " + strconv.Itoa(len(pixels)))
 	}
 	data := make([]byte, 0, format.ChainSize(width, height, levels))
 	var mipScratch []byte

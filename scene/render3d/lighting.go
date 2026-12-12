@@ -1,12 +1,12 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
@@ -16,18 +16,18 @@ func (s ShadowSettings) Validate() error {
 		return nil
 	}
 	if s.Resolution < 64 || s.Resolution > 8192 || s.Resolution&(s.Resolution-1) != 0 {
-		return fmt.Errorf("shadow resolution must be a power of two between 64 and 8192")
+		return errors.New("shadow resolution must be a power of two between 64 and 8192")
 	}
 	for _, v := range [...]float32{s.Radius, s.Depth, s.Bias, s.NormalBias, s.Distance, s.SplitLambda, s.CascadeBlend} {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) || v < 0 {
-			return fmt.Errorf("shadow settings must be finite and non-negative")
+			return errors.New("shadow settings must be finite and non-negative")
 		}
 	}
 	if max(1, s.Cascades) == 1 && s.Radius <= 0 || s.Depth <= 0 {
-		return fmt.Errorf("shadow depth and single-map radius must be positive")
+		return errors.New("shadow depth and single-map radius must be positive")
 	}
 	if s.Cascades < 0 || s.Cascades > 4 || s.Cascades > 1 && s.Distance <= 0 || s.SplitLambda > 1 || s.CascadeBlend > .5 {
-		return fmt.Errorf("shadows require 1–4 cascades, positive cascade distance, split lambda in [0,1] and blend in [0,0.5]")
+		return errors.New("shadows require 1–4 cascades, positive cascade distance, split lambda in [0,1] and blend in [0,0.5]")
 	}
 	return nil
 }

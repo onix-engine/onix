@@ -1,11 +1,13 @@
 package physics
 
 import (
-	"fmt"
+	"errors"
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 	"math"
+	"strconv"
 )
 
 func matrixRotation(matrix mgl32.Mat4) mgl32.Quat {
@@ -26,7 +28,7 @@ func matrixRotation(matrix mgl32.Mat4) mgl32.Quat {
 func ValidateBodyTransform(matrix mgl32.Mat4, planar bool) error {
 	for _, value := range matrix {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return fmt.Errorf("physics: body transform must be finite")
+			return errors.New("physics: body transform must be finite")
 		}
 	}
 	const tolerance = 1e-4
@@ -34,14 +36,14 @@ func ValidateBodyTransform(matrix mgl32.Mat4, planar bool) error {
 	for i := range axes {
 		axes[i] = mgl32.Vec3{matrix[4*i], matrix[4*i+1], matrix[4*i+2]}
 		if math.Abs(float64(axes[i].LenSqr()-1)) > tolerance {
-			return fmt.Errorf("physics: body transform requires unit scale; bake size into the collider")
+			return errors.New("physics: body transform requires unit scale; bake size into the collider")
 		}
 	}
 	if math.Abs(float64(axes[0].Dot(axes[1]))) > tolerance || math.Abs(float64(axes[0].Dot(axes[2]))) > tolerance || math.Abs(float64(axes[1].Dot(axes[2]))) > tolerance || matrix.Det() < 0 {
-		return fmt.Errorf("physics: body transform cannot contain shear or reflection")
+		return errors.New("physics: body transform cannot contain shear or reflection")
 	}
 	if planar && (math.Abs(float64(matrix[2])) > tolerance || math.Abs(float64(matrix[6])) > tolerance || math.Abs(float64(matrix[10]-1)) > tolerance) {
-		return fmt.Errorf("physics: 2D body rotation must stay in the XY plane")
+		return errors.New("physics: 2D body rotation must stay in the XY plane")
 	}
 	return nil
 }
@@ -52,7 +54,7 @@ func ecsWorldPose(world *ecs.World, entity ecs.Entity, local scene.Transform, pl
 		matrix = ecsPhysicsParentMatrix(world, parent.Entity, false).Mul4(matrix)
 	}
 	if err := ValidateBodyTransform(matrix, planar); err != nil {
-		return local, fmt.Errorf("entity %d: %w", entity, err)
+		return local, errutil.Wrap("entity "+strconv.FormatUint(uint64(entity), 10)+": ", err)
 	}
 	local.Translation = mgl32.Vec3{matrix[12], matrix[13], matrix[14]}
 	local.Rotation = matrixRotation(matrix)

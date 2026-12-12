@@ -4,7 +4,7 @@ package fs
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	iofs "io/fs"
 	"path"
 	"sort"
@@ -40,7 +40,7 @@ func platformDefaultRoot() (string, error) {
 
 func newPlatformBackend(root string) (backend, error) {
 	if !iofs.ValidPath(root) || strings.ContainsRune(root, '\\') {
-		return nil, fmt.Errorf("invalid virtual filesystem root %q", root)
+		return nil, errutil.Quoted("invalid virtual filesystem root ", root)
 	}
 	return &webBackend{root: root}, nil
 }

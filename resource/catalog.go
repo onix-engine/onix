@@ -3,12 +3,14 @@ package resource
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"path"
+	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/internal/sha256"
 )
 
 const (
@@ -25,7 +27,10 @@ var catalogMagic = [8]byte{'O', 'N', 'I', 'X', 'C', 'A', 'T', '2'}
 type ContentID [ContentIDSize]byte
 
 func contentID(data []byte) ContentID {
-	digest := sha256.Sum256(data)
+	return digestContentID(sha256.Sum256(data))
+}
+
+func digestContentID(digest [sha256.Size]byte) ContentID {
 	return ContentID(digest[:ContentIDSize])
 }
 
@@ -98,14 +103,14 @@ func decodeCatalog(data []byte, baseOnly bool) (Catalog, error) {
 	decoder := catalogDecoder{data: data[len(catalogMagic):]}
 	version, err := decoder.integer()
 	if err != nil {
-		return Catalog{}, fmt.Errorf("resource: decode catalog version: %w", err)
+		return Catalog{}, errutil.Wrap("resource: decode catalog version: ", err)
 	}
 	count, err := decoder.length()
 	if err != nil {
-		return Catalog{}, fmt.Errorf("resource: decode catalog packages: %w", err)
+		return Catalog{}, errutil.Wrap("resource: decode catalog packages: ", err)
 	}
 	if version != CatalogVersion {
-		return Catalog{}, fmt.Errorf("resource: unsupported catalog version %d", version)
+		return Catalog{}, errutil.Int("resource: unsupported catalog version ", version)
 	}
 	if baseOnly && count != 1 {
 		return Catalog{}, errors.New("resource: expected a single base package")
@@ -114,14 +119,14 @@ func decodeCatalog(data []byte, baseOnly bool) (Catalog, error) {
 	for index := range catalog.Packages {
 		info := &catalog.Packages[index]
 		if info.Name, err = decoder.string(); err != nil {
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %d name: %w", index, err)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Itoa(index)+" name: ", err)
 		}
 		if info.File, err = decoder.string(); err != nil {
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %q file: %w", info.Name, err)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" file: ", err)
 		}
 		digest, takeErr := decoder.take(sha256.Size)
 		if takeErr != nil {
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %q SHA-256: %w", info.Name, takeErr)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" SHA-256: ", takeErr)
 		}
 		copy(info.SHA256[:], digest)
 		size, sizeErr := decoder.uvarint()
@@ -129,47 +134,47 @@ func decodeCatalog(data []byte, baseOnly bool) (Catalog, error) {
 			if sizeErr == nil {
 				sizeErr = errors.New("size overflows int64")
 			}
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %q size: %w", info.Name, sizeErr)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" size: ", sizeErr)
 		}
 		info.Size = int64(size)
 		if info.Required, err = decoder.bool(); err != nil {
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %q required flag: %w", info.Name, err)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" required flag: ", err)
 		}
 		if info.Dependencies, err = decoder.strings(); err != nil {
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %q dependencies: %w", info.Name, err)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" dependencies: ", err)
 		}
 		assetCount, countErr := decoder.length()
 		if countErr != nil {
-			return Catalog{}, fmt.Errorf("resource: decode catalog package %q assets: %w", info.Name, countErr)
+			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" assets: ", countErr)
 		}
 		info.Assets = make([]AssetInfo, assetCount)
 		for assetIndex := range info.Assets {
 			asset := &info.Assets[assetIndex]
 			if asset.Path, err = decoder.string(); err != nil {
-				return Catalog{}, fmt.Errorf("resource: decode catalog package %q asset %d path: %w", info.Name, assetIndex, err)
+				return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" asset "+strconv.Itoa(assetIndex)+" path: ", err)
 			}
 			assetSize, assetErr := decoder.uvarint()
 			if assetErr != nil || assetSize > uint64(maxInt64) {
 				if assetErr == nil {
 					assetErr = errors.New("size overflows int64")
 				}
-				return Catalog{}, fmt.Errorf("resource: decode catalog asset %q size: %w", asset.Path, assetErr)
+				return Catalog{}, errutil.Wrap("resource: decode catalog asset "+strconv.Quote(asset.Path)+" size: ", assetErr)
 			}
 			asset.Size = int64(assetSize)
 			checksum, checksumErr := decoder.take(4)
 			if checksumErr != nil {
-				return Catalog{}, fmt.Errorf("resource: decode catalog asset %q checksum: %w", asset.Path, checksumErr)
+				return Catalog{}, errutil.Wrap("resource: decode catalog asset "+strconv.Quote(asset.Path)+" checksum: ", checksumErr)
 			}
 			asset.Checksum = binary.LittleEndian.Uint32(checksum)
 			id, idErr := decoder.take(ContentIDSize)
 			if idErr != nil {
-				return Catalog{}, fmt.Errorf("resource: decode catalog asset %q content ID: %w", asset.Path, idErr)
+				return Catalog{}, errutil.Wrap("resource: decode catalog asset "+strconv.Quote(asset.Path)+" content ID: ", idErr)
 			}
 			copy(asset.ContentID[:], id)
 		}
 	}
 	if len(decoder.data) != 0 {
-		return Catalog{}, fmt.Errorf("resource: catalog contains %d trailing bytes", len(decoder.data))
+		return Catalog{}, errors.New("resource: catalog contains " + strconv.Itoa(len(decoder.data)) + " trailing bytes")
 	}
 	return catalog, nil
 }
@@ -264,7 +269,7 @@ func (d *catalogDecoder) bool() (bool, error) {
 		return false, err
 	}
 	if value[0] > 1 {
-		return false, fmt.Errorf("invalid bool %d", value[0])
+		return false, errors.New("invalid bool " + strconv.FormatUint(uint64(value[0]), 10))
 	}
 	return value[0] == 1, nil
 }
@@ -280,7 +285,7 @@ func (d *catalogDecoder) strings() ([]string, error) {
 	values := make([]string, length)
 	for index := range values {
 		if values[index], err = d.string(); err != nil {
-			return nil, fmt.Errorf("item %d: %w", index, err)
+			return nil, errutil.Wrap("item "+strconv.Itoa(index)+": ", err)
 		}
 	}
 	return values, nil
@@ -295,19 +300,19 @@ func (c Catalog) indexPackageAssets(pkg int, owners map[string]assetRef) error {
 			return err
 		}
 		if asset.Path <= previous {
-			return fmt.Errorf("resource: package %q assets must be sorted and unique", info.Name)
+			return errors.New("resource: package " + strconv.Quote(info.Name) + " assets must be sorted and unique")
 		}
 		previous = asset.Path
 		if asset.Size < 0 {
-			return fmt.Errorf("resource: asset %q has invalid size %d", asset.Path, asset.Size)
+			return errors.New("resource: asset " + strconv.Quote(asset.Path) + " has invalid size " + strconv.FormatInt(int64(asset.Size), 10))
 		}
 		if asset.ContentID == (ContentID{}) {
-			return fmt.Errorf("resource: asset %q has an empty content ID", asset.Path)
+			return errors.New("resource: asset " + strconv.Quote(asset.Path) + " has an empty content ID")
 		}
 
 		if owners != nil {
 			if owner, exists := owners[asset.Path]; exists {
-				return fmt.Errorf("resource: file %q belongs to both %q and %q", asset.Path, c.Packages[owner.pkg].Name, info.Name)
+				return errors.New("resource: file " + strconv.Quote(asset.Path) + " belongs to both " + strconv.Quote(c.Packages[owner.pkg].Name) + " and " + strconv.Quote(info.Name))
 			}
 			owners[asset.Path] = assetRef{pkg, i}
 			continue
@@ -315,7 +320,7 @@ func (c Catalog) indexPackageAssets(pkg int, owners map[string]assetRef) error {
 		// In a single package, descendants can only follow a file in its sorted
 		// path range. The next path may be e.g. "a.png" before "a/child".
 		if i+1 < len(info.Assets) && strings.HasPrefix(info.Assets[i+1].Path, asset.Path) && assetsHavePrefix(info.Assets[i+1:], asset.Path+"/") {
-			return fmt.Errorf("resource: catalog path %q is both a file and directory", asset.Path)
+			return errors.New("resource: catalog path " + strconv.Quote(asset.Path) + " is both a file and directory")
 		}
 	}
 	return nil
@@ -340,7 +345,7 @@ func (c Catalog) Validate() error {
 // indexAssets builds the runtime lookup table while validating path ownership.
 func (c Catalog) indexAssets() (map[string]assetRef, error) {
 	if c.Version != CatalogVersion {
-		return nil, fmt.Errorf("resource: unsupported catalog version %d", c.Version)
+		return nil, errutil.Int("resource: unsupported catalog version ", c.Version)
 	}
 	if len(c.Packages) == 1 {
 		return nil, c.validateBasePackage()
@@ -354,23 +359,23 @@ func (c Catalog) indexAssets() (map[string]assetRef, error) {
 	previous := ""
 	for pkg, info := range c.Packages {
 		if !ValidPackageName(info.Name) {
-			return nil, fmt.Errorf("resource: invalid package name %q", info.Name)
+			return nil, errutil.Quoted("resource: invalid package name ", info.Name)
 		}
 		if previous != "" && info.Name <= previous {
 			return nil, errors.New("resource: catalog packages are not strictly sorted")
 		}
 		previous = info.Name
 		if info.File != info.Name+Extension {
-			return nil, fmt.Errorf("resource: package %q file must be %q", info.Name, info.Name+Extension)
+			return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " file must be " + strconv.Quote(info.Name+Extension))
 		}
 		if info.Size < headerSize {
-			return nil, fmt.Errorf("resource: package %q has invalid size %d", info.Name, info.Size)
+			return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " has invalid size " + strconv.FormatInt(int64(info.Size), 10))
 		}
 		if info.SHA256 == ([sha256.Size]byte{}) {
-			return nil, fmt.Errorf("resource: package %q has an empty SHA-256", info.Name)
+			return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " has an empty SHA-256")
 		}
 		if !strictlySorted(info.Dependencies) {
-			return nil, fmt.Errorf("resource: package %q dependencies must be sorted and unique", info.Name)
+			return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " dependencies must be sorted and unique")
 		}
 		if err := c.indexPackageAssets(pkg, owners); err != nil {
 			return nil, err
@@ -379,22 +384,22 @@ func (c Catalog) indexAssets() (map[string]assetRef, error) {
 	}
 	base, ok := packages[BasePackage]
 	if !ok || !base.Required {
-		return nil, fmt.Errorf("resource: catalog requires a required %q package", BasePackage)
+		return nil, errors.New("resource: catalog requires a required " + strconv.Quote(BasePackage) + " package")
 	}
 	for name := range owners {
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 			if _, exists := owners[parent]; exists {
-				return nil, fmt.Errorf("resource: catalog path %q is both a file and directory", parent)
+				return nil, errors.New("resource: catalog path " + strconv.Quote(parent) + " is both a file and directory")
 			}
 		}
 	}
 	for _, info := range c.Packages {
 		for _, dependency := range info.Dependencies {
 			if dependency == info.Name {
-				return nil, fmt.Errorf("resource: package %q depends on itself", info.Name)
+				return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " depends on itself")
 			}
 			if _, ok := packages[dependency]; !ok {
-				return nil, fmt.Errorf("resource: package %q dependency %q does not exist", info.Name, dependency)
+				return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " dependency " + strconv.Quote(dependency) + " does not exist")
 			}
 		}
 	}
@@ -403,7 +408,7 @@ func (c Catalog) indexAssets() (map[string]assetRef, error) {
 	visit = func(name string) error {
 		switch state[name] {
 		case 1:
-			return fmt.Errorf("resource: package dependency cycle includes %q", name)
+			return errutil.Quoted("resource: package dependency cycle includes ", name)
 		case 2:
 			return nil
 		}

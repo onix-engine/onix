@@ -1,7 +1,5 @@
 package ecs
 
-import "fmt"
-
 type patchPlan struct {
 	world       *World
 	transitions transitionCache[patchTransition]
@@ -46,7 +44,7 @@ func newPatchPlan(world *World, writes []componentID, removed []ComponentType) *
 			j--
 		}
 		if j > 0 && id == entries[j-1].id {
-			panic(fmt.Sprintf("ecs: duplicate component %s in patch", world.componentInfos[id].typ))
+			panic("ecs: duplicate component " + world.componentInfos[id].typ.String() + " in patch")
 		}
 		entries[j] = patchWrite{id: id, index: uint32(i)}
 	}

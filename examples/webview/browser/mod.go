@@ -2,7 +2,7 @@ package browser
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 
 	"github.com/onix-engine/onix/examples/webview/contracts"
@@ -31,7 +31,7 @@ func (m *Mod) Install(c *module.Context) error {
 			return "", module.ErrUnavailable
 		}
 		if !json.Valid([]byte(payload)) {
-			return "", fmt.Errorf("ping payload must be valid JSON")
+			return "", errors.New("ping payload must be valid JSON")
 		}
 		result, err := json.Marshal(struct {
 			Message string          `json:"message"`

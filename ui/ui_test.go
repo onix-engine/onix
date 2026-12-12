@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	graphicssvg "github.com/onix-engine/onix/graphics/codec/svg"
 	"github.com/onix-engine/onix/images/svg"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"

@@ -2,7 +2,7 @@
 package contracts
 
 import (
-	"fmt"
+	"errors"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -16,22 +16,22 @@ type BrowserBounds struct {
 func DecodeBrowserBounds(v project.SlotValue) (BrowserBounds, error) {
 	var out BrowserBounds
 	if v.Type != "BrowserBounds" || len(v.Fields) != 4 {
-		return out, fmt.Errorf("invalid BrowserBounds value")
+		return out, errors.New("invalid BrowserBounds value")
 	}
 	if v.Fields[0].Name != "height" || v.Fields[0].Value.Type != "number" {
-		return out, fmt.Errorf("invalid BrowserBounds.height value")
+		return out, errors.New("invalid BrowserBounds.height value")
 	}
 	out.Height = v.Fields[0].Value.Number
 	if v.Fields[1].Name != "width" || v.Fields[1].Value.Type != "number" {
-		return out, fmt.Errorf("invalid BrowserBounds.width value")
+		return out, errors.New("invalid BrowserBounds.width value")
 	}
 	out.Width = v.Fields[1].Value.Number
 	if v.Fields[2].Name != "x" || v.Fields[2].Value.Type != "number" {
-		return out, fmt.Errorf("invalid BrowserBounds.x value")
+		return out, errors.New("invalid BrowserBounds.x value")
 	}
 	out.X = v.Fields[2].Value.Number
 	if v.Fields[3].Name != "y" || v.Fields[3].Value.Type != "number" {
-		return out, fmt.Errorf("invalid BrowserBounds.y value")
+		return out, errors.New("invalid BrowserBounds.y value")
 	}
 	out.Y = v.Fields[3].Value.Number
 	return out, nil

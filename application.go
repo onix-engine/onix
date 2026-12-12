@@ -3,7 +3,7 @@
 package onix
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/window"
 )
@@ -17,7 +17,7 @@ type Application struct {
 
 func (a *Application) Add(app *App, closed func()) error {
 	if app == nil || app.Context == nil {
-		return fmt.Errorf("window context is nil")
+		return errors.New("window context is nil")
 	}
 	app.wakeContext.Store(app.Context)
 	app.Context.ActivateRender()

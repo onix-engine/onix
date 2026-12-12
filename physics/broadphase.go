@@ -2,7 +2,8 @@ package physics
 
 import (
 	"math"
-	"slices"
+
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 // StepStatistics reports work performed by the last Step, without allocating.
@@ -237,7 +238,7 @@ func (world *broadphaseIndex) rebuild(cellSize float64, alive func(int) bool, up
 		}
 	}
 	if len(world.pairs) > len(kept) {
-		slices.SortFunc(world.pairs, compareColliderPairs)
+		smallsort.SortFunc(world.pairs, compareColliderPairs)
 	}
 	for _, index := range world.dirtyProxies {
 		world.proxies[index].queued, world.proxies[index].boundsDirty = false, false

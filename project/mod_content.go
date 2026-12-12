@@ -2,13 +2,13 @@ package project
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path"
 	"slices"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/resource"
@@ -52,7 +52,7 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 		switch entry.Kind {
 		case "font":
 			if !moduleFonts {
-				return nil, fmt.Errorf("%s: font resources are disabled", mod.ID)
+				return nil, errors.New(string(mod.ID) + ": font resources are disabled")
 			}
 			if r.fonts == nil {
 				r.fonts = newResourceCache[string, fontResource](0)
@@ -63,12 +63,12 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 			}
 		case "audio":
 			if !moduleAudio {
-				return nil, fmt.Errorf("%s: audio resources are disabled", mod.ID)
+				return nil, errors.New(string(mod.ID) + ": audio resources are disabled")
 			}
 			entries.Audio = append(entries.Audio, FileResource{ID: entry.Name, Path: p})
 		case "html":
 			if !moduleHTML {
-				return nil, fmt.Errorf("%s: html resources are disabled", mod.ID)
+				return nil, errors.New(string(mod.ID) + ": html resources are disabled")
 			}
 			if r.modHTMLPaths == nil {
 				r.modHTMLPaths = make(map[string]string)
@@ -85,7 +85,7 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 			}
 		case "video":
 			if !moduleVideo {
-				return nil, fmt.Errorf("%s: video resources are disabled", mod.ID)
+				return nil, errors.New(string(mod.ID) + ": video resources are disabled")
 			}
 			if r.videos == nil {
 				r.videos = newResourceCache[string, *Video](0)
@@ -102,7 +102,7 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 		}
 	}
 	if feature == nil && len(entries.Audio) != 0 {
-		return nil, fmt.Errorf("%s: audio decoder is not configured", mod.ID)
+		return nil, errors.New(string(mod.ID) + ": audio decoder is not configured")
 	}
 	if err := configureResourceFeature(r, r.source, ".", feature, entries); err != nil {
 		return nil, err
@@ -219,7 +219,7 @@ func (r *Resources) AppendModContentTilemaps(b *ecs.Bundle, c ModComponents) err
 				return err
 			}
 			if texture.Width%t.TileWidth != 0 || texture.Height%t.TileHeight != 0 {
-				return fmt.Errorf("tilemap texture dimensions must be divisible by tile dimensions")
+				return errors.New("tilemap texture dimensions must be divisible by tile dimensions")
 			}
 			value.Texture, value.Columns = texture, texture.Width/t.TileWidth
 		}
@@ -375,16 +375,16 @@ func (r *Resources) AppendModContentPhysics3D(b *ecs.Bundle, c ModComponents) er
 			if m.CollisionPath != "" {
 				shape, err = r.loadCollisionResource(m.CollisionPath, m.Collision)
 				if err != nil {
-					return fmt.Errorf("collisionPath: %w", err)
+					return errutil.Wrap("collisionPath: ", err)
 				}
 			} else {
 				mesh, ok := b.Value[render3d.Mesh]()
 				if !ok || mesh.Mesh == nil {
-					return fmt.Errorf("collision requires a mesh or collisionPath")
+					return errors.New("collision requires a mesh or collisionPath")
 				}
 				shape, err = m.CookCollision(mesh.Mesh)
 				if err != nil {
-					return fmt.Errorf("collision: %w", err)
+					return errutil.Wrap("collision: ", err)
 				}
 			}
 			if r.modCollisions == nil {
@@ -395,7 +395,7 @@ func (r *Resources) AppendModContentPhysics3D(b *ecs.Bundle, c ModComponents) er
 	}
 	if p := c.TriangleMeshCollider3D; p != nil {
 		if shape.Mode != enginephysics.CollisionModeTriangleMesh {
-			return fmt.Errorf("triangle mesh collider requires this element's cooked model")
+			return errors.New("triangle mesh collider requires this element's cooked model")
 		}
 		value := enginephysics.NewCollider3D(shape.TriangleMesh)
 		p.Collider3DSettingsSpec.applyColliderSettings3D(&value)
@@ -403,7 +403,7 @@ func (r *Resources) AppendModContentPhysics3D(b *ecs.Bundle, c ModComponents) er
 	}
 	if p := c.ConvexHullCollider3D; p != nil {
 		if shape.Mode != enginephysics.CollisionModeSingleConvex {
-			return fmt.Errorf("convex hull collider requires this element's cooked model")
+			return errors.New("convex hull collider requires this element's cooked model")
 		}
 		value := enginephysics.NewCollider3D(shape.ConvexHull)
 		p.Collider3DSettingsSpec.applyColliderSettings3D(&value)
@@ -411,7 +411,7 @@ func (r *Resources) AppendModContentPhysics3D(b *ecs.Bundle, c ModComponents) er
 	}
 	if p := c.CompoundCollider3D; p != nil {
 		if shape.Mode != enginephysics.CollisionModeConvexDecomposition {
-			return fmt.Errorf("compound collider requires this element's cooked model")
+			return errors.New("compound collider requires this element's cooked model")
 		}
 		value := enginephysics.NewCollider3D(shape.Compound)
 		p.Collider3DSettingsSpec.applyColliderSettings3D(&value)
@@ -466,7 +466,7 @@ func (r *Resources) modEmitter(e EmitterSpec) (scene.ParticleEmitter2D, error) {
 	for i, name := range e.Particles {
 		appearance := r.modParticles[name]
 		if appearance == nil {
-			return v, fmt.Errorf("emitter references unknown particle element %q", name)
+			return v, errutil.Quoted("emitter references unknown particle element ", name)
 		}
 		v.Appearances[i].Color = graphics.White
 		if appearance.Color != "" {
@@ -492,7 +492,7 @@ func (r *Resources) moduleHTMLSurface(id string) (html.Surface, error) {
 	if htmlfeatures.Compiled {
 		p, ok := r.modHTMLPaths[id]
 		if !ok {
-			return html.Surface{}, fmt.Errorf("unknown html resource %q", id)
+			return html.Surface{}, errutil.Quoted("unknown html resource ", id)
 		}
 		data, err := readProjectFile(r.source, p+html.CompiledDocumentSuffix)
 		if err != nil {

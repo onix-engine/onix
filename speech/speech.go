@@ -2,7 +2,6 @@ package speech
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"strings"
 )
@@ -107,7 +106,7 @@ func normalizedOptions(options Options) Options {
 func validateOptions(options Options) error {
 	for name, value := range map[string]float64{"rate": options.Rate, "pitch": options.Pitch, "volume": options.Volume} {
 		if math.IsNaN(value) || math.IsInf(value, 0) {
-			return fmt.Errorf("speech: %s must be finite", name)
+			return errors.New("speech: " + name + " must be finite")
 		}
 	}
 	if options.Rate < 0.1 || options.Rate > 10 {

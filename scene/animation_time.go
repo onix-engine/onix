@@ -1,12 +1,14 @@
 package scene
 
-import "fmt"
+import (
+	"github.com/onix-engine/onix/internal/errutil"
+)
 
 // ValidateAnimationTimeCurve checks a track's normalized playback time mapping.
 // Spline interpolation needs value tangents and cannot be used as a time curve.
 func ValidateAnimationTimeCurve(tween AnimationTween, curve AnimationCurve) error {
 	if tween != "" && (!tween.Valid() || tween == AnimationCubicSpline) {
-		return fmt.Errorf("animation time curve has unsupported tween %q", tween)
+		return errutil.Quoted("animation time curve has unsupported tween ", string(tween))
 	}
 	if tween == AnimationBezier {
 		return curve.Validate()

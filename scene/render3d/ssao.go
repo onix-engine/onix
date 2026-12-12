@@ -1,7 +1,7 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 	"math"
 
 	"github.com/onix-engine/onix/graphics"
@@ -30,14 +30,14 @@ func (s SSAOSettings) Validate() error {
 	}
 	for _, v := range [...]float32{s.Radius, s.Bias, s.Strength, s.ResolutionScale} {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-			return fmt.Errorf("SSAO settings must be finite")
+			return errors.New("SSAO settings must be finite")
 		}
 	}
 	if s.Radius <= 0 || s.Bias < 0 || s.Bias >= s.Radius || s.Strength < 0 || s.Strength > 4 || s.ResolutionScale < .25 || s.ResolutionScale > 1 {
-		return fmt.Errorf("SSAO requires radius > bias >= 0, strength in [0,4] and resolution scale in [0.25,1]")
+		return errors.New("SSAO requires radius > bias >= 0, strength in [0,4] and resolution scale in [0.25,1]")
 	}
 	if s.Samples != 8 && s.Samples != 16 && s.Samples != 32 {
-		return fmt.Errorf("SSAO samples must be 8, 16 or 32")
+		return errors.New("SSAO samples must be 8, 16 or 32")
 	}
 	return nil
 }
@@ -95,7 +95,7 @@ func setupViewSSAO3D(view *renderView3D, settings SSAOSettings) error {
 		matrix = view.frame.Camera.screenProjection
 	}
 	if determinant := matrix.Det(); math.IsNaN(float64(determinant)) || math.IsInf(float64(determinant), 0) || determinant == 0 {
-		return fmt.Errorf("ecs: SSAO requires an invertible camera projection")
+		return errors.New("ecs: SSAO requires an invertible camera projection")
 	}
 	width := max(1, int(math.Ceil(float64(view.frame.Viewport.Width)*float64(settings.ResolutionScale))))
 	height := max(1, int(math.Ceil(float64(view.frame.Viewport.Height)*float64(settings.ResolutionScale))))

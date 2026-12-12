@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type cacheOptimizationMarker struct{}
@@ -232,7 +232,7 @@ func TestRetainedTextPreservesCollectorState(t *testing.T) {
 	if err := world.Insert(entities[0], GlobalTransform{Matrix: mgl32.Ident4()}); err != nil {
 		t.Fatal(err)
 	}
-	items := collectRenderSnapshots2D(canvas, world, true)
+	items := collectRenderSnapshots2D(canvas, world, true, 0)
 	source := world.GetRef[Text2D](entities[0])
 	var worldText, uiText *textPaint2D
 	for _, item := range items {

@@ -2,7 +2,6 @@ package project
 
 import (
 	"errors"
-	"fmt"
 	iofs "io/fs"
 	"math"
 	pathpkg "path"
@@ -11,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
@@ -265,11 +265,11 @@ func loadNamedResource[T any](id, kind string, resources *resourceCache[string, 
 	value, exists, err := resources.get(id)
 	if err != nil {
 		var zero T
-		return zero, fmt.Errorf("load %s resource %q: %w", kind, id, err)
+		return zero, errutil.Wrap("load "+kind+" resource "+strconv.Quote(id)+": ", err)
 	}
 	if !exists {
 		var zero T
-		return zero, fmt.Errorf("%s resource %q not found", kind, id)
+		return zero, errors.New(kind + " resource " + strconv.Quote(id) + " not found")
 	}
 	return value, nil
 }
@@ -277,40 +277,40 @@ func loadNamedResource[T any](id, kind string, resources *resourceCache[string, 
 func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
 	skeletonPath, err := ResolveResourcePath(r.baseDir, spec.Skeleton)
 	if err != nil {
-		return nil, fmt.Errorf("resolve skeleton: %w", err)
+		return nil, errutil.Wrap("resolve skeleton: ", err)
 	}
 	skeletonBlob, err := openProjectBlob(r.source, skeletonPath)
 	if err != nil {
-		return nil, fmt.Errorf("load skeleton: %w", err)
+		return nil, errutil.Wrap("load skeleton: ", err)
 	}
 	defer skeletonBlob.Close()
 	skeletonData, err := skeletonBlob.Bytes()
 	if err != nil {
-		return nil, fmt.Errorf("load skeleton: %w", err)
+		return nil, errutil.Wrap("load skeleton: ", err)
 	}
 	var atlasData []byte
 	var atlasBlob *resource.Blob
 	if !spineruntime.IsPreprocessed(skeletonData) {
 		atlasPath, resolveErr := ResolveResourcePath(r.baseDir, spec.Atlas)
 		if resolveErr != nil {
-			return nil, fmt.Errorf("resolve atlas: %w", resolveErr)
+			return nil, errutil.Wrap("resolve atlas: ", resolveErr)
 		}
 		atlasBlob, err = openProjectBlob(r.source, atlasPath)
 		if err != nil {
-			return nil, fmt.Errorf("load atlas: %w", err)
+			return nil, errutil.Wrap("load atlas: ", err)
 		}
 		defer atlasBlob.Close()
 		atlasData, err = atlasBlob.Bytes()
 		if err != nil {
-			return nil, fmt.Errorf("load atlas: %w", err)
+			return nil, errutil.Wrap("load atlas: ", err)
 		}
 	}
 	texturePath, err := ResolveResourcePath(r.baseDir, spec.Texture)
 	if err != nil {
-		return nil, fmt.Errorf("resolve texture: %w", err)
+		return nil, errutil.Wrap("resolve texture: ", err)
 	}
 	if r.imageDecoder == nil {
-		return nil, fmt.Errorf("spine texture %q requires an injected image decoder", spec.Texture)
+		return nil, errors.New("spine texture " + strconv.Quote(spec.Texture) + " requires an injected image decoder")
 	}
 	return spineruntime.LoadWithTexture(skeletonData, atlasData, graphics.TextureOptions{
 		PremultiplyAlpha: true,
@@ -318,7 +318,7 @@ func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
 	}, func(options graphics.TextureOptions) (*graphics.Texture, error) {
 		texture, _, err := r.textureFromPath(texturePath, options)
 		if err != nil {
-			return nil, fmt.Errorf("load texture: %w", err)
+			return nil, errutil.Wrap("load texture: ", err)
 		}
 		return texture, nil
 	})
@@ -342,14 +342,14 @@ func (r *Resources) texture(spec *TextureSpec) (*graphics.Texture, error) {
 		options := graphics.TextureOptions{Mipmap: spec.Mipmap, Usage: graphics.ResourceUsageGPU}
 		imagePath, err := ResolveResourcePath(r.baseDir, spec.Image)
 		if err != nil {
-			return nil, fmt.Errorf("resolve image %q: %w", spec.Image, err)
+			return nil, errutil.Wrap("resolve image "+strconv.Quote(spec.Image)+": ", err)
 		}
 		if r.imageDecoder == nil {
-			return nil, fmt.Errorf("image resource %q requires an injected image decoder", spec.Image)
+			return nil, errors.New("image resource " + strconv.Quote(spec.Image) + " requires an injected image decoder")
 		}
 		texture, _, err := r.textureFromPath(imagePath, options)
 		if err != nil {
-			return nil, fmt.Errorf("load image %q: %w", spec.Image, err)
+			return nil, errutil.Wrap("load image "+strconv.Quote(spec.Image)+": ", err)
 		}
 		return texture, nil
 	default:
@@ -359,7 +359,7 @@ func (r *Resources) texture(spec *TextureSpec) (*graphics.Texture, error) {
 		}
 		texture := atlas.SubTexture(spec.Frame)
 		if texture == nil {
-			return nil, fmt.Errorf("atlas frame %q not found in %q", spec.Frame, spec.Atlas)
+			return nil, errors.New("atlas frame " + strconv.Quote(spec.Frame) + " not found in " + strconv.Quote(spec.Atlas))
 		}
 		return texture, nil
 	}
@@ -367,7 +367,7 @@ func (r *Resources) texture(spec *TextureSpec) (*graphics.Texture, error) {
 
 func (r *Resources) textureFromPath(path string, options graphics.TextureOptions) (*graphics.Texture, textureResourceKey, error) {
 	if r == nil || r.imageDecoder == nil {
-		return nil, textureResourceKey{}, fmt.Errorf("image decoder is not configured")
+		return nil, textureResourceKey{}, errors.New("image decoder is not configured")
 	}
 	blob, err := openProjectBlob(r.source, path)
 	if err != nil {
@@ -391,7 +391,7 @@ func (r *Resources) ParseColor(value string, alpha float32) (graphics.ColorRGBA,
 
 func (r *Resources) Font(id string) (*onixtext.Font, error) {
 	if r.fonts == nil {
-		return nil, fmt.Errorf("font resource %q not found", strings.TrimSpace(id))
+		return nil, errors.New("font resource " + strconv.Quote(strings.TrimSpace(id)) + " not found")
 	}
 	value, err := loadNamedResource(id, "font", r.fonts)
 	return value.font, err
@@ -399,11 +399,11 @@ func (r *Resources) Font(id string) (*onixtext.Font, error) {
 
 func (r *Resources) Video(id string) (*Video, error) {
 	if r == nil || r.videos == nil {
-		return nil, fmt.Errorf("video resources are not configured")
+		return nil, errors.New("video resources are not configured")
 	}
 	videos, ok := r.videos.(*resourceCache[string, *Video])
 	if !ok {
-		return nil, fmt.Errorf("video resources are not configured")
+		return nil, errors.New("video resources are not configured")
 	}
 	return loadNamedResource(id, "video", videos)
 }
@@ -414,11 +414,11 @@ func (r *Resources) HTML(id string) (string, error) {
 		return "", errors.New("project: HTML source was omitted from this build")
 	}
 	if r == nil || r.html == nil {
-		return "", fmt.Errorf("html resources are not configured")
+		return "", errors.New("html resources are not configured")
 	}
 	html, ok := r.html.(*resourceCache[string, string])
 	if !ok {
-		return "", fmt.Errorf("html resources are not configured")
+		return "", errors.New("html resources are not configured")
 	}
 	return loadNamedResource(id, "html", html)
 }
@@ -431,16 +431,16 @@ func (r *Resources) AtlasWithOptions(path string, options graphics.TextureOption
 	switch strings.ToLower(pathpkg.Ext(path)) {
 	case ".atlas", ".json":
 	default:
-		return nil, fmt.Errorf("atlas path %q must include the .atlas or .json extension", path)
+		return nil, errors.New("atlas path " + strconv.Quote(path) + " must include the .atlas or .json extension")
 	}
 	metaPath, err := ResolveResourcePath(r.baseDir, path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve atlas metadata %q: %w", path, err)
+		return nil, errutil.Wrap("resolve atlas metadata "+strconv.Quote(path)+": ", err)
 	}
 	options.Usage = graphics.ResourceUsageGPU
 	metaBlob, err := openProjectBlob(r.source, metaPath)
 	if err != nil {
-		return nil, fmt.Errorf("load atlas metadata %q: %w", path, err)
+		return nil, errutil.Wrap("load atlas metadata "+strconv.Quote(path)+": ", err)
 	}
 	defer metaBlob.Close()
 	metadata, err := r.atlasMetadata.load(metaBlob.ContentID(), func() (*graphics.AtlasMetadata, error) {
@@ -451,28 +451,28 @@ func (r *Resources) AtlasWithOptions(path string, options graphics.TextureOption
 		return graphics.ParseAtlas(data)
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("decode atlas metadata %q: %w", path, err)
+		return nil, errutil.Wrap("decode atlas metadata "+strconv.Quote(path)+": ", err)
 	}
 	if strings.TrimSpace(metadata.Meta.Image) == "" {
-		return nil, fmt.Errorf("atlas metadata %q requires meta.image", path)
+		return nil, errors.New("atlas metadata " + strconv.Quote(path) + " requires meta.image")
 	}
 	imagePath, err := ResolveResourcePath(pathpkg.Dir(metaPath), metadata.Meta.Image)
 	if err != nil {
-		return nil, fmt.Errorf("resolve atlas image for %q: %w", path, err)
+		return nil, errutil.Wrap("resolve atlas image for "+strconv.Quote(path)+": ", err)
 	}
 	if r.imageDecoder == nil {
-		return nil, fmt.Errorf("atlas image %q requires an injected image decoder", metadata.Meta.Image)
+		return nil, errors.New("atlas image " + strconv.Quote(metadata.Meta.Image) + " requires an injected image decoder")
 	}
 	texture, textureKey, err := r.textureFromPath(imagePath, options)
 	if err != nil {
-		return nil, fmt.Errorf("load atlas image for %q: %w", path, err)
+		return nil, errutil.Wrap("load atlas image for "+strconv.Quote(path)+": ", err)
 	}
 	key := atlasResourceKey{metadata: metaBlob.ContentID(), texture: textureKey}
 	atlasResource, err := r.atlases.load(key, func() (*graphics.Atlas, error) {
 		return graphics.NewAtlas(texture, metadata)
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("decode atlas %q: %w", path, err)
+		return nil, errutil.Wrap("decode atlas "+strconv.Quote(path)+": ", err)
 	}
 	return atlasResource, nil
 }
@@ -480,12 +480,12 @@ func (r *Resources) AtlasWithOptions(path string, options graphics.TextureOption
 func (r *Resources) loadFont(path, displayPath string) (fontResource, error) {
 	blob, err := openProjectBlob(r.source, path)
 	if err != nil {
-		return fontResource{}, fmt.Errorf("read %s: %w", displayPath, err)
+		return fontResource{}, errutil.Wrap("read "+displayPath+": ", err)
 	}
 	data, err := blob.Bytes()
 	if err != nil {
 		_ = blob.Close()
-		return fontResource{}, fmt.Errorf("read %s: %w", displayPath, err)
+		return fontResource{}, errutil.Wrap("read "+displayPath+": ", err)
 	}
 	font, err := r.decodeFont(data, path)
 	if err != nil {
@@ -537,7 +537,7 @@ func (r *Resources) Dispose() error {
 	for kind, table := range r.named {
 		if disposer, ok := table.(namedResourceDisposer); ok {
 			if err := disposer.disposeResources(); err != nil {
-				errList = append(errList, fmt.Errorf("dispose %s resources: %w", kind, err))
+				errList = append(errList, errutil.Wrap("dispose "+kind+" resources: ", err))
 			}
 		}
 		delete(r.named, kind)
@@ -573,7 +573,7 @@ func readJSON[T any](source iofs.FS, path string) (T, error) {
 	if typedbin.IsEncoded(data) {
 		target, err = typedbin.Unmarshal[T](data)
 		if err != nil {
-			return target, fmt.Errorf("decode preprocessed %s: %w", pathpkg.Base(path), err)
+			return target, errutil.Wrap("decode preprocessed "+pathpkg.Base(path)+": ", err)
 		}
 		return target, nil
 	}
@@ -585,17 +585,17 @@ func parseColorValue(value string, alpha float32) (graphics.ColorRGBA, error) {
 	if strings.HasPrefix(value, "rgb(") || strings.HasPrefix(value, "rgba(") {
 		clr, err := parseFunctionalColor(value)
 		if err != nil {
-			return graphics.ColorRGBA{}, fmt.Errorf("unsupported color %q", value)
+			return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
 		}
 		clr.A *= alpha
 		return clr, nil
 	}
 	if !strings.HasPrefix(value, "#") {
-		return graphics.ColorRGBA{}, fmt.Errorf("unsupported color %q", value)
+		return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
 	}
 	s := strings.TrimPrefix(value, "#")
 	if !isHexColor(s) {
-		return graphics.ColorRGBA{}, fmt.Errorf("unsupported color %q", value)
+		return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
 	}
 	switch len(s) {
 	case 3:
@@ -606,7 +606,7 @@ func parseColorValue(value string, alpha float32) (graphics.ColorRGBA, error) {
 		s += "ff"
 	case 8:
 	default:
-		return graphics.ColorRGBA{}, fmt.Errorf("unsupported color %q", value)
+		return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
 	}
 
 	n, err := strconv.ParseUint(s, 16, 32)
@@ -627,7 +627,7 @@ func parseColorValue(value string, alpha float32) (graphics.ColorRGBA, error) {
 func parseFunctionalColor(value string) (graphics.ColorRGBA, error) {
 	open := strings.IndexByte(value, '(')
 	if open < 0 || !strings.HasSuffix(value, ")") {
-		return graphics.ColorRGBA{}, fmt.Errorf("invalid functional color")
+		return graphics.ColorRGBA{}, errors.New("invalid functional color")
 	}
 	name := strings.TrimSpace(value[:open])
 	parts := strings.Split(value[open+1:len(value)-1], ",")
@@ -635,10 +635,10 @@ func parseFunctionalColor(value string) (graphics.ColorRGBA, error) {
 	if name == "rgba" {
 		want = 4
 	} else if name != "rgb" {
-		return graphics.ColorRGBA{}, fmt.Errorf("invalid functional color name")
+		return graphics.ColorRGBA{}, errors.New("invalid functional color name")
 	}
 	if len(parts) != want {
-		return graphics.ColorRGBA{}, fmt.Errorf("invalid functional color fields")
+		return graphics.ColorRGBA{}, errors.New("invalid functional color fields")
 	}
 	channels := [4]float64{0, 0, 0, 1}
 	for index, part := range parts {
@@ -651,7 +651,7 @@ func parseFunctionalColor(value string) (graphics.ColorRGBA, error) {
 			maximum = 1
 		}
 		if parsed < 0 || parsed > maximum {
-			return graphics.ColorRGBA{}, fmt.Errorf("functional color channel out of range")
+			return graphics.ColorRGBA{}, errors.New("functional color channel out of range")
 		}
 		channels[index] = parsed
 	}

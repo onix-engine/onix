@@ -1,12 +1,14 @@
 package font
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"io/fs"
 	"path/filepath"
-	"sort"
 	"sync"
+
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 // SystemFont identifies one installed face, including its index in a collection.
@@ -102,15 +104,14 @@ func listSystemFonts(dirs, files []string) ([]SystemFont, error) {
 			return nil
 		})
 	}
-	sort.Slice(fonts, func(i, j int) bool {
-		a, b := fonts[i], fonts[j]
+	smallsort.SortFunc(fonts, func(a, b SystemFont) int {
 		if a.Family != b.Family {
-			return a.Family < b.Family
+			return cmp.Compare(a.Family, b.Family)
 		}
 		if a.Path != b.Path {
-			return a.Path < b.Path
+			return cmp.Compare(a.Path, b.Path)
 		}
-		return a.Index < b.Index
+		return cmp.Compare(a.Index, b.Index)
 	})
 	if len(fonts) == 0 {
 		return nil, errors.New("no installed system fonts found")

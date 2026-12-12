@@ -1,8 +1,9 @@
 package style
 
 import (
-	"fmt"
+	"errors"
 	"github.com/onix-engine/onix/html/element"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"iter"
 	"maps"
@@ -57,7 +58,6 @@ func acquireCascadeScratch() *cascadeScratch {
 	scratch.visited = 0
 	scratch.persistent = nil
 	scratch.values.reset()
-	scratch.matcher.Reset()
 	return scratch
 }
 
@@ -280,7 +280,7 @@ func resolveComputedStyle(node *uinode.Node, computed *ComputedStyle, parent *Co
 			}
 		case "table":
 			if _, declared := specified.get(propertyBorderSpacing); !declared {
-				computed.BorderSpacingX, computed.BorderSpacingY = LengthPx(2), LengthPx(2)
+				computed.BorderSpacingX, computed.BorderSpacingY = 2, 2
 			}
 		}
 	}
@@ -921,13 +921,26 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 		if parsed := entry.parsed; parsed != nil {
 			if htmlfeatures.Motion && parsed.motion != nil {
 				applyPreparedMotion(computed, id, parsed.motion)
-			} else if id == propertyBackground {
-				computed.BackgroundColor = parsed.value
-				computed.Background, computed.ExtraBackgroundLayers = initialStyle.Background, nil
-			} else if field := compiledValueField(computed, id); field != nil {
-				*field = parsed.value
 			} else {
-				return fmt.Errorf("style: invalid packed scalar for %s", id.name())
+				switch id {
+				case propertyBackground:
+					computed.BackgroundColor = parsed.value
+					computed.Background, computed.ExtraBackgroundLayers = initialStyle.Background, nil
+				case propertyMargin:
+					computed.Margin = uniformEdges(parsed.value)
+				case propertyPadding:
+					computed.Padding = uniformEdges(parsed.value)
+				case propertyBorderRadius:
+					computed.BorderRadius = uniformCorners(parsed.value)
+				case propertyGap:
+					computed.RowGap, computed.ColumnGap = parsed.value, parsed.value
+				default:
+					field := compiledValueField(computed, id)
+					if field == nil {
+						return errutil.String("style: invalid packed scalar for ", id.name())
+					}
+					*field = parsed.value
+				}
 			}
 			markAnimationImportance(computed, entry)
 			continue
@@ -1024,20 +1037,20 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 	case propertyBorderSpacing:
 		parts := splitCSSFields(raw)
 		if len(parts) < 1 || len(parts) > 2 {
-			return fmt.Errorf("invalid border-spacing %q", raw)
+			return errutil.Quoted("invalid border-spacing ", raw)
 		}
 		x, err := parseAbsoluteLength(parts[0], ctx)
 		if err != nil || x.LengthPx < 0 {
-			return fmt.Errorf("invalid border-spacing %q", raw)
+			return errutil.Quoted("invalid border-spacing ", raw)
 		}
 		y := x
 		if len(parts) == 2 {
 			y, err = parseAbsoluteLength(parts[1], ctx)
 			if err != nil || y.LengthPx < 0 {
-				return fmt.Errorf("invalid border-spacing %q", raw)
+				return errutil.Quoted("invalid border-spacing ", raw)
 			}
 		}
-		style.BorderSpacingX, style.BorderSpacingY = x, y
+		style.BorderSpacingX, style.BorderSpacingY = x.LengthPx, y.LengthPx
 	case propertyGridTemplateColumns:
 		style.GridTemplateColumns = strings.TrimSpace(raw)
 	case propertyGridTemplateRows:
@@ -1081,7 +1094,7 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 	case propertyCursor:
 		cursor, ok := parseCursor(raw)
 		if !ok {
-			return fmt.Errorf("invalid cursor %q", raw)
+			return errutil.Quoted("invalid cursor ", raw)
 		}
 		style.Cursor = cursor
 	case propertyPointerEvents:
@@ -1160,13 +1173,16 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 	case propertyOpacity:
 		number, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(raw), "%"), 64)
 		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-			return fmt.Errorf("invalid opacity %q", raw)
+			return errutil.Quoted("invalid opacity ", raw)
 		}
 		if strings.HasSuffix(strings.TrimSpace(raw), "%") {
 			number /= 100
 		}
 		style.Opacity = Number(max(0, min(1, number)))
 	case propertyTransform:
+		if !htmlfeatures.Transform {
+			return nil
+		}
 		transform, err := parseTransform(raw, ctx)
 		if err != nil {
 			return err
@@ -1178,6 +1194,9 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		style.TransformSkewX = transform.SkewX
 		style.TransformTranslateCrossX, style.TransformTranslateCrossY = transform.TranslateCrossX, transform.TranslateCrossY
 	case propertyTransformOrigin:
+		if !htmlfeatures.Transform {
+			return nil
+		}
 		x, y, err := parseTransformOrigin(raw, ctx)
 		if err != nil {
 			return err
@@ -1329,6 +1348,14 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		}
 		style.Filters = filters
 	case propertyBackground:
+		if !htmlfeatures.BackgroundLayers {
+			color, err := parseColorValue(strings.TrimSpace(raw))
+			if err == nil {
+				style.BackgroundColor = color
+				style.Background, style.ExtraBackgroundLayers = initialStyle.Background, nil
+			}
+			return err
+		}
 		first, extra, color, hasColor, err := parseBackgroundLayers(raw, ctx)
 		if err != nil {
 			return err
@@ -1337,6 +1364,81 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			style.BackgroundColor = color
 		}
 		style.Background, style.ExtraBackgroundLayers = first, extra
+	case propertyColor, propertyPlaceholderColor, propertyBackgroundColor,
+		propertyBorderTopColor, propertyBorderRightColor, propertyBorderBottomColor, propertyBorderLeftColor:
+		value, err := parseColorValue(raw)
+		if err == nil {
+			*compiledValueField(style, property) = value
+		}
+		return err
+	case propertyLetterSpacing:
+		if strings.EqualFold(strings.TrimSpace(raw), "normal") {
+			style.LetterSpacing = LengthPx(0)
+			return nil
+		}
+		value, err := parseLength(raw, ctx)
+		if err != nil {
+			return err
+		}
+		style.LetterSpacing = value
+	case propertyTextBoxEdge:
+		value, err := parseTextBoxEdge(raw)
+		if err != nil {
+			return err
+		}
+		style.TextBoxEdge = value
+	case propertyTabSize:
+		value, err := parseNumber(raw)
+		if err == nil {
+			if value.Number < 0 || math.IsNaN(value.Number) || math.IsInf(value.Number, 0) {
+				return errutil.Quoted("invalid tab-size ", raw)
+			}
+			style.TabSize = value
+			return nil
+		}
+		value, err = parseAbsoluteLength(raw, ctx)
+		if err != nil || value.Kind == ValueLengthPx && value.LengthPx < 0 || value.Kind == ValueLengthCalc && value.LengthPx < 0 {
+			return errutil.Quoted("invalid tab-size ", raw)
+		}
+		style.TabSize = value
+	case propertyFontSize:
+		value, err := parseFontSize(raw, ctx)
+		if err != nil {
+			return err
+		}
+		style.FontSize = value
+	case propertyLineHeight:
+		value, err := parseLineHeight(raw, style.FontSize, ctx)
+		if err != nil {
+			return err
+		}
+		style.LineHeight = value
+		style.LineHeightNormal = strings.EqualFold(strings.TrimSpace(raw), "normal")
+	case propertyFontFamily:
+		style.FontFamily = Keyword(strings.Trim(strings.TrimSpace(raw), `"'`))
+	case propertyFontStyle:
+		value, err := parseKeyword(raw, "normal", "italic", "oblique")
+		if err != nil {
+			return err
+		}
+		style.FontStyle = fontStyleKeyword(value.Keyword)
+	case propertyFontWeight:
+		value, err := parseFontWeight(raw)
+		if err != nil {
+			return err
+		}
+		style.FontWeight = value
+	case propertyBackgroundImage, propertyBackgroundPosition, propertyBackgroundRepeat, propertyBackgroundSize,
+		propertyBackgroundOrigin, propertyBackgroundClip, propertyBackgroundAttachment, propertyObjectPosition:
+		if htmlfeatures.BackgroundLayers {
+			return applyLayerProperty(style, property, raw, ctx)
+		}
+	}
+	return nil
+}
+
+func applyLayerProperty(style *ComputedStyle, property propertyID, raw string, ctx parseContext) error {
+	switch property {
 	case propertyBackgroundImage:
 		images, err := parseBackgroundImageList(raw)
 		if err != nil {
@@ -1405,70 +1507,6 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		for i, attachment := range attachments {
 			style.BackgroundLayer(i).Attachment = attachment
 		}
-	case propertyColor, propertyPlaceholderColor, propertyBackgroundColor,
-		propertyBorderTopColor, propertyBorderRightColor, propertyBorderBottomColor, propertyBorderLeftColor:
-		value, err := parseColorValue(raw)
-		if err == nil {
-			*compiledValueField(style, property) = value
-		}
-		return err
-	case propertyLetterSpacing:
-		if strings.EqualFold(strings.TrimSpace(raw), "normal") {
-			style.LetterSpacing = LengthPx(0)
-			return nil
-		}
-		value, err := parseLength(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.LetterSpacing = value
-	case propertyTextBoxEdge:
-		value, err := parseTextBoxEdge(raw)
-		if err != nil {
-			return err
-		}
-		style.TextBoxEdge = value
-	case propertyTabSize:
-		value, err := parseNumber(raw)
-		if err == nil {
-			if value.Number < 0 || math.IsNaN(value.Number) || math.IsInf(value.Number, 0) {
-				return fmt.Errorf("invalid tab-size %q", raw)
-			}
-			style.TabSize = value
-			return nil
-		}
-		value, err = parseAbsoluteLength(raw, ctx)
-		if err != nil || value.Kind == ValueLengthPx && value.LengthPx < 0 || value.Kind == ValueLengthCalc && value.LengthPx < 0 {
-			return fmt.Errorf("invalid tab-size %q", raw)
-		}
-		style.TabSize = value
-	case propertyFontSize:
-		value, err := parseFontSize(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.FontSize = value
-	case propertyLineHeight:
-		value, err := parseLineHeight(raw, style.FontSize, ctx)
-		if err != nil {
-			return err
-		}
-		style.LineHeight = value
-		style.LineHeightNormal = strings.EqualFold(strings.TrimSpace(raw), "normal")
-	case propertyFontFamily:
-		style.FontFamily = Keyword(strings.Trim(strings.TrimSpace(raw), `"'`))
-	case propertyFontStyle:
-		value, err := parseKeyword(raw, "normal", "italic", "oblique")
-		if err != nil {
-			return err
-		}
-		style.FontStyle = fontStyleKeyword(value.Keyword)
-	case propertyFontWeight:
-		value, err := parseFontWeight(raw)
-		if err != nil {
-			return err
-		}
-		style.FontWeight = value
 	case propertyObjectPosition:
 		x, y, xOrigin, yOrigin, err := parseBackgroundPosition(raw, ctx)
 		if err != nil {
@@ -1490,14 +1528,14 @@ func parseKeyword(input string, allowed ...string) (Value, error) {
 			return Keyword(trimmed), nil
 		}
 	}
-	return Value{}, fmt.Errorf("unsupported keyword %q", input)
+	return Value{}, errutil.Quoted("unsupported keyword ", input)
 }
 
 func parseNumber(input string) (Value, error) {
 	trimmed := strings.TrimSpace(strings.ToLower(input))
 	value, err := strconv.ParseFloat(trimmed, 64)
 	if err != nil {
-		return Value{}, fmt.Errorf("invalid number %q", input)
+		return Value{}, errutil.Quoted("invalid number ", input)
 	}
 	return Number(value), nil
 }
@@ -1509,40 +1547,31 @@ func parseZIndex(input string) (Value, error) {
 	}
 	value, err := strconv.ParseInt(trimmed, 10, 64)
 	if err != nil {
-		return Value{}, fmt.Errorf("invalid z-index %q", input)
+		return Value{}, errutil.Quoted("invalid z-index ", input)
 	}
 	return Number(float64(value)), nil
 }
 
-func parseGridLine(input string) (Value, error) {
-	trimmed := strings.ToLower(strings.TrimSpace(input))
-	if trimmed == "auto" {
-		return Auto(), nil
+func parseGridLine(input string) (int64, error) {
+	trimmed := strings.TrimSpace(input)
+	if strings.EqualFold(trimmed, "auto") {
+		return 0, nil
 	}
 	line, err := strconv.ParseInt(trimmed, 10, 64)
 	if err != nil || line == 0 {
-		return Value{}, fmt.Errorf("invalid grid line %q", input)
+		return 0, errutil.Quoted("invalid grid line ", input)
 	}
-	return Number(float64(line)), nil
+	return line, nil
 }
 
-func parseGridLineShorthand(input string) (Value, Value, error) {
-	parts := strings.Split(input, "/")
-	if len(parts) > 2 {
-		return Value{}, Value{}, fmt.Errorf("invalid grid line shorthand %q", input)
+func parseGridLineShorthand(input string) (int64, int64, error) {
+	first, last, pair := strings.Cut(input, "/")
+	start, err := parseGridLine(first)
+	if err != nil || !pair {
+		return start, 0, err
 	}
-	start, err := parseGridLine(parts[0])
-	if err != nil {
-		return Value{}, Value{}, err
-	}
-	if len(parts) == 1 {
-		return start, Auto(), nil
-	}
-	end, err := parseGridLine(parts[1])
-	if err != nil {
-		return Value{}, Value{}, err
-	}
-	return start, end, nil
+	end, err := parseGridLine(last)
+	return start, end, err
 }
 
 func parseFlexFlow(input string) (Value, Value, error) {
@@ -1555,7 +1584,7 @@ func parseFlexFlow(input string) (Value, Value, error) {
 		case "nowrap", "wrap", "wrap-reverse":
 			wrap = Keyword(strings.ToLower(part))
 		default:
-			return Value{}, Value{}, fmt.Errorf("invalid flex-flow %q", input)
+			return Value{}, Value{}, errutil.Quoted("invalid flex-flow ", input)
 		}
 	}
 	return direction, wrap, nil
@@ -1575,7 +1604,7 @@ func parseFlex(input string, ctx parseContext) (Value, Value, Value, error) {
 	var tokens [3]string
 	count, ok := cssFieldsInto(input, tokens[:])
 	if !ok || count == 0 {
-		return Value{}, Value{}, Value{}, fmt.Errorf("invalid flex shorthand %q", input)
+		return Value{}, Value{}, Value{}, errutil.Quoted("invalid flex shorthand ", input)
 	}
 
 	grow := Number(0)
@@ -1590,7 +1619,7 @@ func parseFlex(input string, ctx parseContext) (Value, Value, Value, error) {
 		if part == "auto" || strings.HasPrefix(part, "calc(") || strings.HasSuffix(part, "px") || strings.HasSuffix(part, "em") || strings.HasSuffix(part, "vw") || strings.HasSuffix(part, "vh") || strings.HasSuffix(part, "%") {
 			value, err := parseLengthOrAuto(part, true, ctx)
 			if err != nil || basisSet {
-				return Value{}, Value{}, Value{}, fmt.Errorf("invalid flex shorthand %q", input)
+				return Value{}, Value{}, Value{}, errutil.Quoted("invalid flex shorthand ", input)
 			}
 			basis, basisSet = value, true
 			continue
@@ -1599,7 +1628,7 @@ func parseFlex(input string, ctx parseContext) (Value, Value, Value, error) {
 			if numberCount == len(numbers) {
 				// After grow and shrink, a unitless zero denotes the basis.
 				if part != "0" || basisSet {
-					return Value{}, Value{}, Value{}, fmt.Errorf("invalid flex shorthand %q", input)
+					return Value{}, Value{}, Value{}, errutil.Quoted("invalid flex shorthand ", input)
 				}
 				basis, basisSet = LengthPx(0), true
 				continue
@@ -1608,7 +1637,7 @@ func parseFlex(input string, ctx parseContext) (Value, Value, Value, error) {
 			numberCount++
 			continue
 		}
-		return Value{}, Value{}, Value{}, fmt.Errorf("invalid flex shorthand %q", input)
+		return Value{}, Value{}, Value{}, errutil.Quoted("invalid flex shorthand ", input)
 	}
 
 	if numberCount > 0 {
@@ -1628,7 +1657,7 @@ func parseGap(input string, ctx parseContext) (Value, Value, error) {
 	var tokens [2]string
 	count, ok := cssFieldsInto(input, tokens[:])
 	if !ok || count == 0 {
-		return Value{}, Value{}, fmt.Errorf("invalid gap %q", input)
+		return Value{}, Value{}, errutil.Quoted("invalid gap ", input)
 	}
 	first, err := parseLength(tokens[0], ctx)
 	if err != nil {
@@ -1648,7 +1677,7 @@ func parseOverflow(input string) (Value, Value, error) {
 	var tokens [2]string
 	count, ok := cssFieldsInto(input, tokens[:])
 	if !ok || count == 0 {
-		return Value{}, Value{}, fmt.Errorf("invalid overflow %q", input)
+		return Value{}, Value{}, errutil.Quoted("invalid overflow ", input)
 	}
 	first, err := parseKeyword(tokens[0], "visible", "hidden", "clip", "auto", "scroll")
 	if err != nil {
@@ -1680,7 +1709,7 @@ func parseScrollbarColors(input string) (Value, Value, error) {
 	}
 	parts := splitCSSFields(trimmed)
 	if len(parts) != 2 {
-		return Value{}, Value{}, fmt.Errorf("invalid scrollbar-color %q", input)
+		return Value{}, Value{}, errutil.Quoted("invalid scrollbar-color ", input)
 	}
 	thumb, err := parseColor(parts[0])
 	if err != nil {
@@ -1696,7 +1725,7 @@ func parseScrollbarColors(input string) (Value, Value, error) {
 func parseContainerShorthand(input string) (string, Value, error) {
 	input = strings.TrimSpace(strings.ToLower(input))
 	if input == "" {
-		return "", Value{}, fmt.Errorf("invalid container shorthand %q", input)
+		return "", Value{}, errutil.Quoted("invalid container shorthand ", input)
 	}
 	if input == "normal" || input == "inline-size" || input == "size" {
 		containerType, err := parseKeyword(input, "normal", "inline-size", "size")
@@ -1741,7 +1770,7 @@ func parseLength(input string, ctx parseContext) (Value, error) {
 		number := strings.TrimSpace(strings.TrimSuffix(input, unit))
 		value, err := strconv.ParseFloat(number, 64)
 		if err != nil {
-			return Value{}, fmt.Errorf("parse length %q: %w", input, err)
+			return Value{}, errutil.Wrap("parse length "+strconv.Quote(input)+": ", err)
 		}
 		switch unit {
 		case "px":
@@ -1766,7 +1795,7 @@ func parseLength(input string, ctx parseContext) (Value, error) {
 			return LengthPx(ctx.Viewport.Height * value / 100), nil
 		}
 	}
-	return Value{}, fmt.Errorf("expected length, got %q", input)
+	return Value{}, errutil.Quoted("expected length, got ", input)
 }
 
 func parseAbsoluteLength(input string, ctx parseContext) (Value, error) {
@@ -1775,7 +1804,7 @@ func parseAbsoluteLength(input string, ctx parseContext) (Value, error) {
 		return Value{}, err
 	}
 	if value.Kind == ValueLengthPercent || (value.Kind == ValueLengthCalc && value.Percent != 0) {
-		return Value{}, fmt.Errorf("percentage length is not supported here")
+		return Value{}, errors.New("percentage length is not supported here")
 	}
 	return value, nil
 }
@@ -1783,7 +1812,7 @@ func parseAbsoluteLength(input string, ctx parseContext) (Value, error) {
 func parseLengthOrAuto(input string, allowAuto bool, ctx parseContext) (Value, error) {
 	if strings.EqualFold(strings.TrimSpace(input), "auto") {
 		if !allowAuto {
-			return Value{}, fmt.Errorf("auto is not supported here")
+			return Value{}, errors.New("auto is not supported here")
 		}
 		return Auto(), nil
 	}
@@ -1819,7 +1848,7 @@ func parseEdgeValues(input, name string, parse func(string) (Value, error)) (Edg
 	count := 0
 	for part := range cssValues(input, true) {
 		if count == len(values) {
-			return Edges{}, fmt.Errorf("invalid %s %q", name, input)
+			return Edges{}, errors.New("invalid " + name + " " + strconv.Quote(input))
 		}
 		value, err := parse(part)
 		if err != nil {
@@ -1830,7 +1859,7 @@ func parseEdgeValues(input, name string, parse func(string) (Value, error)) (Edg
 	}
 	switch count {
 	case 0:
-		return Edges{}, fmt.Errorf("invalid %s %q", name, input)
+		return Edges{}, errors.New("invalid " + name + " " + strconv.Quote(input))
 	case 1:
 		return uniformEdges(values[0]), nil
 	case 2:
@@ -1889,7 +1918,7 @@ func parseFontWeight(input string) (Value, error) {
 	}
 	value, err := strconv.Atoi(trimmed)
 	if err != nil || value < 100 || value > 900 || value%100 != 0 {
-		return Value{}, fmt.Errorf("invalid font-weight %q", input)
+		return Value{}, errutil.Quoted("invalid font-weight ", input)
 	}
 	return Number(float64(value)), nil
 }
@@ -1924,7 +1953,7 @@ func parseCornerRadius(input string, ctx parseContext) (Radius, error) {
 	var tokens [2]string
 	count, ok := cssFieldsInto(input, tokens[:])
 	if !ok || count == 0 {
-		return Radius{}, fmt.Errorf("invalid corner radius %q", input)
+		return Radius{}, errutil.Quoted("invalid corner radius ", input)
 	}
 
 	horizontal, err := parseLength(tokens[0], ctx)
@@ -1967,7 +1996,7 @@ func parseBoxShadow(input string, ctx parseContext) ([]Shadow, error) {
 	shadows := make([]Shadow, 0, len(parts))
 	for _, part := range parts {
 		if strings.TrimSpace(part) == "none" {
-			return nil, fmt.Errorf("box-shadow cannot mix none with other values")
+			return nil, errors.New("box-shadow cannot mix none with other values")
 		}
 
 		shadow, err := parseSingleBoxShadow(part, ctx)
@@ -2001,13 +2030,13 @@ func parseSingleBoxShadow(input string, ctx parseContext) (Shadow, error) {
 
 		length, err := parseLength(part, ctx)
 		if err != nil {
-			return Shadow{}, fmt.Errorf("invalid box-shadow %q", input)
+			return Shadow{}, errutil.Quoted("invalid box-shadow ", input)
 		}
 		lengths = append(lengths, length)
 	}
 
 	if len(lengths) < 2 || len(lengths) > 4 {
-		return Shadow{}, fmt.Errorf("box-shadow expects 2-4 lengths, got %q", input)
+		return Shadow{}, errutil.Quoted("box-shadow expects 2-4 lengths, got ", input)
 	}
 
 	shadow.OffsetX = lengths[0]
@@ -2050,7 +2079,7 @@ func parseFilterToken(input string, definitions filterDefinitions, ctx parseCont
 		}
 		resolved, ok := definitions[reference]
 		if !ok {
-			return nil, fmt.Errorf("unknown filter reference %q", reference)
+			return nil, errutil.Quoted("unknown filter reference ", reference)
 		}
 		return append([]Filter(nil), resolved...), nil
 	}
@@ -2066,7 +2095,7 @@ func parseFilterFunction(input string, ctx parseContext) (Filter, error) {
 	open := strings.IndexByte(input, '(')
 	close := strings.LastIndexByte(input, ')')
 	if open <= 0 || close != len(input)-1 {
-		return Filter{}, fmt.Errorf("unsupported filter %q", input)
+		return Filter{}, errutil.Quoted("unsupported filter ", input)
 	}
 
 	name := strings.ToLower(strings.TrimSpace(input[:open]))
@@ -2088,7 +2117,7 @@ func parseFilterFunction(input string, ctx parseContext) (Filter, error) {
 			return Filter{}, err
 		}
 		if value.LengthPx < 0 || math.IsNaN(value.LengthPx) || math.IsInf(value.LengthPx, 0) {
-			return Filter{}, fmt.Errorf("invalid blur length %q", arg)
+			return Filter{}, errutil.Quoted("invalid blur length ", arg)
 		}
 		return Filter{Kind: FilterBlur, Amount: value.LengthPx}, nil
 	case "brightness":
@@ -2146,7 +2175,7 @@ func parseFilterFunction(input string, ctx parseContext) (Filter, error) {
 		}
 		return Filter{Kind: FilterDropShadow, Shadow: shadow}, nil
 	default:
-		return Filter{}, fmt.Errorf("unsupported filter %q", input)
+		return Filter{}, errutil.Quoted("unsupported filter ", input)
 	}
 }
 
@@ -2160,7 +2189,7 @@ func parseDropShadowFilter(input string, ctx parseContext) (Shadow, error) {
 	lengths := make([]Value, 0, 3)
 	for _, part := range parts {
 		if part == "inset" {
-			return Shadow{}, fmt.Errorf("drop-shadow does not support inset")
+			return Shadow{}, errors.New("drop-shadow does not support inset")
 		}
 		if color, err := parseColor(part); err == nil {
 			shadow.Color = color
@@ -2168,21 +2197,21 @@ func parseDropShadowFilter(input string, ctx parseContext) (Shadow, error) {
 		}
 		length, err := parseAbsoluteLength(part, ctx)
 		if err != nil {
-			return Shadow{}, fmt.Errorf("invalid drop-shadow %q", input)
+			return Shadow{}, errutil.Quoted("invalid drop-shadow ", input)
 		}
 		if math.IsNaN(length.LengthPx) || math.IsInf(length.LengthPx, 0) {
-			return Shadow{}, fmt.Errorf("invalid drop-shadow length %q", part)
+			return Shadow{}, errutil.Quoted("invalid drop-shadow length ", part)
 		}
 		lengths = append(lengths, length)
 	}
 	if len(lengths) < 2 || len(lengths) > 3 {
-		return Shadow{}, fmt.Errorf("drop-shadow expects 2-3 lengths, got %q", input)
+		return Shadow{}, errutil.Quoted("drop-shadow expects 2-3 lengths, got ", input)
 	}
 	shadow.OffsetX = lengths[0]
 	shadow.OffsetY = lengths[1]
 	if len(lengths) == 3 {
 		if lengths[2].LengthPx < 0 {
-			return Shadow{}, fmt.Errorf("drop-shadow blur must be nonnegative")
+			return Shadow{}, errors.New("drop-shadow blur must be nonnegative")
 		}
 		shadow.BlurRadius = lengths[2]
 	}
@@ -2195,7 +2224,7 @@ func parseFilterURLReference(input string) (string, error) {
 		return "", err
 	}
 	if !strings.HasPrefix(inner, "#") || len(inner) == 1 {
-		return "", fmt.Errorf("unsupported filter url %q", input)
+		return "", errutil.Quoted("unsupported filter url ", input)
 	}
 	return inner[1:], nil
 }
@@ -2245,7 +2274,7 @@ func parseBackgroundAttachmentList(input string) ([]string, error) {
 		case "scroll", "fixed", "local":
 			values = append(values, value)
 		default:
-			return nil, fmt.Errorf("invalid background attachment %q", input)
+			return nil, errutil.Quoted("invalid background attachment ", input)
 		}
 	}
 	return values, nil
@@ -2263,7 +2292,7 @@ func parseBackgroundBoxList(input string) ([]string, error) {
 		case "border-box", "padding-box", "content-box":
 			values = append(values, value)
 		default:
-			return nil, fmt.Errorf("invalid background box %q", input)
+			return nil, errutil.Quoted("invalid background box ", input)
 		}
 	}
 	return values, nil
@@ -2300,7 +2329,7 @@ func parseBackgroundLayers(input string, ctx parseContext) (first BackgroundLaye
 		count++
 	}
 	if count == 0 {
-		err = fmt.Errorf("invalid background %q", input)
+		err = errutil.Quoted("invalid background ", input)
 	}
 	return
 }
@@ -2401,7 +2430,7 @@ func parseBackgroundSizeList(input string, ctx parseContext) ([]backgroundSizeVa
 func parseBackground(input string, ctx parseContext) (backgroundValue, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
-		return backgroundValue{}, fmt.Errorf("invalid background %q", input)
+		return backgroundValue{}, errutil.Quoted("invalid background ", input)
 	}
 	background := backgroundValue{
 		PositionX:       Number(0),
@@ -2502,12 +2531,12 @@ func parseImageURL(input string) (string, error) {
 	}
 	lower := strings.ToLower(trimmed)
 	if !strings.HasPrefix(lower, "url(") || !strings.HasSuffix(trimmed, ")") {
-		return "", fmt.Errorf("unsupported image %q", input)
+		return "", errutil.Quoted("unsupported image ", input)
 	}
 	inner := strings.TrimSpace(trimmed[len("url(") : len(trimmed)-1])
 	inner = strings.Trim(inner, `"'`)
 	if inner == "" {
-		return "", fmt.Errorf("unsupported image %q", input)
+		return "", errutil.Quoted("unsupported image ", input)
 	}
 	return inner, nil
 }
@@ -2591,7 +2620,7 @@ func balancedCSSFunction(input string) bool {
 func parseBackgroundRepeat(input string) (Value, Value, error) {
 	parts := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
 	if len(parts) == 0 || len(parts) > 2 {
-		return Value{}, Value{}, fmt.Errorf("invalid background-repeat %q", input)
+		return Value{}, Value{}, errutil.Quoted("invalid background-repeat ", input)
 	}
 	if len(parts) == 1 {
 		switch parts[0] {
@@ -2602,7 +2631,7 @@ func parseBackgroundRepeat(input string) (Value, Value, error) {
 		case "repeat", "no-repeat":
 			return Keyword(parts[0]), Keyword(parts[0]), nil
 		default:
-			return Value{}, Value{}, fmt.Errorf("invalid background-repeat %q", input)
+			return Value{}, Value{}, errutil.Quoted("invalid background-repeat ", input)
 		}
 	}
 	x, err := parseKeyword(parts[0], "repeat", "no-repeat")
@@ -2619,7 +2648,7 @@ func parseBackgroundRepeat(input string) (Value, Value, error) {
 func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, string, string, error) {
 	parts := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
 	if len(parts) == 0 || len(parts) > 4 {
-		return Value{}, Value{}, "", "", fmt.Errorf("invalid background-position %q", input)
+		return Value{}, Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 	}
 	x := LengthPx(0)
 	y := LengthPx(0)
@@ -2666,7 +2695,7 @@ func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, stri
 		switch axis {
 		case "x":
 			if xSet {
-				return Value{}, Value{}, "", "", fmt.Errorf("invalid background-position %q", input)
+				return Value{}, Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 			}
 			x = value
 			xOrigin = origin
@@ -2679,7 +2708,7 @@ func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, stri
 			}
 		case "y":
 			if ySet {
-				return Value{}, Value{}, "", "", fmt.Errorf("invalid background-position %q", input)
+				return Value{}, Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 			}
 			y = value
 			yOrigin = origin
@@ -2700,7 +2729,7 @@ func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, stri
 				yOrigin = origin
 				ySet = true
 			} else {
-				return Value{}, Value{}, "", "", fmt.Errorf("invalid background-position %q", input)
+				return Value{}, Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 			}
 		}
 	}
@@ -2728,13 +2757,13 @@ func parseBackgroundPositionToken(input string, ctx parseContext) (Value, string
 	if strings.HasSuffix(trimmed, "%") {
 		value, err := strconv.ParseFloat(strings.TrimSuffix(trimmed, "%"), 64)
 		if err != nil {
-			return Value{}, "", "", fmt.Errorf("invalid background-position %q", input)
+			return Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 		}
 		return Number(value / 100), "both", "left", nil
 	}
 	value, err := parseLength(trimmed, ctx)
 	if err != nil {
-		return Value{}, "", "", fmt.Errorf("invalid background-position %q", input)
+		return Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 	}
 	return value, "both", "left", nil
 }
@@ -2770,7 +2799,7 @@ func isBackgroundKeyword(input string) bool {
 func parseBackgroundSize(input string, ctx parseContext) (Value, Value, error) {
 	parts := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
 	if len(parts) == 0 || len(parts) > 2 {
-		return Value{}, Value{}, fmt.Errorf("invalid background-size %q", input)
+		return Value{}, Value{}, errutil.Quoted("invalid background-size ", input)
 	}
 	if len(parts) == 1 {
 		value, err := parseBackgroundSizeToken(parts[0], ctx)
@@ -2801,13 +2830,13 @@ func parseBackgroundSizeToken(input string, ctx parseContext) (Value, error) {
 	if strings.HasSuffix(trimmed, "%") {
 		value, err := strconv.ParseFloat(strings.TrimSuffix(trimmed, "%"), 64)
 		if err != nil {
-			return Value{}, fmt.Errorf("invalid background-size %q", input)
+			return Value{}, errutil.Quoted("invalid background-size ", input)
 		}
 		return Number(value / 100), nil
 	}
 	value, err := parseLength(trimmed, ctx)
 	if err != nil {
-		return Value{}, fmt.Errorf("invalid background-size %q", input)
+		return Value{}, errutil.Quoted("invalid background-size ", input)
 	}
 	return value, nil
 }
@@ -2857,7 +2886,7 @@ func parseFilterMultiplier(input string) (float64, error) {
 	percentage := strings.HasSuffix(trimmed, "%")
 	value, err := strconv.ParseFloat(strings.TrimSuffix(trimmed, "%"), 64)
 	if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, fmt.Errorf("invalid filter amount %q", input)
+		return 0, errutil.Quoted("invalid filter amount ", input)
 	}
 	if percentage {
 		value /= 100
@@ -2878,7 +2907,7 @@ func parseAngleDegrees(input string) (float64, error) {
 		number := strings.TrimSpace(strings.TrimSuffix(trimmed, suffix))
 		value, err := strconv.ParseFloat(number, 64)
 		if err != nil {
-			return 0, fmt.Errorf("invalid angle %q", input)
+			return 0, errutil.Quoted("invalid angle ", input)
 		}
 		switch suffix {
 		case "deg":
@@ -2892,7 +2921,7 @@ func parseAngleDegrees(input string) (float64, error) {
 		}
 	}
 
-	return 0, fmt.Errorf("invalid angle %q", input)
+	return 0, errutil.Quoted("invalid angle ", input)
 }
 
 func collectFilterDefinitions(root *uinode.Node) (filterDefinitions, error) {
@@ -3006,7 +3035,7 @@ func compileFilterPrimitive(node *uinode.Node) ([]Filter, error) {
 		}
 		return []Filter{{Kind: FilterDropShadow, Shadow: shadow}}, nil
 	default:
-		return nil, fmt.Errorf("unsupported svg filter primitive <%s>", node.Data)
+		return nil, errors.New("unsupported svg filter primitive <" + node.Data + ">")
 	}
 }
 
@@ -3033,7 +3062,7 @@ func compileColorMatrixPrimitive(node *uinode.Node) ([]Filter, error) {
 		}
 		return []Filter{{Kind: FilterHueRotate, Amount: amount}}, nil
 	}
-	return nil, fmt.Errorf("unsupported feColorMatrix type %q", typeValue)
+	return nil, errutil.Quoted("unsupported feColorMatrix type ", typeValue)
 }
 
 func compileComponentTransferPrimitive(node *uinode.Node) (Filter, error) {
@@ -3051,7 +3080,7 @@ func compileComponentTransferPrimitive(node *uinode.Node) (Filter, error) {
 			continue
 		}
 		if typeValue != "linear" {
-			return Filter{}, fmt.Errorf("unsupported feComponentTransfer type %q", typeValue)
+			return Filter{}, errutil.Quoted("unsupported feComponentTransfer type ", typeValue)
 		}
 		slope, err := parseSVGNumberOrDefault(firstAttr(child, "slope"), 1)
 		if err != nil {
@@ -3105,13 +3134,13 @@ func compileDropShadowPrimitive(node *uinode.Node) (Shadow, error) {
 func parseColorMatrixValues(input string) ([20]float64, error) {
 	parts := splitNumericFields(input)
 	if len(parts) != 20 {
-		return [20]float64{}, fmt.Errorf("feColorMatrix expects 20 values, got %q", input)
+		return [20]float64{}, errutil.Quoted("feColorMatrix expects 20 values, got ", input)
 	}
 	var matrix [20]float64
 	for i, part := range parts {
 		value, err := strconv.ParseFloat(part, 64)
 		if err != nil {
-			return [20]float64{}, fmt.Errorf("invalid feColorMatrix value %q", part)
+			return [20]float64{}, errutil.Quoted("invalid feColorMatrix value ", part)
 		}
 		matrix[i] = value
 	}
@@ -3148,11 +3177,11 @@ func parseSVGNumber(input string) (float64, error) {
 	trimmed := strings.TrimSpace(strings.ToLower(input))
 	trimmed = strings.TrimSuffix(trimmed, "px")
 	if trimmed == "" {
-		return 0, fmt.Errorf("invalid svg number %q", input)
+		return 0, errutil.Quoted("invalid svg number ", input)
 	}
 	value, err := strconv.ParseFloat(trimmed, 64)
 	if err != nil {
-		return 0, fmt.Errorf("invalid svg number %q", input)
+		return 0, errutil.Quoted("invalid svg number ", input)
 	}
 	return value, nil
 }
@@ -3305,7 +3334,7 @@ func parseLineHeight(input string, fontSize Value, ctx parseContext) (Value, err
 
 	multiplier, err := strconv.ParseFloat(trimmed, 64)
 	if err != nil {
-		return Value{}, fmt.Errorf("invalid line-height %q", input)
+		return Value{}, errutil.Quoted("invalid line-height ", input)
 	}
 	return LengthPx(fontSize.LengthPx * multiplier), nil
 }
@@ -3370,7 +3399,7 @@ func parseColor(input string) (Color, error) {
 	}
 
 	if !strings.HasPrefix(trimmed, "#") {
-		return Color{}, fmt.Errorf("unsupported color %q", input)
+		return Color{}, errutil.Quoted("unsupported color ", input)
 	}
 
 	hex := strings.TrimPrefix(trimmed, "#")
@@ -3390,7 +3419,7 @@ func parseColor(input string) (Color, error) {
 	if len(hex) == 8 {
 		value, err := strconv.ParseUint(hex, 16, 32)
 		if err != nil {
-			return Color{}, fmt.Errorf("parse color %q: %w", input, err)
+			return Color{}, errutil.Wrap("parse color "+strconv.Quote(input)+": ", err)
 		}
 
 		return Color{
@@ -3402,12 +3431,12 @@ func parseColor(input string) (Color, error) {
 	}
 
 	if len(hex) != 6 {
-		return Color{}, fmt.Errorf("unsupported hex color %q", input)
+		return Color{}, errutil.Quoted("unsupported hex color ", input)
 	}
 
 	value, err := strconv.ParseUint(hex, 16, 32)
 	if err != nil {
-		return Color{}, fmt.Errorf("parse color %q: %w", input, err)
+		return Color{}, errutil.Wrap("parse color "+strconv.Quote(input)+": ", err)
 	}
 
 	return Color{

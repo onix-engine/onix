@@ -2,9 +2,9 @@ package graphics
 
 import (
 	"errors"
-	"fmt"
 	"sync/atomic"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -86,7 +86,7 @@ func (s *shaderResource[R]) ensureUploadedFor(device *render.Device) {
 	}
 	s.handle, s.err = handle, err
 	if err != nil {
-		s.err = fmt.Errorf("graphics: upload %s shader: %w", ops.kind, err)
+		s.err = errutil.Wrap("graphics: upload "+ops.kind+" shader: ", err)
 		return
 	}
 	s.residencies.Set(device, s.handle)

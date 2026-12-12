@@ -2,7 +2,8 @@
 package module
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
 	"github.com/onix-engine/onix/project"
 )
@@ -42,7 +43,7 @@ func (r *Registry) RegisterMod[T any](id project.ModID, create func() T, hooks L
 		r.mods = make(map[project.ModID]installer)
 	}
 	if _, ok := r.mods[id]; ok {
-		return fmt.Errorf("module %q already registered", id)
+		return errors.New("module " + strconv.Quote(string(id)) + " already registered")
 	}
 	r.mods[id] = hooks.installer(create)
 	return nil
@@ -56,7 +57,7 @@ func (r *Registry) RegisterScene[T any](id project.SceneID, create func() T, hoo
 		r.scenes = make(map[project.SceneID]installer)
 	}
 	if _, ok := r.scenes[id]; ok {
-		return fmt.Errorf("scene %q already registered", id)
+		return errors.New("scene " + strconv.Quote(string(id)) + " already registered")
 	}
 	r.scenes[id] = hooks.installer(create)
 	return nil
@@ -105,13 +106,13 @@ func (r *Registry) RegisterValue[T any](name project.ValueType, decode func(proj
 	}
 	switch name {
 	case project.StringValue, project.BoolValue, project.IntValue, project.NumberValue, project.Vec2Value, project.Vec3Value, project.ColorValue, project.VisualValue, "SceneSwitchRequest", "SceneSwitchResult", "SceneStartup", "TextRenderRequest", "TextRenderResult", "Collision2D", "Collision3D":
-		return fmt.Errorf("protocol %q is reserved by the engine", name)
+		return errors.New("protocol " + strconv.Quote(string(name)) + " is reserved by the engine")
 	}
 	if r.values == nil {
 		r.values = make(map[project.ValueType]any)
 	}
 	if _, ok := r.values[name]; ok {
-		return fmt.Errorf("value %q already registered", name)
+		return errors.New("value " + strconv.Quote(string(name)) + " already registered")
 	}
 	r.values[name] = decode
 	return nil

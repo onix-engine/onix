@@ -4,12 +4,13 @@ package audio
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"math"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 type pulseSampleSpec struct {
@@ -50,7 +51,7 @@ type pulseOutput struct {
 
 func openPulse() (*pulseOutput, error) {
 	if err := loadPulse(); err != nil {
-		return nil, fmt.Errorf("audio: load PulseAudio: %w", err)
+		return nil, errutil.Wrap("audio: load PulseAudio: ", err)
 	}
 	const playback, float32LE, float32BE = 1, 5, 6
 	spec := pulseSampleSpec{format: float32LE, rate: outputSampleRate, channels: outputChannels}
@@ -92,5 +93,5 @@ func (o *pulseOutput) close(drain bool) error {
 }
 
 func (o *pulseOutput) err(op string) error {
-	return fmt.Errorf("audio: PulseAudio %s: %s", op, pulse.strerror(o.code))
+	return errors.New("audio: PulseAudio " + op + ": " + pulse.strerror(o.code))
 }

@@ -1,9 +1,9 @@
 package scene
 
 import (
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // SpriteTrail2D records resolved transform snapshots and renders them as fading afterimages.

@@ -3,18 +3,23 @@
 package syntax
 
 import (
-	"fmt"
+	"encoding/hex"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io/fs"
+	"strconv"
 	"strings"
 )
 
 type Color struct{ R, G, B, A uint8 }
 
 func (c Color) Hex() string {
-	if c.A != 255 {
-		return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
+	var out [9]byte
+	out[0] = '#'
+	hex.Encode(out[1:], []byte{c.R, c.G, c.B, c.A})
+	if c.A == 255 {
+		return string(out[:7])
 	}
-	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+	return string(out[:])
 }
 
 type FontStyle uint8
@@ -259,5 +264,5 @@ func BuiltinTheme(id string) (*Theme, error) {
 	case "light-plus":
 		return &builtinThemes.LightPlus, nil
 	}
-	return nil, fmt.Errorf("unknown built-in theme %q: %w", id, fs.ErrNotExist)
+	return nil, errutil.Wrap("unknown built-in theme "+strconv.Quote(id)+": ", fs.ErrNotExist)
 }

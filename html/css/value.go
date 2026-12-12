@@ -1,7 +1,7 @@
 package css
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 )
 
@@ -43,7 +43,7 @@ func StripComments(input string) (string, error) {
 		builder.WriteString(input[writeStart:index])
 		commentEnd := strings.Index(input[index+2:], "*/")
 		if commentEnd < 0 {
-			return "", fmt.Errorf("unterminated CSS comment")
+			return "", errors.New("unterminated CSS comment")
 		}
 		builder.WriteByte(' ')
 		index += 2 + commentEnd + 1

@@ -1,15 +1,16 @@
 package gallery
 
 import (
-	"fmt"
+	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/onix-engine/onix/examples/spine/contracts"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/spine"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type galleryItem struct {
@@ -48,7 +49,7 @@ func (m *Mod) Install(c *module.Context) error {
 		}
 		component, ok := c.Get[scene.Spine2D](entity)
 		if !ok || component.Player == nil {
-			return fmt.Errorf("spine gallery: missing player %q", name)
+			return errors.New("spine gallery: missing player " + strconv.Quote(name))
 		}
 		m.items[index] = galleryItem{entity, component.Player, component.Player.Resource.Animations()}
 	}
@@ -136,7 +137,7 @@ func (m *Mod) applySelection(c *module.Context) error {
 func fitPlayer(c *module.Context, item galleryItem) error {
 	minX, minY, maxX, maxY, ok := item.player.AnimationBounds()
 	if !ok || maxX <= minX || maxY <= minY {
-		return fmt.Errorf("spine gallery: animation %q has no drawable bounds", item.player.Animation)
+		return errors.New("spine gallery: animation " + strconv.Quote(item.player.Animation) + " has no drawable bounds")
 	}
 	scale := min(900/(maxX-minX), 600/(maxY-minY), 1.6)
 	transform, ok := c.Get[scene.UITransform](item.entity)

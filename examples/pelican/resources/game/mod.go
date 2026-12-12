@@ -1,7 +1,7 @@
 package game
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"strconv"
 
@@ -25,7 +25,7 @@ func bind(c *module.Context, id string) (visual, error) {
 	}
 	t, ok := c.Get[scene.UITransform](e)
 	if !ok {
-		return visual{}, fmt.Errorf("pelican: %s has no transform", id)
+		return visual{}, errors.New("pelican: " + id + " has no transform")
 	}
 	s, _ := c.Get[scene.Sprite2D](e)
 	v, _ := c.Get[scene.Visibility](e)
@@ -166,7 +166,7 @@ func (m *Mod) Install(c *module.Context) error {
 	for i, id := range nodeIDs {
 		n, ok := doc.FindByID(id)
 		if !ok {
-			return fmt.Errorf("pelican: missing HTML node %s", id)
+			return errors.New("pelican: missing HTML node " + id)
 		}
 		m.nodes[i] = n
 	}

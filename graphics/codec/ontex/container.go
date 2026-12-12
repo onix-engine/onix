@@ -10,8 +10,9 @@ package ontex
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
+	"strconv"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/texcontainer"
 	"github.com/onix-engine/onix/render"
 )
@@ -90,7 +91,7 @@ func Unmarshal(data []byte) (Image, error) {
 		Height:         int(binary.LittleEndian.Uint32(data[16:])),
 	}
 	if data[11] != 0 {
-		return Image{}, fmt.Errorf("ontex: unsupported header flags 0x%02x", data[11])
+		return Image{}, errors.New("ontex: unsupported header flags 0x" + errutil.Hex(uint64(data[11]), 2))
 	}
 	// Validate the header before sizing the payload, so a corrupt depth cannot
 	// be silently clamped into a valid-looking chain.
@@ -106,13 +107,13 @@ func Unmarshal(data []byte) (Image, error) {
 
 func (image Image) validate() error {
 	if !image.Format.Valid() || !image.Format.Compressed() {
-		return fmt.Errorf("ontex: %s is not a block-compressed format", image.Format.Name())
+		return errors.New("ontex: " + image.Format.Name() + " is not a block-compressed format")
 	}
 	if image.Width <= 0 || image.Height <= 0 {
-		return fmt.Errorf("ontex: invalid dimensions %dx%d", image.Width, image.Height)
+		return errors.New("ontex: invalid dimensions " + strconv.Itoa(image.Width) + "x" + strconv.Itoa(image.Height))
 	}
 	if depth := render.MipLevels(image.Width, image.Height); image.Levels <= 0 || image.Levels > depth {
-		return fmt.Errorf("ontex: %dx%d has %d mip levels, got %d", image.Width, image.Height, depth, image.Levels)
+		return errors.New("ontex: " + strconv.Itoa(image.Width) + "x" + strconv.Itoa(image.Height) + " has " + strconv.Itoa(depth) + " mip levels, got " + strconv.Itoa(image.Levels))
 	}
 	return nil
 }
@@ -121,13 +122,12 @@ func (image Image) validatePayload() error {
 	expected := image.Format.ChainSize(image.Width, image.Height, image.Levels)
 	if image.HasASTCVariant {
 		if !image.Format.WebVariantBase() {
-			return fmt.Errorf("ontex: invalid Web texture variant %s", image.Format.Name())
+			return errutil.String("ontex: invalid Web texture variant ", image.Format.Name())
 		}
 		expected += render.TextureFormatASTC4x4.ChainSize(image.Width, image.Height, image.Levels)
 	}
 	if len(image.Data) != expected {
-		return fmt.Errorf("ontex: %s %dx%d with %d levels needs %d bytes, got %d",
-			image.Format.Name(), image.Width, image.Height, image.Levels, expected, len(image.Data))
+		return errors.New("ontex: " + image.Format.Name() + " " + strconv.Itoa(image.Width) + "x" + strconv.Itoa(image.Height) + " with " + strconv.Itoa(image.Levels) + " levels needs " + strconv.Itoa(expected) + " bytes, got " + strconv.Itoa(len(image.Data)))
 	}
 	return nil
 }

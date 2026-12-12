@@ -2,7 +2,8 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"strings"
 	"unicode/utf16"
 )
@@ -12,7 +13,7 @@ func CollectionIndex(data []byte, name string) (int, error) {
 		return 0, nil
 	}
 	if len(data) < 12 {
-		return 0, fmt.Errorf("font collection header truncated")
+		return 0, errors.New("font collection header truncated")
 	}
 	fontCount := int(binary.BigEndian.Uint32(data[8:12]))
 	for index := range fontCount {
@@ -30,7 +31,7 @@ func CollectionIndex(data []byte, name string) (int, error) {
 			}
 		}
 	}
-	return 0, fmt.Errorf("font collection has no face named %q", name)
+	return 0, errutil.Quoted("font collection has no face named ", name)
 }
 
 func fontNames(data []byte) []string {

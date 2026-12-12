@@ -1,7 +1,7 @@
 package font
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"weak"
 )
@@ -24,7 +24,7 @@ func (f *Face) Outline(glyphID uint16) (*Outline, error) {
 
 func (f *Face) loadOutline(glyphID uint16, depth int) (*Outline, error) {
 	if f == nil {
-		return nil, fmt.Errorf("face is nil")
+		return nil, errors.New("face is nil")
 	}
 	f.cacheMu.RLock()
 	if outline := f.outlineCache[glyphID].Value(); outline != nil {
@@ -69,7 +69,7 @@ func (f *Face) loadOutline(glyphID uint16, depth int) (*Outline, error) {
 
 func (f *Face) outline(glyphID uint16, depth int) (*Outline, error) {
 	if depth > 8 {
-		return nil, fmt.Errorf("composite glyph recursion too deep")
+		return nil, errors.New("composite glyph recursion too deep")
 	}
 	glyph, err := f.Glyph(glyphID)
 	if err != nil {
@@ -112,7 +112,7 @@ func simpleGlyphContours(glyph *SimpleGlyph) ([]OutlineContour, error) {
 	start := 0
 	for _, end := range glyph.EndPtsOfContours {
 		if int(end) >= len(glyph.Points) || start > int(end)+1 {
-			return nil, fmt.Errorf("simple glyph contour indices out of range")
+			return nil, errors.New("simple glyph contour indices out of range")
 		}
 		points := glyph.Points[start : int(end)+1]
 		contour, err := flattenContour(points, 0.5)
@@ -168,7 +168,7 @@ func flattenContour(points []Point, tolerance float64) (OutlineContour, error) {
 		}
 		next := expanded[(startIndex+offset+1)%len(expanded)]
 		if !next.onCurve {
-			return nil, fmt.Errorf("contour contains consecutive off-curve points")
+			return nil, errors.New("contour contains consecutive off-curve points")
 		}
 		end := next.point
 		contour = appendQuadratic(contour, current, point.point, end, tolerance)

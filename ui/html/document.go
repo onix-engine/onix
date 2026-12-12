@@ -1,7 +1,7 @@
 package html
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,12 +69,12 @@ func prepareHTMLDocument(value Surface, visit func(*uinode.Node)) (*uinode.Node,
 func readHTMLTree(value Surface) (*uinode.Node, error) {
 	if value.Document == nil {
 		if htmlfeatures.Compiled {
-			return nil, fmt.Errorf("html: loading source markup requires the runtime HTML parser")
+			return nil, errors.New("html: loading source markup requires the runtime HTML parser")
 		}
 		return parse.ParseTree(value.Value)
 	}
 	if value.Document.Type != uinode.DocumentNode {
-		return nil, fmt.Errorf("html: supplied document root must be a document node")
+		return nil, errors.New("html: supplied document root must be a document node")
 	}
 	return value.Document, nil
 }
@@ -178,7 +178,7 @@ func (value Surface) stylesheet(embeddedCSS []string, fontSize float64) (*css.St
 		return value.compiledSheet.resolve(value.CSS, fontSize)
 	}
 	if htmlfeatures.Compiled {
-		return nil, fmt.Errorf("html: surface needs a compiled stylesheet")
+		return nil, errors.New("html: surface needs a compiled stylesheet")
 	}
 	return htmlStylesheet(value.CSS, embeddedCSS, fontSize)
 }

@@ -46,13 +46,14 @@ int onix_macos_file_dialog(
 void onix_macos_file_dialog_free(char **paths, int count);
 
 typedef struct {
-    // Retained native press; ownership transfers to the caller of pop_event.
+    // Both pointers transfer to the caller of pop_event.
     void *mouse_down;
+    char *long_text;
     int kind;
     int arg0;
     double x;
     double y;
-    char text[4096];
+    char text[24];
 } OnixMacEvent;
 
 typedef struct {

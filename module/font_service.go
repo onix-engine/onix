@@ -1,11 +1,11 @@
 package module
 
 import (
-	"crypto/sha256"
 	"io"
 	"math"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/sha256"
 	"github.com/onix-engine/onix/scene"
 	onixtext "github.com/onix-engine/onix/text"
 )

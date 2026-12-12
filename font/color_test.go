@@ -69,6 +69,15 @@ func testColorTables(t *testing.T, format string) colorGlyphTables {
 }
 
 func TestColorBitmapGlyphsMeasureRasterizeAndCache(t *testing.T) {
+	if !pngGlyphsEnabled {
+		for _, format := range []string{"sbix", "CBDT"} {
+			face := Face{color: testColorTables(t, format)}
+			if _, ok := face.colorBounds(1, 16, 0, 0); ok {
+				t.Fatalf("%s glyph reported in a build without embedded PNG glyphs", format)
+			}
+		}
+		return
+	}
 	for _, format := range []string{"sbix", "CBDT"} {
 		t.Run(format, func(t *testing.T) {
 			face := loadTestFace(t)
@@ -105,6 +114,9 @@ func TestColorBitmapGlyphsMeasureRasterizeAndCache(t *testing.T) {
 }
 
 func TestInstalledEmojiFontLoadsWithoutOutlines(t *testing.T) {
+	if !pngGlyphsEnabled {
+		t.Skip("embedded PNG glyphs disabled")
+	}
 	installed, err := SystemFonts()
 	if err != nil {
 		t.Skip(err)
@@ -137,6 +149,9 @@ func TestInstalledEmojiFontLoadsWithoutOutlines(t *testing.T) {
 }
 
 func TestUnicodeSbixFontFallback(t *testing.T) {
+	if !pngGlyphsEnabled {
+		t.Skip("embedded PNG glyphs disabled")
+	}
 	// Exercise loading, coverage discovery, fallback and rasterization together:
 	// a bitmap-only font with Unicode-platform cmap records, as used on Apple.
 	tables := []struct {

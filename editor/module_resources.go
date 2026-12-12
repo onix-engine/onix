@@ -79,6 +79,7 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 		}
 		if scene := config.StaticScene; scene != nil {
 			omissions.omitUltraHDR = !scene.UltraHDR && !config.DynamicPackages
+			omissions.omitPNGGlyphs = scene.OmitPNGGlyphs && !config.DynamicPackages
 			omissions.renderOutputs = !scene.RenderOutputs && !engine.HasResource(project.ResourceFonts)
 			omissions.paintLists = !scene.PaintLists && !engine.HasFeature(project.FeatureUIHTML) && !engine.HasFeature(project.FeatureUIMarkdown)
 			omissions.defaultSpriteLayers = scene.OmitUnusedSpriteLayers

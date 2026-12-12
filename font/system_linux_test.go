@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build linux && !android && cgo
 
 package font
 
@@ -8,9 +8,16 @@ import (
 )
 
 func TestLinuxDefaultFontUsesFontconfigSansSerif(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if !fontconfigAvailable() {
+		t.Skip("Fontconfig library unavailable")
+	}
 	reference, ok := platformDefaultFont()
 	if !ok {
-		t.Skip("Fontconfig has no usable sans-serif UI font")
+		if len(platformSystemFontFiles()) == 0 {
+			t.Skip("Fontconfig has no system fonts")
+		}
+		t.Fatal("Fontconfig could not resolve sans-serif without external commands")
 	}
 	if reference.face == "" {
 		t.Fatal("Fontconfig returned an empty PostScript name")

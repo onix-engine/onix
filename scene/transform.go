@@ -1,12 +1,13 @@
 package scene
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/entitycache"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type Name struct {
@@ -239,7 +240,7 @@ func (workspace *transformWorkspace) resolve(world *ecs.World, entity ecs.Entity
 		}
 	}
 	if node.state == 1 {
-		return mgl32.Mat4{}, fmt.Errorf("ecs: cycle detected in Parent hierarchy at entity %d", entity)
+		return mgl32.Mat4{}, errors.New("ecs: cycle detected in Parent hierarchy at entity " + strconv.FormatUint(uint64(entity), 10))
 	}
 	node.state = 1
 	parent, err := workspace.resolve(world, node.parent)

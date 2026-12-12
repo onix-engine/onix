@@ -208,5 +208,5 @@ type OnixContentProfile = module.BaseContent
 func OnixRegistry() (module.Registry, error) { return module.Registry{}, nil }
 func OnixInstallSystems(*onix.App) error { return nil }
 func OnixModuleOptions(source fs.FS) module.Options { return module.Options{Source: source} }
-func OnixOpenWindow(app *onix.App,spec project.ProjectSpec,source fs.FS) error { return app.OpenModuleWindow(spec,source,nil) }
+func OnixOpenWindow(app *onix.App,spec project.ProjectSpec,source fs.FS) error { return app.OpenProjectWindow(spec) }
 `

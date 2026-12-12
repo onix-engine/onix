@@ -1,7 +1,8 @@
 package style
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"strconv"
 	"strings"
 )
@@ -28,22 +29,22 @@ type calcParser struct {
 
 func parseCalcLength(input string, ctx parseContext) (Value, error) {
 	if len(input) < len("calc()") || !strings.HasSuffix(input, ")") {
-		return Value{}, fmt.Errorf("invalid calc length %q", input)
+		return Value{}, errutil.Quoted("invalid calc length ", input)
 	}
 	parser := calcParser{input: input[len("calc(") : len(input)-1], ctx: ctx}
 	value, err := parser.parseExpression()
 	if err != nil {
-		return Value{}, fmt.Errorf("invalid calc length %q: %w", input, err)
+		return Value{}, errutil.Wrap("invalid calc length "+strconv.Quote(input)+": ", err)
 	}
 	parser.skipSpaces()
 	if parser.index != len(parser.input) {
-		return Value{}, fmt.Errorf("invalid calc length %q: unexpected %q", input, parser.input[parser.index:])
+		return Value{}, errors.New("invalid calc length " + strconv.Quote(input) + ": unexpected " + strconv.Quote(parser.input[parser.index:]))
 	}
 	if value.kind == calcNumber {
 		if value.number == 0 {
 			return LengthPx(0), nil
 		}
-		return Value{}, fmt.Errorf("calc expression must resolve to a length")
+		return Value{}, errors.New("calc expression must resolve to a length")
 	}
 	if value.percent == 0 {
 		return LengthPx(value.pixels), nil
@@ -144,7 +145,7 @@ func (p *calcParser) parsePrimary() (calcValue, error) {
 		}
 		p.skipSpaces()
 		if !p.consume(')') {
-			return calcValue{}, fmt.Errorf("missing closing parenthesis")
+			return calcValue{}, errors.New("missing closing parenthesis")
 		}
 		return value, nil
 	}
@@ -156,7 +157,7 @@ func (p *calcParser) parsePrimary() (calcValue, error) {
 		}
 		p.skipSpaces()
 		if !p.consume(')') {
-			return calcValue{}, fmt.Errorf("missing closing calc parenthesis")
+			return calcValue{}, errors.New("missing closing calc parenthesis")
 		}
 		return value, nil
 	}
@@ -167,7 +168,7 @@ func (p *calcParser) parseDimension() (calcValue, error) {
 	p.skipSpaces()
 	start := p.index
 	if p.index >= len(p.input) {
-		return calcValue{}, fmt.Errorf("expected a value")
+		return calcValue{}, errors.New("expected a value")
 	}
 	if p.input[p.index] == '.' {
 		p.index++
@@ -177,7 +178,7 @@ func (p *calcParser) parseDimension() (calcValue, error) {
 		p.index++
 	}
 	if p.index == digitsStart && start == p.index {
-		return calcValue{}, fmt.Errorf("expected a number")
+		return calcValue{}, errors.New("expected a number")
 	}
 	if p.index < len(p.input) && p.input[p.index] == '.' {
 		p.index++
@@ -195,12 +196,12 @@ func (p *calcParser) parseDimension() (calcValue, error) {
 			p.index++
 		}
 		if p.index == exponentStart {
-			return calcValue{}, fmt.Errorf("invalid exponent")
+			return calcValue{}, errors.New("invalid exponent")
 		}
 	}
 	number, err := strconv.ParseFloat(p.input[start:p.index], 64)
 	if err != nil {
-		return calcValue{}, fmt.Errorf("parse number %q: %w", p.input[start:p.index], err)
+		return calcValue{}, errutil.Wrap("parse number "+strconv.Quote(p.input[start:p.index])+": ", err)
 	}
 	unitStart := p.index
 	if p.index < len(p.input) && p.input[p.index] == '%' {
@@ -234,7 +235,7 @@ func (p *calcParser) parseDimension() (calcValue, error) {
 	case "vh":
 		return calcValue{kind: calcLength, pixels: p.ctx.Viewport.Height * number / 100}, nil
 	default:
-		return calcValue{}, fmt.Errorf("unsupported unit %q", unit)
+		return calcValue{}, errutil.Quoted("unsupported unit ", unit)
 	}
 }
 
@@ -268,7 +269,7 @@ func addCalcValues(left, right calcValue, subtract bool) (calcValue, error) {
 		return left, nil
 	}
 	if left.kind != right.kind {
-		return calcValue{}, fmt.Errorf("cannot add a number and a length")
+		return calcValue{}, errors.New("cannot add a number and a length")
 	}
 	if subtract {
 		right = negateCalcValue(right)
@@ -289,15 +290,15 @@ func multiplyCalcValues(left, right calcValue) (calcValue, error) {
 	if right.kind == calcNumber {
 		return scaleCalcValue(left, right.number), nil
 	}
-	return calcValue{}, fmt.Errorf("cannot multiply two lengths")
+	return calcValue{}, errors.New("cannot multiply two lengths")
 }
 
 func divideCalcValues(left, right calcValue) (calcValue, error) {
 	if right.kind != calcNumber {
-		return calcValue{}, fmt.Errorf("length division requires a number")
+		return calcValue{}, errors.New("length division requires a number")
 	}
 	if right.number == 0 {
-		return calcValue{}, fmt.Errorf("division by zero")
+		return calcValue{}, errors.New("division by zero")
 	}
 	return scaleCalcValue(left, 1/right.number), nil
 }

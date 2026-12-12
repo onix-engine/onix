@@ -64,7 +64,12 @@ func TestFloatArrayStructSliceKeepsStructLayout(t *testing.T) {
 		UV       [2]float32
 		Tangent  [4]float32
 	}
-	values := []vertex{{Position: [3]float32{1, 2, 3}, UV: [2]float32{.5, 1}}, {Normal: [3]float32{0, 0, 1}, Tangent: [4]float32{1, 0, 0, -1}}, {Position: [3]float32{math.Float32frombits(0x80000000)}}}
+	values := []vertex{
+		{Position: [3]float32{1, 2, 3}, UV: [2]float32{.5, 1}},
+		{Normal: [3]float32{0, 0, 1}, Tangent: [4]float32{1, 0, 0, -1}},
+		{Position: [3]float32{math.Float32frombits(0x80000000)}},
+		{Position: [3]float32{1, 2, 3}, Normal: [3]float32{0, 0, 1}, UV: [2]float32{.5, 1}, Tangent: [4]float32{1, 0, 0, -1}},
+	}
 	encoded, err := Marshal(values)
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +87,9 @@ func TestFloatArrayStructSliceKeepsStructLayout(t *testing.T) {
 	decoded, err := Unmarshal[[]vertex](encoded)
 	if err != nil || !reflect.DeepEqual(decoded, values) {
 		t.Fatalf("vertex resource round trip: %v, %v", decoded, err)
+	}
+	if _, err := Unmarshal[[]vertex](encoded[:len(encoded)-1]); err == nil {
+		t.Fatal("truncated packed vertex decoded successfully")
 	}
 	encoded[headerSize+1] |= 0x80
 	if _, err := Unmarshal[[]vertex](encoded); err == nil {

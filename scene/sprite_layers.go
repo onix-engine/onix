@@ -1,6 +1,6 @@
 package scene
 
-import "github.com/go-gl/mathgl/mgl32"
+import "github.com/onix-engine/onix/mgl32"
 
 // SpriteLayerTransform2D describes the local transform of a standalone
 // sprite layer. It is intentionally independent of animation playback.

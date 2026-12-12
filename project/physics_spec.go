@@ -1,8 +1,9 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 	"strings"
 
 	enginephysics "github.com/onix-engine/onix/physics"
@@ -110,21 +111,21 @@ func (spec SegmentCollider2DSpec) component() enginephysics.SegmentCollider2D {
 
 func validatePhysics2DComponents(name, id string, components ModComponents) error {
 	if components.RigidBody2D == nil && (components.CircleCollider2D != nil || components.BoxCollider2D != nil || components.SegmentCollider2D != nil) {
-		return fmt.Errorf("%s game object %q collider requires rigidBody2D", name, id)
+		return errors.New(name + " game object " + strconv.Quote(id) + " collider requires rigidBody2D")
 	}
 	if body := components.RigidBody2D; body != nil {
 		switch strings.ToLower(strings.TrimSpace(body.Type)) {
 		case "", "dynamic", "static", "kinematic":
 		default:
-			return fmt.Errorf("%s game object %q has unsupported rigidBody2D type %q", name, id, body.Type)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has unsupported rigidBody2D type " + strconv.Quote(body.Type))
 		}
 		if !finitePositive(body.Mass) || body.Inertia < 0 || !finite(body.Inertia) || !finite(body.GravityScale) || body.LinearDamping < 0 || !finite(body.LinearDamping) || body.AngularDamping < 0 || !finite(body.AngularDamping) || !finite(body.Velocity[0]) || !finite(body.Velocity[1]) || !finite(body.AngularVelocity) {
-			return fmt.Errorf("%s game object %q has invalid rigidBody2D values", name, id)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has invalid rigidBody2D values")
 		}
 	}
 	if collider := components.CircleCollider2D; collider != nil {
 		if collider.Radius < 0 || !finite(collider.Radius) || !finite(collider.Offset[0]) || !finite(collider.Offset[1]) {
-			return fmt.Errorf("%s game object %q has invalid circleCollider2D shape", name, id)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has invalid circleCollider2D shape")
 		}
 		if err := validateColliderSettings(name, id, "circleCollider2D", collider.Collider2DSettingsSpec); err != nil {
 			return err
@@ -132,7 +133,7 @@ func validatePhysics2DComponents(name, id string, components ModComponents) erro
 	}
 	if collider := components.BoxCollider2D; collider != nil {
 		if collider.Width < 0 || collider.Height < 0 || !finite(collider.Width) || !finite(collider.Height) || !finite(collider.Offset[0]) || !finite(collider.Offset[1]) || !finite(collider.Rotation) {
-			return fmt.Errorf("%s game object %q has invalid boxCollider2D shape", name, id)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has invalid boxCollider2D shape")
 		}
 		if err := validateColliderSettings(name, id, "boxCollider2D", collider.Collider2DSettingsSpec); err != nil {
 			return err
@@ -140,7 +141,7 @@ func validatePhysics2DComponents(name, id string, components ModComponents) erro
 	}
 	if collider := components.SegmentCollider2D; collider != nil {
 		if collider.Start == collider.End || collider.Radius < 0 || !finite(collider.Start[0]) || !finite(collider.Start[1]) || !finite(collider.End[0]) || !finite(collider.End[1]) || !finite(collider.Radius) {
-			return fmt.Errorf("%s game object %q has invalid segmentCollider2D shape", name, id)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has invalid segmentCollider2D shape")
 		}
 		if err := validateColliderSettings(name, id, "segmentCollider2D", collider.Collider2DSettingsSpec); err != nil {
 			return err
@@ -151,7 +152,7 @@ func validatePhysics2DComponents(name, id string, components ModComponents) erro
 
 func validateColliderSettings(name, id, component string, spec Collider2DSettingsSpec) error {
 	if spec.Friction < 0 || !finite(spec.Friction) || spec.Restitution < 0 || spec.Restitution > 1 || !finite(spec.Restitution) {
-		return fmt.Errorf("%s game object %q has invalid %s material", name, id, component)
+		return errors.New(name + " game object " + strconv.Quote(id) + " has invalid " + component + " material")
 	}
 	return nil
 }
@@ -242,19 +243,19 @@ func (spec Collider3DSettingsSpec) applyColliderSettings3D[S enginephysics.Shape
 
 func validatePhysics3DComponents(name, id string, components ModComponents) error {
 	if components.RigidBody3D == nil && (components.TriangleMeshCollider3D != nil || components.ConvexHullCollider3D != nil || components.CompoundCollider3D != nil) {
-		return fmt.Errorf("%s game object %q collider requires rigidBody3D", name, id)
+		return errors.New(name + " game object " + strconv.Quote(id) + " collider requires rigidBody3D")
 	}
 	if body := components.RigidBody3D; body != nil {
 		switch strings.ToLower(strings.TrimSpace(body.Type)) {
 		case "", "dynamic", "static", "kinematic":
 		default:
-			return fmt.Errorf("%s game object %q has unsupported rigidBody3D type %q", name, id, body.Type)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has unsupported rigidBody3D type " + strconv.Quote(body.Type))
 		}
 		if !finitePositive(body.Mass) || body.Inertia < 0 || !finite(body.Inertia) || !finite(body.GravityScale) || body.LinearDamping < 0 || !finite(body.LinearDamping) || body.AngularDamping < 0 || !finite(body.AngularDamping) || !finite(body.Velocity[0]) || !finite(body.Velocity[1]) || !finite(body.Velocity[2]) || !finite(body.AngularVelocity[0]) || !finite(body.AngularVelocity[1]) || !finite(body.AngularVelocity[2]) {
-			return fmt.Errorf("%s game object %q has invalid rigidBody3D values", name, id)
+			return errors.New(name + " game object " + strconv.Quote(id) + " has invalid rigidBody3D values")
 		}
 		if components.TriangleMeshCollider3D != nil && body.bodyType() == enginephysics.BodyDynamic {
-			return fmt.Errorf("%s game object %q triangleMeshCollider3D cannot be attached to a dynamic rigidBody3D", name, id)
+			return errors.New(name + " game object " + strconv.Quote(id) + " triangleMeshCollider3D cannot be attached to a dynamic rigidBody3D")
 		}
 	}
 	if collider := components.TriangleMeshCollider3D; collider != nil {
@@ -277,7 +278,7 @@ func validatePhysics3DComponents(name, id string, components ModComponents) erro
 
 func validateColliderSettings3D(name, id, component string, spec Collider3DSettingsSpec) error {
 	if spec.Friction < 0 || !finite(spec.Friction) || spec.Restitution < 0 || spec.Restitution > 1 || !finite(spec.Restitution) {
-		return fmt.Errorf("%s game object %q has invalid %s material", name, id, component)
+		return errors.New(name + " game object " + strconv.Quote(id) + " has invalid " + component + " material")
 	}
 	return nil
 }

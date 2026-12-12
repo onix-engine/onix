@@ -1,13 +1,14 @@
 package onix
 
 import (
-	"fmt"
+	"errors"
 	"sync/atomic"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/ui/html"
@@ -425,7 +426,11 @@ func routeMouseDown(state *input.State, button input.MouseButton, x, y float64, 
 	return false
 }
 
-func (app *App) configureProjectWindow(config project.ProjectSpec, icon []byte, decoder window.IconDecoder) error {
+// OpenProjectWindow applies window settings without loading an icon resource.
+func (app *App) OpenProjectWindow(config project.ProjectSpec) error {
+	if app == nil {
+		return errors.New("cannot open a window on a nil app")
+	}
 	app.windowOptions = window.DefaultOptions()
 	if config.Window.RenderScale > 0 {
 		app.windowOptions.RenderScale = config.Window.RenderScale
@@ -443,7 +448,7 @@ func (app *App) configureProjectWindow(config project.ProjectSpec, icon []byte, 
 		app.windowOptions.CornerRadius = config.Window.CornerRadius
 	}
 	if !config.Window.Decorations.Valid() {
-		return fmt.Errorf("invalid window decorations %q", config.Window.Decorations)
+		return errutil.Quoted("invalid window decorations ", string(config.Window.Decorations))
 	}
 	app.windowOptions.Transparent = config.Window.Transparent
 	app.windowOptions.Decorations = config.Window.Decorations
@@ -461,7 +466,7 @@ func (app *App) configureProjectWindow(config project.ProjectSpec, icon []byte, 
 			width, height = config.Viewport.Width, config.Viewport.Height
 		}
 		if width <= 0 || height <= 0 {
-			return fmt.Errorf("window size is missing; set window.width/height or viewport.width/height in project.json")
+			return errors.New("window size is missing; set window.width/height or viewport.width/height in project.json")
 		}
 		app.SetWindowSize(width, height)
 		contextCreated = true
@@ -469,7 +474,7 @@ func (app *App) configureProjectWindow(config project.ProjectSpec, icon []byte, 
 	if app.windowInitError != nil {
 		err := app.windowInitError
 		app.windowInitError = nil
-		return fmt.Errorf("initialize webview backend: %w", err)
+		return errutil.Wrap("initialize webview backend: ", err)
 	}
 
 	if !contextCreated {
@@ -486,14 +491,6 @@ func (app *App) configureProjectWindow(config project.ProjectSpec, icon []byte, 
 	}
 	if config.Window.Title != "" {
 		app.SetWindowTitle(config.Window.Title)
-	}
-	if decoder != nil {
-		app.Context.SetIconDecoder(decoder)
-	}
-	if len(icon) != 0 {
-		if err := app.SetWindowIcon(icon); err != nil {
-			return fmt.Errorf("set window icon: %w", err)
-		}
 	}
 	if config.Window.Vsync != nil {
 		app.SetVsyncEnabled(*config.Window.Vsync)

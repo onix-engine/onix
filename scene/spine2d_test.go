@@ -3,7 +3,7 @@ package scene
 import (
 	"testing"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 func TestSpineModelMatrix2DMatchesWorldAndUIDisplayYAxis(t *testing.T) {

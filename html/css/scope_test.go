@@ -41,6 +41,6 @@ func TestScopeStylesheetSubjectClassMatchesComponentElement(t *testing.T) {
 	document.AppendChild(body)
 	body.AppendChild(card)
 	if !Match(stylesheet.Rules[0].Selectors[0], card) {
-		t.Fatalf("scoped selector %q does not match component element", stylesheet.Rules[0].Selectors[0].String())
+		t.Fatalf("scoped selector %q does not match component element", stylesheet.Rules[0].Selectors[0].CSS())
 	}
 }

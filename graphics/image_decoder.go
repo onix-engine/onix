@@ -2,7 +2,8 @@ package graphics
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	pathpkg "path"
 	"strings"
 )
@@ -38,7 +39,7 @@ type NoImageDecoder struct{}
 func (NoImageDecoder) ImageExtension() string { return "" }
 
 func (NoImageDecoder) DecodeImage(_ []byte, _ TextureOptions) (*Texture, error) {
-	return nil, fmt.Errorf("image decoder is not configured")
+	return nil, errors.New("image decoder is not configured")
 }
 
 // ImageDecoderSet is a compile-time image format collection. It performs no
@@ -133,7 +134,7 @@ func (ImageDecoderSet[A, B, C, D, E]) DecodeImage(data []byte, path string, opti
 	if decodeErr != nil {
 		return nil, decodeErr
 	}
-	return nil, fmt.Errorf("unsupported image format %q", extension)
+	return nil, errutil.Quoted("unsupported image format ", extension)
 }
 
 // decodeImageContainer reports whether D claims the payload by magic. A claimed

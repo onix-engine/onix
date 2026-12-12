@@ -1,12 +1,14 @@
 package ecs
 
 import (
+	"cmp"
 	"iter"
 	"math/bits"
 	"reflect"
 	"slices"
 
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 // QueryScope confines ordinary queries to a borrowed entity set. Direct
@@ -128,7 +130,7 @@ func (s *QueryScope) bind(world *World) {
 				table.dense = nil
 				table.retention = reuse.Retention{}
 			} else {
-				slices.Sort(table.sparse)
+				smallsort.SortFunc(table.sparse, cmp.Compare[uint32])
 				table.sparse = slices.Compact(table.sparse)
 			}
 			table.count = uint32(len(table.sparse))

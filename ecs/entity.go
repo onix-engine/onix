@@ -1,9 +1,9 @@
 package ecs
 
 import (
-	"fmt"
 	"math"
 	"reflect"
+	"strconv"
 )
 
 type Entity uint64
@@ -75,7 +75,7 @@ func (s EntitySlot) GetMut[T any]() *T {
 func (s EntitySlot) MustMut[T any]() *T {
 	value := s.GetMut[T]()
 	if value == nil {
-		panic(fmt.Sprintf("ecs: slot %d has no component %s in its world", s.entity, reflect.TypeFor[T]()))
+		panic("ecs: slot " + strconv.FormatUint(uint64(s.entity), 10) + " has no component " + reflect.TypeFor[T]().String() + " in its world")
 	}
 	return value
 }

@@ -2,11 +2,12 @@ package audio
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io"
 	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,7 +54,7 @@ type NoDecoder struct{}
 func (NoDecoder) SupportsAudioFormat(Format) bool { return false }
 
 func (NoDecoder) DecodeAudio(source Source, format Format, _ bool) (*Clip, error) {
-	return nil, errors.Join(fmt.Errorf("audio: unsupported format %q", format), closeSource(source))
+	return nil, errors.Join(errutil.Quoted("audio: unsupported format ", string(format)), closeSource(source))
 }
 
 // DecoderSet is a compile-time collection of audio format decoders. It does
@@ -62,7 +63,7 @@ type DecoderSet[A, B, C, D FormatDecoder] struct{}
 
 func (DecoderSet[A, B, C, D]) DecodeAudio(source Source, format Format, stream bool) (*Clip, error) {
 	if source == nil {
-		return nil, fmt.Errorf("audio: source is nil")
+		return nil, errors.New("audio: source is nil")
 	}
 	if clip, matched, err := decodeAudioFormat[A](source, format, stream); matched {
 		return clip, err
@@ -76,7 +77,7 @@ func (DecoderSet[A, B, C, D]) DecodeAudio(source Source, format Format, stream b
 	if clip, matched, err := decodeAudioFormat[D](source, format, stream); matched {
 		return clip, err
 	}
-	return nil, errors.Join(fmt.Errorf("audio: unsupported format %q", format), source.Close())
+	return nil, errors.Join(errutil.Quoted("audio: unsupported format ", string(format)), source.Close())
 }
 
 func decodeAudioFormat[D FormatDecoder](source Source, format Format, stream bool) (*Clip, bool, error) {
@@ -94,7 +95,7 @@ func FormatFromPath(path string) (Format, error) {
 	case FormatFLAC, FormatMP3, FormatOGG, FormatWAV:
 		return format, nil
 	default:
-		return "", fmt.Errorf("audio: unsupported format %q", filepath.Ext(path))
+		return "", errutil.Quoted("audio: unsupported format ", filepath.Ext(path))
 	}
 }
 
@@ -147,7 +148,7 @@ type DecodedAudio struct {
 func NewClip(format Format, decoded DecodedAudio) (*Clip, error) {
 	samples, owned, err := prepareSamples(decoded)
 	if err != nil {
-		return nil, fmt.Errorf("audio: decode %s: %w", format, err)
+		return nil, errutil.Wrap("audio: decode "+string(format)+": ", err)
 	}
 	if !owned {
 		samples = slices.Clone(samples)
@@ -163,7 +164,7 @@ func NewClip(format Format, decoded DecodedAudio) (*Clip, error) {
 // DecodeClip decodes a static source and releases it before returning.
 func DecodeClip(format Format, source Source, decode func([]byte) (DecodedAudio, error)) (*Clip, error) {
 	if source == nil || decode == nil {
-		return nil, errors.Join(fmt.Errorf("audio: invalid %s source decoder", format), closeSource(source))
+		return nil, errors.Join(errors.New("audio: invalid "+string(format)+" source decoder"), closeSource(source))
 	}
 	data, err := source.Bytes()
 	if err != nil {
@@ -182,7 +183,7 @@ func DecodeClip(format Format, source Source, decode func([]byte) (DecodedAudio,
 // and is not a runtime registry. A blocking reader must allow Close to interrupt Read.
 func NewStreamingClip(format Format, source Source, sampleRate int, sourceFrames int64, open func(Source) (io.ReadSeekCloser, error)) (*Clip, error) {
 	if source == nil || source.Size() <= 0 || sampleRate <= 0 || sourceFrames <= 0 || open == nil {
-		return nil, errors.Join(fmt.Errorf("audio: invalid streaming %s clip", format), closeSource(source))
+		return nil, errors.Join(errors.New("audio: invalid streaming "+string(format)+" clip"), closeSource(source))
 	}
 	outputFrames := ResampledFrameCount(sourceFrames, sampleRate)
 	return &Clip{
@@ -196,12 +197,12 @@ func NewStreamingClip(format Format, source Source, sampleRate int, sourceFrames
 
 func (c *Clip) openStreamingReader() (*clipStreamReader, error) {
 	if c == nil {
-		return nil, fmt.Errorf("audio: stream reader is unavailable")
+		return nil, errors.New("audio: stream reader is unavailable")
 	}
 	c.mu.Lock()
 	if c.closed || c.source == nil || c.openStream == nil {
 		c.mu.Unlock()
-		return nil, fmt.Errorf("audio: stream reader is unavailable")
+		return nil, errors.New("audio: stream reader is unavailable")
 	}
 	source, open := c.source, c.openStream
 	c.readers++
@@ -216,12 +217,12 @@ func (c *Clip) openStreamingReader() (*clipStreamReader, error) {
 
 func (c *Clip) borrowEncoded() ([]byte, func() error, error) {
 	if c == nil {
-		return nil, nil, fmt.Errorf("audio: encoded source is unavailable")
+		return nil, nil, errors.New("audio: encoded source is unavailable")
 	}
 	c.mu.Lock()
 	if c.closed || c.source == nil {
 		c.mu.Unlock()
-		return nil, nil, fmt.Errorf("audio: encoded source is unavailable")
+		return nil, nil, errors.New("audio: encoded source is unavailable")
 	}
 	source := c.source
 	c.readers++
@@ -307,13 +308,13 @@ func closeSource(source Source) error {
 
 func prepareSamples(decoded DecodedAudio) ([]float32, bool, error) {
 	if decoded.SampleRate <= 0 {
-		return nil, false, fmt.Errorf("invalid sample rate %d", decoded.SampleRate)
+		return nil, false, errutil.Int("invalid sample rate ", decoded.SampleRate)
 	}
 	if decoded.Channels < 1 || decoded.Channels > OutputChannels {
-		return nil, false, fmt.Errorf("unsupported channel count %d", decoded.Channels)
+		return nil, false, errutil.Int("unsupported channel count ", decoded.Channels)
 	}
 	if len(decoded.Samples) == 0 || len(decoded.Samples)%decoded.Channels != 0 {
-		return nil, false, fmt.Errorf("invalid sample count %d for %d channels", len(decoded.Samples), decoded.Channels)
+		return nil, false, errors.New("invalid sample count " + strconv.Itoa(len(decoded.Samples)) + " for " + strconv.Itoa(decoded.Channels) + " channels")
 	}
 
 	if decoded.SampleRate == outputSampleRate {

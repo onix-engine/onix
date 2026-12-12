@@ -4,9 +4,9 @@ import (
 	"math"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type extractedLight3D struct {

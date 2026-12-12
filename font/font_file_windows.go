@@ -3,8 +3,9 @@
 package font
 
 import (
-	"fmt"
+	"errors"
 	"os"
+	"strconv"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -28,7 +29,7 @@ func loadFontFile(path string) (*fontBacking, error) {
 	}
 	if info.Size() > maxFontFileSize() {
 		_ = file.Close()
-		return nil, fmt.Errorf("font %q is too large to map", path)
+		return nil, errors.New("font " + strconv.Quote(path) + " is too large to map")
 	}
 	mapping, err := windows.CreateFileMapping(windows.Handle(file.Fd()), nil, windows.PAGE_READONLY, 0, 0, nil)
 	if err != nil {

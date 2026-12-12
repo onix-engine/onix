@@ -1,9 +1,10 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	iofs "io/fs"
 	pathpkg "path"
+	"strconv"
 	"strings"
 )
 
@@ -41,7 +42,7 @@ func ResolveResourcePath(baseDir, value string) (string, error) {
 	}
 	resolved := pathpkg.Clean(pathpkg.Join(baseDir, normalized))
 	if resolved == "." || resolved == ".." || strings.HasPrefix(resolved, "../") || !iofs.ValidPath(resolved) {
-		return "", fmt.Errorf("resource path %q escapes the resource source", value)
+		return "", errors.New("resource path " + strconv.Quote(value) + " escapes the resource source")
 	}
 	return resolved, nil
 }
@@ -50,32 +51,32 @@ func normalizeResourcePath[T resourcePathScope](value string) (string, error) {
 	original := value
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return "", fmt.Errorf("resource path is required")
+		return "", errors.New("resource path is required")
 	}
 	if strings.ContainsRune(value, '\\') {
-		return "", fmt.Errorf("resource path %q must use forward slashes", original)
+		return "", errors.New("resource path " + strconv.Quote(original) + " must use forward slashes")
 	}
 	if pathpkg.IsAbs(value) || windowsDrivePath(value) {
-		return "", fmt.Errorf("resource path %q must be relative", original)
+		return "", errors.New("resource path " + strconv.Quote(original) + " must be relative")
 	}
 	if strings.Contains(value, "://") {
-		return "", fmt.Errorf("resource path %q must reference a file", original)
+		return "", errors.New("resource path " + strconv.Quote(original) + " must reference a file")
 	}
 
 	normalized := pathpkg.Clean(value)
 	if normalized == "." || normalized == ".." {
-		return "", fmt.Errorf("resource path %q must reference a file", original)
+		return "", errors.New("resource path " + strconv.Quote(original) + " must reference a file")
 	}
 	var scope T
 	if !scope.allowParent() && strings.HasPrefix(normalized, "../") {
-		return "", fmt.Errorf("resource path %q must stay within its directory", original)
+		return "", errors.New("resource path " + strconv.Quote(original) + " must stay within its directory")
 	}
 	validatable := normalized
 	for strings.HasPrefix(validatable, "../") {
 		validatable = strings.TrimPrefix(validatable, "../")
 	}
 	if validatable == "" || !iofs.ValidPath(validatable) {
-		return "", fmt.Errorf("resource path %q is invalid", original)
+		return "", errors.New("resource path " + strconv.Quote(original) + " is invalid")
 	}
 	return normalized, nil
 }
@@ -90,7 +91,7 @@ func ScenePath(id SceneID) string { return pathpkg.Join(SceneDirectory, string(i
 func NormalizeModPath(id ModID) (ModID, error) {
 	value := string(id)
 	if !iofs.ValidPath(value) || value == "." || strings.ContainsAny(value, `\:`) {
-		return "", fmt.Errorf("module path %q must stay within the project", id)
+		return "", errors.New("module path " + strconv.Quote(string(id)) + " must stay within the project")
 	}
 	return id, nil
 }
@@ -102,7 +103,7 @@ func ResolveModResourcePath(id ModID, file string) (string, error) {
 		return "", err
 	}
 	if !iofs.ValidPath(file) || file == "." || strings.ContainsAny(file, `\:`) {
-		return "", fmt.Errorf("resource path %q must stay within module %q", file, id)
+		return "", errors.New("resource path " + strconv.Quote(file) + " must stay within module " + strconv.Quote(string(id)))
 	}
 	return pathpkg.Join(string(id), file), nil
 }

@@ -1,7 +1,7 @@
 package controls
 
 import (
-	"fmt"
+	"errors"
 	"strconv"
 
 	"github.com/onix-engine/onix/examples/spine/contracts"
@@ -80,7 +80,7 @@ func (m *Mod) OnSelection(_ *module.Context, value contracts.GallerySelection) e
 		}
 	}
 	if !m.resourceNode.SetSelectedIndex(resource) || !m.animationNode.SetSelectedIndex(animation) {
-		return fmt.Errorf("spine selectors: selection unavailable")
+		return errors.New("spine selectors: selection unavailable")
 	}
 	m.selectedResource, m.selectedAnimation, m.count = resource, animation, count
 	return nil

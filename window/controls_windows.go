@@ -3,12 +3,11 @@
 package window
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 	"syscall"
 	"unsafe"
-
-	"github.com/ebitengine/purego"
 )
 
 const (
@@ -65,30 +64,67 @@ type dwmBlurBehind struct {
 }
 
 var (
-	getWindowLongPtrW     func(window hwnd, index int32) uintptr
-	setWindowLongPtrW     func(window hwnd, index int32, value uintptr) uintptr
-	releaseCapture        func() bool
-	isZoomed              func(window hwnd) bool
-	getWindowRect         func(window hwnd, rect *rect) bool
-	dwmSetWindowAttribute func(window hwnd, attribute uint32, value unsafe.Pointer, size uint32) int32
-	dwmEnableBlurBehind   func(window hwnd, blur *dwmBlurBehind) int32
-	createRectRgn         func(left, top, right, bottom int32) handle
-	combineRgn            func(destination, source1, source2 handle, mode int32) int32
-	setWindowRgn          func(window hwnd, region handle, redraw bool) int32
+	getWindowLongPtrWProc     = user32DLL.NewProc("GetWindowLongPtrW")
+	setWindowLongPtrWProc     = user32DLL.NewProc("SetWindowLongPtrW")
+	releaseCaptureProc        = user32DLL.NewProc("ReleaseCapture")
+	isZoomedProc              = user32DLL.NewProc("IsZoomed")
+	getWindowRectProc         = user32DLL.NewProc("GetWindowRect")
+	dwmapi                    = syscall.NewLazyDLL("dwmapi.dll")
+	dwmSetWindowAttributeProc = dwmapi.NewProc("DwmSetWindowAttribute")
+	dwmEnableBlurBehindProc   = dwmapi.NewProc("DwmEnableBlurBehindWindow")
+	createRectRgnProc         = gdi32.NewProc("CreateRectRgn")
+	combineRgnProc            = gdi32.NewProc("CombineRgn")
+	setWindowRgnProc          = user32DLL.NewProc("SetWindowRgn")
 )
 
-func init() {
-	purego.RegisterLibFunc(&getWindowLongPtrW, user32, "GetWindowLongPtrW")
-	purego.RegisterLibFunc(&setWindowLongPtrW, user32, "SetWindowLongPtrW")
-	purego.RegisterLibFunc(&releaseCapture, user32, "ReleaseCapture")
-	purego.RegisterLibFunc(&isZoomed, user32, "IsZoomed")
-	purego.RegisterLibFunc(&getWindowRect, user32, "GetWindowRect")
-	dwmapi := syscall.NewLazyDLL("dwmapi.dll").Handle()
-	purego.RegisterLibFunc(&dwmSetWindowAttribute, dwmapi, "DwmSetWindowAttribute")
-	purego.RegisterLibFunc(&dwmEnableBlurBehind, dwmapi, "DwmEnableBlurBehindWindow")
-	purego.RegisterLibFunc(&createRectRgn, gdi32, "CreateRectRgn")
-	purego.RegisterLibFunc(&combineRgn, gdi32, "CombineRgn")
-	purego.RegisterLibFunc(&setWindowRgn, user32, "SetWindowRgn")
+var getWindowLongPtrW = func(window hwnd, index int32) uintptr {
+	result, _, _ := syscall.SyscallN(getWindowLongPtrWProc.Addr(), uintptr(window), uintptr(index))
+	return result
+}
+
+var setWindowLongPtrW = func(window hwnd, index int32, value uintptr) uintptr {
+	result, _, _ := syscall.SyscallN(setWindowLongPtrWProc.Addr(), uintptr(window), uintptr(index), value)
+	return result
+}
+
+func releaseCapture() bool {
+	result, _, _ := syscall.SyscallN(releaseCaptureProc.Addr())
+	return int32(result) != 0
+}
+
+var isZoomed = func(window hwnd) bool {
+	result, _, _ := syscall.SyscallN(isZoomedProc.Addr(), uintptr(window))
+	return int32(result) != 0
+}
+
+func getWindowRect(window hwnd, rect *rect) bool {
+	result, _, _ := syscall.SyscallN(getWindowRectProc.Addr(), uintptr(window), uintptr(unsafe.Pointer(rect)))
+	return int32(result) != 0
+}
+
+var dwmSetWindowAttribute = func(window hwnd, attribute uint32, value unsafe.Pointer, size uint32) int32 {
+	result, _, _ := syscall.SyscallN(dwmSetWindowAttributeProc.Addr(), uintptr(window), uintptr(attribute), uintptr(value), uintptr(size))
+	return int32(result)
+}
+
+var dwmEnableBlurBehind = func(window hwnd, blur *dwmBlurBehind) int32 {
+	result, _, _ := syscall.SyscallN(dwmEnableBlurBehindProc.Addr(), uintptr(window), uintptr(unsafe.Pointer(blur)))
+	return int32(result)
+}
+
+var createRectRgn = func(left, top, right, bottom int32) handle {
+	result, _, _ := syscall.SyscallN(createRectRgnProc.Addr(), uintptr(left), uintptr(top), uintptr(right), uintptr(bottom))
+	return handle(result)
+}
+
+var combineRgn = func(destination, source1, source2 handle, mode int32) int32 {
+	result, _, _ := syscall.SyscallN(combineRgnProc.Addr(), uintptr(destination), uintptr(source1), uintptr(source2), uintptr(mode))
+	return int32(result)
+}
+
+var setWindowRgn = func(window hwnd, region handle, redraw bool) int32 {
+	result, _, _ := syscall.SyscallN(setWindowRgnProc.Addr(), uintptr(window), uintptr(region), winBool(redraw))
+	return int32(result)
 }
 
 func (c *Context) SetTaskbarVisible(visible bool) {
@@ -285,12 +321,12 @@ func (c *Context) enableSurfaceAlpha() error {
 	// the desktop. No window region is installed, so fractional alpha survives.
 	region := createRectRgn(0, 0, -1, -1)
 	if region == 0 {
-		return fmt.Errorf("create DWM composition region")
+		return errors.New("create DWM composition region")
 	}
 	defer deleteObject(region)
 	blur := dwmBlurBehind{Flags: dwmBBEnable | dwmBBBlurRegion, Enable: 1, Region: region}
 	if result := dwmEnableBlurBehind(c.window, &blur); result < 0 {
-		return fmt.Errorf("enable DWM surface alpha: HRESULT %#x", uint32(result))
+		return errors.New("enable DWM surface alpha: HRESULT " + "0x" + strconv.FormatUint(uint64(uint32(result)), 16))
 	}
 	return nil
 }

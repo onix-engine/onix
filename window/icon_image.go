@@ -1,7 +1,8 @@
 package window
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"image"
 	"image/draw"
 )
@@ -17,16 +18,16 @@ func loadIconNRGBA(data []byte, decoder IconDecoder) (*image.NRGBA, error) {
 func loadIconAs[T draw.Image](data []byte, decoder IconDecoder, create func(image.Rectangle) T) (T, error) {
 	var zero T
 	if decoder == nil {
-		return zero, fmt.Errorf("decode window icon: decoder is not configured")
+		return zero, errors.New("decode window icon: decoder is not configured")
 	}
 	src, err := decoder.DecodeIcon(data)
 	if err != nil {
-		return zero, fmt.Errorf("decode window icon: %w", err)
+		return zero, errutil.Wrap("decode window icon: ", err)
 	}
 
 	bounds := src.Bounds()
 	if bounds.Dx() <= 0 || bounds.Dy() <= 0 {
-		return zero, fmt.Errorf("decode window icon: empty image")
+		return zero, errors.New("decode window icon: empty image")
 	}
 
 	dst := create(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))

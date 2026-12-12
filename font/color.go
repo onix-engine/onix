@@ -3,7 +3,7 @@ package font
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"image"
 	"image/color"
 	"math"
@@ -18,9 +18,11 @@ import (
 type colorGlyphTables struct{ sbix, cblc, cbdt, colr, cpal []byte }
 
 func (c *colorGlyphTables) load(s *sfnt) {
-	c.sbix, _ = s.table("sbix")
-	c.cblc, _ = s.table("CBLC")
-	c.cbdt, _ = s.table("CBDT")
+	if pngGlyphsEnabled {
+		c.sbix, _ = s.table("sbix")
+		c.cblc, _ = s.table("CBLC")
+		c.cbdt, _ = s.table("CBDT")
+	}
 	c.colr, _ = s.table("COLR")
 	c.cpal, _ = s.table("CPAL")
 }
@@ -178,32 +180,40 @@ func colorPixelBounds(x, y, width, height, ppem int, size float64, phaseX, phase
 }
 
 func (f *Face) colorBounds(id uint16, size float64, phaseX, phaseY uint8) (image.Rectangle, bool) {
+	bounds, glyph, layers := f.colorGlyph(id, size, phaseX, phaseY)
+	return bounds, len(glyph.png) != 0 || len(layers) != 0
+}
+
+func (f *Face) colorGlyph(id uint16, size float64, phaseX, phaseY uint8) (image.Rectangle, embeddedColorGlyph, []byte) {
 	defer runtime.KeepAlive(f)
-	if g := f.color.embedded(id, size); len(g.png) != 0 {
-		if g.width <= 0 || g.height <= 0 || g.width > 4096 || g.height > 4096 {
-			return image.Rectangle{}, false
+	if pngGlyphsEnabled {
+		if g := f.color.embedded(id, size); len(g.png) != 0 {
+			if g.width <= 0 || g.height <= 0 || g.width > 4096 || g.height > 4096 {
+				return image.Rectangle{}, embeddedColorGlyph{}, nil
+			}
+			return colorPixelBounds(g.x, g.y, g.width, g.height, g.ppem, size, phaseX, phaseY), g, nil
 		}
-		return colorPixelBounds(g.x, g.y, g.width, g.height, g.ppem, size, phaseX, phaseY), true
 	}
 	layers := f.color.layers(id)
 	var bounds image.Rectangle
 	for i := 0; i < len(layers); i += 4 {
 		b, err := f.GlyphBounds(uint16(colorU16(layers, i)))
 		if err != nil {
-			return image.Rectangle{}, false
+			return image.Rectangle{}, embeddedColorGlyph{}, nil
 		}
 		bounds = bounds.Union(colorPixelBounds(int(b.XMin), int(b.YMin), int(b.XMax)-int(b.XMin), int(b.YMax)-int(b.YMin), int(f.Head.UnitsPerEm), size, phaseX, phaseY))
 	}
-	return bounds, len(layers) != 0
+	return bounds, embeddedColorGlyph{}, layers
 }
 
 func (f *Face) rasterizeColorGlyph(id uint16, size float64, phaseX, phaseY uint8) (*GlyphBitmap, error) {
-	bounds, ok := f.colorBounds(id, size, phaseX, phaseY)
-	if !ok {
+	defer runtime.KeepAlive(f)
+	bounds, g, layers := f.colorGlyph(id, size, phaseX, phaseY)
+	if len(g.png) == 0 && len(layers) == 0 {
 		return nil, nil
 	}
 	if bounds.Dx() > 4096 || bounds.Dy() > 4096 {
-		return nil, fmt.Errorf("color glyph too large")
+		return nil, errors.New("color glyph too large")
 	}
 	metrics, err := f.HorizontalMetrics(id)
 	if err != nil {
@@ -211,13 +221,13 @@ func (f *Face) rasterizeColorGlyph(id uint16, size float64, phaseX, phaseY uint8
 	}
 	scale := size / float64(f.Head.UnitsPerEm)
 	bitmap := &GlyphBitmap{Color: image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy())), Bounds: bounds, Advance: float64(metrics.AdvanceWidth) * scale, Scale: scale}
-	if g := f.color.embedded(id, size); len(g.png) != 0 {
+	if pngGlyphsEnabled && len(g.png) != 0 {
 		config, err := png.DecodeConfig(bytes.NewReader(g.png))
 		if err != nil {
 			return nil, err
 		}
 		if config.Width != g.width || config.Height != g.height {
-			return nil, fmt.Errorf("color glyph PNG dimensions differ from metrics")
+			return nil, errors.New("color glyph PNG dimensions differ from metrics")
 		}
 		source, err := png.Decode(bytes.NewReader(g.png))
 		if err != nil {
@@ -226,7 +236,6 @@ func (f *Face) rasterizeColorGlyph(id uint16, size float64, phaseX, phaseY uint8
 		resizeColorGlyph(bitmap.Color, source, g, bounds, size, phaseX, phaseY)
 		return bitmap, nil
 	}
-	layers := f.color.layers(id)
 	for i := 0; i < len(layers); i += 4 {
 		layer, err := f.rasterizeOutlineGlyph(uint16(colorU16(layers, i)), size, phaseX, phaseY)
 		if err != nil {
@@ -237,12 +246,12 @@ func (f *Face) rasterizeColorGlyph(id uint16, size float64, phaseX, phaseY uint8
 		}
 		index := colorU16(layers, i+2)
 		if len(f.color.cpal) < 14 || colorU16(f.color.cpal, 4) == 0 || index >= colorU16(f.color.cpal, 2) {
-			return nil, fmt.Errorf("invalid color glyph palette")
+			return nil, errors.New("invalid color glyph palette")
 		}
 		palette := colorU32(f.color.cpal, 8) + (colorU16(f.color.cpal, 12)+index)*4
 		entry := colorSlice(f.color.cpal, palette, palette+4)
 		if len(entry) != 4 {
-			return nil, fmt.Errorf("invalid color glyph palette")
+			return nil, errors.New("invalid color glyph palette")
 		}
 
 		a := uint16(entry[3])

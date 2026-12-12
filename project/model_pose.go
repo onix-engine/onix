@@ -1,11 +1,13 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"sort"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 )
@@ -47,7 +49,7 @@ func newModelRig(asset compiledModelResource) (*ModelRig, error) {
 	var visit func(int) error
 	visit = func(i int) error {
 		if i < 0 || i >= len(r.nodes) || visited[i] == 1 {
-			return fmt.Errorf("invalid model node hierarchy")
+			return errors.New("invalid model node hierarchy")
 		}
 		if visited[i] == 2 {
 			return nil
@@ -66,7 +68,7 @@ func newModelRig(asset compiledModelResource) (*ModelRig, error) {
 		paths[node.Path] = i
 		t, err := modelTransform(mgl32.Mat4(node.Local))
 		if err != nil {
-			return nil, fmt.Errorf("node %q: %w", node.Path, err)
+			return nil, errutil.Wrap("node "+strconv.Quote(node.Path)+": ", err)
 		}
 		r.bind[i] = t
 		q := t.Rotation
@@ -81,7 +83,7 @@ func newModelRig(asset compiledModelResource) (*ModelRig, error) {
 		for j, track := range source.Tracks {
 			target, ok := paths[track.Path]
 			if !ok {
-				return nil, fmt.Errorf("animation %q node %q not found", source.Name, track.Path)
+				return nil, errors.New("animation " + strconv.Quote(source.Name) + " node " + strconv.Quote(track.Path) + " not found")
 			}
 			clip.targets[j] = target
 		}
@@ -95,7 +97,7 @@ func (r *ModelRig) Animation(name string) (*ModelPoseClip, error) {
 			return &r.clips[i], nil
 		}
 	}
-	return nil, fmt.Errorf("model animation %q not found", name)
+	return nil, errors.New("model animation " + strconv.Quote(name) + " not found")
 }
 
 // NodeIndex resolves an exact path or an unambiguous source node name at setup.
@@ -107,13 +109,13 @@ func (r *ModelRig) NodeIndex(name string) (int, error) {
 		}
 		if node.Name == name {
 			if index >= 0 {
-				return -1, fmt.Errorf("ambiguous model node %q", name)
+				return -1, errutil.Quoted("ambiguous model node ", name)
 			}
 			index = i
 		}
 	}
 	if index < 0 {
-		return -1, fmt.Errorf("model node %q not found", name)
+		return -1, errors.New("model node " + strconv.Quote(name) + " not found")
 	}
 	return index, nil
 }
@@ -241,7 +243,7 @@ func modelTransform(matrix mgl32.Mat4) (scene.Transform, error) {
 	}
 	for i := 0; i < 3; i++ {
 		if math.Abs(float64(t.Scale[i])) < 1e-12 {
-			return t, fmt.Errorf("singular transform")
+			return t, errors.New("singular transform")
 		}
 		for row := 0; row < 3; row++ {
 			matrix[i*4+row] /= t.Scale[i]

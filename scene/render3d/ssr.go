@@ -1,11 +1,11 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -31,14 +31,14 @@ func (s SSRSettings) Validate() error {
 	}
 	for _, v := range [...]float32{s.MaxDistance, s.Thickness, s.Strength, s.MaxRoughness, s.EdgeFade} {
 		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-			return fmt.Errorf("SSR settings must be finite")
+			return errors.New("SSR settings must be finite")
 		}
 	}
 	if s.MaxDistance <= 0 || s.Thickness <= 0 || s.Thickness >= s.MaxDistance || s.Strength < 0 || s.Strength > 1 || s.MaxRoughness <= .045 || s.MaxRoughness > 1 || s.EdgeFade <= 0 || s.EdgeFade > .5 {
-		return fmt.Errorf("SSR requires distance > thickness > 0, strength in [0,1], roughness in (0.045,1] and edge fade in (0,0.5]")
+		return errors.New("SSR requires distance > thickness > 0, strength in [0,1], roughness in (0.045,1] and edge fade in (0,0.5]")
 	}
 	if s.Steps != 32 && s.Steps != 64 && s.Steps != 128 {
-		return fmt.Errorf("SSR steps must be 32, 64 or 128")
+		return errors.New("SSR steps must be 32, 64 or 128")
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func setupViewSSR3D(view *renderView3D, settings SSRSettings) error {
 	}
 	matrix := view.frame.Camera.screenProjection
 	if determinant := matrix.Det(); math.IsNaN(float64(determinant)) || math.IsInf(float64(determinant), 0) || determinant == 0 {
-		return fmt.Errorf("ecs: SSR requires an invertible camera projection")
+		return errors.New("ecs: SSR requires an invertible camera projection")
 	}
 	width, height := max(1, int(view.frame.Viewport.Width)), max(1, int(view.frame.Viewport.Height))
 	colorWidth := width

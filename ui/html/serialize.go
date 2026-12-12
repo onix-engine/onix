@@ -1,7 +1,7 @@
 package html
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/markup"
@@ -26,7 +26,7 @@ func Serialize(world *ecs.World, page ecs.Entity) (string, error) {
 // markup. Root is the usual entry point when the whole page is needed.
 func (n Node) Serialize() (string, error) {
 	if !n.valid() {
-		return "", fmt.Errorf("ecs: html node is invalid")
+		return "", errors.New("ecs: html node is invalid")
 	}
 	return markup.HTML(n.node), nil
 }

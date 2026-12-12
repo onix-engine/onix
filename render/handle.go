@@ -1,6 +1,8 @@
 package render
 
-import "fmt"
+import (
+	"strconv"
+)
 
 type TextureResource struct{}
 type MeshResource struct{}
@@ -30,7 +32,7 @@ func (h Handle[T]) ID() uint32 { return h.id }
 func (h Handle[T]) Generation() uint32 { return h.generation }
 
 func (h Handle[T]) String() string {
-	return fmt.Sprintf("%d:%d", h.id, h.generation)
+	return strconv.FormatUint(uint64(h.id), 10) + ":" + strconv.FormatUint(uint64(h.generation), 10)
 }
 
 type TextureHandle = Handle[TextureResource]

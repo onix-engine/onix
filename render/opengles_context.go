@@ -60,7 +60,7 @@ static void onix_native_window_set_buffers_geometry(uintptr_t window, int32_t fo
 import "C"
 import (
 	"errors"
-	"fmt"
+	"strconv"
 )
 
 type glContext struct {
@@ -159,5 +159,5 @@ func (d *openGLESDriver) destroyContext() {
 	d.display, d.surface, d.context = display, surface, context
 }
 func eglError(operation string) error {
-	return fmt.Errorf("render: OpenGL ES %s failed with EGL error %#x", operation, uint32(C.eglGetError()))
+	return errors.New("render: OpenGL ES " + operation + " failed with EGL error " + "0x" + strconv.FormatUint(uint64(uint32(C.eglGetError())), 16))
 }

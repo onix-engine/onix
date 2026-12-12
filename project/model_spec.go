@@ -1,12 +1,14 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/render"
 )
@@ -78,62 +80,62 @@ func equalMeshSpec(left, right *MeshSpec) bool {
 func (s ModelSpec) validate() error {
 	id := strings.TrimSpace(s.ID)
 	if id == "" {
-		return fmt.Errorf("model id is required")
+		return errors.New("model id is required")
 	}
 	if strings.TrimSpace(s.Path) == "" && s.Mesh == nil && strings.TrimSpace(s.CollisionPath) == "" {
-		return fmt.Errorf("model %q requires a path, mesh, or collisionPath", id)
+		return errors.New("model " + strconv.Quote(id) + " requires a path, mesh, or collisionPath")
 	}
 	if strings.TrimSpace(s.Path) != "" && s.Mesh != nil {
-		return fmt.Errorf("model %q cannot combine path and mesh", id)
+		return errors.New("model " + strconv.Quote(id) + " cannot combine path and mesh")
 	}
 	if s.Path != "" {
 		path, err := NormalizeResourcePath(s.Path)
 		if err != nil {
-			return fmt.Errorf("model %q path: %w", id, err)
+			return errutil.Wrap("model "+strconv.Quote(id)+" path: ", err)
 		}
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".fbx", ".gltf", ".glb":
 		default:
-			return fmt.Errorf("model %q path must use .fbx, .gltf, or .glb", id)
+			return errors.New("model " + strconv.Quote(id) + " path must use .fbx, .gltf, or .glb")
 		}
 	} else if s.Mesh != nil {
 		if err := s.Mesh.validate(); err != nil {
-			return fmt.Errorf("model %q mesh: %w", id, err)
+			return errutil.Wrap("model "+strconv.Quote(id)+" mesh: ", err)
 		}
 	}
 	for name, value := range map[string]string{"baseColor": s.Material.BaseColor, "emissive": s.Material.Emissive} {
 		if value != "" {
 			if _, err := parseColorValue(value, 1); err != nil {
-				return fmt.Errorf("model %q %s: %w", id, name, err)
+				return errutil.Wrap("model "+strconv.Quote(id)+" "+name+": ", err)
 			}
 		}
 	}
 	if s.Material.Metallic < 0 || s.Material.Metallic > 1 {
-		return fmt.Errorf("model %q metallic must be between 0 and 1", id)
+		return errors.New("model " + strconv.Quote(id) + " metallic must be between 0 and 1")
 	}
 	if s.Material.PerceptualRoughness < 0 || s.Material.PerceptualRoughness > 1 {
-		return fmt.Errorf("model %q roughness must be between 0 and 1", id)
+		return errors.New("model " + strconv.Quote(id) + " roughness must be between 0 and 1")
 	}
 	if !finiteFloat32(s.Material.IOR) || (s.Material.IOR != 0 && s.Material.IOR < 1) {
-		return fmt.Errorf("model %q IOR must be finite and either zero or at least 1", id)
+		return errors.New("model " + strconv.Quote(id) + " IOR must be finite and either zero or at least 1")
 	}
 	if !finiteFloat32(s.Material.EmissiveStrength) || s.Material.EmissiveStrength < 0 {
-		return fmt.Errorf("model %q emissive strength must be finite and non-negative", id)
+		return errors.New("model " + strconv.Quote(id) + " emissive strength must be finite and non-negative")
 	}
 	if s.AnimationPath != "" {
 		path, err := NormalizeResourcePath(s.AnimationPath)
 		if err != nil || !strings.HasSuffix(path, ".json") {
-			return fmt.Errorf("model %q animationPath must reference a local JSON file", id)
+			return errors.New("model " + strconv.Quote(id) + " animationPath must reference a local JSON file")
 		}
 	}
 	if s.Collision != "" {
 		if _, err := enginephysics.ParseCollisionMode(string(s.Collision)); err != nil {
-			return fmt.Errorf("model %q collision: %w", id, err)
+			return errutil.Wrap("model "+strconv.Quote(id)+" collision: ", err)
 		}
 	}
 	if strings.TrimSpace(s.CollisionPath) != "" {
 		if _, err := normalizeCollisionResourcePath(s.CollisionPath); err != nil {
-			return fmt.Errorf("model %q collisionPath: %w", id, err)
+			return errutil.Wrap("model "+strconv.Quote(id)+" collisionPath: ", err)
 		}
 	}
 	return nil
@@ -146,7 +148,7 @@ func (s ModelSpec) Validate() error {
 func (s MeshSpec) validate() error {
 	primitive := strings.ToLower(strings.TrimSpace(s.Primitive))
 	if primitive != "" && (len(s.Vertices) > 0 || len(s.Indices) > 0) {
-		return fmt.Errorf("primitive cannot be combined with vertices or indices")
+		return errors.New("primitive cannot be combined with vertices or indices")
 	}
 	switch primitive {
 	case "cube", "plane":
@@ -160,24 +162,24 @@ func (s MeshSpec) validate() error {
 			stacks = 16
 		}
 		if sectors < 3 || stacks < 2 {
-			return fmt.Errorf("sphere requires sectors >= 3 and stacks >= 2")
+			return errors.New("sphere requires sectors >= 3 and stacks >= 2")
 		}
 		return nil
 	case "":
 		if len(s.Vertices) == 0 {
-			return fmt.Errorf("mesh has no vertices")
+			return errors.New("mesh has no vertices")
 		}
 		if len(s.Indices) == 0 || len(s.Indices)%3 != 0 {
-			return fmt.Errorf("mesh index count must be a non-zero multiple of three")
+			return errors.New("mesh index count must be a non-zero multiple of three")
 		}
 		for _, index := range s.Indices {
 			if int(index) >= len(s.Vertices) {
-				return fmt.Errorf("mesh index %d exceeds %d vertices", index, len(s.Vertices))
+				return errors.New("mesh index " + strconv.FormatUint(uint64(index), 10) + " exceeds " + strconv.Itoa(len(s.Vertices)) + " vertices")
 			}
 		}
 		return nil
 	default:
-		return fmt.Errorf("unsupported primitive %q", s.Primitive)
+		return errutil.Quoted("unsupported primitive ", s.Primitive)
 	}
 }
 
@@ -211,7 +213,7 @@ func (s MeshSpec) build() (*graphics.Mesh, error) {
 			stacks = 16
 		}
 		if sectors < 3 || stacks < 2 {
-			return nil, fmt.Errorf("sphere requires sectors >= 3 and stacks >= 2")
+			return nil, errors.New("sphere requires sectors >= 3 and stacks >= 2")
 		}
 		return graphics.UVSphereMesh(radius, sectors, stacks), nil
 	case "":
@@ -221,7 +223,7 @@ func (s MeshSpec) build() (*graphics.Mesh, error) {
 		}
 		return graphics.NewMesh(vertices, s.Indices)
 	default:
-		return nil, fmt.Errorf("unsupported primitive %q", s.Primitive)
+		return nil, errutil.Quoted("unsupported primitive ", s.Primitive)
 	}
 }
 
@@ -230,7 +232,7 @@ func (s MeshSpec) build() (*graphics.Mesh, error) {
 // stage; collider synchronization only receives the returned baked value.
 func (s ModelSpec) CookCollision(mesh *graphics.Mesh) (enginephysics.CookedCollision, error) {
 	if mesh == nil {
-		return enginephysics.CookedCollision{}, fmt.Errorf("model %q collision requires a mesh", s.ID)
+		return enginephysics.CookedCollision{}, errors.New("model " + strconv.Quote(s.ID) + " collision requires a mesh")
 	}
 	mode := s.Collision
 	if mode == "" {

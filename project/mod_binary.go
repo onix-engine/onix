@@ -1,10 +1,11 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	"io/fs"
 	"slices"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/resource"
 )
@@ -15,7 +16,7 @@ const ModulePlanFile = "resources/modules.bin"
 // typed slot defaults and behavior entries for every registered scene.
 func MarshalModulePlan(plan *ProjectPlan) ([]byte, error) {
 	if plan == nil {
-		return nil, fmt.Errorf("module project plan is nil")
+		return nil, errors.New("module project plan is nil")
 	}
 	// Project compilation also serves the editor, which needs the source
 	// trees. Only copy the slices whose headers we change for publication.
@@ -32,22 +33,30 @@ func MarshalModulePlan(plan *ProjectPlan) ([]byte, error) {
 	return typedbin.Marshal(runtime)
 }
 
+var modulePlanMaps = []typedbin.MapDecoder{
+	typedbin.Map[string, ModResourceSpec],
+	typedbin.Map[ValueType, ValueSchema],
+	typedbin.Map[string, ValueType],
+	typedbin.Map[string, SlotSpec],
+	typedbin.Map[string, rawSlotValue],
+}
+
 func ReadModulePlan(source fs.FS) (*ProjectPlan, error) {
 	blob, err := openProjectBlob(source, ModulePlanFile)
 	if err != nil {
-		return nil, fmt.Errorf("load module plan: %w", err)
+		return nil, errutil.Wrap("load module plan: ", err)
 	}
 	defer blob.Close()
 	data, err := blob.Bytes()
 	if err != nil {
-		return nil, fmt.Errorf("load module plan: %w", err)
+		return nil, errutil.Wrap("load module plan: ", err)
 	}
-	plan, err := typedbin.Unmarshal[ProjectPlan](data)
+	plan, err := typedbin.UnmarshalResource[ProjectPlan](data, modulePlanMaps...)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ModulePlanFile, err)
+		return nil, errutil.Wrap(ModulePlanFile+": ", err)
 	}
 	if uint64(plan.Entry) >= uint64(len(plan.Scenes)) || plan.Scenes[plan.Entry].ID != plan.Spec.Entry {
-		return nil, fmt.Errorf("%s: invalid entry index", ModulePlanFile)
+		return nil, errors.New(ModulePlanFile + ": invalid entry index")
 	}
 	return &plan, nil
 }

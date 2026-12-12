@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 )
 

@@ -2,15 +2,17 @@ package render3d
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
@@ -59,16 +61,16 @@ func updateMeshDeformations3D(context *ecs.SystemContext) error {
 			continue
 		}
 		if len(deformation.JointEntities) != 0 && len(deformation.JointEntities) != len(deformation.InverseBind) {
-			return fmt.Errorf("ecs: mesh deformation joint entity and inverse bind counts differ")
+			return errors.New("ecs: mesh deformation joint entity and inverse bind counts differ")
 		}
 		if len(deformation.NodeEntities) != 0 && len(deformation.NodeEntities) != len(deformation.NodeInverseBind) {
-			return fmt.Errorf("ecs: mesh deformation node entity and inverse bind counts differ")
+			return errors.New("ecs: mesh deformation node entity and inverse bind counts differ")
 		}
 		meshFromWorld := mgl32.Ident4()
 		if global, ok := context.World.Get[scene.GlobalTransform](entity); ok {
 			determinant := global.Matrix.Det()
 			if math.IsNaN(float64(determinant)) || math.IsInf(float64(determinant), 0) || math.Abs(float64(determinant)) < 1e-12 {
-				return fmt.Errorf("ecs: mesh deformation owner transform is singular")
+				return errors.New("ecs: mesh deformation owner transform is singular")
 			}
 			meshFromWorld = global.Matrix.Inv()
 		}
@@ -451,7 +453,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 	defer state.releaseSnapshots()
 	renderState, _ := world.GetResource[*scene.RenderWorld]()
 	if renderState == nil {
-		return fmt.Errorf("render3d: camera renderer has not been registered")
+		return errors.New("render3d: camera renderer has not been registered")
 	}
 	if len(renderState.Cameras) == 0 {
 		if err := scene.ExtractCameras(context); err != nil {
@@ -522,7 +524,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		}
 		for _, part := range mesh.Mesh.Submeshes {
 			if part.Node >= 0 && deformation != nil && len(deformation.NodeMatrices) != 0 && int(part.Node) >= len(deformation.NodeMatrices) {
-				return fmt.Errorf("ecs: submesh node %d exceeds deformation nodes", part.Node)
+				return errors.New("ecs: submesh node " + strconv.Itoa(int(part.Node)) + " exceeds deformation nodes")
 			}
 			if deformed && !customShader {
 				customShader = state.materialFor(world, entity, int(part.Material)).Shader != nil
@@ -639,7 +641,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 			}
 		}
 		if deformationErr != nil {
-			return fmt.Errorf("ecs: deform 3D mesh: %w", deformationErr)
+			return errutil.Wrap("ecs: deform 3D mesh: ", deformationErr)
 		}
 		state.viewOrder = append(state.viewOrder, camera.Entity)
 	}
@@ -699,7 +701,7 @@ func prepareRenderResources3D(context *ecs.SystemContext) (err error) {
 				if len(item.vertices) == 0 {
 					item.meshHandle, err = prepareRenderResource3D(meshHandles, item.mesh, graphics.DeviceFor(context.World))
 					if err != nil {
-						return fmt.Errorf("ecs: prepare 3D mesh: %w", err)
+						return errutil.Wrap("ecs: prepare 3D mesh: ", err)
 					}
 				}
 				if item.prepared != state.preparation {
@@ -711,14 +713,14 @@ func prepareRenderResources3D(context *ecs.SystemContext) (err error) {
 							item.surfaceTextureFlags |= render.MeshSurfaceTextureFlag(slot)
 							item.surfaceTextures[slot], err = prepareRenderResource3D(textureHandles, texture, graphics.DeviceFor(context.World))
 							if err != nil {
-								return fmt.Errorf("ecs: prepare surface texture: %w", err)
+								return errutil.Wrap("ecs: prepare surface texture: ", err)
 							}
 						}
 					}
 					if material.Shader != nil {
 						item.shaderHandle, err = prepareRenderResource3D(shaderHandles, material.Shader, graphics.DeviceFor(context.World))
 						if err != nil {
-							return fmt.Errorf("ecs: prepare 3D material shader: %w", err)
+							return errutil.Wrap("ecs: prepare 3D material shader: ", err)
 						}
 					} else {
 						item.shaderHandle = render.MeshShaderHandle{}
@@ -727,21 +729,21 @@ func prepareRenderResources3D(context *ecs.SystemContext) (err error) {
 					if material.BaseColorTexture != nil {
 						item.textureHandle, err = prepareRenderResource3D(textureHandles, material.BaseColorTexture, graphics.DeviceFor(context.World))
 						if err != nil {
-							return fmt.Errorf("ecs: prepare 3D material texture: %w", err)
+							return errutil.Wrap("ecs: prepare 3D material texture: ", err)
 						}
 					}
 					item.normalTextureHandle = render.TextureHandle{}
 					if material.NormalTexture != nil {
 						item.normalTextureHandle, err = prepareRenderResource3D(textureHandles, material.NormalTexture, graphics.DeviceFor(context.World))
 						if err != nil {
-							return fmt.Errorf("ecs: prepare 3D normal texture: %w", err)
+							return errutil.Wrap("ecs: prepare 3D normal texture: ", err)
 						}
 					}
 					item.metallicRoughnessTextureHandle = render.TextureHandle{}
 					if material.MetallicRoughnessTexture != nil {
 						item.metallicRoughnessTextureHandle, err = prepareRenderResource3D(textureHandles, material.MetallicRoughnessTexture, graphics.DeviceFor(context.World))
 						if err != nil {
-							return fmt.Errorf("ecs: prepare 3D metallic roughness texture: %w", err)
+							return errutil.Wrap("ecs: prepare 3D metallic roughness texture: ", err)
 						}
 					}
 					item.prepared = state.preparation
@@ -849,11 +851,11 @@ func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error 
 	viewport := view.frame.Camera.viewport
 	if view.frame.Mode == render.RenderViewPicking {
 		if view.frame.Target == nil {
-			return fmt.Errorf("ecs: 3D picking view requires a render target")
+			return errors.New("ecs: 3D picking view requires a render target")
 		}
 		descriptor := view.frame.Target.Descriptor()
 		if descriptor.ColorFormat != render.RenderTargetUint32 || !descriptor.Depth {
-			return fmt.Errorf("ecs: 3D picking view requires an R32Uint target with depth")
+			return errors.New("ecs: 3D picking view requires an R32Uint target with depth")
 		}
 	}
 	if view.frame.Target == nil {

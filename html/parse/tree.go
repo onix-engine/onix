@@ -5,7 +5,7 @@
 package parse
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -101,7 +101,7 @@ func (p *treeBuilder) indexOfElementInScope(s scope, tag string, otherTags ...st
 					return -1
 				}
 			default:
-				panic(fmt.Sprintf("html: internal error: indexOfElementInScope unknown scope: %d", s))
+				panic("html: internal error: indexOfElementInScope unknown scope: " + strconv.Itoa(int(s)))
 			}
 		}
 		switch s {
@@ -138,7 +138,7 @@ func (p *treeBuilder) clearStackToContext(s scope) {
 				return
 			}
 		default:
-			panic(fmt.Sprintf("html: internal error: clearStackToContext unknown scope: %d", s))
+			panic("html: internal error: clearStackToContext unknown scope: " + strconv.Itoa(int(s)))
 		}
 	}
 }

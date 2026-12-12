@@ -1,7 +1,7 @@
 package scene
 
 import (
-	"fmt"
+	"errors"
 	"math"
 )
 
@@ -38,11 +38,11 @@ func isFiniteAnimationValue[T ~float32 | ~float64](value T) bool {
 func (c AnimationCurve) Validate() error {
 	for _, value := range [...]float32{c.X1, c.Y1, c.X2, c.Y2} {
 		if !isFiniteAnimationValue(value) {
-			return fmt.Errorf("animation curve control points must be finite")
+			return errors.New("animation curve control points must be finite")
 		}
 	}
 	if c.X1 < 0 || c.X1 > 1 || c.X2 < 0 || c.X2 > 1 {
-		return fmt.Errorf("animation curve x control points must be between 0 and 1")
+		return errors.New("animation curve x control points must be between 0 and 1")
 	}
 	return nil
 }

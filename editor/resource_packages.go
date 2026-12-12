@@ -17,6 +17,7 @@ const packageConfigFile = "packages.json"
 // Scene capabilities used directly from Go in a statically packaged project.
 type sceneBuildFeatures struct {
 	OmitUnusedSpriteLayers bool `json:"omitUnusedSpriteLayers,omitempty"`
+	OmitPNGGlyphs          bool `json:"omitPNGGlyphs,omitempty"`
 	RenderOutputs          bool `json:"renderOutputs,omitempty"`
 	PaintLists             bool `json:"paintLists,omitempty"`
 	UltraHDR               bool `json:"ultraHDR,omitempty"`

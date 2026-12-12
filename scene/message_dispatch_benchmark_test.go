@@ -5,7 +5,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // Both readers process the same payloads; setup is outside the timed region.

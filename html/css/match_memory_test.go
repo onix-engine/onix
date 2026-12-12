@@ -25,7 +25,7 @@ func TestMatchContextResetInvalidatesBorrowedData(t *testing.T) {
 		for _, node := range []*uinode.Node{parent, first, second} {
 			for _, selector := range sheet.Rules[0].Selectors {
 				if got, want := MatchWithStateAndContext(selector, node, state, ctx), MatchWithState(selector, node, state); got != want {
-					t.Fatalf("%s on %s: cached=%v fresh=%v", selector.String(), node.Data, got, want)
+					t.Fatalf("%s on %s: cached=%v fresh=%v", selector.CSS(), node.Data, got, want)
 				}
 			}
 		}
@@ -73,7 +73,7 @@ func TestMatchContextOversizedWorkspaceReleased(t *testing.T) {
 
 func TestMatchContextRecordLayout(t *testing.T) {
 	// The cache copies no extra strings; this is a regression guard for padding.
-	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(nodeMatchData{}) > 40 {
+	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(nodeMatchData{}) > 24 {
 		t.Fatalf("matcher record grew to %d bytes", unsafe.Sizeof(nodeMatchData{}))
 	}
 }

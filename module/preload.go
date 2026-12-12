@@ -2,7 +2,8 @@ package module
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"strconv"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
@@ -62,7 +63,7 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 		}
 	}
 	if plan == nil {
-		return nil, fmt.Errorf("scene %q is not registered", request.Scene)
+		return nil, errors.New("scene " + strconv.Quote(string(request.Scene)) + " is not registered")
 	}
 	// Existing stores already belong to the foreground. Leave their cached
 	// component construction on the loop thread rather than sharing mutable

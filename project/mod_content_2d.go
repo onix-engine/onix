@@ -1,8 +1,9 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/ecs"
@@ -210,13 +211,13 @@ func (r *Resources) AppendModContentAnimation(b *ecs.Bundle, c ModComponents) er
 
 func configureTextLayout(text *scene.Text2D, component *TextComponentSpec, id string) error {
 	if component.WrapWidth < 0 || math.IsNaN(float64(component.WrapWidth)) || math.IsInf(float64(component.WrapWidth), 0) {
-		return fmt.Errorf("game object %q wrap width must be finite and non-negative", id)
+		return errors.New("game object " + strconv.Quote(id) + " wrap width must be finite and non-negative")
 	}
 	if component.LetterSpacing < 0 || math.IsNaN(float64(component.LetterSpacing)) || math.IsInf(float64(component.LetterSpacing), 0) {
-		return fmt.Errorf("game object %q letter spacing must be finite and non-negative", id)
+		return errors.New("game object " + strconv.Quote(id) + " letter spacing must be finite and non-negative")
 	}
 	if component.LineHeight < 0 || math.IsNaN(float64(component.LineHeight)) || math.IsInf(float64(component.LineHeight), 0) {
-		return fmt.Errorf("game object %q line height must be finite and non-negative", id)
+		return errors.New("game object " + strconv.Quote(id) + " line height must be finite and non-negative")
 	}
 	text.WrapWidth = component.WrapWidth
 	text.LetterSpacing = component.LetterSpacing
@@ -229,7 +230,7 @@ func configureTextLayout(text *scene.Text2D, component *TextComponentSpec, id st
 	case "none":
 		text.WrapMode = scene.TextWrapNone
 	default:
-		return fmt.Errorf("game object %q unsupported text wrap mode %q", id, component.WrapMode)
+		return errors.New("game object " + strconv.Quote(id) + " unsupported text wrap mode " + strconv.Quote(component.WrapMode))
 	}
 	switch strings.ToLower(strings.TrimSpace(component.TextAlignment)) {
 	case "", "left":
@@ -239,7 +240,7 @@ func configureTextLayout(text *scene.Text2D, component *TextComponentSpec, id st
 	case "right":
 		text.TextAlignment = scene.TextAlignRight
 	default:
-		return fmt.Errorf("game object %q unsupported text alignment %q", id, component.TextAlignment)
+		return errors.New("game object " + strconv.Quote(id) + " unsupported text alignment " + strconv.Quote(component.TextAlignment))
 	}
 	return nil
 }

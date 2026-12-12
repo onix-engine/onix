@@ -3,8 +3,8 @@ package editor
 import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type preview3DControl uint8

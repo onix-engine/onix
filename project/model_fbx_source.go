@@ -10,7 +10,7 @@ import (
 
 	"github.com/binzume/modelconv/fbx"
 	"github.com/binzume/modelconv/geom"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 

@@ -2,11 +2,11 @@ package scene
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type ValKind uint8
@@ -128,11 +128,11 @@ func ParseVal(value string) (Val, error) {
 		number := strings.TrimSpace(value[:len(value)-len(unit.suffix)])
 		parsed, err := strconv.ParseFloat(number, 32)
 		if err != nil {
-			return Val{}, fmt.Errorf("ecs: parse Val %q: %w", value, err)
+			return Val{}, errutil.Wrap("ecs: parse Val "+strconv.Quote(value)+": ", err)
 		}
 		return Val{Kind: unit.kind, Value: float32(parsed)}, nil
 	}
-	return Val{}, fmt.Errorf("ecs: parse Val %q: missing or invalid unit", value)
+	return Val{}, errors.New("ecs: parse Val " + strconv.Quote(value) + ": missing or invalid unit")
 }
 
 func (v Val) String() string {

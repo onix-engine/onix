@@ -1,15 +1,17 @@
 package html
 
 import (
-	"fmt"
+	"errors"
 	"hash/fnv"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/html/markup"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -40,7 +42,7 @@ func BuildTemplate(build func(*markup.Builder)) (Template, error) {
 // as they are for source templates.
 func NewDocumentTemplate(document *uinode.Node) (Template, error) {
 	if document == nil {
-		return Template{}, fmt.Errorf("ecs: HTML component document is nil")
+		return Template{}, errors.New("ecs: HTML component document is nil")
 	}
 	compiled, err := compileHTMLComponentDocument(Surface{Document: document})
 	if err != nil {
@@ -267,7 +269,7 @@ func DefineScoped[P, S any](template Template, cssText string, behavior Behavior
 	if definition.CSS != "" {
 		definition.CSS, err = css.ScopeStylesheet(definition.CSS, scopeClass)
 		if err != nil {
-			return nil, fmt.Errorf("ecs: scope HTML component CSS: %w", err)
+			return nil, errutil.Wrap("ecs: scope HTML component CSS: ", err)
 		}
 	}
 	definition.ScopedCSS = true
@@ -279,7 +281,7 @@ func DefineScoped[P, S any](template Template, cssText string, behavior Behavior
 // retains the stylesheet, so replacing child templates does not republish CSS.
 func (parent *Definition[P, S]) DefineScopedChild[CP, CS any](template Template, behavior Behavior[CP, CS]) (*Definition[CP, CS], error) {
 	if parent == nil || !parent.ScopedCSS || parent.runtime == nil {
-		return nil, fmt.Errorf("ecs: scoped HTML child requires a scoped parent")
+		return nil, errors.New("ecs: scoped HTML child requires a scoped parent")
 	}
 	definition, err := Define(template, "", behavior)
 	if err != nil {
@@ -317,7 +319,7 @@ func htmlComponentScopeClass(template Template, cssText string) string {
 	}
 	_, _ = hash.Write([]byte{0})
 	_, _ = hash.Write([]byte(cssText))
-	return fmt.Sprintf("onix-scope-%08x", hash.Sum32())
+	return "onix-scope-" + errutil.Hex(uint64(hash.Sum32()), 8)
 }
 
 // View writes dynamic values into the component's next VDOM buffer.
@@ -700,10 +702,10 @@ func compileHTMLComponentDocument(value Surface) (*htmlComponentTemplate, error)
 		}
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ecs: parse HTML component template: %w", err)
+		return nil, errutil.Wrap("ecs: parse HTML component template: ", err)
 	}
 	if duplicate != "" {
-		return nil, fmt.Errorf("ecs: duplicate HTML component data-ref %q", duplicate)
+		return nil, errutil.Quoted("ecs: duplicate HTML component data-ref ", duplicate)
 	}
 	result.Root, result.EmbeddedCSS = root, strings.Join(embeddedCSS, "\n")
 	return result, nil
@@ -745,15 +747,15 @@ func (definition *Definition[P, S]) HydrateComponent(world *ecs.World, page ecs.
 // its roots participate in the parent's DOM subtree.
 func (definition *Definition[P, S]) MountComponentInto(world *ecs.World, parent ecs.Entity, slot string, props P, state S, key uint64) (ecs.Entity, error) {
 	if world == nil || parent == 0 {
-		return 0, fmt.Errorf("ecs: HTML component parent is invalid")
+		return 0, errors.New("ecs: HTML component parent is invalid")
 	}
 	parentInstance, ok := world.Get[htmlComponentInstance](parent)
 	if !ok || parentInstance.Page == 0 {
-		return 0, fmt.Errorf("ecs: entity %d is not an HTML component", parent)
+		return 0, errors.New("ecs: entity " + strconv.FormatUint(uint64(parent), 10) + " is not an HTML component")
 	}
 	slotNode := parentInstance.Refs[slot]
 	if slotNode == nil || slotNode.Type != uinode.ElementNode {
-		return 0, fmt.Errorf("ecs: HTML component slot %q is missing", slot)
+		return 0, errors.New("ecs: HTML component slot " + strconv.Quote(slot) + " is missing")
 	}
 	return definition.mountHTMLComponentAt(world, parentInstance.Page, parent, slotNode, props, state, key, nil)
 }
@@ -762,25 +764,25 @@ func (definition *Definition[P, S]) MountComponentInto(world *ecs.World, parent 
 // present in a component slot. It preserves the existing DOM node identity.
 func (definition *Definition[P, S]) HydrateComponentInto(world *ecs.World, parent ecs.Entity, slot string, props P, state S, key uint64) (ecs.Entity, error) {
 	if world == nil || parent == 0 {
-		return 0, fmt.Errorf("ecs: HTML component parent is invalid")
+		return 0, errors.New("ecs: HTML component parent is invalid")
 	}
 	parentInstance, ok := world.Get[htmlComponentInstance](parent)
 	if !ok || parentInstance.Page == 0 {
-		return 0, fmt.Errorf("ecs: entity %d is not an HTML component", parent)
+		return 0, errors.New("ecs: entity " + strconv.FormatUint(uint64(parent), 10) + " is not an HTML component")
 	}
 	slotNode := parentInstance.Refs[slot]
 	if slotNode == nil || slotNode.Type != uinode.ElementNode {
-		return 0, fmt.Errorf("ecs: HTML component slot %q is missing", slot)
+		return 0, errors.New("ecs: HTML component slot " + strconv.Quote(slot) + " is missing")
 	}
 	return definition.hydrateHTMLComponentAt(world, parentInstance.Page, parent, slotNode, props, state, key)
 }
 
 func (definition *Definition[P, S]) hydrateHTMLComponentAt(world *ecs.World, page, parent ecs.Entity, slotNode *uinode.Node, props P, state S, key uint64) (ecs.Entity, error) {
 	if world == nil {
-		return 0, fmt.Errorf("ecs: HTML component world is nil")
+		return 0, errors.New("ecs: HTML component world is nil")
 	}
 	if definition == nil || definition.runtime == nil || definition.runtime.template == nil {
-		return 0, fmt.Errorf("ecs: HTML component definition is nil")
+		return 0, errors.New("ecs: HTML component definition is nil")
 	}
 	if err := definition.ensureHTMLDefinitionScope(); err != nil {
 		return 0, err
@@ -792,7 +794,7 @@ func (definition *Definition[P, S]) hydrateHTMLComponentAt(world *ecs.World, pag
 	container := root.node
 	if parent != 0 {
 		if slotNode == nil || !slotNode.Within(root.node) {
-			return 0, fmt.Errorf("ecs: HTML component slot is detached")
+			return 0, errors.New("ecs: HTML component slot is detached")
 		}
 		container = slotNode
 	}
@@ -805,10 +807,10 @@ func (definition *Definition[P, S]) hydrateHTMLComponentAt(world *ecs.World, pag
 
 func (definition *Definition[P, S]) mountHTMLComponentAt(world *ecs.World, page, parent ecs.Entity, slotNode *uinode.Node, props P, state S, key uint64, adoptedRoots []*uinode.Node) (ecs.Entity, error) {
 	if world == nil {
-		return 0, fmt.Errorf("ecs: HTML component world is nil")
+		return 0, errors.New("ecs: HTML component world is nil")
 	}
 	if definition == nil || definition.runtime == nil || definition.runtime.template == nil {
-		return 0, fmt.Errorf("ecs: HTML component definition is nil")
+		return 0, errors.New("ecs: HTML component definition is nil")
 	}
 	if err := definition.ensureHTMLDefinitionScope(); err != nil {
 		return 0, err
@@ -820,7 +822,7 @@ func (definition *Definition[P, S]) mountHTMLComponentAt(world *ecs.World, page,
 	mountParent := root.node
 	if parent != 0 {
 		if slotNode == nil || !slotNode.Within(root.node) {
-			return 0, fmt.Errorf("ecs: HTML component slot is detached")
+			return 0, errors.New("ecs: HTML component slot is detached")
 		}
 		mountParent = slotNode
 	}
@@ -873,10 +875,10 @@ func (definition *Definition[P, S]) mountHTMLComponentAt(world *ecs.World, page,
 
 func findHTMLComponentHydrationRoots(container *uinode.Node, templates []*uinode.Node) ([]*uinode.Node, error) {
 	if container == nil || container.Type != uinode.ElementNode && container.Type != uinode.DocumentNode {
-		return nil, fmt.Errorf("ecs: HTML hydration container is invalid")
+		return nil, errors.New("ecs: HTML hydration container is invalid")
 	}
 	if len(templates) == 0 {
-		return nil, fmt.Errorf("ecs: HTML hydration template has no root nodes")
+		return nil, errors.New("ecs: HTML hydration template has no root nodes")
 	}
 	matchStart := -1
 	for start := 0; start+len(templates) <= len(container.Children); start++ {
@@ -891,12 +893,12 @@ func findHTMLComponentHydrationRoots(container *uinode.Node, templates []*uinode
 			continue
 		}
 		if matchStart >= 0 {
-			return nil, fmt.Errorf("ecs: HTML hydration template matches multiple root sequences")
+			return nil, errors.New("ecs: HTML hydration template matches multiple root sequences")
 		}
 		matchStart = start
 	}
 	if matchStart < 0 {
-		return nil, fmt.Errorf("ecs: HTML hydration template does not match retained DOM")
+		return nil, errors.New("ecs: HTML hydration template does not match retained DOM")
 	}
 	return container.Children[matchStart : matchStart+len(templates)], nil
 }
@@ -930,7 +932,7 @@ func (definition *Definition[P, S]) ensureHTMLDefinitionScope() error {
 	if definition.CSS != "" {
 		cssText, err := css.ScopeStylesheet(definition.CSS, scopeClass)
 		if err != nil {
-			return fmt.Errorf("ecs: scope HTML component CSS: %w", err)
+			return errutil.Wrap("ecs: scope HTML component CSS: ", err)
 		}
 		definition.CSS = cssText
 	}
@@ -2000,7 +2002,7 @@ func attachHTMLComponentCSS(world *ecs.World, page ecs.Entity, definition *htmlD
 	}
 	html, ok := world.Get[Surface](page)
 	if !ok {
-		return fmt.Errorf("ecs: HTML page %d is missing", page)
+		return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
 	}
 	state := world.GetMut[htmlComponentPageCSS](page)
 	if state == nil {
@@ -2055,7 +2057,7 @@ func rebuildHTMLComponentCSS(world *ecs.World, page ecs.Entity, state *htmlCompo
 	}
 	html := world.GetMut[Surface](page)
 	if html == nil {
-		return fmt.Errorf("ecs: HTML page %d is missing", page)
+		return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
 	}
 	if len(state.Order) == 0 {
 		html.CSS = state.Base

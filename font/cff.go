@@ -2,7 +2,8 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"math"
 	"strconv"
 )
@@ -48,58 +49,58 @@ type cffType2State struct {
 
 func parseCFF(data []byte, numGlyphs uint16) (*cffFont, error) {
 	if len(data) < 4 {
-		return nil, fmt.Errorf("cff header too short")
+		return nil, errors.New("cff header too short")
 	}
 	hdrSize := int(data[2])
 	if hdrSize < 4 || hdrSize > len(data) {
-		return nil, fmt.Errorf("invalid cff header size %d", hdrSize)
+		return nil, errutil.Int("invalid cff header size ", hdrSize)
 	}
 
 	offset := hdrSize
 	nameIndex, nextOffset, err := parseCFFIndex(data, offset)
 	if err != nil {
-		return nil, fmt.Errorf("parse cff name index: %w", err)
+		return nil, errutil.Wrap("parse cff name index: ", err)
 	}
 	offset = nextOffset
 
 	topDictIndex, nextOffset, err := parseCFFIndex(data, offset)
 	if err != nil {
-		return nil, fmt.Errorf("parse cff top dict index: %w", err)
+		return nil, errutil.Wrap("parse cff top dict index: ", err)
 	}
 	if topDictIndex.Len() == 0 {
-		return nil, fmt.Errorf("cff top dict index is empty")
+		return nil, errors.New("cff top dict index is empty")
 	}
 	offset = nextOffset
 
 	_, nextOffset, err = parseCFFIndex(data, offset)
 	if err != nil {
-		return nil, fmt.Errorf("parse cff string index: %w", err)
+		return nil, errutil.Wrap("parse cff string index: ", err)
 	}
 	offset = nextOffset
 
 	globalSubrs, _, err := parseCFFIndex(data, offset)
 	if err != nil {
-		return nil, fmt.Errorf("parse cff global subrs: %w", err)
+		return nil, errutil.Wrap("parse cff global subrs: ", err)
 	}
 
 	topDict, err := parseCFFDict(topDictIndex.At(0))
 	if err != nil {
-		return nil, fmt.Errorf("parse cff top dict: %w", err)
+		return nil, errutil.Wrap("parse cff top dict: ", err)
 	}
 
 	charStringsOffset, ok := dictInt(topDict, cffOpCharStrings, 0)
 	if !ok {
-		return nil, fmt.Errorf("cff top dict missing CharStrings offset")
+		return nil, errors.New("cff top dict missing CharStrings offset")
 	}
 	charStrings, _, err := parseCFFIndex(data, charStringsOffset)
 	if err != nil {
-		return nil, fmt.Errorf("parse cff charstrings: %w", err)
+		return nil, errutil.Wrap("parse cff charstrings: ", err)
 	}
 	if charStrings.Len() == 0 {
-		return nil, fmt.Errorf("cff charstrings index is empty")
+		return nil, errors.New("cff charstrings index is empty")
 	}
 	if numGlyphs != 0 && charStrings.Len() != int(numGlyphs) {
-		return nil, fmt.Errorf("cff charstrings count %d does not match maxp glyph count %d", charStrings.Len(), numGlyphs)
+		return nil, errors.New("cff charstrings count " + strconv.Itoa(charStrings.Len()) + " does not match maxp glyph count " + strconv.FormatUint(uint64(numGlyphs), 10))
 	}
 
 	charsetOffset, _ := dictInt(topDict, cffOpCharset, 0)
@@ -110,7 +111,7 @@ func parseCFF(data []byte, numGlyphs uint16) (*cffFont, error) {
 	if charsetOffset > 0 && charStrings.Len() > 1 {
 		parsedCharset, err := parseCFFCharset(data, charsetOffset, charStrings.Len())
 		if err != nil {
-			return nil, fmt.Errorf("parse cff charset: %w", err)
+			return nil, errutil.Wrap("parse cff charset: ", err)
 		}
 		charset = parsedCharset
 	}
@@ -119,7 +120,7 @@ func parseCFF(data []byte, numGlyphs uint16) (*cffFont, error) {
 	if privateSize, ok := dictInt(topDict, cffOpPrivate, 0); ok {
 		privateOffset, ok := dictInt(topDict, cffOpPrivate, 1)
 		if !ok {
-			return nil, fmt.Errorf("cff top dict private offset missing")
+			return nil, errors.New("cff top dict private offset missing")
 		}
 		localSubrs, _, err = parseCFFPrivateLocalSubrs(data, privateOffset, privateSize, 2, cff2Variations{})
 		if err != nil {
@@ -132,24 +133,24 @@ func parseCFF(data []byte, numGlyphs uint16) (*cffFont, error) {
 	if fdArrayOffset, ok := dictInt(topDict, cffOpFDArray, 0); ok {
 		fdArrayData, _, err := parseCFFIndex(data, fdArrayOffset)
 		if err != nil {
-			return nil, fmt.Errorf("parse cff fdarray: %w", err)
+			return nil, errutil.Wrap("parse cff fdarray: ", err)
 		}
 		fontDicts = make([]cffFontDict, fdArrayData.Len())
 		for i := range fdArrayData.Len() {
 			rawDict := fdArrayData.At(i)
 			dict, err := parseCFFDict(rawDict)
 			if err != nil {
-				return nil, fmt.Errorf("parse cff font dict %d: %w", i, err)
+				return nil, errutil.Wrap("parse cff font dict "+strconv.Itoa(i)+": ", err)
 			}
 			fontDicts[i].Dict = dict
 			if privateSize, ok := dictInt(dict, cffOpPrivate, 0); ok {
 				privateOffset, ok := dictInt(dict, cffOpPrivate, 1)
 				if !ok {
-					return nil, fmt.Errorf("cff font dict %d private offset missing", i)
+					return nil, errors.New("cff font dict " + strconv.Itoa(i) + " private offset missing")
 				}
 				localSubrs, privateDict, err := parseCFFPrivateLocalSubrs(data, privateOffset, privateSize, 2, cff2Variations{})
 				if err != nil {
-					return nil, fmt.Errorf("parse cff font dict %d private dict: %w", i, err)
+					return nil, errutil.Wrap("parse cff font dict "+strconv.Itoa(i)+" private dict: ", err)
 				}
 				fontDicts[i].Private = privateDict
 				fontDicts[i].LocalSubrs = localSubrs
@@ -157,11 +158,11 @@ func parseCFF(data []byte, numGlyphs uint16) (*cffFont, error) {
 		}
 		fdSelectOffset, ok := dictInt(topDict, cffOpFDSelect, 0)
 		if !ok {
-			return nil, fmt.Errorf("cff top dict missing FDSelect offset")
+			return nil, errors.New("cff top dict missing FDSelect offset")
 		}
 		fdSelect, err = parseCFFFDSelect(data, fdSelectOffset, charStrings.Len(), len(fontDicts))
 		if err != nil {
-			return nil, fmt.Errorf("parse cff fdselect: %w", err)
+			return nil, errutil.Wrap("parse cff fdselect: ", err)
 		}
 	}
 
@@ -184,20 +185,20 @@ func parseCFF(data []byte, numGlyphs uint16) (*cffFont, error) {
 
 func parseCFFPrivateLocalSubrs(data []byte, privateOffset, privateSize, countSize int, variations cff2Variations) (cffIndex, map[int][]float64, error) {
 	if privateOffset < 0 || privateSize < 0 || privateOffset > len(data)-privateSize {
-		return cffIndex{}, nil, fmt.Errorf("cff private dict out of bounds")
+		return cffIndex{}, nil, errors.New("cff private dict out of bounds")
 	}
 	privateDict, err := parseCFFDictWithVariations(data[privateOffset:privateOffset+privateSize], variations)
 	if err != nil {
-		return cffIndex{}, nil, fmt.Errorf("parse cff private dict: %w", err)
+		return cffIndex{}, nil, errutil.Wrap("parse cff private dict: ", err)
 	}
 	localSubrs := cffIndex{}
 	if subrsRelativeOffset, ok := dictInt(privateDict, cffOpSubrs, 0); ok {
 		if subrsRelativeOffset < privateSize || subrsRelativeOffset > len(data)-privateOffset {
-			return cffIndex{}, nil, fmt.Errorf("cff local subrs offset out of bounds")
+			return cffIndex{}, nil, errors.New("cff local subrs offset out of bounds")
 		}
 		localSubrs, _, err = parseCFFIndexWithCountSize(data, privateOffset+subrsRelativeOffset, countSize)
 		if err != nil {
-			return cffIndex{}, nil, fmt.Errorf("parse cff local subrs: %w", err)
+			return cffIndex{}, nil, errutil.Wrap("parse cff local subrs: ", err)
 		}
 	}
 	return localSubrs, privateDict, nil
@@ -226,7 +227,7 @@ func parseCFFIndex(data []byte, offset int) (cffIndex, int, error) {
 
 func parseCFFIndexWithCountSize(data []byte, offset, countSize int) (cffIndex, int, error) {
 	if offset < 0 || offset > len(data)-countSize {
-		return cffIndex{}, offset, fmt.Errorf("cff index truncated")
+		return cffIndex{}, offset, errors.New("cff index truncated")
 	}
 	count := readUint(data[offset:], countSize)
 	offset += countSize
@@ -234,26 +235,26 @@ func parseCFFIndexWithCountSize(data []byte, offset, countSize int) (cffIndex, i
 		return cffIndex{}, offset, nil
 	}
 	if offset >= len(data) {
-		return cffIndex{}, offset, fmt.Errorf("cff index missing offsize")
+		return cffIndex{}, offset, errors.New("cff index missing offsize")
 	}
 	offSize := int(data[offset])
 	offset++
 	if offSize < 1 || offSize > 4 {
-		return cffIndex{}, offset, fmt.Errorf("invalid cff offsize %d", offSize)
+		return cffIndex{}, offset, errutil.Int("invalid cff offsize ", offSize)
 	}
 	if count < 0 || count >= (len(data)-offset)/offSize {
-		return cffIndex{}, offset, fmt.Errorf("cff index offsets truncated")
+		return cffIndex{}, offset, errors.New("cff index offsets truncated")
 	}
 	end := offset + (count+1)*offSize
 	offsets := data[offset:end]
 	previous := readUint(offsets, offSize)
 	if previous != 1 {
-		return cffIndex{}, end, fmt.Errorf("cff index first offset must be 1")
+		return cffIndex{}, end, errors.New("cff index first offset must be 1")
 	}
 	for i := 1; i <= count; i++ {
 		next := readUint(offsets[i*offSize:], offSize)
 		if next < previous || next-1 > len(data)-end {
-			return cffIndex{}, end, fmt.Errorf("cff index object out of bounds")
+			return cffIndex{}, end, errors.New("cff index object out of bounds")
 		}
 		previous = next
 	}
@@ -292,7 +293,7 @@ func parseCFFDictWithVariations(data []byte, variations cff2Variations) (map[int
 		i++
 		if b == 12 {
 			if i >= len(data) {
-				return nil, fmt.Errorf("cff dict escaped operator truncated")
+				return nil, errors.New("cff dict escaped operator truncated")
 			}
 			op = (int(b) << 8) | int(data[i])
 			i++
@@ -318,7 +319,7 @@ func parseCFFDictWithVariations(data []byte, variations cff2Variations) (map[int
 		operands = operands[:0]
 	}
 	if len(operands) != 0 {
-		return nil, fmt.Errorf("cff dict ended with dangling operands")
+		return nil, errors.New("cff dict ended with dangling operands")
 	}
 	return dict, nil
 }
@@ -329,7 +330,7 @@ func isCFFDictNumber(b byte) bool {
 
 func parseCFFDictNumber(data []byte, offset int) (float64, int, error) {
 	if offset >= len(data) {
-		return 0, offset, fmt.Errorf("cff dict number truncated")
+		return 0, offset, errors.New("cff dict number truncated")
 	}
 	b := data[offset]
 	switch {
@@ -337,41 +338,41 @@ func parseCFFDictNumber(data []byte, offset int) (float64, int, error) {
 		return float64(int(b) - 139), offset + 1, nil
 	case b >= 247 && b <= 250:
 		if offset+1 >= len(data) {
-			return 0, offset, fmt.Errorf("cff dict number truncated")
+			return 0, offset, errors.New("cff dict number truncated")
 		}
 		return float64((int(b)-247)*256 + int(data[offset+1]) + 108), offset + 2, nil
 	case b >= 251 && b <= 254:
 		if offset+1 >= len(data) {
-			return 0, offset, fmt.Errorf("cff dict number truncated")
+			return 0, offset, errors.New("cff dict number truncated")
 		}
 		return float64(-(int(b)-251)*256 - int(data[offset+1]) - 108), offset + 2, nil
 	case b == 28:
 		if offset+2 >= len(data) {
-			return 0, offset, fmt.Errorf("cff dict shortint truncated")
+			return 0, offset, errors.New("cff dict shortint truncated")
 		}
 		return float64(int16(binary.BigEndian.Uint16(data[offset+1 : offset+3]))), offset + 3, nil
 	case b == 29:
 		if offset+4 >= len(data) {
-			return 0, offset, fmt.Errorf("cff dict longint truncated")
+			return 0, offset, errors.New("cff dict longint truncated")
 		}
 		return float64(int32(binary.BigEndian.Uint32(data[offset+1 : offset+5]))), offset + 5, nil
 	case b == 30:
 		return parseCFFRealNumber(data, offset)
 	default:
-		return 0, offset, fmt.Errorf("unsupported cff dict number byte %d", b)
+		return 0, offset, errors.New("unsupported cff dict number byte " + strconv.FormatUint(uint64(b), 10))
 	}
 }
 
 func parseCFFRealNumber(data []byte, offset int) (float64, int, error) {
 	if offset >= len(data) || data[offset] != 30 {
-		return 0, offset, fmt.Errorf("invalid cff real number")
+		return 0, offset, errors.New("invalid cff real number")
 	}
 	offset++
 	var scratch [32]byte
 	digits := scratch[:0]
 	for {
 		if offset >= len(data) {
-			return 0, offset, fmt.Errorf("cff real number truncated")
+			return 0, offset, errors.New("cff real number truncated")
 		}
 		for _, nibble := range []byte{data[offset] >> 4, data[offset] & 0x0f} {
 			switch nibble {
@@ -382,13 +383,13 @@ func parseCFFRealNumber(data []byte, offset int) (float64, int, error) {
 			case 0xC:
 				digits = append(digits, 'E', '-')
 			case 0xD:
-				return 0, offset + 1, fmt.Errorf("unsupported cff real nibble %x", nibble)
+				return 0, offset + 1, errors.New("unsupported cff real nibble " + strconv.FormatUint(uint64(nibble), 16))
 			case 0xE:
 				digits = append(digits, '-')
 			case 0xF:
 				value, err := strconv.ParseFloat(string(digits), 64)
 				if err != nil {
-					return 0, offset + 1, fmt.Errorf("parse cff real number %q: %w", string(digits), err)
+					return 0, offset + 1, errutil.Wrap("parse cff real number "+strconv.Quote(string(digits))+": ", err)
 				}
 				return value, offset + 1, nil
 			default:
@@ -409,7 +410,7 @@ func dictInt(dict map[int][]float64, op int, index int) (int, bool) {
 
 func parseCFFCharset(data []byte, offset, glyphCount int) ([]uint16, error) {
 	if offset < 0 || offset >= len(data) {
-		return nil, fmt.Errorf("cff charset offset out of bounds")
+		return nil, errors.New("cff charset offset out of bounds")
 	}
 	charset := make([]uint16, glyphCount)
 	charset[0] = 0
@@ -424,7 +425,7 @@ func parseCFFCharset(data []byte, offset, glyphCount int) ([]uint16, error) {
 	case 0:
 		needed := (glyphCount - 1) * 2
 		if offset+needed > len(data) {
-			return nil, fmt.Errorf("cff charset format 0 truncated")
+			return nil, errors.New("cff charset format 0 truncated")
 		}
 		for i := 1; i < glyphCount; i++ {
 			charset[i] = binary.BigEndian.Uint16(data[offset : offset+2])
@@ -433,7 +434,7 @@ func parseCFFCharset(data []byte, offset, glyphCount int) ([]uint16, error) {
 	case 1:
 		for position < glyphCount {
 			if offset+3 > len(data) {
-				return nil, fmt.Errorf("cff charset format 1 truncated")
+				return nil, errors.New("cff charset format 1 truncated")
 			}
 			first := binary.BigEndian.Uint16(data[offset : offset+2])
 			nLeft := int(data[offset+2])
@@ -446,7 +447,7 @@ func parseCFFCharset(data []byte, offset, glyphCount int) ([]uint16, error) {
 	case 2:
 		for position < glyphCount {
 			if offset+4 > len(data) {
-				return nil, fmt.Errorf("cff charset format 2 truncated")
+				return nil, errors.New("cff charset format 2 truncated")
 			}
 			first := binary.BigEndian.Uint16(data[offset : offset+2])
 			nLeft := int(binary.BigEndian.Uint16(data[offset+2 : offset+4]))
@@ -457,25 +458,25 @@ func parseCFFCharset(data []byte, offset, glyphCount int) ([]uint16, error) {
 			}
 		}
 	default:
-		return nil, fmt.Errorf("unsupported cff charset format %d", format)
+		return nil, errors.New("unsupported cff charset format " + strconv.FormatUint(uint64(format), 10))
 	}
 	return charset, nil
 }
 
 func parseCFFFDSelect(data []byte, offset, glyphCount, fontDictCount int) ([]uint16, error) {
 	if offset < 0 || offset >= len(data) {
-		return nil, fmt.Errorf("cff fdselect offset out of bounds")
+		return nil, errors.New("cff fdselect offset out of bounds")
 	}
 	format := data[offset]
 	data = data[offset+1:]
 	selects := make([]uint16, glyphCount)
 	if format == 0 {
 		if len(data) < glyphCount {
-			return nil, fmt.Errorf("cff fdselect format 0 truncated")
+			return nil, errors.New("cff fdselect format 0 truncated")
 		}
 		for glyph, fd := range data[:glyphCount] {
 			if int(fd) >= fontDictCount {
-				return nil, fmt.Errorf("cff fdselect font dict index %d out of range", fd)
+				return nil, errors.New("cff fdselect font dict index " + strconv.FormatUint(uint64(fd), 10) + " out of range")
 			}
 			selects[glyph] = uint16(fd)
 		}
@@ -489,20 +490,20 @@ func parseCFFFDSelect(data []byte, offset, glyphCount, fontDictCount int) ([]uin
 	case 4:
 		glyphSize, dictSize = 4, 2
 	default:
-		return nil, fmt.Errorf("unsupported cff fdselect format %d", format)
+		return nil, errors.New("unsupported cff fdselect format " + strconv.FormatUint(uint64(format), 10))
 	}
 	if len(data) < 2*glyphSize {
-		return nil, fmt.Errorf("cff fdselect truncated range count or sentinel")
+		return nil, errors.New("cff fdselect truncated range count or sentinel")
 	}
 	count := readUint(data, glyphSize)
 	recordSize := glyphSize + dictSize
 	if count <= 0 || count > (len(data)-2*glyphSize)/recordSize {
-		return nil, fmt.Errorf("cff fdselect invalid range count %d", count)
+		return nil, errutil.Int("cff fdselect invalid range count ", count)
 	}
 	data = data[glyphSize:]
 	sentinel := readUint(data[count*recordSize:], glyphSize)
 	if readUint(data, glyphSize) != 0 || sentinel != glyphCount {
-		return nil, fmt.Errorf("cff fdselect ranges do not cover all glyphs")
+		return nil, errors.New("cff fdselect ranges do not cover all glyphs")
 	}
 	first := 0
 	for range count {
@@ -510,7 +511,7 @@ func parseCFFFDSelect(data []byte, offset, glyphCount, fontDictCount int) ([]uin
 		data = data[recordSize:]
 		limit := readUint(data, glyphSize)
 		if fd >= fontDictCount || limit <= first || limit > glyphCount {
-			return nil, fmt.Errorf("cff fdselect invalid glyph range %d..%d for font dict %d", first, limit, fd)
+			return nil, errors.New("cff fdselect invalid glyph range " + strconv.Itoa(first) + ".." + strconv.Itoa(limit) + " for font dict " + strconv.Itoa(fd))
 		}
 		for glyph := first; glyph < limit; glyph++ {
 			selects[glyph] = uint16(fd)
@@ -522,10 +523,10 @@ func parseCFFFDSelect(data []byte, offset, glyphCount, fontDictCount int) ([]uin
 
 func (c *cffFont) outline(glyphID uint16) (*Outline, error) {
 	if c == nil {
-		return nil, fmt.Errorf("cff font is nil")
+		return nil, errors.New("cff font is nil")
 	}
 	if int(glyphID) >= c.CharStrings.Len() {
-		return nil, fmt.Errorf("cff glyph id %d out of range", glyphID)
+		return nil, errors.New("cff glyph id " + strconv.FormatUint(uint64(glyphID), 10) + " out of range")
 	}
 	localSubrs := c.LocalSubrs
 	state := &cffType2State{}
@@ -546,13 +547,13 @@ func (c *cffFont) outline(glyphID uint16) (*Outline, error) {
 
 func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *cffType2State, depth int) error {
 	if depth > 16 {
-		return fmt.Errorf("cff subroutine recursion too deep")
+		return errors.New("cff subroutine recursion too deep")
 	}
 	for i := 0; i < len(data); {
 		b := data[i]
 		if isType2Number(b) {
 			if c.cff2 && len(state.stack) == 513 {
-				return fmt.Errorf("cff2 charstring operand stack exceeds 513 entries")
+				return errors.New("cff2 charstring operand stack exceeds 513 entries")
 			}
 			value, next, err := parseType2Number(data, i)
 			if err != nil {
@@ -570,7 +571,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 				args = trimType2StemWidth(args)
 			}
 			if len(args)%2 != 0 {
-				return fmt.Errorf("cff stem hints expected pairs, got %d arguments", len(args))
+				return errors.New("cff stem hints expected pairs, got " + strconv.Itoa(len(args)) + " arguments")
 			}
 			state.hintCount += len(args) / 2
 			state.stack = state.stack[:0]
@@ -581,14 +582,14 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 				args = trimType2StemWidth(args)
 			}
 			if len(args)%2 != 0 {
-				return fmt.Errorf("cff stem hints expected pairs, got %d arguments", len(args))
+				return errors.New("cff stem hints expected pairs, got " + strconv.Itoa(len(args)) + " arguments")
 			}
 			state.hintCount += len(args) / 2
 			state.stack = state.stack[:0]
 			i++
 			maskBytes := (state.hintCount + 7) / 8
 			if i+maskBytes > len(data) {
-				return fmt.Errorf("cff hint mask truncated")
+				return errors.New("cff hint mask truncated")
 			}
 			i += maskBytes
 		case 4:
@@ -597,7 +598,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 				args = trimType2MoveWidth(args, 1)
 			}
 			if len(args) != 1 {
-				return fmt.Errorf("cff vmoveto expected 1 argument, got %d", len(args))
+				return errutil.Int("cff vmoveto expected 1 argument, got ", len(args))
 			}
 			state.finishContour()
 			state.y += args[0]
@@ -606,7 +607,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 5:
 			if len(state.stack)%2 != 0 {
-				return fmt.Errorf("cff rlineto expected pairs, got %d arguments", len(state.stack))
+				return errors.New("cff rlineto expected pairs, got " + strconv.Itoa(len(state.stack)) + " arguments")
 			}
 			state.startContour()
 			for j := 0; j < len(state.stack); j += 2 {
@@ -629,7 +630,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 8:
 			if len(state.stack)%6 != 0 {
-				return fmt.Errorf("cff rrcurveto expected groups of 6, got %d arguments", len(state.stack))
+				return errors.New("cff rrcurveto expected groups of 6, got " + strconv.Itoa(len(state.stack)) + " arguments")
 			}
 			state.startContour()
 			for j := 0; j < len(state.stack); j += 6 {
@@ -639,12 +640,12 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 10:
 			if len(state.stack) == 0 {
-				return fmt.Errorf("cff callsubr missing operand")
+				return errors.New("cff callsubr missing operand")
 			}
 			subrIndex := int(state.stack[len(state.stack)-1]) + cffSubrBias(localSubrs.Len())
 			state.stack = state.stack[:len(state.stack)-1]
 			if subrIndex < 0 || subrIndex >= localSubrs.Len() {
-				return fmt.Errorf("cff local subr %d out of range", subrIndex)
+				return errors.New("cff local subr " + strconv.Itoa(subrIndex) + " out of range")
 			}
 			if err := c.execType2Charstring(localSubrs.At(subrIndex), localSubrs, state, depth+1); err != nil {
 				return err
@@ -677,7 +678,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 				args = trimType2MoveWidth(args, 2)
 			}
 			if len(args) != 2 {
-				return fmt.Errorf("cff rmoveto expected 2 arguments, got %d", len(args))
+				return errutil.Int("cff rmoveto expected 2 arguments, got ", len(args))
 			}
 			state.finishContour()
 			state.x += args[0]
@@ -691,7 +692,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 				args = trimType2MoveWidth(args, 1)
 			}
 			if len(args) != 1 {
-				return fmt.Errorf("cff hmoveto expected 1 argument, got %d", len(args))
+				return errutil.Int("cff hmoveto expected 1 argument, got ", len(args))
 			}
 			state.finishContour()
 			state.x += args[0]
@@ -700,7 +701,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 24:
 			if len(state.stack) < 8 || (len(state.stack)-2)%6 != 0 {
-				return fmt.Errorf("cff rcurveline expected 6n+2 arguments, got %d", len(state.stack))
+				return errutil.Int("cff rcurveline expected 6n+2 arguments, got ", len(state.stack))
 			}
 			state.startContour()
 			for j := 0; j < len(state.stack)-2; j += 6 {
@@ -711,7 +712,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 25:
 			if len(state.stack) < 8 || (len(state.stack)-6)%2 != 0 {
-				return fmt.Errorf("cff rlinecurve expected 2n+6 arguments, got %d", len(state.stack))
+				return errutil.Int("cff rlinecurve expected 2n+6 arguments, got ", len(state.stack))
 			}
 			state.startContour()
 			for j := 0; j < len(state.stack)-6; j += 2 {
@@ -724,7 +725,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 		case 26:
 			args := state.stack
 			if len(args) < 4 || len(args)%4 > 1 {
-				return fmt.Errorf("cff vvcurveto expected 4n or 4n+1 arguments, got %d", len(state.stack))
+				return errutil.Int("cff vvcurveto expected 4n or 4n+1 arguments, got ", len(state.stack))
 			}
 			state.startContour()
 			for j := 0; j < len(args); {
@@ -734,7 +735,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 					j++
 				}
 				if j+4 > len(args) {
-					return fmt.Errorf("cff vvcurveto truncated arguments")
+					return errors.New("cff vvcurveto truncated arguments")
 				}
 				state.cubicToRelative(dx1, args[j], args[j+1], args[j+2], 0, args[j+3])
 				j += 4
@@ -744,7 +745,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 		case 27:
 			args := state.stack
 			if len(args) < 4 || len(args)%4 > 1 {
-				return fmt.Errorf("cff hhcurveto expected 4n or 4n+1 arguments, got %d", len(state.stack))
+				return errutil.Int("cff hhcurveto expected 4n or 4n+1 arguments, got ", len(state.stack))
 			}
 			state.startContour()
 			for j := 0; j < len(args); {
@@ -754,7 +755,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 					j++
 				}
 				if j+4 > len(args) {
-					return fmt.Errorf("cff hhcurveto truncated arguments")
+					return errors.New("cff hhcurveto truncated arguments")
 				}
 				state.cubicToRelative(args[j], dy1, args[j+1], args[j+2], args[j+3], 0)
 				j += 4
@@ -763,12 +764,12 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 29:
 			if len(state.stack) == 0 {
-				return fmt.Errorf("cff callgsubr missing operand")
+				return errors.New("cff callgsubr missing operand")
 			}
 			subrIndex := int(state.stack[len(state.stack)-1]) + cffSubrBias(c.GlobalSubrs.Len())
 			state.stack = state.stack[:len(state.stack)-1]
 			if subrIndex < 0 || subrIndex >= c.GlobalSubrs.Len() {
-				return fmt.Errorf("cff global subr %d out of range", subrIndex)
+				return errors.New("cff global subr " + strconv.Itoa(subrIndex) + " out of range")
 			}
 			if err := c.execType2Charstring(c.GlobalSubrs.At(subrIndex), localSubrs, state, depth+1); err != nil {
 				return err
@@ -776,7 +777,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 30:
 			if len(state.stack) < 4 || len(state.stack)%4 > 1 {
-				return fmt.Errorf("cff vhcurveto expected at least 4 arguments, got %d", len(state.stack))
+				return errutil.Int("cff vhcurveto expected at least 4 arguments, got ", len(state.stack))
 			}
 			state.startContour()
 			if err := state.curveByAlternatingAxes(state.stack, false); err != nil {
@@ -786,7 +787,7 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 			i++
 		case 31:
 			if len(state.stack) < 4 || len(state.stack)%4 > 1 {
-				return fmt.Errorf("cff hvcurveto expected at least 4 arguments, got %d", len(state.stack))
+				return errutil.Int("cff hvcurveto expected at least 4 arguments, got ", len(state.stack))
 			}
 			state.startContour()
 			if err := state.curveByAlternatingAxes(state.stack, true); err != nil {
@@ -797,34 +798,34 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 		case 12:
 			i++
 			if i >= len(data) {
-				return fmt.Errorf("cff escaped operator truncated")
+				return errors.New("cff escaped operator truncated")
 			}
 			op := data[i]
 			switch op {
 			case 34:
 				if len(state.stack) != 7 {
-					return fmt.Errorf("cff hflex expected 7 arguments, got %d", len(state.stack))
+					return errutil.Int("cff hflex expected 7 arguments, got ", len(state.stack))
 				}
 				state.startContour()
 				state.cubicToRelative(state.stack[0], 0, state.stack[1], state.stack[2], state.stack[3], state.stack[2])
 				state.cubicToRelative(state.stack[4], 0, state.stack[5], -state.stack[2], state.stack[6], -state.stack[2])
 			case 35:
 				if len(state.stack) != 13 {
-					return fmt.Errorf("cff flex expected 13 arguments, got %d", len(state.stack))
+					return errutil.Int("cff flex expected 13 arguments, got ", len(state.stack))
 				}
 				state.startContour()
 				state.cubicToRelative(state.stack[0], state.stack[1], state.stack[2], state.stack[3], state.stack[4], state.stack[5])
 				state.cubicToRelative(state.stack[6], state.stack[7], state.stack[8], state.stack[9], state.stack[10], state.stack[11])
 			case 36:
 				if len(state.stack) != 9 {
-					return fmt.Errorf("cff hflex1 expected 9 arguments, got %d", len(state.stack))
+					return errutil.Int("cff hflex1 expected 9 arguments, got ", len(state.stack))
 				}
 				state.startContour()
 				state.cubicToRelative(state.stack[0], state.stack[1], state.stack[2], state.stack[3], state.stack[4], 0)
 				state.cubicToRelative(state.stack[5], 0, state.stack[6], state.stack[7], state.stack[8], -state.stack[1]-state.stack[3]-state.stack[7])
 			case 37:
 				if len(state.stack) != 11 {
-					return fmt.Errorf("cff flex1 expected 11 arguments, got %d", len(state.stack))
+					return errutil.Int("cff flex1 expected 11 arguments, got ", len(state.stack))
 				}
 				state.startContour()
 				dx := state.stack[0] + state.stack[2] + state.stack[4] + state.stack[6] + state.stack[8]
@@ -839,12 +840,12 @@ func (c *cffFont) execType2Charstring(data []byte, localSubrs cffIndex, state *c
 				state.cubicToRelative(state.stack[0], state.stack[1], state.stack[2], state.stack[3], state.stack[4], state.stack[5])
 				state.cubicToRelative(state.stack[6], state.stack[7], state.stack[8], state.stack[9], lastDX, lastDY)
 			default:
-				return fmt.Errorf("unsupported escaped type2 operator %d", op)
+				return errors.New("unsupported escaped type2 operator " + strconv.FormatUint(uint64(op), 10))
 			}
 			state.stack = state.stack[:0]
 			i++
 		default:
-			return fmt.Errorf("unsupported type2 operator %d", b)
+			return errors.New("unsupported type2 operator " + strconv.FormatUint(uint64(b), 10))
 		}
 	}
 	return nil
@@ -856,7 +857,7 @@ func isType2Number(b byte) bool {
 
 func parseType2Number(data []byte, offset int) (float64, int, error) {
 	if offset >= len(data) {
-		return 0, offset, fmt.Errorf("type2 number truncated")
+		return 0, offset, errors.New("type2 number truncated")
 	}
 	b := data[offset]
 	switch {
@@ -864,27 +865,27 @@ func parseType2Number(data []byte, offset int) (float64, int, error) {
 		return float64(int(b) - 139), offset + 1, nil
 	case b >= 247 && b <= 250:
 		if offset+1 >= len(data) {
-			return 0, offset, fmt.Errorf("type2 number truncated")
+			return 0, offset, errors.New("type2 number truncated")
 		}
 		return float64((int(b)-247)*256 + int(data[offset+1]) + 108), offset + 2, nil
 	case b >= 251 && b <= 254:
 		if offset+1 >= len(data) {
-			return 0, offset, fmt.Errorf("type2 number truncated")
+			return 0, offset, errors.New("type2 number truncated")
 		}
 		return float64(-(int(b)-251)*256 - int(data[offset+1]) - 108), offset + 2, nil
 	case b == 28:
 		if offset+2 >= len(data) {
-			return 0, offset, fmt.Errorf("type2 shortint truncated")
+			return 0, offset, errors.New("type2 shortint truncated")
 		}
 		return float64(int16(binary.BigEndian.Uint16(data[offset+1 : offset+3]))), offset + 3, nil
 	case b == 255:
 		if offset+4 >= len(data) {
-			return 0, offset, fmt.Errorf("type2 fixed number truncated")
+			return 0, offset, errors.New("type2 fixed number truncated")
 		}
 		value := int32(binary.BigEndian.Uint32(data[offset+1 : offset+5]))
 		return float64(value) / 65536, offset + 5, nil
 	default:
-		return 0, offset, fmt.Errorf("unsupported type2 number byte %d", b)
+		return 0, offset, errors.New("unsupported type2 number byte " + strconv.FormatUint(uint64(b), 10))
 	}
 }
 
@@ -940,7 +941,7 @@ func (s *cffType2State) curveByAlternatingAxes(args []float64, horizontalFirst b
 	horizontal := horizontalFirst
 	for len(remaining) > 0 {
 		if len(remaining) < 4 {
-			return fmt.Errorf("cff alternating curveto has trailing %d arguments", len(remaining))
+			return errors.New("cff alternating curveto has trailing " + strconv.Itoa(len(remaining)) + " arguments")
 		}
 		final := len(remaining) == 5
 		if horizontal {

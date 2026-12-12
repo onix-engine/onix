@@ -4,7 +4,7 @@ package fs
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	iofs "io/fs"
 	"path"
 	"sort"
@@ -24,7 +24,7 @@ func platformDefaultRoot() (string, error) {
 
 func newPlatformBackend(root string) (backend, error) {
 	if !iofs.ValidPath(root) || strings.ContainsRune(root, '\\') {
-		return nil, fmt.Errorf("invalid virtual filesystem root %q", root)
+		return nil, errutil.Quoted("invalid virtual filesystem root ", root)
 	}
 	wx := js.Global().Get("wx")
 	if !wx.Truthy() {
@@ -41,7 +41,7 @@ func newPlatformBackend(root string) (backend, error) {
 		manager.Call("mkdirSync", physicalRoot, true)
 		return js.Undefined()
 	}); err != nil && !errors.Is(err, ErrExist) {
-		return nil, fmt.Errorf("create WeChat filesystem root: %w", err)
+		return nil, errutil.Wrap("create WeChat filesystem root: ", err)
 	}
 	return backend, nil
 }
@@ -237,7 +237,7 @@ func (b *wechatBackend) resolve(name string) string {
 func callJS(operation func() js.Value) (value js.Value, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = wechatError(fmt.Sprint(recovered))
+			err = wechatError(errutil.Value(recovered))
 		}
 	}()
 	return operation(), nil

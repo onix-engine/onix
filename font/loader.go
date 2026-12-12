@@ -1,18 +1,18 @@
 package font
 
 import (
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"os"
 )
 
 func Load(path string) (*Face, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read font: %w", err)
+		return nil, errutil.Wrap("read font: ", err)
 	}
 	face, err := Parse(data)
 	if err != nil {
-		return nil, fmt.Errorf("parse font: %w", err)
+		return nil, errutil.Wrap("parse font: ", err)
 	}
 	face.attachBacking(&fontBacking{data: data})
 	return face, nil

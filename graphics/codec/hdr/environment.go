@@ -1,7 +1,7 @@
 package hdr
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/graphics"
 )
@@ -13,7 +13,7 @@ func ImportEnvironment(data []byte, width, samples int) (graphics.EnvironmentIma
 		return graphics.EnvironmentImages{}, err
 	}
 	if panorama.width != panorama.height*2 {
-		return graphics.EnvironmentImages{}, fmt.Errorf("hdr: environment panorama must have a 2:1 aspect ratio")
+		return graphics.EnvironmentImages{}, errors.New("hdr: environment panorama must have a 2:1 aspect ratio")
 	}
 	return graphics.BakePanoramaEnvironment(panorama, width, samples)
 }

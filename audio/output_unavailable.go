@@ -3,13 +3,13 @@
 package audio
 
 import (
-	"fmt"
+	"errors"
 	"runtime"
 )
 
 type unavailableOutput struct{}
 
-var errOutputUnavailable = fmt.Errorf("audio: native playback is unavailable in this %s build", runtime.GOOS)
+var errOutputUnavailable = errors.New("audio: native playback is unavailable in this " + runtime.GOOS + " build")
 
 func openNativeOutput() (unavailableOutput, error) {
 	return unavailableOutput{}, errOutputUnavailable

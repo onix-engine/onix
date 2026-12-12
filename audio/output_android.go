@@ -125,7 +125,8 @@ static SLresult slWrite(slOutput *out, const float *samples, unsigned bytes) {
 import "C"
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 	"unsafe"
 )
 
@@ -154,7 +155,7 @@ func (o androidOutput) idle() error { return slError("idle", C.slIdle(o.stream))
 
 func slError(op string, code C.SLresult) error {
 	if code != C.SL_RESULT_SUCCESS {
-		return fmt.Errorf("audio: OpenSL ES %s: result %d", op, code)
+		return errors.New("audio: OpenSL ES " + op + ": result " + strconv.Itoa(int(code)))
 	}
 	return nil
 }

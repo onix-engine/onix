@@ -4,9 +4,9 @@ import (
 	"math"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func (a *ModuleEditor) beginViewport3DDrag(id, element string, x, y float32) {

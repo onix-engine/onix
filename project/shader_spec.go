@@ -1,8 +1,10 @@
 package project
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io/fs"
+	"strconv"
 	"strings"
 )
 
@@ -80,7 +82,7 @@ func (target ShaderTarget) String() string {
 	case ShaderTargetDirectX:
 		return "DirectX"
 	default:
-		return fmt.Sprintf("ShaderTarget(%d)", target)
+		return "ShaderTarget(" + strconv.FormatUint(uint64(target), 10) + ")"
 	}
 }
 
@@ -109,30 +111,30 @@ func (s ShaderSpec) forTarget(target ShaderTarget) (ShaderSpec, error) {
 	case ShaderTargetDirectX:
 		result.WGSLVertex, result.WGSLFragment, result.VulkanVertex, result.VulkanFragment, result.Metal, result.WebGL2Vertex, result.WebGL2Fragment, result.WebGPUVertex, result.WebGPUFragment = "", "", "", "", "", "", "", "", ""
 		if result.DirectXVertex == "" && result.DirectXFragment == "" {
-			return ShaderSpec{}, fmt.Errorf("shader %q has no DirectX source", s.ID)
+			return ShaderSpec{}, errors.New("shader " + strconv.Quote(s.ID) + " has no DirectX source")
 		}
 	case ShaderTargetVulkan:
 		result.WGSLVertex, result.WGSLFragment, result.Metal, result.WebGL2Vertex, result.WebGL2Fragment, result.WebGPUVertex, result.WebGPUFragment = "", "", "", "", "", "", ""
 		if result.VulkanVertex == "" && result.VulkanFragment == "" {
-			return ShaderSpec{}, fmt.Errorf("shader %q has no Vulkan source", strings.TrimSpace(s.ID))
+			return ShaderSpec{}, errors.New("shader " + strconv.Quote(strings.TrimSpace(s.ID)) + " has no Vulkan source")
 		}
 	case ShaderTargetMetal:
 		result.WGSLVertex, result.WGSLFragment, result.VulkanVertex, result.VulkanFragment, result.WebGL2Vertex, result.WebGL2Fragment, result.WebGPUVertex, result.WebGPUFragment = "", "", "", "", "", "", "", ""
 		if result.Metal == "" {
-			return ShaderSpec{}, fmt.Errorf("shader %q has no Metal source", strings.TrimSpace(s.ID))
+			return ShaderSpec{}, errors.New("shader " + strconv.Quote(strings.TrimSpace(s.ID)) + " has no Metal source")
 		}
 	case ShaderTargetWebGL2:
 		result.WGSLVertex, result.WGSLFragment, result.VulkanVertex, result.VulkanFragment, result.Metal, result.WebGPUVertex, result.WebGPUFragment = "", "", "", "", "", "", ""
 		if result.WebGL2Vertex == "" && result.WebGL2Fragment == "" {
-			return ShaderSpec{}, fmt.Errorf("shader %q has no WebGL2 source", strings.TrimSpace(s.ID))
+			return ShaderSpec{}, errors.New("shader " + strconv.Quote(strings.TrimSpace(s.ID)) + " has no WebGL2 source")
 		}
 	case ShaderTargetWebGPU:
 		result.VulkanVertex, result.VulkanFragment, result.Metal, result.WebGL2Vertex, result.WebGL2Fragment = "", "", "", "", ""
 		if result.WebGPUVertex == "" && result.WebGPUFragment == "" {
-			return ShaderSpec{}, fmt.Errorf("shader %q has no WebGPU source", strings.TrimSpace(s.ID))
+			return ShaderSpec{}, errors.New("shader " + strconv.Quote(strings.TrimSpace(s.ID)) + " has no WebGPU source")
 		}
 	default:
-		return ShaderSpec{}, fmt.Errorf("unsupported shader target %d", target)
+		return ShaderSpec{}, errors.New("unsupported shader target " + strconv.FormatUint(uint64(target), 10))
 	}
 	return result, nil
 }
@@ -144,24 +146,24 @@ func (s ShaderSources) SourcePaths() [11]string {
 func (s ShaderSpec) Validate() error {
 	id := strings.TrimSpace(s.ID)
 	if id == "" {
-		return fmt.Errorf("shader id is required")
+		return errors.New("shader id is required")
 	}
 	if err := s.ShaderSources.Validate(); err != nil {
-		return fmt.Errorf("shader %q: %w", id, err)
+		return errutil.Wrap("shader "+strconv.Quote(id)+": ", err)
 	}
 	return nil
 }
 
 func (s ShaderSources) Validate() error {
 	if !s.HasSource() {
-		return fmt.Errorf("shader requires at least one platform source")
+		return errors.New("shader requires at least one platform source")
 	}
 	for _, path := range s.SourcePaths() {
 		if strings.TrimSpace(path) == "" {
 			continue
 		}
 		if _, err := NormalizeResourcePath(path); err != nil {
-			return fmt.Errorf("shader source: %w", err)
+			return errutil.Wrap("shader source: ", err)
 		}
 	}
 	return nil
@@ -187,7 +189,7 @@ func (s ShaderSpec) load(source fs.FS, baseDir string) (result shaderResource, r
 	}()
 	descriptor := &result.descriptor
 	if s.WGSLVertex != "" || s.WGSLFragment != "" {
-		return result, fmt.Errorf("shader %q contains uncompiled WGSL; run the editor resource build first", s.ID)
+		return result, errors.New("shader " + strconv.Quote(s.ID) + " contains uncompiled WGSL; run the editor resource build first")
 	}
 	descriptor.WebGL2Generated = s.WebGL2Generated
 	load := func(path string) ([]byte, error) {
@@ -196,16 +198,16 @@ func (s ShaderSpec) load(source fs.FS, baseDir string) (result shaderResource, r
 		}
 		resolved, err := ResolveResourcePath(baseDir, path)
 		if err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", path, err)
+			return nil, errutil.Wrap("resolve "+path+": ", err)
 		}
 		blob, err := openProjectBlob(source, resolved)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", path, err)
+			return nil, errutil.Wrap("read "+path+": ", err)
 		}
 		data, err := blob.Bytes()
 		if err != nil {
 			_ = blob.Close()
-			return nil, fmt.Errorf("read %s: %w", path, err)
+			return nil, errutil.Wrap("read "+path+": ", err)
 		}
 		result.sources = append(result.sources, blob)
 		return data, nil
@@ -249,7 +251,7 @@ func (s ShaderSpec) load(source fs.FS, baseDir string) (result shaderResource, r
 		descriptor.WebGPUFragmentSource = string(source)
 	}
 	if err := descriptor.Validate(); err != nil {
-		return result, fmt.Errorf("shader %q: %w", s.ID, err)
+		return result, errutil.Wrap("shader "+strconv.Quote(s.ID)+": ", err)
 	}
 	return result, nil
 }

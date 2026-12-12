@@ -430,7 +430,7 @@ func TestComputeGridProperties(t *testing.T) {
 	if gridStyle.Display != Keyword("grid") || gridStyle.GridTemplateColumns != "repeat(2, 1fr)" || gridStyle.GridTemplateRows != "40px 1fr" {
 		t.Fatalf("grid template = %#v", gridStyle)
 	}
-	if gridStyle.JustifyItems != Keyword("center") || itemStyle.JustifySelf != Keyword("end") || itemStyle.GridColumnStart != Number(1) || itemStyle.GridColumnEnd != Number(3) || itemStyle.GridRowStart != Number(2) {
+	if gridStyle.JustifyItems != Keyword("center") || itemStyle.JustifySelf != Keyword("end") || itemStyle.GridColumnStart != 1 || itemStyle.GridColumnEnd != 3 || itemStyle.GridRowStart != 2 {
 		t.Fatalf("grid placement/alignment = %#v %#v", gridStyle, itemStyle)
 	}
 }

@@ -2,9 +2,9 @@ package module
 
 import (
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 const (

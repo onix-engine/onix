@@ -1,10 +1,12 @@
 package project
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 // ModelRig reads a model already loaded by this module's private content.
@@ -23,7 +25,7 @@ func (r *Resources) ModelRig(name string) (*ModelRig, error) {
 	if _, loaded := r.modCollisions[name]; loaded {
 		return newModelRig(compiledModelResource{})
 	}
-	return nil, fmt.Errorf("private model %q is not loaded", name)
+	return nil, errors.New("private model " + strconv.Quote(name) + " is not loaded")
 }
 
 func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
@@ -71,7 +73,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 			if mesh != nil {
 				_ = mesh.Dispose()
 			}
-			return modelResource{}, fmt.Errorf("model %q animations: %w", model.ID, err)
+			return modelResource{}, errutil.Wrap("model "+strconv.Quote(model.ID)+" animations: ", err)
 		}
 		asset.Animations = append(asset.Animations, animations...)
 	}
@@ -87,7 +89,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 	if model.Material.BaseColor != "" {
 		baseColor, err = r.ParseColor(model.Material.BaseColor, 1)
 		if err != nil {
-			return modelResource{}, fmt.Errorf("baseColor: %w", err)
+			return modelResource{}, errutil.Wrap("baseColor: ", err)
 		}
 	}
 	for materialIndex := range result.materials {
@@ -106,7 +108,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 			material.Emissive, err = r.ParseColor(model.Material.Emissive, 1)
 			material.Emissive = material.Emissive.Linear()
 			if err != nil {
-				return modelResource{}, fmt.Errorf("emissive: %w", err)
+				return modelResource{}, errutil.Wrap("emissive: ", err)
 			}
 		}
 		if materialIndex < len(asset.Materials) {
@@ -129,7 +131,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 			if (imported.BaseColorTexture != "" || len(imported.BaseColorTextureData) != 0) && model.Material.BaseColor == "" {
 				material.BaseColorTexture, err = r.loadImportedTexture(imported.BaseColorTexture, imported.BaseColorTextureData, imported.BaseColorTextureMime, imported.BaseColorSampling)
 				if err != nil {
-					return modelResource{}, fmt.Errorf("material baseColorTexture: %w", err)
+					return modelResource{}, errutil.Wrap("material baseColorTexture: ", err)
 				}
 				if len(imported.BaseColorTextureData) != 0 {
 					result.ownedTextures = append(result.ownedTextures, material.BaseColorTexture)
@@ -138,7 +140,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 			if imported.NormalTexture != "" || len(imported.NormalTextureData) != 0 {
 				material.NormalTexture, err = r.loadImportedTexture(imported.NormalTexture, imported.NormalTextureData, imported.NormalTextureMime, imported.NormalSampling)
 				if err != nil {
-					return modelResource{}, fmt.Errorf("material normalTexture: %w", err)
+					return modelResource{}, errutil.Wrap("material normalTexture: ", err)
 				}
 				if len(imported.NormalTextureData) != 0 {
 					result.ownedTextures = append(result.ownedTextures, material.NormalTexture)
@@ -147,7 +149,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 			if imported.MetallicRoughness != "" || len(imported.MetallicRoughnessData) != 0 {
 				material.MetallicRoughnessTexture, err = r.loadImportedTexture(imported.MetallicRoughness, imported.MetallicRoughnessData, imported.MetallicRoughnessMime, imported.MetallicRoughnessSampling)
 				if err != nil {
-					return modelResource{}, fmt.Errorf("material metallicRoughnessTexture: %w", err)
+					return modelResource{}, errutil.Wrap("material metallicRoughnessTexture: ", err)
 				}
 				if len(imported.MetallicRoughnessData) != 0 {
 					result.ownedTextures = append(result.ownedTextures, material.MetallicRoughnessTexture)

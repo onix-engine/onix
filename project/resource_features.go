@@ -1,11 +1,13 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	iofs "io/fs"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/resource"
 	onixtext "github.com/onix-engine/onix/text"
 )
@@ -61,7 +63,7 @@ type ResourceLoadContext struct {
 // ReadFile reads a path relative to the project directory.
 func (context ResourceLoadContext) ReadFile(path string) ([]byte, error) {
 	if context.source == nil {
-		return nil, fmt.Errorf("project resource source is nil")
+		return nil, errors.New("project resource source is nil")
 	}
 	resolved, err := ResolveResourcePath(context.baseDir, path)
 	if err != nil {
@@ -74,7 +76,7 @@ func (context ResourceLoadContext) ReadFile(path string) ([]byte, error) {
 // of the returned Blob is transferred to the caller.
 func (context ResourceLoadContext) OpenBlob(path string) (*resource.Blob, error) {
 	if context.source == nil {
-		return nil, fmt.Errorf("project resource source is nil")
+		return nil, errors.New("project resource source is nil")
 	}
 	resolved, err := ResolveResourcePath(context.baseDir, path)
 	if err != nil {
@@ -128,12 +130,12 @@ type ResourceRegistration[T any] struct {
 // concrete resource type remains outside the project core package.
 func (context ResourceLoadContext) RegisterNamedResource[T any](kind, id string, registration ResourceRegistration[T]) error {
 	if context.resources == nil {
-		return fmt.Errorf("project resources are nil")
+		return errors.New("project resources are nil")
 	}
 	kind = strings.TrimSpace(kind)
 	id = strings.TrimSpace(id)
 	if kind == "" || id == "" || registration.Load == nil {
-		return fmt.Errorf("named resource requires kind, id, and loader")
+		return errors.New("named resource requires kind, id, and loader")
 	}
 	context.resources.namedMu.Lock()
 	defer context.resources.namedMu.Unlock()
@@ -148,11 +150,11 @@ func (context ResourceLoadContext) RegisterNamedResource[T any](kind, id string,
 	}
 	values, ok := table.(*namedResourceTable[T])
 	if !ok {
-		return fmt.Errorf("named resource kind %q has a different value type", kind)
+		return errors.New("named resource kind " + strconv.Quote(kind) + " has a different value type")
 	}
 	if err := values.cache.register(id, registration.Load, registration.Dispose); err != nil {
 		if err == iofs.ErrExist {
-			return fmt.Errorf("duplicate %s resource %q", kind, id)
+			return errors.New("duplicate " + kind + " resource " + strconv.Quote(id))
 		}
 		return err
 	}
@@ -163,23 +165,23 @@ func (context ResourceLoadContext) RegisterNamedResource[T any](kind, id string,
 func (resources *Resources) LoadNamedResource[T any](kind, id string) (T, error) {
 	if resources == nil {
 		var zero T
-		return zero, fmt.Errorf("resources are nil")
+		return zero, errors.New("resources are nil")
 	}
 	resources.namedMu.RLock()
 	values, ok := resources.named[strings.TrimSpace(kind)].(*namedResourceTable[T])
 	resources.namedMu.RUnlock()
 	if !ok || values == nil {
 		var zero T
-		return zero, fmt.Errorf("%s resources are not configured", kind)
+		return zero, errors.New(kind + " resources are not configured")
 	}
 	value, exists, err := values.cache.get(strings.TrimSpace(id))
 	if err != nil {
 		var zero T
-		return zero, fmt.Errorf("load %s resource %q: %w", kind, strings.TrimSpace(id), err)
+		return zero, errutil.Wrap("load "+kind+" resource "+strconv.Quote(strings.TrimSpace(id))+": ", err)
 	}
 	if !exists {
 		var zero T
-		return zero, fmt.Errorf("%s resource %q not found", kind, strings.TrimSpace(id))
+		return zero, errors.New(kind + " resource " + strconv.Quote(strings.TrimSpace(id)) + " not found")
 	}
 	return value, nil
 }
@@ -206,7 +208,7 @@ func (builtinFontDecoder) DecodeFont(data []byte, _ string) (*onixtext.Font, err
 
 func (resources *Resources) decodeFont(data []byte, path string) (*onixtext.Font, error) {
 	if resources == nil || resources.fontDecoder == nil {
-		return nil, fmt.Errorf("font decoder is not configured")
+		return nil, errors.New("font decoder is not configured")
 	}
 	return resources.fontDecoder.DecodeFont(data, path)
 }

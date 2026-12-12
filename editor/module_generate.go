@@ -283,8 +283,9 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 		resourceType = "project.ResourceFeatureSet[" + resourceType + ", projectaudio.Feature[" + decoder + "]]"
 	}
 	fmt.Fprintf(&body, "\nfunc OnixModuleOptions(source iofs.FS) module.Options { return module.Options{Source: source, Resources: %s{}} }\n", resourceType)
-	iconDecoder := "nil"
+	openWindow := "app.OpenProjectWindow(spec)"
 	if plan.Spec.Window.Icon != "" {
+		var iconDecoder string
 		switch strings.ToLower(path.Ext(plan.Spec.Window.Icon)) {
 		case ".png":
 			imports["windowpng"] = "github.com/onix-engine/onix/window/codec/png"
@@ -295,8 +296,9 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 		default:
 			return nil, fmt.Errorf("window icon must use PNG or SVG")
 		}
+		openWindow = "app.OpenModuleWindow(spec,source," + iconDecoder + ")"
 	}
-	fmt.Fprintf(&body, "\nfunc OnixOpenWindow(app *onix.App,spec project.ProjectSpec,source iofs.FS) error {return app.OpenModuleWindow(spec,source,%s)}\n", iconDecoder)
+	fmt.Fprintf(&body, "\nfunc OnixOpenWindow(app *onix.App,spec project.ProjectSpec,source iofs.FS) error {return %s}\n", openWindow)
 	var source strings.Builder
 	source.WriteString(moduleGeneratedHeader + "package " + mainPackage.name + "\n\nimport (\n")
 	for _, alias := range sortedWorkspaceKeys(imports) {
@@ -671,10 +673,10 @@ func generateModuleContracts(schemas map[project.ValueType]project.ValueSchema) 
 			needsModule = needsModule || strings.HasPrefix(t, "module.")
 			fmt.Fprintf(&body, "%s %s `json:%s`\n", goName, strings.TrimPrefix(t, "contracts."), strconv.Quote(field))
 		}
-		fmt.Fprintf(&body, "}\n\nfunc Decode%s(v project.SlotValue) (%s,error) {\nvar out %s\nif v.Type != %q || len(v.Fields) != %d { return out, fmt.Errorf(\"invalid %s value\") }\n", name, name, name, name, len(fields), name)
+		fmt.Fprintf(&body, "}\n\nfunc Decode%s(v project.SlotValue) (%s,error) {\nvar out %s\nif v.Type != %q || len(v.Fields) != %d { return out, errors.New(\"invalid %s value\") }\n", name, name, name, name, len(fields), name)
 		for i, field := range fields {
 			t := schemas[name].Fields[field]
-			fmt.Fprintf(&body, "if v.Fields[%d].Name != %q || v.Fields[%d].Value.Type != %q { return out, fmt.Errorf(\"invalid %s.%s value\") }\n", i, field, i, t, name, field)
+			fmt.Fprintf(&body, "if v.Fields[%d].Name != %q || v.Fields[%d].Value.Type != %q { return out, errors.New(\"invalid %s.%s value\") }\n", i, field, i, t, name, field)
 			expr := ""
 			switch t {
 			case project.StringValue:
@@ -706,7 +708,7 @@ func generateModuleContracts(schemas map[project.ValueType]project.ValueSchema) 
 		}
 		body.WriteString("return out,nil\n}\n\n")
 	}
-	source := moduleGeneratedHeader + "package contracts\nimport (\n\"fmt\"\n\"github.com/onix-engine/onix/project\"\n"
+	source := moduleGeneratedHeader + "package contracts\nimport (\n\"errors\"\n\"github.com/onix-engine/onix/project\"\n"
 	if needsModule {
 		source += "\"" + moduleAPI + "\"\n"
 	}

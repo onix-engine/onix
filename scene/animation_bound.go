@@ -1,7 +1,8 @@
 package scene
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 )
@@ -182,9 +183,9 @@ func animationComponentsForTarget(world *ecs.World, entity ecs.Entity, requireme
 }
 
 func animationTargetError(kind string, index int) error {
-	return fmt.Errorf("ecs: %s animation track %d has no bound target", kind, index)
+	return errors.New("ecs: " + kind + " animation track " + strconv.Itoa(index) + " has no bound target")
 }
 
 func animationEntityComponentError(entity ecs.Entity, component string) error {
-	return fmt.Errorf("ecs: animation target entity %d requires %s", entity, component)
+	return errors.New("ecs: animation target entity " + strconv.FormatUint(uint64(entity), 10) + " requires " + component)
 }

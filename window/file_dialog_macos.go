@@ -10,7 +10,7 @@ package window
 import "C"
 
 import (
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"unsafe"
 )
 
@@ -49,7 +49,7 @@ func openNativeFileDialog(context *Context, options FileDialogOptions) ([]string
 		&paths,
 	)
 	if count < 0 {
-		return nil, fmt.Errorf("%w: %s", ErrFileDialogUnavailable, C.GoString(C.onix_macos_last_error()))
+		return nil, errutil.WithDetail(ErrFileDialogUnavailable, ": "+C.GoString(C.onix_macos_last_error()))
 	}
 	if count == 0 {
 		return nil, nil

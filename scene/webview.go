@@ -2,9 +2,10 @@ package scene
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/errutil"
 	"math"
 	"sync"
 )
@@ -179,7 +180,7 @@ func (r *WebViewRuntime) Close() error {
 	for entity, entry := range r.entries {
 		if entry.handle != nil {
 			if err := entry.handle.Destroy(); err != nil && first == nil {
-				first = fmt.Errorf("destroy webview %d: %w", entity, err)
+				first = errutil.Wrap("destroy webview "+strconv.FormatUint(uint64(entity), 10)+": ", err)
 			}
 		}
 		delete(r.entries, entity)
@@ -213,7 +214,7 @@ func (r *WebViewRuntime) Handle(entity ecs.Entity) (WebViewHandle, bool) {
 func (r *WebViewRuntime) Eval(entity ecs.Entity, script string) error {
 	handle, ok := r.Handle(entity)
 	if !ok {
-		return fmt.Errorf("ecs: webview %d is not materialized", entity)
+		return errors.New("ecs: webview " + strconv.FormatUint(uint64(entity), 10) + " is not materialized")
 	}
 	return handle.Eval(script)
 }
@@ -227,7 +228,7 @@ func (r *WebViewRuntime) Navigate(world *ecs.World, entity ecs.Entity, url strin
 	}
 	value := world.GetMut[WebView](entity)
 	if value == nil {
-		return fmt.Errorf("ecs: entity %d has no WebView component", entity)
+		return errors.New("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " has no WebView component")
 	}
 	value.URL, value.HTML = url, ""
 	if handle, exists := r.Handle(entity); exists {
@@ -457,7 +458,7 @@ func (r *WebViewRuntime) invoke(entity ecs.Entity, name, payload string) (string
 	value, ok := r.invokes[entity]
 	r.mu.Unlock()
 	if !ok {
-		return "", fmt.Errorf("ecs: webview entity %d no longer exists", entity)
+		return "", errors.New("ecs: webview entity " + strconv.FormatUint(uint64(entity), 10) + " no longer exists")
 	}
 	if handler := value.bindings[name]; handler != nil {
 		return handler(payload)
@@ -465,5 +466,5 @@ func (r *WebViewRuntime) invoke(entity ecs.Entity, name, payload string) (string
 	if value.onInvoke != nil {
 		return value.onInvoke(name, payload)
 	}
-	return "", fmt.Errorf("ecs: webview binding %q is not registered", name)
+	return "", errors.New("ecs: webview binding " + strconv.Quote(name) + " is not registered")
 }

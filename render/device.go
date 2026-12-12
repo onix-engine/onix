@@ -2,12 +2,12 @@ package render
 
 import (
 	"errors"
-	"fmt"
 	"math"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type Color struct {
@@ -57,6 +57,16 @@ type BlendState struct {
 	RGB      Blend
 	Alpha    Blend
 	Constant Color
+}
+
+func (b BlendState) description() string {
+	factors := func(v Blend) string {
+		return "{Src:" + strconv.Itoa(int(v.Src)) + " Dst:" + strconv.Itoa(int(v.Dst)) + "}"
+	}
+	channel := func(v float32) string { return strconv.FormatFloat(float64(v), 'g', -1, 32) }
+	c := b.Constant
+	return "{RGB:" + factors(b.RGB) + " Alpha:" + factors(b.Alpha) +
+		" Constant:{R:" + channel(c.R) + " G:" + channel(c.G) + " B:" + channel(c.B) + " A:" + channel(c.A) + "}}"
 }
 
 var PremultipliedAlphaBlend = BlendState{
@@ -215,13 +225,11 @@ func (d TextureDescriptor) Validate(pixels []byte) error {
 		return errors.New("render: unsupported texture format")
 	}
 	if d.Levels > MipLevels(d.Width, d.Height) {
-		return fmt.Errorf("render: texture format %s has %d mip levels at %dx%d, got %d",
-			d.Format.Name(), MipLevels(d.Width, d.Height), d.Width, d.Height, d.Levels)
+		return errors.New("render: texture format " + d.Format.Name() + " has " + strconv.Itoa(MipLevels(d.Width, d.Height)) + " mip levels at " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + ", got " + strconv.Itoa(d.Levels))
 	}
 	required := d.Format.ChainSize(d.Width, d.Height, d.MipLevels())
 	if len(pixels) != required {
-		return fmt.Errorf("render: texture format %s requires %d bytes, got %d",
-			d.Format.Name(), required, len(pixels))
+		return errors.New("render: texture format " + d.Format.Name() + " requires " + strconv.Itoa(required) + " bytes, got " + strconv.Itoa(len(pixels)))
 	}
 	return nil
 }

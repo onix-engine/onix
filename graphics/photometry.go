@@ -1,8 +1,10 @@
 package graphics
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"math"
+	"strconv"
 )
 
 // LightUnit follows Unity HDRP's photometric input conventions. Distances and
@@ -21,14 +23,14 @@ const (
 // logarithmic: negative values are valid and zero EV does not turn a light off.
 func ValidateLightIntensity(value float32, unit LightUnit, units ...LightUnit) error {
 	if !finitePhotometric(value) || unit != LightEV100 && value < 0 || unit == LightEV100 && (value < -32 || value > 64) {
-		return fmt.Errorf("invalid light intensity %g %s", value, unit)
+		return errors.New("invalid light intensity " + strconv.FormatFloat(float64(value), 'g', -1, 32) + " " + string(unit))
 	}
 	for _, allowed := range units {
 		if unit == allowed {
 			return nil
 		}
 	}
-	return fmt.Errorf("unsupported light unit %q", unit)
+	return errutil.Quoted("unsupported light unit ", string(unit))
 }
 
 // PunctualCandela converts point/cone/pyramid inputs to luminous intensity.
@@ -102,19 +104,19 @@ func NewExposure() Exposure {
 
 func (e Exposure) Validate() error {
 	if e.Mode != "" && e.Mode != ExposureFixed && e.Mode != ExposurePhysical {
-		return fmt.Errorf("unknown exposure mode %q", e.Mode)
+		return errutil.Quoted("unknown exposure mode ", string(e.Mode))
 	}
 	for _, v := range [...]float32{e.EV100, e.Compensation, e.Aperture, e.ShutterSpeed, e.ISO} {
 		if !finitePhotometric(v) {
-			return fmt.Errorf("exposure values must be finite")
+			return errors.New("exposure values must be finite")
 		}
 	}
 	if e.Mode == ExposurePhysical && (e.Aperture <= 0 || e.ShutterSpeed <= 0 || e.ISO <= 0) {
-		return fmt.Errorf("physical exposure requires positive aperture, shutter speed and ISO")
+		return errors.New("physical exposure requires positive aperture, shutter speed and ISO")
 	}
 	ev := e.Value() - e.Compensation
 	if ev < -32 || ev > 64 {
-		return fmt.Errorf("effective exposure must be between -32 and 64 EV100")
+		return errors.New("effective exposure must be between -32 and 64 EV100")
 	}
 	return nil
 }

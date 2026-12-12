@@ -2,11 +2,12 @@ package ui
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -35,7 +36,7 @@ func NewFileBrowser(start string, extensions ...string) (FileBrowser, error) {
 	}
 	absolute, err := filepath.Abs(start)
 	if err != nil {
-		return FileBrowser{}, fmt.Errorf("resolve file browser path: %w", err)
+		return FileBrowser{}, errutil.Wrap("resolve file browser path: ", err)
 	}
 	selected := ""
 	info, err := os.Stat(absolute)
@@ -45,7 +46,7 @@ func NewFileBrowser(start string, extensions ...string) (FileBrowser, error) {
 	} else if err != nil {
 		absolute = filepath.Dir(absolute)
 		if info, statErr := os.Stat(absolute); statErr != nil || !info.IsDir() {
-			return FileBrowser{}, fmt.Errorf("open file browser directory: %w", err)
+			return FileBrowser{}, errutil.Wrap("open file browser directory: ", err)
 		}
 	}
 	browser := FileBrowser{CurrentDir: filepath.Clean(absolute), SelectedPath: selected}
@@ -59,11 +60,11 @@ func (browser *FileBrowser) OpenDirectory(path string) error {
 	}
 	absolute, err := filepath.Abs(strings.TrimSpace(path))
 	if err != nil {
-		return fmt.Errorf("resolve directory: %w", err)
+		return errutil.Wrap("resolve directory: ", err)
 	}
 	info, err := os.Stat(absolute)
 	if err != nil {
-		return fmt.Errorf("stat directory: %w", err)
+		return errutil.Wrap("stat directory: ", err)
 	}
 	if !info.IsDir() {
 		return errors.New("selected path is not a directory")
@@ -91,11 +92,11 @@ func (browser *FileBrowser) Select(path string) error {
 	}
 	absolute, err := filepath.Abs(strings.TrimSpace(path))
 	if err != nil {
-		return fmt.Errorf("resolve selected file: %w", err)
+		return errutil.Wrap("resolve selected file: ", err)
 	}
 	info, err := os.Stat(absolute)
 	if err != nil {
-		return fmt.Errorf("stat selected file: %w", err)
+		return errutil.Wrap("stat selected file: ", err)
 	}
 	if info.IsDir() {
 		return browser.OpenDirectory(absolute)
@@ -104,7 +105,7 @@ func (browser *FileBrowser) Select(path string) error {
 		return errors.New("selected path is not a regular file")
 	}
 	if !browser.acceptsExtension(absolute) {
-		return fmt.Errorf("file type %q is not available in this browser", filepath.Ext(absolute))
+		return errors.New("file type " + strconv.Quote(filepath.Ext(absolute)) + " is not available in this browser")
 	}
 	browser.SelectedPath = filepath.Clean(absolute)
 	return nil
@@ -119,7 +120,7 @@ func (browser *FileBrowser) Entries() ([]FileBrowserEntry, error) {
 	}
 	entries, err := os.ReadDir(browser.CurrentDir)
 	if err != nil {
-		return nil, fmt.Errorf("read directory: %w", err)
+		return nil, errutil.Wrap("read directory: ", err)
 	}
 	sort.Slice(entries, func(left, right int) bool {
 		leftDir := fileBrowserEntryIsDir(browser.CurrentDir, entries[left])
@@ -188,16 +189,16 @@ func (browser *FileBrowser) SaveValue(value string) (string, error) {
 		value += browser.Extensions[0]
 	}
 	if !browser.acceptsExtension(value) {
-		return "", fmt.Errorf("file type %q is not available in this browser", filepath.Ext(value))
+		return "", errors.New("file type " + strconv.Quote(filepath.Ext(value)) + " is not available in this browser")
 	}
 	absolute, err := filepath.Abs(filepath.Clean(value))
 	if err != nil {
-		return "", fmt.Errorf("resolve save path: %w", err)
+		return "", errutil.Wrap("resolve save path: ", err)
 	}
 	parent := filepath.Dir(absolute)
 	info, err := os.Stat(parent)
 	if err != nil {
-		return "", fmt.Errorf("stat save directory: %w", err)
+		return "", errutil.Wrap("stat save directory: ", err)
 	}
 	if !info.IsDir() {
 		return "", errors.New("save path parent is not a directory")

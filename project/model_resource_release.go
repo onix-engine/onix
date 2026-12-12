@@ -3,7 +3,7 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	iofs "io/fs"
 	pathpkg "path"
 
@@ -12,7 +12,7 @@ import (
 
 func decodeModelResource(_ iofs.FS, path string, data []byte) (compiledModelResource, error) {
 	if !typedbin.IsEncoded(data) {
-		return compiledModelResource{}, fmt.Errorf("decode %s: release builds require preprocessed ONIXBIN2 model resources", pathpkg.Base(path))
+		return compiledModelResource{}, errors.New("decode " + pathpkg.Base(path) + ": release builds require preprocessed ONIXBIN2 model resources")
 	}
-	return typedbin.Unmarshal[compiledModelResource](data)
+	return typedbin.UnmarshalResource[compiledModelResource](data)
 }

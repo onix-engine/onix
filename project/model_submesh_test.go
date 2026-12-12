@@ -8,9 +8,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/typedbin"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 func TestGLTFSubmeshesAndNodeBindingsSurviveResourceCompilation(t *testing.T) {

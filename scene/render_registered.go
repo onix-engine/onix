@@ -159,12 +159,12 @@ func extractRender2D(context *ecs.SystemContext) error {
 }
 
 func collectRenderItems2D(c *graphics.Canvas2D, world *ecs.World) []renderItem2D {
-	return collectRenderSnapshots2D(c, world, false)
+	return collectRenderSnapshots2D(c, world, false, 0)
 }
 
-func collectRenderSnapshots2D(c *graphics.Canvas2D, world *ecs.World, borrow bool) []renderItem2D {
+func collectRenderSnapshots2D(c *graphics.Canvas2D, world *ecs.World, borrow bool, reserve int) []renderItem2D {
 	scratch := world.FrameScratch[renderItems2DScratch, renderItem2D]()
-	scratch.Values = collectRenderSnapshotsInto2D(c, world, scratch.Values, borrow)
+	scratch.Values = collectRenderSnapshotsInto2D(c, world, scratch.Reserve(reserve), borrow)
 	scratch.ReleaseUnused()
 	return scratch.Values
 }

@@ -1,13 +1,14 @@
 package html
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"strconv"
 
 	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/scene/node"
@@ -59,20 +60,20 @@ func CompileDocument(source string) ([]byte, error) {
 // OpenCompiledDocument gives each surface its own mutable DOM. Child slices
 // share one allocation and cannot grow into the next node's children.
 func OpenCompiledDocument(data []byte) (Surface, error) {
-	doc, err := typedbin.Unmarshal[packedDocument](data)
+	doc, err := typedbin.UnmarshalResource[packedDocument](data)
 	if err != nil {
 		return Surface{}, err
 	}
 	if len(doc.Nodes) == 0 || doc.Nodes[0].Type != node.DocumentNode ||
 		len(doc.Styles.Rules) < 2 || len(doc.Styles.Rules[0].Declarations) != 1 || doc.Styles.Rules[0].Declarations[0].Property != "font-size" {
-		return Surface{}, fmt.Errorf("html: invalid compiled document")
+		return Surface{}, errors.New("html: invalid compiled document")
 	}
 	nodes := make([]node.Node, len(doc.Nodes))
 	children := make([]*node.Node, len(nodes)-1)
 	next := 1
 	for i, record := range doc.Nodes {
 		if i >= next || record.Children < 0 || record.Children > len(nodes)-next || record.Type > node.TextNode || record.Type < node.DocumentNode || record.Namespace > node.SVG {
-			return Surface{}, fmt.Errorf("html: invalid compiled node %d", i)
+			return Surface{}, errutil.Int("html: invalid compiled node ", i)
 		}
 		n := &nodes[i]
 		n.Data, n.Type, n.Namespace = record.Data, record.Type, record.Namespace
@@ -99,7 +100,7 @@ func (prepared *compiledDocumentStyle) resolve(cssText string, fontSize float64)
 	adjusted := *sheet
 	if cssText != "" {
 		if htmlfeatures.Compiled {
-			return nil, fmt.Errorf("html: loading source CSS requires the runtime CSS parser")
+			return nil, errors.New("html: loading source CSS requires the runtime CSS parser")
 		}
 		extra, err := css.Parse(cssText)
 		if err != nil {

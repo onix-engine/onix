@@ -2,7 +2,7 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 )
 
 type Head struct {
@@ -16,7 +16,7 @@ type Head struct {
 
 func parseHead(data []byte) (Head, error) {
 	if len(data) < 54 {
-		return Head{}, fmt.Errorf("head table too short")
+		return Head{}, errors.New("head table too short")
 	}
 	return Head{
 		UnitsPerEm:       binary.BigEndian.Uint16(data[18:20]),

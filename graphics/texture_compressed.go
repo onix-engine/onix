@@ -1,8 +1,10 @@
 package graphics
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/texcompress"
 
 	"github.com/onix-engine/onix/render"
@@ -29,25 +31,23 @@ type CompressedTextureDescriptor struct {
 
 func (d CompressedTextureDescriptor) validate(pixels []byte) error {
 	if !d.Format.Valid() || !d.Format.Compressed() {
-		return fmt.Errorf("graphics: %s is not a block-compressed format", d.Format.Name())
+		return errors.New("graphics: " + d.Format.Name() + " is not a block-compressed format")
 	}
 	if d.Width <= 0 || d.Height <= 0 {
-		return fmt.Errorf("graphics: invalid compressed texture size %dx%d", d.Width, d.Height)
+		return errors.New("graphics: invalid compressed texture size " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height))
 	}
 	if d.Levels <= 0 || d.Levels > render.MipLevels(d.Width, d.Height) {
-		return fmt.Errorf("graphics: %dx%d supports %d mip levels, got %d",
-			d.Width, d.Height, render.MipLevels(d.Width, d.Height), d.Levels)
+		return errors.New("graphics: " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + " supports " + strconv.Itoa(render.MipLevels(d.Width, d.Height)) + " mip levels, got " + strconv.Itoa(d.Levels))
 	}
 	expected := d.Format.ChainSize(d.Width, d.Height, d.Levels)
 	if d.HasASTCVariant {
 		if !d.Format.WebVariantBase() {
-			return fmt.Errorf("graphics: unsupported texture variant %s", d.Format.Name())
+			return errutil.String("graphics: unsupported texture variant ", d.Format.Name())
 		}
 		expected += render.TextureFormatASTC4x4.ChainSize(d.Width, d.Height, d.Levels)
 	}
 	if len(pixels) != expected {
-		return fmt.Errorf("graphics: %s %dx%d with %d levels needs %d bytes, got %d",
-			d.Format.Name(), d.Width, d.Height, d.Levels, expected, len(pixels))
+		return errors.New("graphics: " + d.Format.Name() + " " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + " with " + strconv.Itoa(d.Levels) + " levels needs " + strconv.Itoa(expected) + " bytes, got " + strconv.Itoa(len(pixels)))
 	}
 	return nil
 }

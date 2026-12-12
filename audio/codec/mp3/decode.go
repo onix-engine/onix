@@ -2,11 +2,11 @@ package mp3
 
 import (
 	"errors"
-	"fmt"
 	"io"
 
 	"github.com/onix-engine/onix/audio"
 	"github.com/onix-engine/onix/audio/codec/mp3/internal/layer3"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 type Decoder struct{}
@@ -18,7 +18,7 @@ func (Decoder) DecodeAudio(source audio.Source, format audio.Format, stream bool
 		return nil, errors.New("audio: missing MP3 source")
 	}
 	if format != audio.FormatMP3 {
-		return nil, errors.Join(fmt.Errorf("audio: unsupported format %q", format), source.Close())
+		return nil, errors.Join(errutil.Quoted("audio: unsupported format ", string(format)), source.Close())
 	}
 	if !stream {
 		return audio.DecodeClip(format, source, decode)

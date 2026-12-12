@@ -1,8 +1,10 @@
 package ecs
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"reflect"
+	"strconv"
 )
 
 type System func(*SystemContext) error
@@ -79,16 +81,16 @@ func NewSchedule(name string) *Schedule {
 
 func (s *Schedule) Add(config SystemConfig) error {
 	if s == nil {
-		return fmt.Errorf("ecs: schedule is nil")
+		return errors.New("ecs: schedule is nil")
 	}
 	if config.Name == "" {
-		return fmt.Errorf("ecs: system name is required")
+		return errors.New("ecs: system name is required")
 	}
 	if config.System == nil {
-		return fmt.Errorf("ecs: system %q has nil function", config.Name)
+		return errors.New("ecs: system " + strconv.Quote(config.Name) + " has nil function")
 	}
 	if _, exists := s.systems[config.Name]; exists {
-		return fmt.Errorf("ecs: duplicate system %q in schedule %q", config.Name, s.name)
+		return errors.New("ecs: duplicate system " + strconv.Quote(config.Name) + " in schedule " + strconv.Quote(s.name))
 	}
 	s.systems[config.Name] = scheduledSystem{config: config, context: &SystemContext{}}
 	s.dirty = true
@@ -108,12 +110,12 @@ func (s *Schedule) Run(world *World) error {
 		return nil
 	}
 	if world == nil {
-		return fmt.Errorf("ecs: world is nil")
+		return errors.New("ecs: world is nil")
 	}
 	if s.world == nil {
 		s.world = world
 	} else if s.world != world {
-		return fmt.Errorf("ecs: schedule %q belongs to a different world", s.name)
+		return errors.New("ecs: schedule " + strconv.Quote(s.name) + " belongs to a different world")
 	}
 	if err := s.compile(); err != nil {
 		return err
@@ -127,19 +129,19 @@ func (s *Schedule) Run(world *World) error {
 			continue
 		}
 		if !commandError {
-			return fmt.Errorf("ecs: schedule %q system %q failed: %w", s.name, scheduled.config.Name, err)
+			return errutil.Wrap("ecs: schedule "+strconv.Quote(s.name)+" system "+strconv.Quote(scheduled.config.Name)+" failed: ", err)
 		}
-		return fmt.Errorf("ecs: schedule %q system %q commands failed: %w", s.name, scheduled.config.Name, err)
+		return errutil.Wrap("ecs: schedule "+strconv.Quote(s.name)+" system "+strconv.Quote(scheduled.config.Name)+" commands failed: ", err)
 	}
 	return nil
 }
 
 func (c SystemConfig) Run(world *World) error {
 	if c.System == nil {
-		return fmt.Errorf("ecs: system %q has nil function", c.Name)
+		return errors.New("ecs: system " + strconv.Quote(c.Name) + " has nil function")
 	}
 	if world == nil {
-		return fmt.Errorf("ecs: world is nil")
+		return errors.New("ecs: world is nil")
 	}
 	if world.directSystemContexts == nil {
 		world.directSystemContexts = make(map[string]*SystemContext)
@@ -214,14 +216,14 @@ func (s *Schedule) compile() error {
 		for _, dep := range system.config.After {
 			dependency, ok := scratch.indices[dep]
 			if !ok {
-				return fmt.Errorf("ecs: schedule %q system %q depends on missing system %q", s.name, name, dep)
+				return errors.New("ecs: schedule " + strconv.Quote(s.name) + " system " + strconv.Quote(name) + " depends on missing system " + strconv.Quote(dep))
 			}
 			scratch.addEdge(dependency, index)
 		}
 		for _, dep := range system.config.Before {
 			dependency, ok := scratch.indices[dep]
 			if !ok {
-				return fmt.Errorf("ecs: schedule %q system %q references missing system %q", s.name, name, dep)
+				return errors.New("ecs: schedule " + strconv.Quote(s.name) + " system " + strconv.Quote(name) + " references missing system " + strconv.Quote(dep))
 			}
 			scratch.addEdge(index, dependency)
 		}
@@ -248,7 +250,7 @@ func (s *Schedule) compile() error {
 		}
 	}
 	if len(s.ordered) != len(s.systems) {
-		return fmt.Errorf("ecs: schedule %q has cyclic system dependencies", s.name)
+		return errors.New("ecs: schedule " + strconv.Quote(s.name) + " has cyclic system dependencies")
 	}
 	s.dirty = false
 	return nil

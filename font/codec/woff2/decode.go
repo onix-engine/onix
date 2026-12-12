@@ -3,13 +3,15 @@ package woff2
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/internal/brotli"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 // Decoder handles WOFF2 fonts. Importing this package is the link boundary
@@ -42,7 +44,7 @@ func (Decoder) MatchesFont(data []byte, path string) bool {
 func (Decoder) DecodeFont(data []byte, _ string) (*font.Face, error) {
 	sfntData, err := decodeWOFF2(data)
 	if err != nil {
-		return nil, fmt.Errorf("decode woff2: %w", err)
+		return nil, errutil.Wrap("decode woff2: ", err)
 	}
 	return font.Parse(sfntData)
 }
@@ -79,28 +81,28 @@ func isWOFF2(data []byte) bool {
 
 func decodeWOFF2(data []byte) ([]byte, error) {
 	if len(data) < woff2HeaderLen {
-		return nil, fmt.Errorf("woff2 header too short")
+		return nil, errors.New("woff2 header too short")
 	}
 	if binary.BigEndian.Uint32(data[:4]) != woff2Signature {
-		return nil, fmt.Errorf("invalid woff2 signature")
+		return nil, errors.New("invalid woff2 signature")
 	}
 
 	flavor := binary.BigEndian.Uint32(data[4:8])
 	length := binary.BigEndian.Uint32(data[8:12])
 	if int(length) != len(data) {
-		return nil, fmt.Errorf("woff2 length = %d, want %d", length, len(data))
+		return nil, errors.New("woff2 length = " + strconv.FormatUint(uint64(length), 10) + ", want " + strconv.Itoa(len(data)))
 	}
 	numTables := int(binary.BigEndian.Uint16(data[12:14]))
 	if numTables == 0 {
-		return nil, fmt.Errorf("woff2 has no tables")
+		return nil, errors.New("woff2 has no tables")
 	}
 	if reserved := binary.BigEndian.Uint16(data[14:16]); reserved != 0 {
-		return nil, fmt.Errorf("woff2 reserved field = %d", reserved)
+		return nil, errors.New("woff2 reserved field = " + strconv.FormatUint(uint64(reserved), 10))
 	}
 	totalSFNTSize := binary.BigEndian.Uint32(data[16:20])
 	totalCompressedSize := binary.BigEndian.Uint32(data[20:24])
 	if totalCompressedSize > uint32(len(data)-woff2HeaderLen) {
-		return nil, fmt.Errorf("woff2 compressed block out of bounds")
+		return nil, errors.New("woff2 compressed block out of bounds")
 	}
 
 	tables, dirEnd, decompressedSize, err := parseWOFF2Directory(data[woff2HeaderLen:], numTables)
@@ -109,20 +111,20 @@ func decodeWOFF2(data []byte) ([]byte, error) {
 	}
 	for _, table := range tables {
 		if table.transformed && table.tag != "glyf" && table.tag != "loca" {
-			return nil, fmt.Errorf("woff2 transformed table %q is not supported", table.tag)
+			return nil, errors.New("woff2 transformed table " + strconv.Quote(table.tag) + " is not supported")
 		}
 	}
 
 	compressedEnd := dirEnd + int(totalCompressedSize)
 	if compressedEnd > len(data) {
-		return nil, fmt.Errorf("woff2 compressed block truncated")
+		return nil, errors.New("woff2 compressed block truncated")
 	}
 	block, err := decompressWOFF2(data[dirEnd:compressedEnd])
 	if err != nil {
 		return nil, err
 	}
 	if len(block) != int(decompressedSize) {
-		return nil, fmt.Errorf("woff2 decompressed size = %d, want %d", len(block), decompressedSize)
+		return nil, errors.New("woff2 decompressed size = " + strconv.Itoa(len(block)) + ", want " + strconv.FormatUint(uint64(decompressedSize), 10))
 	}
 
 	sfntData, err := buildSFNT(flavor, tables, block)
@@ -130,7 +132,7 @@ func decodeWOFF2(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if !hasTransformedGlyf(tables) && len(sfntData) != int(totalSFNTSize) {
-		return nil, fmt.Errorf("woff2 sfnt size = %d, want %d", len(sfntData), totalSFNTSize)
+		return nil, errors.New("woff2 sfnt size = " + strconv.Itoa(len(sfntData)) + ", want " + strconv.FormatUint(uint64(totalSFNTSize), 10))
 	}
 	return sfntData, nil
 }
@@ -141,7 +143,7 @@ func parseWOFF2Directory(data []byte, numTables int) ([]woff2Table, int, uint32,
 	var decompressedSize uint32
 	for i := range tables {
 		if offset >= len(data) {
-			return nil, 0, 0, fmt.Errorf("woff2 table directory truncated")
+			return nil, 0, 0, errors.New("woff2 table directory truncated")
 		}
 		flags := data[offset]
 		offset++
@@ -151,20 +153,20 @@ func parseWOFF2Directory(data []byte, numTables int) ([]woff2Table, int, uint32,
 		tag := ""
 		if tagIndex == woff2CustomTag {
 			if offset+4 > len(data) {
-				return nil, 0, 0, fmt.Errorf("woff2 custom tag truncated")
+				return nil, 0, 0, errors.New("woff2 custom tag truncated")
 			}
 			tag = string(data[offset : offset+4])
 			offset += 4
 		} else {
 			if int(tagIndex) >= len(woff2KnownTags) {
-				return nil, 0, 0, fmt.Errorf("woff2 known tag index %d out of range", tagIndex)
+				return nil, 0, 0, errors.New("woff2 known tag index " + strconv.FormatUint(uint64(tagIndex), 10) + " out of range")
 			}
 			tag = woff2KnownTags[tagIndex]
 		}
 
 		origLength, n, err := readUIntBase128(data[offset:])
 		if err != nil {
-			return nil, 0, 0, fmt.Errorf("read woff2 table %q length: %w", tag, err)
+			return nil, 0, 0, errutil.Wrap("read woff2 table "+strconv.Quote(tag)+" length: ", err)
 		}
 		offset += n
 
@@ -173,12 +175,12 @@ func parseWOFF2Directory(data []byte, numTables int) ([]woff2Table, int, uint32,
 		if transformed {
 			transformLength, n, err = readUIntBase128(data[offset:])
 			if err != nil {
-				return nil, 0, 0, fmt.Errorf("read woff2 table %q transform length: %w", tag, err)
+				return nil, 0, 0, errutil.Wrap("read woff2 table "+strconv.Quote(tag)+" transform length: ", err)
 			}
 			offset += n
 		}
 		if decompressedSize > ^uint32(0)-transformLength {
-			return nil, 0, 0, fmt.Errorf("woff2 decompressed size overflow")
+			return nil, 0, 0, errors.New("woff2 decompressed size overflow")
 		}
 		tables[i] = woff2Table{
 			tag:               tag,
@@ -204,21 +206,21 @@ func readUIntBase128(data []byte) (uint32, int, error) {
 	var value uint32
 	for i := 0; i < 5; i++ {
 		if i >= len(data) {
-			return 0, 0, fmt.Errorf("truncated UIntBase128")
+			return 0, 0, errors.New("truncated UIntBase128")
 		}
 		b := data[i]
 		if i == 0 && b == 0x80 {
-			return 0, 0, fmt.Errorf("leading zero in UIntBase128")
+			return 0, 0, errors.New("leading zero in UIntBase128")
 		}
 		if value&0xfe000000 != 0 {
-			return 0, 0, fmt.Errorf("UIntBase128 overflow")
+			return 0, 0, errors.New("UIntBase128 overflow")
 		}
 		value = (value << 7) | uint32(b&0x7f)
 		if b&0x80 == 0 {
 			return value, i + 1, nil
 		}
 	}
-	return 0, 0, fmt.Errorf("UIntBase128 too long")
+	return 0, 0, errors.New("UIntBase128 too long")
 }
 
 func decompressWOFF2(data []byte) ([]byte, error) {
@@ -282,7 +284,7 @@ func woff2TableData(tables []woff2Table, block []byte) (map[string][]byte, error
 			end = start + int(table.transformLength)
 		}
 		if end > len(block) || end < start {
-			return nil, fmt.Errorf("woff2 table %q data out of bounds", table.tag)
+			return nil, errors.New("woff2 table " + strconv.Quote(table.tag) + " data out of bounds")
 		}
 		data[table.tag] = block[start:end]
 	}
@@ -290,7 +292,7 @@ func woff2TableData(tables []woff2Table, block []byte) (map[string][]byte, error
 		start := int(glyfTable.decompressedStart)
 		end := start + int(glyfTable.transformLength)
 		if end > len(block) || end < start {
-			return nil, fmt.Errorf("woff2 table %q data out of bounds", glyfTable.tag)
+			return nil, errors.New("woff2 table " + strconv.Quote(glyfTable.tag) + " data out of bounds")
 		}
 		glyf, loca, err := reconstructWOFF2Glyf(block[start:end])
 		if err != nil {
@@ -301,7 +303,7 @@ func woff2TableData(tables []woff2Table, block []byte) (map[string][]byte, error
 	}
 	for _, table := range tables {
 		if _, ok := data[table.tag]; !ok {
-			return nil, fmt.Errorf("woff2 missing reconstructed table %q", table.tag)
+			return nil, errutil.Quoted("woff2 missing reconstructed table ", table.tag)
 		}
 	}
 	return data, nil
@@ -335,27 +337,27 @@ type woff2GlyphStreams struct {
 
 func reconstructWOFF2Glyf(data []byte) ([]byte, []byte, error) {
 	if len(data) < 36 {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf header too short")
+		return nil, nil, errors.New("woff2 transformed glyf header too short")
 	}
 	reserved := binary.BigEndian.Uint16(data[0:2])
 	if reserved != 0 {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf reserved = %d", reserved)
+		return nil, nil, errors.New("woff2 transformed glyf reserved = " + strconv.FormatUint(uint64(reserved), 10))
 	}
 	optionFlags := binary.BigEndian.Uint16(data[2:4])
 	if optionFlags&^uint16(1) != 0 {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf option flags = %d", optionFlags)
+		return nil, nil, errors.New("woff2 transformed glyf option flags = " + strconv.FormatUint(uint64(optionFlags), 10))
 	}
 	numGlyphs := int(binary.BigEndian.Uint16(data[4:6]))
 	indexFormat := int16(binary.BigEndian.Uint16(data[6:8]))
 	if indexFormat != 0 && indexFormat != 1 {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf index format = %d", indexFormat)
+		return nil, nil, errors.New("woff2 transformed glyf index format = " + strconv.Itoa(int(indexFormat)))
 	}
 
 	streamSizes := [7]int{}
 	for i := range streamSizes {
 		size := binary.BigEndian.Uint32(data[8+i*4 : 12+i*4])
 		if size > uint32(len(data)) {
-			return nil, nil, fmt.Errorf("woff2 transformed glyf stream too large")
+			return nil, nil, errors.New("woff2 transformed glyf stream too large")
 		}
 		streamSizes[i] = int(size)
 	}
@@ -363,7 +365,7 @@ func reconstructWOFF2Glyf(data []byte) ([]byte, []byte, error) {
 	offset := 36
 	nextStream := func(size int) ([]byte, error) {
 		if size < 0 || offset+size > len(data) || offset+size < offset {
-			return nil, fmt.Errorf("woff2 transformed glyf stream truncated")
+			return nil, errors.New("woff2 transformed glyf stream truncated")
 		}
 		stream := data[offset : offset+size]
 		offset += size
@@ -400,13 +402,13 @@ func reconstructWOFF2Glyf(data []byte) ([]byte, []byte, error) {
 		}
 	}
 	if offset != len(data) {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf has trailing data")
+		return nil, nil, errors.New("woff2 transformed glyf has trailing data")
 	}
 	if len(streams.nContour) != numGlyphs*2 {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf nContour size = %d, want %d", len(streams.nContour), numGlyphs*2)
+		return nil, nil, errors.New("woff2 transformed glyf nContour size = " + strconv.Itoa(len(streams.nContour)) + ", want " + strconv.Itoa(numGlyphs*2))
 	}
 	if len(streams.bbox) < woff2GlyphBitmapSize(numGlyphs) {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf bbox stream too short")
+		return nil, nil, errors.New("woff2 transformed glyf bbox stream too short")
 	}
 	streams.bboxOffset = woff2GlyphBitmapSize(numGlyphs)
 
@@ -417,14 +419,14 @@ func reconstructWOFF2Glyf(data []byte) ([]byte, []byte, error) {
 		nContours := int16(binary.BigEndian.Uint16(streams.nContour[glyphID*2 : glyphID*2+2]))
 		if nContours == 0 {
 			if woff2GlyphBit(streams.bbox, glyphID) {
-				return nil, nil, fmt.Errorf("woff2 empty glyph %d has explicit bbox", glyphID)
+				return nil, nil, errors.New("woff2 empty glyph " + strconv.Itoa(glyphID) + " has explicit bbox")
 			}
 			continue
 		}
 
 		glyphData, err := streams.reconstructGlyph(glyphID, nContours)
 		if err != nil {
-			return nil, nil, fmt.Errorf("reconstruct glyph %d: %w", glyphID, err)
+			return nil, nil, errutil.Wrap("reconstruct glyph "+strconv.Itoa(glyphID)+": ", err)
 		}
 		glyf.Write(glyphData)
 		for glyf.Len()%4 != 0 {
@@ -440,7 +442,7 @@ func reconstructWOFF2Glyf(data []byte) ([]byte, []byte, error) {
 	if streams.nPointsOffset != len(streams.nPoints) || streams.flagsOffset != len(streams.flags) ||
 		streams.glyphOffset != len(streams.glyph) || streams.compositeOffset != len(streams.composite) ||
 		streams.instructionOffset != len(streams.instructions) || streams.bboxOffset != len(streams.bbox) {
-		return nil, nil, fmt.Errorf("woff2 transformed glyf stream data remains")
+		return nil, nil, errors.New("woff2 transformed glyf stream data remains")
 	}
 	return glyf.Bytes(), loca, nil
 }
@@ -454,7 +456,7 @@ func (s *woff2GlyphStreams) reconstructGlyph(glyphID int, nContours int16) ([]by
 	} else if nContours == -1 {
 		body, bounds, err = s.reconstructCompositeGlyph(glyphID)
 	} else {
-		return nil, fmt.Errorf("unsupported contour count %d", nContours)
+		return nil, errors.New("unsupported contour count " + strconv.Itoa(int(nContours)))
 	}
 	if err != nil {
 		return nil, err
@@ -480,7 +482,7 @@ func (s *woff2GlyphStreams) reconstructSimpleGlyph(glyphID int, nContours int) (
 			return body, Bounds{}, err
 		}
 		if n == 0 || pointCount > int(^uint16(0))-int(n) {
-			return body, Bounds{}, fmt.Errorf("invalid contour point count %d", n)
+			return body, Bounds{}, errors.New("invalid contour point count " + strconv.FormatUint(uint64(n), 10))
 		}
 		pointCount += int(n)
 		endPts[i] = uint16(pointCount - 1)
@@ -503,7 +505,7 @@ func (s *woff2GlyphStreams) reconstructSimpleGlyph(glyphID int, nContours int) (
 		x += dx
 		y += dy
 		if x < -32768 || x > 32767 || y < -32768 || y > 32767 {
-			return body, Bounds{}, fmt.Errorf("glyph coordinate out of int16 range")
+			return body, Bounds{}, errors.New("glyph coordinate out of int16 range")
 		}
 		points[i] = Point{X: int16(x), Y: int16(y), OnCurve: flag&0x80 == 0}
 	}
@@ -557,7 +559,7 @@ func (s *woff2GlyphStreams) reconstructCompositeGlyph(glyphID int) (bytes.Buffer
 		}
 	}
 	if !woff2GlyphBit(s.bbox, glyphID) {
-		return body, Bounds{}, fmt.Errorf("composite glyph missing explicit bbox")
+		return body, Bounds{}, errors.New("composite glyph missing explicit bbox")
 	}
 	if hasInstructions {
 		instructionLength, err := s.readGlyph255UInt16()
@@ -589,7 +591,7 @@ func (s *woff2GlyphStreams) readNPoints() (uint16, error) {
 
 func (s *woff2GlyphStreams) readFlags(n int) ([]byte, error) {
 	if n < 0 || s.flagsOffset+n > len(s.flags) {
-		return nil, fmt.Errorf("glyph flags stream truncated")
+		return nil, errors.New("glyph flags stream truncated")
 	}
 	flags := s.flags[s.flagsOffset : s.flagsOffset+n]
 	s.flagsOffset += n
@@ -600,7 +602,7 @@ func (s *woff2GlyphStreams) readTriplet(flag byte) (int, int, error) {
 	index := flag & 0x7f
 	need := woff2TripletByteCount(index) - 1
 	if need < 0 || s.glyphOffset+need > len(s.glyph) {
-		return 0, 0, fmt.Errorf("glyph coordinate stream truncated")
+		return 0, 0, errors.New("glyph coordinate stream truncated")
 	}
 	data := s.glyph[s.glyphOffset : s.glyphOffset+need]
 	s.glyphOffset += need
@@ -618,7 +620,7 @@ func (s *woff2GlyphStreams) readGlyph255UInt16() (uint16, error) {
 
 func (s *woff2GlyphStreams) readInstructions(n int) ([]byte, error) {
 	if n < 0 || s.instructionOffset+n > len(s.instructions) {
-		return nil, fmt.Errorf("glyph instruction stream truncated")
+		return nil, errors.New("glyph instruction stream truncated")
 	}
 	data := s.instructions[s.instructionOffset : s.instructionOffset+n]
 	s.instructionOffset += n
@@ -635,7 +637,7 @@ func (s *woff2GlyphStreams) readCompositeUint16() (uint16, error) {
 
 func (s *woff2GlyphStreams) readCompositeBytes(n int) ([]byte, error) {
 	if n < 0 || s.compositeOffset+n > len(s.composite) {
-		return nil, fmt.Errorf("glyph composite stream truncated")
+		return nil, errors.New("glyph composite stream truncated")
 	}
 	data := s.composite[s.compositeOffset : s.compositeOffset+n]
 	s.compositeOffset += n
@@ -644,7 +646,7 @@ func (s *woff2GlyphStreams) readCompositeBytes(n int) ([]byte, error) {
 
 func (s *woff2GlyphStreams) readBounds() (Bounds, error) {
 	if s.bboxOffset+8 > len(s.bbox) {
-		return Bounds{}, fmt.Errorf("glyph bbox stream truncated")
+		return Bounds{}, errors.New("glyph bbox stream truncated")
 	}
 	bounds := Bounds{
 		XMin: int16(binary.BigEndian.Uint16(s.bbox[s.bboxOffset : s.bboxOffset+2])),
@@ -658,25 +660,25 @@ func (s *woff2GlyphStreams) readBounds() (Bounds, error) {
 
 func read255UInt16(data []byte, offset int) (uint16, int, error) {
 	if offset >= len(data) {
-		return 0, offset, fmt.Errorf("255UInt16 truncated")
+		return 0, offset, errors.New("255UInt16 truncated")
 	}
 	code := data[offset]
 	offset++
 	switch code {
 	case 253:
 		if offset+2 > len(data) {
-			return 0, offset, fmt.Errorf("255UInt16 word truncated")
+			return 0, offset, errors.New("255UInt16 word truncated")
 		}
 		value := binary.BigEndian.Uint16(data[offset : offset+2])
 		return value, offset + 2, nil
 	case 254:
 		if offset >= len(data) {
-			return 0, offset, fmt.Errorf("255UInt16 one-byte truncated")
+			return 0, offset, errors.New("255UInt16 one-byte truncated")
 		}
 		return uint16(506 + uint16(data[offset])), offset + 1, nil
 	case 255:
 		if offset >= len(data) {
-			return 0, offset, fmt.Errorf("255UInt16 one-byte truncated")
+			return 0, offset, errors.New("255UInt16 one-byte truncated")
 		}
 		return uint16(253 + uint16(data[offset])), offset + 1, nil
 	default:
@@ -853,7 +855,7 @@ func buildWOFF2Loca(offsets []uint32, indexFormat int16) ([]byte, error) {
 	case 0:
 		for _, offset := range offsets {
 			if offset%2 != 0 || offset/2 > uint32(^uint16(0)) {
-				return nil, fmt.Errorf("woff2 loca short offset out of range")
+				return nil, errors.New("woff2 loca short offset out of range")
 			}
 			writeUint16(&out, uint16(offset/2))
 		}
@@ -862,7 +864,7 @@ func buildWOFF2Loca(offsets []uint32, indexFormat int16) ([]byte, error) {
 			writeUint32(&out, offset)
 		}
 	default:
-		return nil, fmt.Errorf("unsupported loca index format %d", indexFormat)
+		return nil, errors.New("unsupported loca index format " + strconv.Itoa(int(indexFormat)))
 	}
 	return out.Bytes(), nil
 }

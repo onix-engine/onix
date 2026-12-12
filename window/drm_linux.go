@@ -21,12 +21,13 @@ import "C"
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"runtime"
+	"strconv"
 	"unsafe"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 type Context struct {
@@ -71,7 +72,7 @@ func NewContext(width, height int, _ string, options Options) *Context {
 	driver, err := newDRMDriver(display, surfaceWidth, surfaceHeight)
 	if err != nil {
 		C.onix_drm_destroy(display)
-		panic(fmt.Errorf("window: initialize DRM renderer: %w", err))
+		panic(errutil.Wrap("window: initialize DRM renderer: ", err))
 	}
 	context := &Context{
 		Width:       surfaceWidth,
@@ -103,7 +104,7 @@ func openDRMDisplay(configured string, connectorID uint32) (*C.OnixDRMDisplay, e
 	}
 	var lastErr error
 	for index := range 16 {
-		path := fmt.Sprintf("/dev/dri/card%d", index)
+		path := "/dev/dri/card" + strconv.Itoa(int(index))
 		if _, err := os.Stat(path); err != nil {
 			continue
 		}
@@ -124,7 +125,7 @@ func createDRMDisplay(path string, connectorID uint32) (*C.OnixDRMDisplay, error
 	display := C.onix_drm_create(cpath, C.uint32_t(connectorID))
 	C.free(unsafe.Pointer(cpath))
 	if display == nil {
-		return nil, fmt.Errorf("%w (%s)", drmError("initialize display"), path)
+		return nil, errutil.WithDetail(drmError("initialize display"), " ("+path+")")
 	}
 	return display, nil
 }
@@ -134,7 +135,7 @@ func drmError(operation string) error {
 	if message == "" {
 		message = "unknown DRM error"
 	}
-	return fmt.Errorf("window: DRM %s: %s", operation, message)
+	return errors.New("window: DRM " + operation + ": " + message)
 }
 
 func (c *Context) NativeHandle() uintptr {

@@ -1,7 +1,7 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 	"math"
 
 	"github.com/onix-engine/onix/graphics"
@@ -38,20 +38,20 @@ func (s FogSettings) Validate() error {
 	}
 	for _, value := range [...]float32{s.Brightness, s.Start, s.End, s.Density, s.Color.R, s.Color.G, s.Color.B, s.Color.A} {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) || value < 0 {
-			return fmt.Errorf("fog settings must be finite and non-negative")
+			return errors.New("fog settings must be finite and non-negative")
 		}
 	}
 	if max(s.Color.R, s.Color.G, s.Color.B, s.Color.A) > 1 {
-		return fmt.Errorf("fog color must be in [0,1]")
+		return errors.New("fog color must be in [0,1]")
 	}
 	switch s.Mode {
 	case FogLinear:
 		if s.End <= s.Start {
-			return fmt.Errorf("linear fog requires end > start")
+			return errors.New("linear fog requires end > start")
 		}
 	case FogExp2:
 	default:
-		return fmt.Errorf("fog mode must be linear or exp2")
+		return errors.New("fog mode must be linear or exp2")
 	}
 	return nil
 }

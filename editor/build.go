@@ -371,6 +371,7 @@ type buildOmissions struct {
 	omitHTMLSource           bool
 	omitMarkdownHighlighting bool
 	omitUltraHDR             bool
+	omitPNGGlyphs            bool
 	dynamicPackages          bool
 }
 
@@ -387,7 +388,7 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 			tags = append(tags, family.tag)
 		}
 	}
-	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size", "float", "composite"} {
+	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size", "float", "composite", "forms", "overflow", "transform", "background_layers"} {
 		if omitted.html&(1<<i) != 0 {
 			tags = append(tags, "onix_no_html_"+name)
 		}
@@ -403,6 +404,9 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 	}
 	if omitted.omitUltraHDR {
 		tags = append(tags, "onix_no_ultra_hdr")
+	}
+	if omitted.omitPNGGlyphs {
+		tags = append(tags, "onix_no_png_glyphs")
 	}
 	if omitted.renderOutputs {
 		tags = append(tags, "onix_no_render_outputs")

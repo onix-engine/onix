@@ -1,7 +1,8 @@
 package style
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"strings"
 )
 
@@ -13,7 +14,7 @@ func applyTransitionProperty(computed *ComputedStyle, property propertyID, raw s
 		var builders [4]strings.Builder
 		entries := splitCSSList(raw)
 		if len(entries) == 0 {
-			return fmt.Errorf("empty transition")
+			return errors.New("empty transition")
 		}
 		for item, entry := range entries {
 			parts := transitionInitial
@@ -29,7 +30,7 @@ func applyTransitionProperty(computed *ComputedStyle, property propertyID, raw s
 					index = 2
 				}
 				if assigned[index] {
-					return fmt.Errorf("duplicate transition value %q", field)
+					return errutil.Quoted("duplicate transition value ", field)
 				}
 				if err := validateTransitionField(index, field); err != nil {
 					return err
@@ -37,7 +38,7 @@ func applyTransitionProperty(computed *ComputedStyle, property propertyID, raw s
 				parts[index], assigned[index] = field, true
 			}
 			if parts[0] == "none" && len(entries) != 1 {
-				return fmt.Errorf("none in transition list")
+				return errors.New("none in transition list")
 			}
 			for i, part := range parts {
 				if item > 0 {
@@ -53,11 +54,11 @@ func applyTransitionProperty(computed *ComputedStyle, property propertyID, raw s
 		index := int(property - propertyTransitionProperty)
 		entries := splitCSSList(raw)
 		if len(entries) == 0 {
-			return fmt.Errorf("empty transition value")
+			return errors.New("empty transition value")
 		}
 		for _, entry := range entries {
 			if index == 0 && strings.EqualFold(strings.TrimSpace(entry), "none") && len(entries) != 1 {
-				return fmt.Errorf("none in transition-property list")
+				return errors.New("none in transition-property list")
 			}
 			if err := validateTransitionField(index, entry); err != nil {
 				return err
@@ -75,20 +76,20 @@ func validateTransitionField(index int, raw string) error {
 	case 0:
 		for i, r := range value {
 			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' || r == '_' || i > 0 && r >= '0' && r <= '9') {
-				return fmt.Errorf("invalid transition property %q", raw)
+				return errutil.Quoted("invalid transition property ", raw)
 			}
 		}
 		if value == "" {
-			return fmt.Errorf("empty transition property")
+			return errors.New("empty transition property")
 		}
 	case 1, 3:
 		time, valid, err := parseCSSTime(value)
 		if err != nil || !valid || index == 1 && time < 0 {
-			return fmt.Errorf("invalid transition time %q", raw)
+			return errutil.Quoted("invalid transition time ", raw)
 		}
 	case 2:
 		if _, valid := ParseTimingFunction(value); !valid {
-			return fmt.Errorf("invalid transition timing %q", raw)
+			return errutil.Quoted("invalid transition timing ", raw)
 		}
 	}
 	return nil

@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/smallsort"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/text/piecetree"
 	"github.com/onix-engine/onix/ui/html"
@@ -134,7 +134,7 @@ type widgetInputHandlers struct {
 
 func update(context *ecs.SystemContext) error {
 	return updateControlInput(context, &textEditingInput, &widgetInputHandlers{
-		reset: resetWidgetFrameState, press: dismissContextMenus,
+		reset: resetWidgetFrameState, press: dismissWidgetPopups,
 		pointer: updateWidgetPointer, wheel: updateFocusedNumberInputWheel,
 	})
 }
@@ -146,10 +146,11 @@ func updateForms(context *ecs.SystemContext) error {
 	return updateControlInput(context, nil, nil)
 }
 
-func dismissContextMenus(world *ecs.World, picked ecs.Entity) {
+func dismissWidgetPopups(world *ecs.World, picked ecs.Entity) {
 	if !isContextMenuPick(world, picked) {
 		closeContextMenus(world)
 	}
+	closeOtherSelectors(world, picked)
 }
 
 func updateWidgetPointer(world *ecs.World, state *uiEventState, event *scene.InputEvent) {
@@ -232,8 +233,9 @@ func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers
 			pressDispatched = true
 			if widgets != nil {
 				widgets.press(world, event.Entity)
+			} else if htmlfeatures.Select {
+				closeOtherSelectors(world, event.Entity)
 			}
-			closeOtherSelectors(world, event.Entity)
 		}
 		if event.Handled {
 			continue
@@ -266,7 +268,7 @@ func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers
 				setSelecting(world, state.Focused, false)
 			}
 		}
-		if uiTarget && !((event.Kind == scene.InputEventTap || event.Kind == scene.InputEventPress && isSelectorPick(world, event.Entity)) && isHTMLActivationTarget(world, event.Entity)) {
+		if uiTarget && !((event.Kind == scene.InputEventTap || htmlfeatures.Select && event.Kind == scene.InputEventPress && isSelectorPick(world, event.Entity)) && isHTMLActivationTarget(world, event.Entity)) {
 			event.Handled = true
 		}
 	}
@@ -282,8 +284,9 @@ func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers
 	if pointer.Pressed && !pressDispatched {
 		if widgets != nil {
 			widgets.press(world, 0)
+		} else if htmlfeatures.Select {
+			closeOtherSelectors(world, 0)
 		}
-		closeOtherSelectors(world, 0)
 	}
 	if editing != nil {
 		editing.finish(world, state, uiInputState, keyboardHandled)

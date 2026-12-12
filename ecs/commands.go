@@ -1,9 +1,10 @@
 package ecs
 
 import (
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"reflect"
 	"slices"
+	"strconv"
 )
 
 type commandKind uint8
@@ -357,7 +358,7 @@ func (w *World) FlushCommands() error {
 		if err := queued.apply(w, &spawns); err != nil {
 			w.commands.queue = queue[index+1:]
 			w.commands.discardFrom(0)
-			return fmt.Errorf("ecs: apply command %d: %w", index, err)
+			return errutil.Wrap("ecs: apply command "+strconv.Itoa(index)+": ", err)
 		}
 		next = index + 1
 	}

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 func TestMatrixICCAndSRGBDefault(t *testing.T) {

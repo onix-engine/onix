@@ -2,7 +2,7 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 )
 
 type cmap interface {
@@ -29,11 +29,11 @@ type cmapFormat12 struct {
 
 func parseCmap(data []byte) (cmap, error) {
 	if len(data) < 4 {
-		return nil, fmt.Errorf("cmap table too short")
+		return nil, errors.New("cmap table too short")
 	}
 	numTables := int(binary.BigEndian.Uint16(data[2:4]))
 	if len(data) < 4+numTables*8 {
-		return nil, fmt.Errorf("cmap encoding records truncated")
+		return nil, errors.New("cmap encoding records truncated")
 	}
 
 	var format12Offset uint32
@@ -65,25 +65,25 @@ func parseCmap(data []byte) (cmap, error) {
 		return parseCmapFormat4(data[format4Offset:])
 	}
 
-	return nil, fmt.Errorf("no supported cmap subtable found")
+	return nil, errors.New("no supported cmap subtable found")
 }
 
 func parseCmapFormat4(data []byte) (*cmapFormat4, error) {
 	if len(data) < 16 {
-		return nil, fmt.Errorf("cmap format 4 too short")
+		return nil, errors.New("cmap format 4 too short")
 	}
 	length := int(binary.BigEndian.Uint16(data[2:4]))
 	if length > len(data) {
-		return nil, fmt.Errorf("cmap format 4 length out of bounds")
+		return nil, errors.New("cmap format 4 length out of bounds")
 	}
 	segCountX2 := binary.BigEndian.Uint16(data[6:8])
 	if segCountX2 == 0 || segCountX2%2 != 0 {
-		return nil, fmt.Errorf("cmap format 4 invalid segment count")
+		return nil, errors.New("cmap format 4 invalid segment count")
 	}
 	segCount := int(segCountX2 / 2)
 	needed := 16 + segCount*8
 	if length < needed {
-		return nil, fmt.Errorf("cmap format 4 truncated segments")
+		return nil, errors.New("cmap format 4 truncated segments")
 	}
 
 	endCodes := make([]uint16, segCount)
@@ -100,7 +100,7 @@ func parseCmapFormat4(data []byte) (*cmapFormat4, error) {
 	for i := 0; i < segCount; i++ {
 		startCodes[i] = binary.BigEndian.Uint16(data[offset+i*2 : offset+i*2+2])
 		if startCodes[i] > endCodes[i] || i > 0 && startCodes[i] <= endCodes[i-1] {
-			return nil, fmt.Errorf("cmap format 4 unordered or overlapping segments")
+			return nil, errors.New("cmap format 4 unordered or overlapping segments")
 		}
 	}
 	offset += segCount * 2
@@ -123,15 +123,15 @@ func parseCmapFormat4(data []byte) (*cmapFormat4, error) {
 
 func parseCmapFormat12(data []byte) (*cmapFormat12, error) {
 	if len(data) < 16 {
-		return nil, fmt.Errorf("cmap format 12 too short")
+		return nil, errors.New("cmap format 12 too short")
 	}
 	length := binary.BigEndian.Uint32(data[4:8])
 	if length < 16 || uint64(length) > uint64(len(data)) {
-		return nil, fmt.Errorf("cmap format 12 length out of bounds")
+		return nil, errors.New("cmap format 12 length out of bounds")
 	}
 	numGroups := binary.BigEndian.Uint32(data[12:16])
 	if numGroups > (length-16)/12 {
-		return nil, fmt.Errorf("cmap format 12 truncated groups")
+		return nil, errors.New("cmap format 12 truncated groups")
 	}
 	groups := data[16 : 16+int(numGroups)*12]
 	var previous uint32
@@ -140,7 +140,7 @@ func parseCmapFormat12(data []byte) (*cmapFormat12, error) {
 		start := binary.BigEndian.Uint32(groups[offset:])
 		end := binary.BigEndian.Uint32(groups[offset+4:])
 		if start > end || i > 0 && start <= previous {
-			return nil, fmt.Errorf("cmap format 12 unordered or overlapping groups")
+			return nil, errors.New("cmap format 12 unordered or overlapping groups")
 		}
 		previous = end
 	}

@@ -3,10 +3,10 @@ package vorbis
 import (
 	"bytes"
 	"errors"
-	"fmt"
+	"strconv"
 
-	"github.com/onix-engine/onix/audio"
 	"github.com/jfreymuth/oggvorbis"
+	"github.com/onix-engine/onix/audio"
 )
 
 type Decoder struct{}
@@ -15,7 +15,7 @@ func (Decoder) SupportsAudioFormat(format audio.Format) bool { return format == 
 
 func (Decoder) DecodeAudio(source audio.Source, format audio.Format, stream bool) (*audio.Clip, error) {
 	if stream {
-		return nil, errors.Join(fmt.Errorf("audio: streaming format %q is not supported", format), source.Close())
+		return nil, errors.Join(errors.New("audio: streaming format "+strconv.Quote(string(format))+" is not supported"), source.Close())
 	}
 	return audio.DecodeClip(format, source, decode)
 }
@@ -26,7 +26,7 @@ func decode(data []byte) (audio.DecodedAudio, error) {
 		return audio.DecodedAudio{}, err
 	}
 	if format == nil {
-		return audio.DecodedAudio{}, fmt.Errorf("missing Vorbis format")
+		return audio.DecodedAudio{}, errors.New("missing Vorbis format")
 	}
 	return audio.DecodedAudio{
 		Samples:    samples,

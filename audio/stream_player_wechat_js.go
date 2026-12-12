@@ -3,14 +3,16 @@
 package audio
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"path"
 	"sync"
 	"sync/atomic"
 	"syscall/js"
 	"time"
+
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/internal/sha256"
 )
 
 var wechatStreamFiles struct {
@@ -46,7 +48,7 @@ func newStreamingWebPlayer(clip *Clip) (platformPlayer, error) {
 	}
 	media := js.Global().Get("wx").Call("createInnerAudioContext")
 	if !media.Truthy() {
-		return nil, fmt.Errorf("audio: WeChat InnerAudioContext is unavailable")
+		return nil, errors.New("audio: WeChat InnerAudioContext is unavailable")
 	}
 	player := &wechatStreamPlayer{
 		media:    media,
@@ -74,7 +76,7 @@ func newStreamingWebPlayer(clip *Clip) (platformPlayer, error) {
 		if !player.closed {
 			player.playing = false
 			player.suspended = false
-			player.err = fmt.Errorf("audio: WeChat stream: %s", message)
+			player.err = errors.New("audio: WeChat stream: " + message)
 		}
 		player.mu.Unlock()
 		return nil
@@ -221,17 +223,17 @@ func wechatStreamSource(clip *Clip) (string, error) {
 	if !wechatStreamFiles.manager.Truthy() {
 		wx := js.Global().Get("wx")
 		if !wx.Truthy() {
-			return "", fmt.Errorf("audio: WeChat API is unavailable")
+			return "", errors.New("audio: WeChat API is unavailable")
 		}
 		wechatStreamFiles.manager = wx.Call("getFileSystemManager")
 		if !wechatStreamFiles.manager.Truthy() {
-			return "", fmt.Errorf("audio: WeChat filesystem is unavailable")
+			return "", errors.New("audio: WeChat filesystem is unavailable")
 		}
 		wechatStreamFiles.directory = path.Join(wx.Get("env").Get("USER_DATA_PATH").String(), "onix-audio")
 		if err := callWechatAudio(func() {
 			wechatStreamFiles.manager.Call("mkdirSync", wechatStreamFiles.directory, true)
 		}); err != nil && !wechatAudioPathExists(wechatStreamFiles.manager, wechatStreamFiles.directory, -1) {
-			return "", fmt.Errorf("audio: create WeChat stream cache: %w", err)
+			return "", errutil.Wrap("audio: create WeChat stream cache: ", err)
 		}
 	}
 	encoded, release, err := clip.borrowEncoded()
@@ -252,7 +254,7 @@ func wechatStreamSource(clip *Clip) (string, error) {
 		wechatStreamFiles.manager.Call("writeFileSync", clip.streamSource, data)
 	}); err != nil {
 		clip.streamSource = ""
-		return "", fmt.Errorf("audio: cache WeChat stream: %w", err)
+		return "", errutil.Wrap("audio: cache WeChat stream: ", err)
 	}
 	return clip.streamSource, nil
 }
@@ -269,7 +271,7 @@ func wechatAudioPathExists(manager js.Value, name string, size int) bool {
 func callWechatAudio(operation func()) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("%v", recovered)
+			err = errors.New(errutil.Value(recovered))
 		}
 	}()
 	operation()

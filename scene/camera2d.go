@@ -1,6 +1,6 @@
 package scene
 
-import "github.com/go-gl/mathgl/mgl32"
+import "github.com/onix-engine/onix/mgl32"
 
 type ScalingModeKind uint8
 

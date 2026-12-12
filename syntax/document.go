@@ -1,7 +1,7 @@
 package syntax
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -152,7 +152,7 @@ func (d *Document) UpdateRange[V piecetree.Value](filename string, value V, star
 	source := piecetree.Text(value)
 	if start < 0 || oldEnd < start || oldEnd > d.source.Len() || newEnd < start || newEnd > source.Len() || start > source.Len() ||
 		!snapshotBoundary(d.source, start) || !snapshotBoundary(d.source, oldEnd) || !snapshotBoundary(source, start) || !snapshotBoundary(source, newEnd) {
-		return fmt.Errorf("invalid syntax edit range")
+		return errors.New("invalid syntax edit range")
 	}
 	if d.initialized && d.filename == filename && d.source == source {
 		d.retokenized = 0

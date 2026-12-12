@@ -2,7 +2,9 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
 )
 
 type tableRecord struct {
@@ -20,29 +22,29 @@ type sfnt struct {
 
 func parseSFNT(data []byte, index int) (*sfnt, error) {
 	if len(data) < 12 {
-		return nil, fmt.Errorf("sfnt header too short")
+		return nil, errors.New("sfnt header too short")
 	}
 	directoryOffset := 0
 	if string(data[:4]) == "ttcf" {
 		fontCount := int(binary.BigEndian.Uint32(data[8:12]))
 		if index < 0 || index >= fontCount {
-			return nil, fmt.Errorf("font collection index %d out of range [0, %d)", index, fontCount)
+			return nil, errors.New("font collection index " + strconv.Itoa(index) + " out of range [0, " + strconv.Itoa(fontCount) + ")")
 		}
 		offsetTableEnd := 12 + fontCount*4
 		if fontCount < 1 || offsetTableEnd > len(data) {
-			return nil, fmt.Errorf("font collection offset table truncated")
+			return nil, errors.New("font collection offset table truncated")
 		}
 		directoryOffset = int(binary.BigEndian.Uint32(data[12+index*4 : 16+index*4]))
 		if directoryOffset < 0 || directoryOffset+12 > len(data) {
-			return nil, fmt.Errorf("font collection directory %d out of bounds", index)
+			return nil, errors.New("font collection directory " + strconv.Itoa(index) + " out of bounds")
 		}
 	} else if index != 0 {
-		return nil, fmt.Errorf("font index must be zero for a single font")
+		return nil, errors.New("font index must be zero for a single font")
 	}
 
 	numTables := int(binary.BigEndian.Uint16(data[directoryOffset+4 : directoryOffset+6]))
 	if len(data) < directoryOffset+12+numTables*16 {
-		return nil, fmt.Errorf("sfnt table directory truncated")
+		return nil, errors.New("sfnt table directory truncated")
 	}
 
 	font := &sfnt{
@@ -61,7 +63,7 @@ func parseSFNT(data []byte, index int) (*sfnt, error) {
 		}
 		end := int(record.Offset + record.Length)
 		if int(record.Offset) > len(data) || end > len(data) || end < int(record.Offset) {
-			return nil, fmt.Errorf("table %q out of bounds", record.Tag)
+			return nil, errors.New("table " + strconv.Quote(record.Tag) + " out of bounds")
 		}
 		font.Tables[record.Tag] = record
 	}
@@ -72,7 +74,7 @@ func parseSFNT(data []byte, index int) (*sfnt, error) {
 func (s *sfnt) table(tag string) ([]byte, error) {
 	record, ok := s.Tables[tag]
 	if !ok {
-		return nil, fmt.Errorf("missing table %q", tag)
+		return nil, errutil.Quoted("missing table ", tag)
 	}
 	return s.Data[record.Offset : record.Offset+record.Length], nil
 }

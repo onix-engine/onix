@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 	"iter"
 	"slices"
 
@@ -207,7 +207,7 @@ func (composition ControlComposition) bindTextField(world *ecs.World, owner ecs.
 	}
 	for index, step := range steps {
 		if bindButton == nil {
-			return fmt.Errorf("UI control composition requires a nested button binder")
+			return errors.New("UI control composition requires a nested button binder")
 		}
 		if err := bindButton(step); err != nil {
 			return err
@@ -354,7 +354,7 @@ func (composition ControlComposition) bindSelector(world *ecs.World, owner ecs.E
 			setVisible(world, child, false)
 		case CompositionGroup:
 			if bindButton == nil {
-				return fmt.Errorf("UI control composition requires a nested button binder")
+				return errors.New("UI control composition requires a nested button binder")
 			}
 			if err := bindButton(child); err != nil {
 				return err
@@ -389,7 +389,7 @@ func (composition ControlComposition) bindProgress(world *ecs.World, owner ecs.E
 			sprites = append(sprites, child)
 		case CompositionGroup:
 			if bindButton == nil {
-				return fmt.Errorf("UI control composition requires a nested button binder")
+				return errors.New("UI control composition requires a nested button binder")
 			}
 			if err := bindButton(child); err != nil {
 				return err

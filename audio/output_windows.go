@@ -1,11 +1,11 @@
 package audio
 
 import (
-	"fmt"
+	"errors"
 	"syscall"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"github.com/onix-engine/onix/internal/errutil"
 	"golang.org/x/sys/windows"
 )
 
@@ -59,7 +59,7 @@ type wasapiOutput struct {
 func openNativeOutput() (*wasapiOutput, error) {
 	// S_FALSE means this thread already belongs to the requested apartment.
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && err != syscall.Errno(1) {
-		return nil, fmt.Errorf("audio: initialize COM: %w", err)
+		return nil, errutil.Wrap("audio: initialize COM: ", err)
 	}
 	o := &wasapiOutput{}
 	if err := o.open(); err != nil {
@@ -96,12 +96,12 @@ func (o *wasapiOutput) open() error {
 		srcDefaultQuality = 0x08000000
 	)
 	format := waveFormat{tag: 3, channels: outputChannels, rate: outputSampleRate, bytesPerSec: bytesPerSecond, blockAlign: bytesPerFrame, bits: 32}
-	var initialize func(*audioCOM, uint32, uint32, int64, int64, *waveFormat, *windows.GUID) int32
-	purego.RegisterFunc(&initialize, o.client.vtable[initializeAudioClient])
-	if hr := initialize(o.client, 0, eventCallback|autoConvertPCM|srcDefaultQuality, 0, 0, &format, nil); hr < 0 {
-		return wasapiError("initialize shared output", uintptr(hr))
-	}
 	client := uintptr(unsafe.Pointer(o.client))
+	r, _, _ = syscall.SyscallN(o.client.vtable[initializeAudioClient], client, 0,
+		eventCallback|autoConvertPCM|srcDefaultQuality, 0, 0, uintptr(unsafe.Pointer(&format)), 0)
+	if int32(r) < 0 {
+		return wasapiError("initialize shared output", r)
+	}
 	r, _, _ = syscall.SyscallN(o.client.vtable[getBufferSize], client, uintptr(unsafe.Pointer(&o.capacity)))
 	if int32(r) < 0 {
 		return wasapiError("get buffer size", r)
@@ -133,7 +133,7 @@ func (o *wasapiOutput) updatePadding() error {
 func (o *wasapiOutput) wait() error {
 	status, err := windows.WaitForSingleObject(o.event, 1000)
 	if err == nil && status == uint32(windows.WAIT_TIMEOUT) {
-		return fmt.Errorf("audio: WASAPI buffer timed out")
+		return errors.New("audio: WASAPI buffer timed out")
 	}
 	return err
 }
@@ -206,5 +206,5 @@ func (o *wasapiOutput) close(drain bool) error {
 }
 
 func wasapiError(op string, code uintptr) error {
-	return fmt.Errorf("audio: WASAPI %s: HRESULT %#08x", op, uint32(code))
+	return errors.New("audio: WASAPI " + op + ": HRESULT 0x" + errutil.Hex(uint64(uint32(code)), 8))
 }

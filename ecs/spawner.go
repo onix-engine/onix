@@ -1,7 +1,5 @@
 package ecs
 
-import "fmt"
-
 type spawnPlan struct {
 	world     *World
 	archetype *archetype
@@ -22,7 +20,7 @@ func newSpawnPlan(world *World, ids []componentID) spawnPlan {
 	}
 	world.assertStructuralMutationAllowed()
 	if duplicate, ok := sortUniqueIDs(ids); !ok {
-		panic(fmt.Sprintf("ecs: duplicate component %s in spawner", world.componentInfos[duplicate].typ))
+		panic("ecs: duplicate component " + world.componentInfos[duplicate].typ.String() + " in spawner")
 	}
 	return spawnPlan{world: world, archetype: world.archetypeFor(ids)}
 }

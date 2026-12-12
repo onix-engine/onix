@@ -1,8 +1,9 @@
 package svg
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 )
 
 type point struct {
@@ -167,7 +168,7 @@ func (p *pathParser) parse() (vectorPath, error) {
 			cmd = p.scanner.s[p.scanner.i]
 			p.scanner.i++
 		} else if cmd == 0 {
-			return path, fmt.Errorf("svg: path data must start with a command")
+			return path, errors.New("svg: path data must start with a command")
 		}
 		activeCmd := cmd
 		argsStart := p.scanner.i
@@ -220,10 +221,10 @@ func (p *pathParser) parse() (vectorPath, error) {
 			p.resetControl()
 			cmd = 0
 		default:
-			return path, fmt.Errorf("svg: unsupported path command %q", cmd)
+			return path, errors.New("svg: unsupported path command " + strconv.QuoteRune(rune(cmd)))
 		}
 		if activeCmd != 'Z' && activeCmd != 'z' && p.scanner.i == argsStart {
-			return path, fmt.Errorf("svg: path command %q requires parameters", activeCmd)
+			return path, errors.New("svg: path command " + strconv.QuoteRune(rune(activeCmd)) + " requires parameters")
 		}
 	}
 }
@@ -246,7 +247,7 @@ func (p *pathParser) parseMove(path *vectorPath, relative bool) error {
 		p.resetControl()
 	}
 	if first {
-		return fmt.Errorf("svg: move command requires a point")
+		return errors.New("svg: move command requires a point")
 	}
 	return nil
 }

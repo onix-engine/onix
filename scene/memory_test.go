@@ -4,8 +4,8 @@ import (
 	"image"
 	"testing"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 func TestParticleSnapshotsReleaseUnusedTextures(t *testing.T) {

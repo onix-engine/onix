@@ -2,7 +2,7 @@ package render
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 )
 
 type RenderTargetColorFormat uint8
@@ -198,7 +198,7 @@ func (target *RenderTarget) Read(region RenderTargetRegion, destination []byte) 
 		return errors.New("render: render target readback region is invalid")
 	}
 	if len(destination) != region.Width*region.Height*target.descriptor.ColorFormat.TexelBytes() {
-		return fmt.Errorf("render: render target readback requires %d bytes, got %d", region.Width*region.Height*target.descriptor.ColorFormat.TexelBytes(), len(destination))
+		return errors.New("render: render target readback requires " + strconv.Itoa(region.Width*region.Height*target.descriptor.ColorFormat.TexelBytes()) + " bytes, got " + strconv.Itoa(len(destination)))
 	}
 	driver, ok := Current().(RenderTargetReadbackDriver)
 	if !ok {

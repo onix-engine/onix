@@ -5,6 +5,7 @@ import (
 
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/html/parse"
+	"github.com/onix-engine/onix/html/style"
 	"github.com/onix-engine/onix/scene/node"
 )
 
@@ -22,9 +23,13 @@ const (
 	htmlImageSize
 	htmlFloat
 	htmlComposite
+	htmlForms
+	htmlOverflow
+	htmlTransform
+	htmlBackgroundLayers
 	htmlSourceParser
-	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter | htmlFloat | htmlComposite
-	allHTMLFeatures = htmlTextEditing | htmlSelect | htmlImageSize | htmlCSSFeatures
+	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter | htmlFloat | htmlComposite | htmlOverflow | htmlTransform | htmlBackgroundLayers
+	allHTMLFeatures = htmlTextEditing | htmlSelect | htmlImageSize | htmlForms | htmlCSSFeatures
 )
 
 func (omitted *htmlFeatures) inspectDocument(source string) {
@@ -41,6 +46,8 @@ func (omitted *htmlFeatures) inspectNode(n *node.Node) {
 		switch n.Data {
 		case "img":
 			*omitted &^= htmlImageSize
+		case "form", "input":
+			*omitted &^= htmlForms
 		case "select", "option", "optgroup":
 			*omitted &^= htmlSelect
 		case "filter":
@@ -83,6 +90,9 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 	if strings.Contains(css, "gradient") {
 		*omitted &^= htmlGradient
 	}
+	if strings.Contains(css, "object-position") || usesBackgroundLayers(css) {
+		*omitted &^= htmlBackgroundLayers
+	}
 	if strings.Contains(css, "box-shadow") {
 		*omitted &^= htmlBoxShadow
 	}
@@ -91,6 +101,12 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 	}
 	if strings.Contains(css, "opacity") {
 		*omitted &^= htmlComposite
+	}
+	if strings.Contains(css, "overflow") || strings.Contains(css, "scroll") || strings.Contains(css, "sticky") {
+		*omitted &^= htmlOverflow
+	}
+	if strings.Contains(css, "transform") {
+		*omitted &^= htmlTransform
 	}
 	if strings.Contains(css, "grid") {
 		*omitted &^= htmlGrid
@@ -106,5 +122,32 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 		*omitted &^= htmlMotion | htmlComposite
 	} else if strings.Contains(css, "animation") || strings.Contains(css, "keyframes") {
 		*omitted &^= htmlMotion
+	}
+}
+
+// Only omit the layer grammar when every shorthand is a single color.
+// An ambiguous token or an unfamiliar longhand keeps the complete parser.
+func usesBackgroundLayers(source string) bool {
+	for {
+		_, rest, ok := strings.Cut(source, "background")
+		if !ok {
+			return false
+		}
+		if strings.HasPrefix(rest, "-color") {
+			source = rest[len("-color"):]
+			continue
+		}
+		value, ok := strings.CutPrefix(strings.TrimSpace(rest), ":")
+		if !ok {
+			return true
+		}
+		end := strings.IndexAny(value, ";}")
+		if end < 0 {
+			end = len(value)
+		}
+		if _, err := style.ParseColor(strings.TrimSpace(value[:end])); err != nil {
+			return true
+		}
+		source = value[end:]
 	}
 }

@@ -1,13 +1,15 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	iofs "io/fs"
 	"math"
 	pathpkg "path"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -119,23 +121,23 @@ type compiledModelAnimationKeyframe struct {
 
 func (resource compiledModelResource) validate() error {
 	if len(resource.Vertices) == 0 {
-		return fmt.Errorf("model has no vertices")
+		return errors.New("model has no vertices")
 	}
 	if len(resource.Indices) == 0 || len(resource.Indices)%3 != 0 {
-		return fmt.Errorf("model index count must be a non-zero multiple of three")
+		return errors.New("model index count must be a non-zero multiple of three")
 	}
 	var indexEnd uint64
 	for index, part := range resource.Submeshes {
 		if uint64(part.FirstIndex) != indexEnd || part.IndexCount == 0 || part.IndexCount%3 != 0 {
-			return fmt.Errorf("submesh %d has an invalid index range", index)
+			return errors.New("submesh " + strconv.Itoa(index) + " has an invalid index range")
 		}
 		indexEnd += uint64(part.IndexCount)
 		if indexEnd > uint64(len(resource.Indices)) || uint64(part.Material) > uint64(len(resource.Materials)) || part.Node < -1 || int(part.Node) >= len(resource.Nodes) {
-			return fmt.Errorf("submesh %d references invalid geometry, material or node", index)
+			return errors.New("submesh " + strconv.Itoa(index) + " references invalid geometry, material or node")
 		}
 	}
 	if len(resource.Submeshes) != 0 && indexEnd != uint64(len(resource.Indices)) {
-		return fmt.Errorf("submeshes do not cover the model indices")
+		return errors.New("submeshes do not cover the model indices")
 	}
 	var inlineVisited [128]uint8
 	visited := inlineVisited[:]
@@ -144,12 +146,12 @@ func (resource compiledModelResource) validate() error {
 	}
 	for index, node := range resource.Nodes {
 		if node.Parent < -1 || int(node.Parent) >= len(resource.Nodes) {
-			return fmt.Errorf("model node %d parent is out of range", index)
+			return errors.New("model node " + strconv.Itoa(index) + " parent is out of range")
 		}
 		current := int32(index)
 		for current >= 0 {
 			if int(current) >= len(resource.Nodes) || visited[current] == 1 {
-				return fmt.Errorf("model node %d hierarchy is invalid", index)
+				return errors.New("model node " + strconv.Itoa(index) + " hierarchy is invalid")
 			}
 			if visited[current] == 2 {
 				break
@@ -162,37 +164,37 @@ func (resource compiledModelResource) validate() error {
 		}
 		for component := range node.Local {
 			if !finiteFloat32(node.Local[component]) || !finiteFloat32(node.World[component]) {
-				return fmt.Errorf("model node %d transform is not finite", index)
+				return errors.New("model node " + strconv.Itoa(index) + " transform is not finite")
 			}
 		}
 	}
 	for index, vertex := range resource.Vertices {
 		for component, value := range vertex.Position {
 			if !finiteFloat32(value) {
-				return fmt.Errorf("vertex %d position component %d is not finite", index, component)
+				return errors.New("vertex " + strconv.Itoa(index) + " position component " + strconv.Itoa(component) + " is not finite")
 			}
 		}
 		for component, value := range vertex.Normal {
 			if !finiteFloat32(value) {
-				return fmt.Errorf("vertex %d normal component %d is not finite", index, component)
+				return errors.New("vertex " + strconv.Itoa(index) + " normal component " + strconv.Itoa(component) + " is not finite")
 			}
 		}
 		for component, value := range vertex.Tangent {
 			if !finiteFloat32(value) {
-				return fmt.Errorf("vertex %d tangent component %d is not finite", index, component)
+				return errors.New("vertex " + strconv.Itoa(index) + " tangent component " + strconv.Itoa(component) + " is not finite")
 			}
 		}
 		if w := vertex.Tangent[3]; w != 0 && w != -1 && w != 1 {
-			return fmt.Errorf("vertex %d has invalid tangent handedness", index)
+			return errors.New("vertex " + strconv.Itoa(index) + " has invalid tangent handedness")
 		}
 		for component, value := range vertex.UV {
 			if !finiteFloat32(value) {
-				return fmt.Errorf("vertex %d UV component %d is not finite", index, component)
+				return errors.New("vertex " + strconv.Itoa(index) + " UV component " + strconv.Itoa(component) + " is not finite")
 			}
 		}
 	}
 	if len(resource.Skin) != 0 && len(resource.Skin) != len(resource.Vertices) {
-		return fmt.Errorf("skin vertex count %d does not match vertex count %d", len(resource.Skin), len(resource.Vertices))
+		return errors.New("skin vertex count " + strconv.Itoa(len(resource.Skin)) + " does not match vertex count " + strconv.Itoa(len(resource.Vertices)))
 	}
 	for vertex, skin := range resource.Skin {
 		if !skin.Active {
@@ -201,49 +203,49 @@ func (resource compiledModelResource) validate() error {
 		total := float32(0)
 		for influence, weight := range skin.Weights {
 			if !finiteFloat32(weight) || weight < 0 || weight > 1 {
-				return fmt.Errorf("skin vertex %d influence %d has invalid weight", vertex, influence)
+				return errors.New("skin vertex " + strconv.Itoa(vertex) + " influence " + strconv.Itoa(influence) + " has invalid weight")
 			}
 			if weight > 0 && uint64(skin.Joints[influence]) >= uint64(len(resource.Joints)) {
-				return fmt.Errorf("skin vertex %d influence %d joint is out of range", vertex, influence)
+				return errors.New("skin vertex " + strconv.Itoa(vertex) + " influence " + strconv.Itoa(influence) + " joint is out of range")
 			}
 			total += weight
 		}
 		if math.Abs(float64(total-1)) > 0.01 {
-			return fmt.Errorf("skin vertex %d weights sum to %g", vertex, total)
+			return errors.New("skin vertex " + strconv.Itoa(vertex) + " weights sum to " + strconv.FormatFloat(float64(total), 'g', -1, 32))
 		}
 	}
 	for index, joint := range resource.Joints {
 		if len(resource.Nodes) != 0 && (joint.Node < 0 || int(joint.Node) >= len(resource.Nodes)) {
-			return fmt.Errorf("joint %d node is out of range", index)
+			return errors.New("joint " + strconv.Itoa(index) + " node is out of range")
 		}
 	}
 	for materialIndex, material := range resource.Materials {
 		if err := material.Surface.validate(); err != nil {
-			return fmt.Errorf("material %d: %w", materialIndex, err)
+			return errutil.Wrap("material "+strconv.Itoa(materialIndex)+": ", err)
 		}
 		for component, value := range material.BaseColor {
 			if !finiteFloat32(value) {
-				return fmt.Errorf("material %d base color component %d is not finite", materialIndex, component)
+				return errors.New("material " + strconv.Itoa(materialIndex) + " base color component " + strconv.Itoa(component) + " is not finite")
 			}
 		}
 		for component, value := range material.Emissive {
 			if !finiteFloat32(value) {
-				return fmt.Errorf("material %d emissive component %d is not finite", materialIndex, component)
+				return errors.New("material " + strconv.Itoa(materialIndex) + " emissive component " + strconv.Itoa(component) + " is not finite")
 			}
 		}
 		if !finiteFloat32(material.Metallic) || !finiteFloat32(material.Roughness) || material.Metallic < 0 || material.Metallic > 1 || material.Roughness < 0 || material.Roughness > 1 {
-			return fmt.Errorf("material %d has invalid metallic/roughness", materialIndex)
+			return errors.New("material " + strconv.Itoa(materialIndex) + " has invalid metallic/roughness")
 		}
 	}
 	for targetIndex, target := range resource.MorphTargets {
 		if len(target.PositionDelta) != len(resource.Vertices) || (len(target.NormalDelta) != 0 && len(target.NormalDelta) != len(resource.Vertices)) || (len(target.TangentDelta) != 0 && len(target.TangentDelta) != len(resource.Vertices)) {
-			return fmt.Errorf("morph target %d delta counts do not match vertex count", targetIndex)
+			return errors.New("morph target " + strconv.Itoa(targetIndex) + " delta counts do not match vertex count")
 		}
 		for deltaKind, values := range map[string][][3]float32{"position": target.PositionDelta, "normal": target.NormalDelta, "tangent": target.TangentDelta} {
 			for vertex, value := range values {
 				for component, item := range value {
 					if !finiteFloat32(item) {
-						return fmt.Errorf("morph target %d %s delta vertex %d component %d is not finite", targetIndex, deltaKind, vertex, component)
+						return errors.New("morph target " + strconv.Itoa(targetIndex) + " " + deltaKind + " delta vertex " + strconv.Itoa(vertex) + " component " + strconv.Itoa(component) + " is not finite")
 					}
 				}
 			}
@@ -252,18 +254,18 @@ func (resource compiledModelResource) validate() error {
 	for animationIndex, animation := range resource.Animations {
 		for trackIndex, track := range animation.Tracks {
 			if track.Components == 0 || track.Components > 4 {
-				return fmt.Errorf("animation %d track %d has invalid component count", animationIndex, trackIndex)
+				return errors.New("animation " + strconv.Itoa(animationIndex) + " track " + strconv.Itoa(trackIndex) + " has invalid component count")
 			}
 			if track.Interpolation != "LINEAR" && track.Interpolation != "STEP" && track.Interpolation != "CUBICSPLINE" {
-				return fmt.Errorf("animation %d track %d has invalid interpolation %q", animationIndex, trackIndex, track.Interpolation)
+				return errors.New("animation " + strconv.Itoa(animationIndex) + " track " + strconv.Itoa(trackIndex) + " has invalid interpolation " + strconv.Quote(track.Interpolation))
 			}
 			for keyIndex, key := range track.Keyframes {
 				if !finiteFloat32(key.Time) || keyIndex > 0 && key.Time < track.Keyframes[keyIndex-1].Time {
-					return fmt.Errorf("animation %d track %d keyframe times are invalid", animationIndex, trackIndex)
+					return errors.New("animation " + strconv.Itoa(animationIndex) + " track " + strconv.Itoa(trackIndex) + " keyframe times are invalid")
 				}
 				for component := range int(track.Components) {
 					if !finiteFloat32(key.Value[component]) || !finiteFloat32(key.InTangent[component]) || !finiteFloat32(key.OutTangent[component]) {
-						return fmt.Errorf("animation %d track %d keyframe %d component %d is not finite", animationIndex, trackIndex, keyIndex, component)
+						return errors.New("animation " + strconv.Itoa(animationIndex) + " track " + strconv.Itoa(trackIndex) + " keyframe " + strconv.Itoa(keyIndex) + " component " + strconv.Itoa(component) + " is not finite")
 					}
 				}
 			}
@@ -271,7 +273,7 @@ func (resource compiledModelResource) validate() error {
 	}
 	for offset, index := range resource.Indices {
 		if uint64(index) >= uint64(len(resource.Vertices)) {
-			return fmt.Errorf("index %d at offset %d exceeds %d vertices", index, offset, len(resource.Vertices))
+			return errors.New("index " + strconv.FormatUint(uint64(index), 10) + " at offset " + strconv.Itoa(offset) + " exceeds " + strconv.Itoa(len(resource.Vertices)) + " vertices")
 		}
 	}
 	return nil
@@ -288,16 +290,16 @@ func (r *Resources) loadImportedTexture(path string, data []byte, mime string, o
 			return nil, nil
 		}
 		if _, err := NormalizeResourcePath(path); err != nil {
-			return nil, fmt.Errorf("resolve imported image %q: %w", path, err)
+			return nil, errutil.Wrap("resolve imported image "+strconv.Quote(path)+": ", err)
 		}
 		texture, _, err := r.textureFromPath(path, options)
 		if err != nil {
-			return nil, fmt.Errorf("load imported image %q: %w", path, err)
+			return nil, errutil.Wrap("load imported image "+strconv.Quote(path)+": ", err)
 		}
 		return texture, nil
 	}
 	if r == nil || r.imageDecoder == nil {
-		return nil, fmt.Errorf("embedded model texture requires an injected image decoder")
+		return nil, errors.New("embedded model texture requires an injected image decoder")
 	}
 	extension := ".bin"
 	switch strings.ToLower(strings.TrimSpace(mime)) {
@@ -317,7 +319,7 @@ func (r *Resources) loadImportedTexture(path string, data []byte, mime string, o
 
 func (r *Resources) loadModelAsset(value string) (compiledModelResource, *graphics.Mesh, error) {
 	if r == nil || r.source == nil {
-		return compiledModelResource{}, nil, fmt.Errorf("project resources are nil")
+		return compiledModelResource{}, nil, errors.New("project resources are nil")
 	}
 	normalized, err := NormalizeResourcePath(value)
 	if err != nil {
@@ -329,19 +331,19 @@ func (r *Resources) loadModelAsset(value string) (compiledModelResource, *graphi
 	}
 	blob, err := openProjectBlob(r.source, resolved)
 	if err != nil {
-		return compiledModelResource{}, nil, fmt.Errorf("read model resource %q: %w", value, err)
+		return compiledModelResource{}, nil, errutil.Wrap("read model resource "+strconv.Quote(value)+": ", err)
 	}
 	defer blob.Close()
 	data, err := blob.Bytes()
 	if err != nil {
-		return compiledModelResource{}, nil, fmt.Errorf("read model resource %q: %w", value, err)
+		return compiledModelResource{}, nil, errutil.Wrap("read model resource "+strconv.Quote(value)+": ", err)
 	}
 	resource, err := decodeModelResource(r.source, resolved, data)
 	if err != nil {
-		return compiledModelResource{}, nil, fmt.Errorf("model resource %q: %w", value, err)
+		return compiledModelResource{}, nil, errutil.Wrap("model resource "+strconv.Quote(value)+": ", err)
 	}
 	if err := resource.validate(); err != nil {
-		return compiledModelResource{}, nil, fmt.Errorf("model resource %q: %w", value, err)
+		return compiledModelResource{}, nil, errutil.Wrap("model resource "+strconv.Quote(value)+": ", err)
 	}
 	mesh, err := graphics.NewMeshOwned(resource.Vertices, resource.Indices)
 	if err != nil {

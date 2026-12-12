@@ -101,6 +101,9 @@ func TestModuleBuildGeneratesTypedRegistryAndExecutesRequests(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("generation is not deterministic")
 	}
+	if !bytes.Contains(after, []byte("app.OpenProjectWindow(spec)")) || bytes.Contains(after, []byte("app.OpenModuleWindow(")) {
+		t.Fatal("project without an icon retained the window icon loader")
+	}
 	if strings.Count(string(after), "r.RegisterMod") != 2 || strings.Count(string(after), "OnMessage:") != 2 {
 		t.Fatal("registry lacks independent duplicate type bindings")
 	}

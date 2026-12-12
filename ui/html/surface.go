@@ -1,7 +1,6 @@
 package html
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -9,7 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
@@ -18,7 +16,9 @@ import (
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	onixtext "github.com/onix-engine/onix/text"
@@ -1830,7 +1830,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 	}
 	if !state.matchesSource(value) {
 		if err := loadHTMLDocument(world, owner, state, &value); err != nil {
-			return Layout{}, fmt.Errorf("ecs: parse html: %w", err)
+			return Layout{}, errutil.Wrap("ecs: parse html: ", err)
 		}
 	}
 	state.pruneDetached()
@@ -1901,7 +1901,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 		state.SyncStats.Styled = visited
 		if err != nil {
 			state.requestLayout()
-			return Layout{}, fmt.Errorf("ecs: recompute html style: %w", err)
+			return Layout{}, errutil.Wrap("ecs: recompute html style: ", err)
 		}
 		for _, change := range state.StyleChanges {
 			if change.Impact == style.ChangeRebuild {
@@ -1962,7 +1962,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 		if stylesheet == nil || state.StylesheetKey != stylesheetKey {
 			stylesheet, err = value.stylesheet(state.EmbeddedCSS, fontSize)
 			if err != nil {
-				return Layout{}, fmt.Errorf("ecs: parse html css: %w", err)
+				return Layout{}, errutil.Wrap("ecs: parse html css: ", err)
 			}
 			state.StylesheetKey = stylesheetKey
 		}
@@ -1971,7 +1971,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 	if !mutationSync && !resizeSync {
 		styles, err = computeHTMLStyles(state, stylesheet, viewport)
 		if err != nil {
-			return Layout{}, fmt.Errorf("ecs: compute html style: %w", err)
+			return Layout{}, errutil.Wrap("ecs: compute html style: ", err)
 		}
 		state.SyncStats.Styled = len(styles)
 	}
@@ -2001,7 +2001,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 		}()
 		state.SyncStats.LayoutWork = state.LayoutCache.Work
 		if err != nil {
-			return Layout{}, fmt.Errorf("ecs: layout html: %w", err)
+			return Layout{}, errutil.Wrap("ecs: layout html: ", err)
 		}
 		state.SyncStats.Layouts++
 	}
@@ -2009,7 +2009,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 		var containerLayout bool
 		box, containerLayout, err = convergeHTMLContainerQueries(state, box, face, boldFace, float64(width), float64(height))
 		if err != nil {
-			return Layout{}, fmt.Errorf("ecs: resolve container queries: %w", err)
+			return Layout{}, errutil.Wrap("ecs: resolve container queries: ", err)
 		}
 		needsLayout = needsLayout || containerLayout
 	}
@@ -3184,6 +3184,9 @@ type htmlOverflowClipBinding struct {
 // layout coordinates intact while making ClipRect2D intersect through the
 // normal UI transform hierarchy.
 func applyHTMLOverflowClips(world *ecs.World, owner ecs.Entity, state *htmlRenderState, root *layout.Box, stackIndex int, visible bool) {
+	if !htmlfeatures.Overflow {
+		return
+	}
 	if world == nil || state == nil || root == nil {
 		return
 	}
@@ -3476,6 +3479,9 @@ func htmlScrollbarVariant(axis, kind uint8) string {
 // SyncScrollbars updates only retained thumb geometry after UIScroll input
 // changes. The caller runs it after UIScrollSystem and before transforms sync.
 func SyncScrollbars(world *ecs.World) {
+	if !htmlfeatures.Overflow {
+		return
+	}
 	if world == nil {
 		return
 	}
@@ -3590,6 +3596,9 @@ func setHTMLScrollbarPartVisible(transform *scene.UITransform, size *scene.Size2
 }
 
 func routeHTMLOverflowEntities(world *ecs.World, owner ecs.Entity, state *htmlRenderState, children []ecs.Entity) {
+	if !htmlfeatures.Overflow {
+		return
+	}
 	for _, entity := range children {
 		if world.Has[ScrollbarPart](entity) {
 			continue
@@ -3780,7 +3789,7 @@ func spawnHTMLBoxShadows(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		if texture == nil {
 			continue
 		}
-		entity := spawnHTMLSurfaceVariant(world, owner, box.Node, htmlRoleShadow, fmt.Sprintf("shadow-%d", index), float32(shadowRect.X), float32(shadowRect.Y), float32(width), float32(height), scene.Shape2D{}, stackIndex-index-1, visible)
+		entity := spawnHTMLSurfaceVariant(world, owner, box.Node, htmlRoleShadow, "shadow-"+strconv.Itoa(index), float32(shadowRect.X), float32(shadowRect.Y), float32(width), float32(height), scene.Shape2D{}, stackIndex-index-1, visible)
 		if entity == 0 {
 			continue
 		}

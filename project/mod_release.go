@@ -3,10 +3,10 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	"io/fs"
 )
 
 func openModuleAuthoringProject() (*ProjectPlan, fs.FS, error) {
-	return nil, nil, fmt.Errorf("release module projects require a mounted binary resource package")
+	return nil, nil, errors.New("release module projects require a mounted binary resource package")
 }

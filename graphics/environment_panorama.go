@@ -1,11 +1,11 @@
 package graphics
 
 import (
-	"fmt"
+	"errors"
 	"image"
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // EnvironmentImages keeps the visible panorama at its original resolution,
@@ -36,7 +36,7 @@ func (p *filteredPanorama[S]) Radiance(n mgl32.Vec3) mgl32.Vec3 { return SampleP
 func BakePanoramaEnvironment[S LinearPanorama](source S, width, samples int) (EnvironmentImages, error) {
 	w, h := source.Size()
 	if w < 2 || h < 1 || w != 2*h {
-		return EnvironmentImages{}, fmt.Errorf("graphics: environment panorama must have a 2:1 aspect ratio")
+		return EnvironmentImages{}, errors.New("graphics: environment panorama must have a 2:1 aspect ratio")
 	}
 	panorama := image.NewNRGBA(image.Rect(0, 0, w, h))
 	filtered := &filteredPanorama[S]{source: source, width: w, height: h}

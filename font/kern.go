@@ -2,14 +2,14 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 )
 
 type kernTable map[uint32]int16
 
 func parseKern(data []byte) (kernTable, error) {
 	if len(data) < 4 {
-		return nil, fmt.Errorf("kern table too short")
+		return nil, errors.New("kern table too short")
 	}
 
 	version := binary.BigEndian.Uint16(data[0:2])
@@ -23,13 +23,13 @@ func parseKern(data []byte) (kernTable, error) {
 
 	for i := 0; i < subtableCount; i++ {
 		if offset+6 > len(data) {
-			return nil, fmt.Errorf("kern subtable header truncated")
+			return nil, errors.New("kern subtable header truncated")
 		}
 
 		length := int(binary.BigEndian.Uint16(data[offset+2 : offset+4]))
 		coverage := binary.BigEndian.Uint16(data[offset+4 : offset+6])
 		if length < 6 || offset+length > len(data) {
-			return nil, fmt.Errorf("kern subtable out of bounds")
+			return nil, errors.New("kern subtable out of bounds")
 		}
 
 		format := byte(coverage >> 8)
@@ -51,13 +51,13 @@ func parseKern(data []byte) (kernTable, error) {
 
 func parseKernFormat0(data []byte, pairs kernTable) error {
 	if len(data) < 14 {
-		return fmt.Errorf("kern format 0 table too short")
+		return errors.New("kern format 0 table too short")
 	}
 
 	pairCount := int(binary.BigEndian.Uint16(data[6:8]))
 	offset := 14
 	if offset+pairCount*6 > len(data) {
-		return fmt.Errorf("kern format 0 pairs truncated")
+		return errors.New("kern format 0 pairs truncated")
 	}
 
 	for i := 0; i < pairCount; i++ {

@@ -2,8 +2,8 @@ package project
 
 import (
 	"errors"
-	"fmt"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
 	onixtext "github.com/onix-engine/onix/text"
@@ -73,6 +73,6 @@ func disposeResource(kind string, disposer resourceDisposer, errList *[]error) {
 		return
 	}
 	if err := disposer.disposeResources(); err != nil {
-		*errList = append(*errList, fmt.Errorf("dispose %s resources: %w", kind, err))
+		*errList = append(*errList, errutil.Wrap("dispose "+kind+" resources: ", err))
 	}
 }

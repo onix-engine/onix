@@ -1,7 +1,8 @@
 package style
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"math"
 	"strconv"
 	"strings"
@@ -23,7 +24,7 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 		return result, nil
 	}
 	if trimmed == "" {
-		return result, fmt.Errorf("unsupported transform %q", input)
+		return result, errutil.Quoted("unsupported transform ", input)
 	}
 	a, b, c, d := float64(1), float64(0), float64(0), float64(1)
 	decompose := false
@@ -36,13 +37,13 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 		}
 		open := strings.IndexByte(trimmed[offset:], '(')
 		if open < 0 {
-			return result, fmt.Errorf("unsupported transform %q", input)
+			return result, errutil.Quoted("unsupported transform ", input)
 		}
 		open += offset
 		name := strings.TrimSpace(trimmed[offset:open])
 		close := transformFunctionEnd(trimmed, open)
 		if close < 0 {
-			return result, fmt.Errorf("unsupported transform %q", input)
+			return result, errutil.Quoted("unsupported transform ", input)
 		}
 		args := trimmed[open+1 : close]
 		switch {
@@ -55,14 +56,14 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 			sn, cs := math.Sincos(rotation * math.Pi / 180)
 			a, b, c, d = a*cs+c*sn, b*cs+d*sn, c*cs-a*sn, d*cs-b*sn
 			if math.IsNaN(rotation) || math.IsInf(rotation, 0) {
-				return result, fmt.Errorf("invalid rotation %q", args)
+				return result, errutil.Quoted("invalid rotation ", args)
 			}
 			result.Rotation += rotation
 		case strings.EqualFold(name, "translatex"), strings.EqualFold(name, "translatey"), strings.EqualFold(name, "translate"):
 			first, second, count := transformArguments(args)
 			isTranslate := strings.EqualFold(name, "translate")
 			if isTranslate && (count < 1 || count > 2) || !isTranslate && count != 1 {
-				return result, fmt.Errorf("invalid %s arguments %q", name, args)
+				return result, errors.New("invalid " + name + " arguments " + strconv.Quote(args))
 			}
 			x, err := parseLength(first, ctx)
 			if err != nil {
@@ -86,7 +87,7 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 			first, second, count := transformArguments(args)
 			isScale := strings.EqualFold(name, "scale")
 			if count < 1 || count > 2 || (!isScale && count != 1) {
-				return result, fmt.Errorf("invalid scale %q", input)
+				return result, errutil.Quoted("invalid scale ", input)
 			}
 			x, err := parseScale(first)
 			if err != nil {
@@ -108,7 +109,7 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 				c, d = c*y, d*y
 			}
 		default:
-			return result, fmt.Errorf("unsupported transform %q", input)
+			return result, errutil.Quoted("unsupported transform ", input)
 		}
 		offset = close + 1
 	}
@@ -116,7 +117,7 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 		sx := math.Hypot(a, b)
 		determinant := a*d - b*c
 		if sx == 0 || determinant == 0 {
-			return result, fmt.Errorf("singular composed transform %q", input)
+			return result, errutil.Quoted("singular composed transform ", input)
 		}
 		rotation := math.Atan2(b, a) * 180 / math.Pi
 		result.Rotation = rotation + 360*math.Round((result.Rotation-rotation)/360)
@@ -210,10 +211,10 @@ func parseCSSTime(input string) (float64, bool, error) {
 	}
 	value, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(trimmed, unit)), 64)
 	if err != nil {
-		return 0, true, fmt.Errorf("invalid transition time %q", input)
+		return 0, true, errutil.Quoted("invalid transition time ", input)
 	}
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, true, fmt.Errorf("invalid transition time %q", input)
+		return 0, true, errutil.Quoted("invalid transition time ", input)
 	}
 	if unit == "ms" {
 		value /= 1000
@@ -226,7 +227,7 @@ func parseScale(input string) (float64, error) {
 	percent := strings.HasSuffix(value, "%")
 	number, err := strconv.ParseFloat(strings.TrimSuffix(value, "%"), 64)
 	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-		return 0, fmt.Errorf("invalid scale %q", input)
+		return 0, errutil.Quoted("invalid scale ", input)
 	}
 	if percent {
 		number /= 100
@@ -260,7 +261,7 @@ func addTransformLengths(base, x Value, cx float64, y Value, cy float64) Value {
 func parseTransformOrigin(input string, ctx parseContext) (Value, Value, error) {
 	fields := splitCSSFields(input)
 	if len(fields) < 1 || len(fields) > 2 {
-		return Value{}, Value{}, fmt.Errorf("invalid transform-origin %q", input)
+		return Value{}, Value{}, errutil.Quoted("invalid transform-origin ", input)
 	}
 	x, y := strings.ToLower(fields[0]), "center"
 	if len(fields) == 2 {
@@ -292,7 +293,7 @@ func parseTransformOrigin(input string, ctx parseContext) (Value, Value, error) 
 		default:
 			return parseLength(raw, ctx)
 		}
-		return Value{}, fmt.Errorf("invalid transform-origin %q", input)
+		return Value{}, errutil.Quoted("invalid transform-origin ", input)
 	}
 	xv, err := resolve(x, false)
 	if err != nil {

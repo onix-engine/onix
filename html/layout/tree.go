@@ -1,7 +1,7 @@
 package layout
 
 import (
-	"fmt"
+	"errors"
 	"slices"
 	"strings"
 
@@ -19,12 +19,12 @@ func Build(root *uinode.Node, styles style.Map, face *font.Face, viewportWidth, 
 // heavier, matching the font used when its visual is spawned.
 func BuildWithFonts(root *uinode.Node, styles style.Map, face, boldFace *font.Face, viewportWidth, viewportHeight float64) (*Box, error) {
 	if root == nil {
-		return nil, fmt.Errorf("layout root is nil")
+		return nil, errors.New("layout root is nil")
 	}
 
 	box := buildTree(root, styles)
 	if box == nil {
-		return nil, fmt.Errorf("no block layout tree could be built")
+		return nil, errors.New("no block layout tree could be built")
 	}
 
 	viewport := Rect{Width: viewportWidth, Height: viewportHeight}

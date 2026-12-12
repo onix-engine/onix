@@ -1,7 +1,7 @@
 package css
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -109,38 +109,40 @@ type State struct {
 	FocusVisible bool
 }
 
-func (s Stylesheet) String() string {
+// CSS serializes the stylesheet explicitly. Runtime stylesheets can be
+// inspected through reflection without linking the CSS writer via fmt.Stringer.
+func (s Stylesheet) CSS() string {
 	var builder strings.Builder
 	builder.WriteString(serializeStylesheet(s.Rules))
 	for _, keyframes := range s.Keyframes {
 		builder.WriteByte('\n')
-		body := keyframes.String()
+		body := keyframes.CSS()
 		for i := len(keyframes.Conditions) - 1; i >= 0; i-- {
 			condition := keyframes.Conditions[i]
 			name := "media"
 			if condition.Kind == RuleConditionContainer {
 				name = "container"
 			}
-			body = fmt.Sprintf("@%s %s { %s }", name, condition.Prelude, body)
+			body = "@" + name + " " + condition.Prelude + " { " + body + " }"
 		}
 		builder.WriteString(body)
 	}
 	return builder.String()
 }
 
-func (k Keyframes) String() string {
+func (k Keyframes) CSS() string {
 	var builder strings.Builder
-	fmt.Fprintf(&builder, "@keyframes %q {", k.Name)
+	builder.WriteString("@keyframes " + strconv.Quote(k.Name) + " {")
 	for _, frame := range k.Frames {
 		for i, offset := range frame.Offsets {
 			if i > 0 {
 				builder.WriteString(", ")
 			}
-			fmt.Fprintf(&builder, "%g%%", offset*100)
+			builder.WriteString(strconv.FormatFloat(offset*100, 'g', -1, 64) + "%")
 		}
 		builder.WriteString(" {")
 		for _, declaration := range frame.Declarations {
-			fmt.Fprintf(&builder, "%s: %s", declaration.Property, declaration.Value)
+			builder.WriteString(declaration.Property + ": " + declaration.Value)
 			if declaration.Important {
 				builder.WriteString(" !important")
 			}
@@ -164,7 +166,7 @@ func serializeStylesheet(rules []Rule) string {
 }
 
 func serializeRule(rule Rule) string {
-	body := rule.String()
+	body := rule.CSS()
 	for index := len(rule.Conditions) - 1; index >= 0; index-- {
 		condition := rule.Conditions[index]
 		var name string
@@ -176,7 +178,7 @@ func serializeRule(rule Rule) string {
 		default:
 			continue
 		}
-		body = fmt.Sprintf("@%s %s { %s }", name, condition.Prelude, body)
+		body = "@" + name + " " + condition.Prelude + " { " + body + " }"
 	}
 	return body
 }
@@ -193,7 +195,7 @@ func ScopeStylesheet(input, className string) (string, error) {
 			scopeSelector(&stylesheet.Rules[ruleIndex].Selectors[selectorIndex], className)
 		}
 	}
-	return stylesheet.String(), nil
+	return stylesheet.CSS(), nil
 }
 
 func scopeSelector(selector *Selector, className string) {
@@ -212,10 +214,10 @@ func scopeSelector(selector *Selector, className string) {
 	part.Classes = append(part.Classes, className)
 }
 
-func (r Rule) String() string {
+func (r Rule) CSS() string {
 	selectorParts := make([]string, 0, len(r.Selectors))
 	for _, selector := range r.Selectors {
-		selectorParts = append(selectorParts, selector.String())
+		selectorParts = append(selectorParts, selector.CSS())
 	}
 
 	declarationParts := make([]string, 0, len(r.Declarations))
@@ -224,13 +226,13 @@ func (r Rule) String() string {
 		if declaration.Important {
 			value += " !important"
 		}
-		declarationParts = append(declarationParts, fmt.Sprintf("%s: %s", declaration.Property, value))
+		declarationParts = append(declarationParts, declaration.Property+": "+value)
 	}
 
-	return fmt.Sprintf("%s { %s; }", strings.Join(selectorParts, ", "), strings.Join(declarationParts, "; "))
+	return strings.Join(selectorParts, ", ") + " { " + strings.Join(declarationParts, "; ") + "; }"
 }
 
-func (s Selector) String() string {
+func (s Selector) CSS() string {
 	var builder strings.Builder
 	for index, part := range s.Parts {
 		if index > 0 {
@@ -244,12 +246,12 @@ func (s Selector) String() string {
 				builder.WriteByte(' ')
 			}
 		}
-		builder.WriteString(part.String())
+		builder.WriteString(part.CSS())
 	}
 	return builder.String()
 }
 
-func (c CompoundSelector) String() string {
+func (c CompoundSelector) CSS() string {
 	var builder strings.Builder
 	if c.Tag != "" {
 		builder.WriteString(c.Tag)
@@ -284,7 +286,7 @@ func (c CompoundSelector) String() string {
 			if len(pseudoClass.Selectors) > 0 {
 				parts := make([]string, 0, len(pseudoClass.Selectors))
 				for _, selector := range pseudoClass.Selectors {
-					parts = append(parts, selector.String())
+					parts = append(parts, selector.CSS())
 				}
 				builder.WriteString(strings.Join(parts, ", "))
 			} else {

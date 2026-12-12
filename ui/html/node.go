@@ -1,11 +1,13 @@
 package html
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/element"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -21,11 +23,11 @@ type Node struct {
 // Root returns the retained document root for an HTML surface.
 func Root(world *ecs.World, owner ecs.Entity) (Node, error) {
 	if world == nil {
-		return Node{}, fmt.Errorf("ecs: html world is nil")
+		return Node{}, errors.New("ecs: html world is nil")
 	}
 	value, ok := world.Get[Surface](owner)
 	if !ok {
-		return Node{}, fmt.Errorf("ecs: entity %d has no HTML component", owner)
+		return Node{}, errors.New("ecs: entity " + strconv.FormatUint(uint64(owner), 10) + " has no HTML component")
 	}
 	state := world.GetMut[htmlRenderState](owner)
 	if state == nil {
@@ -36,7 +38,7 @@ func Root(world *ecs.World, owner ecs.Entity) (Node, error) {
 	}
 	if !state.matchesSource(value) {
 		if err := loadHTMLDocument(world, owner, state, &value); err != nil {
-			return Node{}, fmt.Errorf("ecs: parse html: %w", err)
+			return Node{}, errutil.Wrap("ecs: parse html: ", err)
 		}
 	}
 	return Node{world: world, owner: owner, node: state.Root}, nil

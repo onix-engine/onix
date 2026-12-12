@@ -481,7 +481,8 @@ import "C"
 import (
 	_ "embed"
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
 	"unsafe"
 )
 
@@ -782,7 +783,7 @@ func (d *openGLESDriver) Viewport() Rect { return d.viewport }
 func (d *openGLESDriver) SetBlend(blend BlendState) error {
 	if blend.RGB.Src > BlendOneMinusConstantAlpha || blend.RGB.Dst > BlendOneMinusConstantAlpha ||
 		blend.Alpha.Src > BlendOneMinusConstantAlpha || blend.Alpha.Dst > BlendOneMinusConstantAlpha {
-		return fmt.Errorf("render: invalid OpenGL ES blend state: %+v", blend)
+		return errors.New("render: invalid OpenGL ES blend state: " + blend.description())
 	}
 	if d.blendSet && d.blend == blend {
 		return nil
@@ -911,7 +912,7 @@ func (d *openGLESDriver) UpdateTextures(updates []TextureUpdate) error {
 func (d *openGLESDriver) DestroyTexture(handle TextureHandle) error {
 	texture, ok := d.textures.Get(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid OpenGL ES texture handle %s", handle)
+		return errors.New("render: invalid OpenGL ES texture handle " + handle.String())
 	}
 	C.glDeleteTextures(1, &texture.value)
 	if d.boundTexture == texture.value {
@@ -941,7 +942,7 @@ func (d *openGLESDriver) ResizeRenderTarget(handle RenderTargetHandle, descripto
 	}
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || d.activeTarget.Valid() {
-		return TextureHandle{}, fmt.Errorf("render: invalid OpenGL ES render target resize %s", handle)
+		return TextureHandle{}, errors.New("render: invalid OpenGL ES render target resize " + handle.String())
 	}
 	replacement, err := d.createRenderTarget(descriptor)
 	if err != nil {
@@ -955,7 +956,7 @@ func (d *openGLESDriver) ResizeRenderTarget(handle RenderTargetHandle, descripto
 func (d *openGLESDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || d.activeTarget == handle {
-		return fmt.Errorf("render: invalid OpenGL ES render target destruction %s", handle)
+		return errors.New("render: invalid OpenGL ES render target destruction " + handle.String())
 	}
 	d.deleteRenderTarget(target, true)
 	d.targets.Remove(handle)
@@ -965,7 +966,7 @@ func (d *openGLESDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
 func (d *openGLESDriver) BeginRenderTarget(handle RenderTargetHandle, clear RenderTargetClear) error {
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || d.activeTarget.Valid() {
-		return fmt.Errorf("render: invalid OpenGL ES render target begin %s", handle)
+		return errors.New("render: invalid OpenGL ES render target begin " + handle.String())
 	}
 	d.activeTarget = handle
 	restoreScissor := d.scissorEnabled
@@ -1005,7 +1006,7 @@ func (d *openGLESDriver) EndRenderTarget() error {
 func (d *openGLESDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
 	target, ok := d.targets.Get(handle)
 	if !ok || target == nil || target.descriptor.ColorFormat == RenderTargetDepth || d.activeTarget.Valid() {
-		return fmt.Errorf("render: invalid OpenGL ES render target readback %s", handle)
+		return errors.New("render: invalid OpenGL ES render target readback " + handle.String())
 	}
 	format, pixelType := C.GLenum(C.GL_RGBA), C.GLenum(C.GL_UNSIGNED_BYTE)
 	if target.descriptor.ColorFormat == RenderTargetUint32 {
@@ -1139,12 +1140,12 @@ func (d *openGLESDriver) DrawSprites(batch SpriteBatch) error {
 		}
 		for slot := range SpriteTextureSlots {
 			if _, ok := d.textures.Get(draw.TextureAt(slot)); !ok {
-				return fmt.Errorf("render: invalid OpenGL ES texture handle %s", draw.TextureAt(slot))
+				return errors.New("render: invalid OpenGL ES texture handle " + draw.TextureAt(slot).String())
 			}
 		}
 		if draw.Shader.Valid() {
 			if _, ok := d.material2DShaders.Get(draw.Shader); !ok {
-				return fmt.Errorf("render: invalid OpenGL ES Material2D shader handle %s", draw.Shader)
+				return errors.New("render: invalid OpenGL ES Material2D shader handle " + draw.Shader.String())
 			}
 		}
 		scratch.data = appendSpriteDrawInstances(scratch.data, batch.Instances, draw)
@@ -1262,7 +1263,7 @@ func (d *openGLESDriver) CreateMesh(vertices []Vertex3D, indices []uint32) (Mesh
 func (d *openGLESDriver) DestroyMesh(handle MeshHandle) error {
 	mesh, ok := d.meshes.Remove(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid OpenGL ES mesh handle %s", handle)
+		return errors.New("render: invalid OpenGL ES mesh handle " + handle.String())
 	}
 	d.deleteMesh(mesh)
 	return glError("destroy mesh")
@@ -1377,7 +1378,7 @@ func (d *openGLESDriver) DrawMeshes(batch MeshBatch3D) error {
 				var ok bool
 				extra, ok = d.textures.Get(handle)
 				if !ok {
-					return fmt.Errorf("render: invalid surface texture %s", handle)
+					return errors.New("render: invalid surface texture " + handle.String())
 				}
 			}
 			extraTextures[slot] = extra.value
@@ -1478,7 +1479,7 @@ func (d *openGLESDriver) validateMeshBatch(batch MeshBatch3D, picking bool) erro
 		if draw.Mesh.Valid() {
 			mesh, ok := d.meshes.Get(draw.Mesh)
 			if !ok {
-				return fmt.Errorf("render: invalid OpenGL ES mesh handle %s", draw.Mesh)
+				return errors.New("render: invalid OpenGL ES mesh handle " + draw.Mesh.String())
 			}
 			indexCount = mesh.indexCount
 		} else if !dynamic {
@@ -1495,21 +1496,21 @@ func (d *openGLESDriver) validateMeshBatch(batch MeshBatch3D, picking bool) erro
 			return errors.New("render: invalid OpenGL ES mesh material")
 		}
 		if _, ok := d.textures.Get(draw.Texture); !ok {
-			return fmt.Errorf("render: invalid OpenGL ES texture handle %s", draw.Texture)
+			return errors.New("render: invalid OpenGL ES texture handle " + draw.Texture.String())
 		}
 		if draw.NormalTexture.Valid() {
 			if _, ok := d.textures.Get(draw.NormalTexture); !ok {
-				return fmt.Errorf("render: invalid OpenGL ES normal texture handle %s", draw.NormalTexture)
+				return errors.New("render: invalid OpenGL ES normal texture handle " + draw.NormalTexture.String())
 			}
 		}
 		if draw.MetallicRoughnessTexture.Valid() {
 			if _, ok := d.textures.Get(draw.MetallicRoughnessTexture); !ok {
-				return fmt.Errorf("render: invalid OpenGL ES metallic roughness texture handle %s", draw.MetallicRoughnessTexture)
+				return errors.New("render: invalid OpenGL ES metallic roughness texture handle " + draw.MetallicRoughnessTexture.String())
 			}
 		}
 		if draw.Shader.Valid() {
 			if _, ok := d.meshShaders.Get(draw.Shader); !ok {
-				return fmt.Errorf("render: invalid OpenGL ES mesh shader handle %s", draw.Shader)
+				return errors.New("render: invalid OpenGL ES mesh shader handle " + draw.Shader.String())
 			}
 		}
 	}
@@ -1895,7 +1896,7 @@ func createGLESShader[R ShaderResource](descriptor ShaderDescriptor, defaultVert
 		return Handle[R]{}, err
 	}
 	if descriptor.WebGL2VertexSource == "" && descriptor.WebGL2FragmentSource == "" {
-		return Handle[R]{}, fmt.Errorf("render: %s shader has no GLSL ES source", kind)
+		return Handle[R]{}, errors.New("render: " + kind + " shader has no GLSL ES source")
 	}
 	vertex := descriptor.WebGL2VertexSource
 	if vertex == "" {
@@ -1915,7 +1916,7 @@ func createGLESShader[R ShaderResource](descriptor ShaderDescriptor, defaultVert
 func (driver *openGLESDriver) destroyGLESShader[R ShaderResource](handle Handle[R], kind string, pool *GenerationPool[R, *glesProgram]) error {
 	program, ok := pool.Remove(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid OpenGL ES %s shader handle %s", kind, handle)
+		return errors.New("render: invalid OpenGL ES " + kind + " shader handle " + handle.String())
 	}
 	if driver.currentProgram == program.value {
 		driver.currentProgram = 0
@@ -1947,7 +1948,7 @@ func createGLESProgram(vertexSource, fragmentSource string, generatedWGSL bool) 
 	if linked == 0 {
 		message := glesProgramLog(value)
 		C.glDeleteProgram(value)
-		return nil, fmt.Errorf("render: OpenGL ES program link failed: %s", message)
+		return nil, errutil.String("render: OpenGL ES program link failed: ", message)
 	}
 	program := &glesProgram{
 		extraTextures:               [MeshExtraTextureSlots]C.GLint{glesUniformLocation(value, "occlusionTex"), glesUniformLocation(value, "emissiveTex"), glesUniformLocation(value, "specularTex"), glesUniformLocation(value, "specularColorTex"), glesUniformLocation(value, "environmentTex"), glesUniformLocation(value, "shadowTex"), glesUniformLocation(value, "screenDepthTex"), glesUniformLocation(value, "clearcoatTex"), glesUniformLocation(value, "clearcoatRoughnessTex"), glesUniformLocation(value, "clearcoatNormalTex"), glesUniformLocation(value, "sheenColorTex"), glesUniformLocation(value, "sheenRoughnessTex"), glesUniformLocation(value, "anisotropyTex")},
@@ -2003,7 +2004,7 @@ func compileGLESShader(kind C.GLenum, source string) (C.GLuint, error) {
 	if compiled == 0 {
 		message := glesShaderLog(shader)
 		C.glDeleteShader(shader)
-		return 0, fmt.Errorf("render: OpenGL ES shader compilation failed: %s", message)
+		return 0, errutil.String("render: OpenGL ES shader compilation failed: ", message)
 	}
 	return shader, nil
 }
@@ -2072,7 +2073,7 @@ func sliceData[T gpuUploadElement](values []T) unsafe.Pointer {
 
 func glError(operation string) error {
 	if code := C.glGetError(); code != C.GL_NO_ERROR {
-		return fmt.Errorf("render: OpenGL ES %s failed with GL error %#x", operation, uint32(code))
+		return errors.New("render: OpenGL ES " + operation + " failed with GL error " + "0x" + strconv.FormatUint(uint64(uint32(code)), 16))
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -273,11 +274,11 @@ func growGridOccupied(occupied []bool, count int) []bool {
 	return occupied[:count]
 }
 
-func gridLine(value style.Value) int {
-	if value.Kind != style.ValueNumber || value.Number <= 0 {
+func gridLine(value int64) int {
+	if value <= 0 || value > int64(math.MaxInt) {
 		return 0
 	}
-	return int(value.Number)
+	return int(value)
 }
 
 func gridFindRow(occupied []bool, columns, rows, column, columnSpan, rowSpan int) int {

@@ -1,7 +1,8 @@
 package ontex
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
 	"github.com/onix-engine/onix/internal/texcompress"
 	"github.com/onix-engine/onix/render"
@@ -43,18 +44,17 @@ func SelectFormat(pixels []byte, srgb bool) render.TextureFormat {
 // Encode compresses RGBA8 pixels into an ONIXTEX1 container.
 func Encode(pixels []byte, width, height int, options EncodeOptions) ([]byte, error) {
 	if width <= 0 || height <= 0 {
-		return nil, fmt.Errorf("ontex: invalid source size %dx%d", width, height)
+		return nil, errors.New("ontex: invalid source size " + strconv.Itoa(width) + "x" + strconv.Itoa(height))
 	}
 	if len(pixels) != width*height*4 {
-		return nil, fmt.Errorf("ontex: source %dx%d needs %d bytes, got %d",
-			width, height, width*height*4, len(pixels))
+		return nil, errors.New("ontex: source " + strconv.Itoa(width) + "x" + strconv.Itoa(height) + " needs " + strconv.Itoa(width*height*4) + " bytes, got " + strconv.Itoa(len(pixels)))
 	}
 	format := options.Format
 	if format == 0 {
 		format = SelectFormat(pixels, options.SRGB)
 	}
 	if !format.Compressed() || !texcompress.Supported(format) {
-		return nil, fmt.Errorf("ontex: %s has no block-compressed encoder", format.Name())
+		return nil, errors.New("ontex: " + format.Name() + " has no block-compressed encoder")
 	}
 	levels := 1
 	var data []byte

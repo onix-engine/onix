@@ -286,7 +286,17 @@ func (c *Context) pollFrame() error {
 func (c *Context) frameVisible() bool  { return true }
 func (c *Context) presentFrame() error { return c.Device.Present() }
 
+func macEventText(event *C.OnixMacEvent) string {
+	if event.long_text != nil {
+		return C.GoString(event.long_text)
+	}
+	return C.GoString(&event.text[0])
+}
+
 func (c *Context) handleEvent(event *C.OnixMacEvent) {
+	if event.long_text != nil || event.mouse_down != nil {
+		defer C.onix_macos_release_event(event)
+	}
 	switch int(event.kind) {
 	case int(C.ONIX_MAC_EVENT_REDRAW):
 		// Restoring a window should not wait for the next paced frame.
@@ -315,9 +325,9 @@ func (c *Context) handleEvent(event *C.OnixMacEvent) {
 			c.onKeyup(input.KeyCode(event.arg0))
 		}
 	case int(C.ONIX_MAC_EVENT_TEXT):
-		c.emitTextInput(C.GoString(&event.text[0]))
+		c.emitTextInput(macEventText(event))
 	case int(C.ONIX_MAC_EVENT_TEXT_COMPOSITION):
-		c.emitTextComposition(input.TextComposition{Text: C.GoString(&event.text[0]), Active: event.arg0 != 0})
+		c.emitTextComposition(input.TextComposition{Text: macEventText(event), Active: event.arg0 != 0})
 	case int(C.ONIX_MAC_EVENT_TEXT_COMMAND):
 		c.emitTextCommand(input.TextCommand(event.arg0))
 	case int(C.ONIX_MAC_EVENT_MOUSE_DOWN):
@@ -327,7 +337,6 @@ func (c *Context) handleEvent(event *C.OnixMacEvent) {
 			c.onMouseDown(x, y, input.MouseButton(event.arg0))
 			c.mouseDownEvent = nil
 		}
-		C.onix_macos_release_event(event)
 	case int(C.ONIX_MAC_EVENT_MOUSE_UP):
 		if c.onMouseUp != nil {
 			x, y := c.GetLogicalXY(float64(event.x), float64(event.y))
@@ -349,7 +358,7 @@ func (c *Context) handleEvent(event *C.OnixMacEvent) {
 	case int(C.ONIX_MAC_EVENT_FILES_DROPPED):
 		if c.onFilesDropped != nil {
 			x, y := c.GetLogicalXY(float64(event.x), float64(event.y))
-			if path := normalizeDroppedPath(C.GoString(&event.text[0])); path != "" {
+			if path := normalizeDroppedPath(macEventText(event)); path != "" {
 				c.onFilesDropped(x, y, []string{path})
 			}
 		}

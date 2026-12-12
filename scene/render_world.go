@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"reflect"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/smallsort"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 

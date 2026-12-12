@@ -1,10 +1,12 @@
 package ecs
 
 import (
+	"cmp"
 	"math/bits"
 	"slices"
 
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 type componentMask []uint64
@@ -195,7 +197,7 @@ func (a *archetype) reserve(capacity int) {
 // sortUniqueIDs sorts component IDs in place and reports the duplicate that
 // broke the sort order, if any.
 func sortUniqueIDs(ids []componentID) (componentID, bool) {
-	slices.Sort(ids)
+	smallsort.SortFunc(ids, cmp.Compare[componentID])
 	for index := 1; index < len(ids); index++ {
 		if ids[index-1] == ids[index] {
 			return ids[index], false

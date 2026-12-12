@@ -3,8 +3,9 @@
 package resource
 
 import (
-	"fmt"
+	"errors"
 	"os"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 )
@@ -25,7 +26,7 @@ func openPackageFile(name string) (PackageSource, error) {
 	}
 	if info.Size() > int64(maxInt()) {
 		_ = file.Close()
-		return PackageSource{}, fmt.Errorf("resource: package %q is too large to map", name)
+		return PackageSource{}, errors.New("resource: package " + strconv.Quote(name) + " is too large to map")
 	}
 	data, err := unix.Mmap(int(file.Fd()), 0, int(info.Size()), unix.PROT_READ, unix.MAP_SHARED)
 	closeErr := file.Close()

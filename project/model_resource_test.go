@@ -18,10 +18,10 @@ import (
 	"github.com/binzume/modelconv/fbx"
 	"github.com/binzume/modelconv/geom"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
 	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
 	"github.com/onix-engine/onix/internal/typedbin"
+	"github.com/onix-engine/onix/mgl32"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/render"
 )

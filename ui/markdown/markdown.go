@@ -2,7 +2,6 @@ package markdown
 
 import (
 	"bytes"
-	"fmt"
 	"strconv"
 	"sync"
 
@@ -521,48 +520,42 @@ func markdownListItemNumber(item *ast.ListItem) int {
 }
 
 func markdownStylesheet(style MarkdownStyle, runtime *markdownRuntime) string {
-	return fmt.Sprintf(`
-*,html,body{color:%s}
+	radius := strconv.FormatFloat(float64(style.Radius), 'g', -1, 64)
+	return `
+*,html,body{color:` + style.Text.String() + `}
 html,body{margin:0;padding:0;background-color:rgba(0,0,0,0)}
-body{width:100%%;line-height:1.45}
-h1,h2,h3,h4,h5,h6{margin:0.8em 0 0.4em 0;color:%s;font-weight:700;line-height:1.2}
+body{width:100%;line-height:1.45}
+h1,h2,h3,h4,h5,h6{margin:0.8em 0 0.4em 0;color:` + style.Heading.String() + `;font-weight:700;line-height:1.2}
 h1{font-size:2em}h2{font-size:1.5em}h3{font-size:1.25em}h4{font-size:1.1em}h5,h6{font-size:1em}
 p{margin:0 0 0.75em 0}
-strong{color:%s;font-weight:700}em{color:%s;font-style:italic}del{color:%s;text-decoration-line:line-through}
-a{color:%s}
-blockquote{margin:0.75em 0;padding:0.65em 0.9em;border-left:%gpx solid %s;color:%s;background-color:%s;border-radius:%gpx}
+strong{color:` + style.Bold.String() + `;font-weight:700}em{color:` + style.Italic.String() + `;font-style:italic}del{color:` + style.Strike.String() + `;text-decoration-line:line-through}
+a{color:` + style.Link.String() + `}
+blockquote{margin:0.75em 0;padding:0.65em 0.9em;border-left:` + strconv.FormatFloat(float64(style.QuoteWidth), 'g', -1, 32) + `px solid ` + style.Quote.String() + `;color:` + style.Quote.String() + `;background-color:` + style.QuoteBackground.String() + `;border-radius:` + radius + `px}
 blockquote > p{margin:0}
-pre{margin:0.75em 0;padding:0.75em 0.9em;background-color:%s;border-radius:%gpx;white-space:pre-wrap}
-code{padding:0.1em 0.3em;color:%s;background-color:%s;border-radius:%gpx;white-space:pre-wrap}
+pre{margin:0.75em 0;padding:0.75em 0.9em;background-color:` + runtime.background + `;border-radius:` + radius + `px;white-space:pre-wrap}
+code{padding:0.1em 0.3em;color:` + style.Code.String() + `;background-color:` + style.CodeBackground.String() + `;border-radius:` + radius + `px;white-space:pre-wrap}
 pre code{display:block;padding:0;background-color:rgba(0,0,0,0)}
-ul,ol{margin:0.5em 0 0.75em 0;padding:0}li{margin:0.25em 0}.markdown-list-marker{color:%s}
-hr{display:block;width:100%%;height:1px;margin:0.8em 0;background-color:%s}
-table{display:block;width:100%%;margin:0.75em 0;font-size:%gpx}
-thead,tbody,tfoot{display:block}tr{display:flex;width:100%%}
+ul,ol{margin:0.5em 0 0.75em 0;padding:0}li{margin:0.25em 0}.markdown-list-marker{color:` + style.Quote.String() + `}
+hr{display:block;width:100%;height:1px;margin:0.8em 0;background-color:` + style.Quote.String() + `}
+table{display:block;width:100%;margin:0.75em 0;font-size:` + strconv.FormatFloat(style.TableFontSize, 'g', -1, 64) + `px}
+thead,tbody,tfoot{display:block}tr{display:flex;width:100%}
 th,td{display:block;flex:1;padding:0.45em 0.6em}
-th{color:%s;background-color:%s;font-weight:700}
-tbody tr:nth-child(odd) td{background-color:%s}tbody tr:nth-child(even) td{background-color:%s}
+th{color:` + style.TableHeader.String() + `;background-color:` + style.TableHeaderBackground.String() + `;font-weight:700}
+tbody tr:nth-child(odd) td{background-color:` + style.TableOddBackground.String() + `}tbody tr:nth-child(even) td{background-color:` + style.TableEvenBackground.String() + `}
 .math{align-items:center;white-space:nowrap;line-height:1.15}
-.math.inline{display:inline-flex;color:%s;font-size:%gpx}
-.math.display{display:flex;justify-content:center;margin:0.75em 0;padding:0.65em;color:%s;background-color:%s;border-radius:%gpx;font-size:%gpx}
+.math.inline{display:inline-flex;color:` + style.Math.String() + `;font-size:` + strconv.FormatFloat(style.InlineMathFontSize, 'g', -1, 64) + `px}
+.math.display{display:flex;justify-content:center;margin:0.75em 0;padding:0.65em;color:` + style.Math.String() + `;background-color:` + style.MathBackground.String() + `;border-radius:` + radius + `px;font-size:` + strconv.FormatFloat(style.DisplayMathFontSize, 'g', -1, 64) + `px}
 .math-frac,.math-radical,.math-scripts,.math-style,.math-matrix,.math-row{display:inline-flex;align-items:center}
 .math-frac{flex-direction:column;padding:0 0.12em}.math-num,.math-den{display:flex;justify-content:center;padding:0 0.12em}
-.math-den{border-top:1px solid %s}.math-frac-no-bar .math-den{border-top-style:none}
+.math-den{border-top:1px solid ` + style.Math.String() + `}.math-frac-no-bar .math-den{border-top-style:none}
 .math-script-stack,.math-grid{display:inline-flex;flex-direction:column}.math-script-stack{font-size:0.72em;line-height:1}
 .math-script-stack sup,.math-script-stack sub{display:block;line-height:1}
-.math-base,.math-radicand,.math-radicand-body,.math-cell{display:flex;align-items:center}.math-radicand{border-top:1px solid %s;padding:0 0.08em}.math-radicand-body{position:relative;left:-0.32em}
+.math-base,.math-radicand,.math-radicand-body,.math-cell{display:flex;align-items:center}.math-radicand{border-top:1px solid ` + style.Math.String() + `;padding:0 0.08em}.math-radicand-body{position:relative;left:-0.32em}
 .math-root-index{font-size:0.62em}.math-root-symbol,.math-delimiter{font-size:1.25em}
 .math-grid{row-gap:0.18em}.math-row{column-gap:0.45em}.math-cell{flex:1}.math-align-left{justify-content:flex-start}.math-align-center{justify-content:center}.math-align-right{justify-content:flex-end}
 .math-italic{font-style:italic}.math-bold{font-weight:700}.math-mono{font-family:monospace}
-.math-bar,.math-overline{border-top:1px solid %s}.math-underline{border-bottom:1px solid %s}
+.math-bar,.math-overline{border-top:1px solid ` + style.Math.String() + `}.math-underline{border-bottom:1px solid ` + style.Math.String() + `}
 
-%s
-`,
-		style.Text.String(), style.Heading.String(), style.Bold.String(), style.Italic.String(), style.Strike.String(),
-		style.Link.String(), style.QuoteWidth, style.Quote.String(), style.Quote.String(), style.QuoteBackground.String(), float64(style.Radius), runtime.background, float64(style.Radius),
-		style.Code.String(), style.CodeBackground.String(), float64(style.Radius), style.Quote.String(), style.Quote.String(), style.TableFontSize,
-		style.TableHeader.String(), style.TableHeaderBackground.String(), style.TableOddBackground.String(), style.TableEvenBackground.String(),
-		style.Math.String(), style.InlineMathFontSize, style.Math.String(), style.MathBackground.String(), float64(style.Radius), style.DisplayMathFontSize,
-		style.Math.String(), style.Math.String(), style.Math.String(), style.Math.String(), runtime.css,
-	)
+` + runtime.css + `
+`
 }

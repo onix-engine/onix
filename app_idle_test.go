@@ -18,7 +18,12 @@ import (
 
 type idleTrimDriver struct {
 	render.Driver
-	trims int
+	backend string
+	trims   int
+}
+
+func (d *idleTrimDriver) RendererInfo() render.RendererInfo {
+	return render.RendererInfo{Backend: d.backend}
 }
 
 func (d *idleTrimDriver) TrimIdleBuffers() error { d.trims++; return nil }
@@ -128,9 +133,15 @@ func TestIdleBufferDeadlineReleasesWithoutRendering(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { app.trimIdleBuffers(now) }); n != 0 {
 		t.Fatalf("idle cleanup allocated %g", n)
 	}
+	driver.backend = "Metal"
+	app.scheduleIdleBufferTrim(now)
+	if deadline, _ := app.idleDeadline(); deadline != now.Add(500*time.Millisecond) {
+		t.Fatal("isolated Metal frame kept the full reuse window")
+	}
+	now = now.Add(time.Millisecond)
 	app.scheduleIdleBufferTrim(now)
 	if deadline, _ := app.idleDeadline(); deadline != now.Add(idleBufferTrimDelay) {
-		t.Fatal("new frame did not rearm cleanup")
+		t.Fatal("second frame did not restore the full reuse window")
 	}
 }
 

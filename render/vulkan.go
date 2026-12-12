@@ -12,12 +12,13 @@ package render
 */
 import "C"
 import (
-	"crypto/sha256"
 	_ "embed"
-	"fmt"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"unsafe"
+
+	"github.com/onix-engine/onix/internal/sha256"
 )
 
 //go:embed shaders/vulkan_sprite.vert.spv
@@ -92,7 +93,7 @@ func vulkanPipelineCachePath(native *C.OnixGPUDriver) string {
 		return ""
 	}
 	uuid := unsafe.Slice((*byte)(unsafe.Pointer(C.onix_gpu_pipeline_cache_uuid(native))), 16)
-	return filepath.Join(directory, "onix", "vulkan", fmt.Sprintf("%x.bin", uuid))
+	return filepath.Join(directory, "onix", "vulkan", hex.EncodeToString(uuid[:])+".bin")
 }
 
 func loadNativePipelineCache(native *C.OnixGPUDriver) {

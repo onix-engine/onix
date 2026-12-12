@@ -4,13 +4,14 @@ package hdr
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // Panorama owns top-left, row-major RGBE pixels (four bytes per pixel).
@@ -48,36 +49,36 @@ func (p *Panorama) Radiance(n mgl32.Vec3) mgl32.Vec3 {
 func Decode(data []byte) (*Panorama, error) {
 	line, data, ok := takeLine(data)
 	if !ok || string(line) != "#?RADIANCE" && string(line) != "#?RGBE" {
-		return nil, fmt.Errorf("hdr: missing Radiance signature")
+		return nil, errors.New("hdr: missing Radiance signature")
 	}
 	format := false
 	for {
 		line, data, ok = takeLine(data)
 		if !ok {
-			return nil, fmt.Errorf("hdr: truncated header")
+			return nil, errors.New("hdr: truncated header")
 		}
 		if len(line) == 0 {
 			break
 		}
 		if value, found := strings.CutPrefix(string(line), "FORMAT="); found {
 			if format || strings.TrimSpace(value) != "32-bit_rle_rgbe" {
-				return nil, fmt.Errorf("hdr: expected one FORMAT=32-bit_rle_rgbe")
+				return nil, errors.New("hdr: expected one FORMAT=32-bit_rle_rgbe")
 			}
 			format = true
 		}
 	}
 	if !format {
-		return nil, fmt.Errorf("hdr: missing RGBE format")
+		return nil, errors.New("hdr: missing RGBE format")
 	}
 	line, data, ok = takeLine(data)
 	fields := strings.Fields(string(line))
 	if !ok || len(fields) != 4 || !validAxis(fields[0]) || !validAxis(fields[2]) || fields[0][1] == fields[2][1] {
-		return nil, fmt.Errorf("hdr: invalid resolution")
+		return nil, errors.New("hdr: invalid resolution")
 	}
 	rows, errRows := strconv.Atoi(fields[1])
 	columns, errColumns := strconv.Atoi(fields[3])
 	if errRows != nil || errColumns != nil || rows <= 0 || columns <= 0 || rows > 16384 || columns > 16384 || rows > (1<<26)/columns {
-		return nil, fmt.Errorf("hdr: invalid or excessive dimensions")
+		return nil, errors.New("hdr: invalid or excessive dimensions")
 	}
 	// Check a lower bound on encoded storage before allocating the image.
 	minimum := rows * columns * 4
@@ -85,7 +86,7 @@ func Decode(data []byte) (*Panorama, error) {
 		minimum = rows * (4 + 8*((columns+126)/127))
 	}
 	if len(data) < minimum {
-		return nil, fmt.Errorf("hdr: truncated pixel data")
+		return nil, errors.New("hdr: truncated pixel data")
 	}
 	p := &Panorama{width: columns, height: rows, pixels: make([]byte, rows*columns*4)}
 	if fields[0][1] == 'X' {
@@ -96,7 +97,7 @@ func Decode(data []byte) (*Panorama, error) {
 		var err error
 		data, err = decodeScanline(data, scanline)
 		if err != nil {
-			return nil, fmt.Errorf("hdr: scanline %d: %w", row, err)
+			return nil, errutil.Wrap("hdr: scanline "+strconv.Itoa(row)+": ", err)
 		}
 		for column := range columns {
 			a, b := axisPosition(fields[0], row, rows), axisPosition(fields[2], column, columns)
@@ -132,28 +133,28 @@ func axisPosition(axis string, index, count int) int {
 func decodeScanline(data, dst []byte) ([]byte, error) {
 	width := len(dst) / 4
 	if len(data) < 4 {
-		return nil, fmt.Errorf("truncated pixels")
+		return nil, errors.New("truncated pixels")
 	}
 	if width < 8 || width > 32767 || data[0] != 2 || data[1] != 2 || data[2]&128 != 0 {
 		if len(data) < len(dst) {
-			return nil, fmt.Errorf("truncated flat pixels")
+			return nil, errors.New("truncated flat pixels")
 		}
 		for i := 0; i < len(dst); i += 4 {
 			if data[i] == 1 && data[i+1] == 1 && data[i+2] == 1 {
-				return nil, fmt.Errorf("obsolete pixel-run encoding is unsupported")
+				return nil, errors.New("obsolete pixel-run encoding is unsupported")
 			}
 		}
 		copy(dst, data)
 		return data[len(dst):], nil
 	}
 	if int(data[2])<<8|int(data[3]) != width {
-		return nil, fmt.Errorf("RLE width mismatch")
+		return nil, errors.New("RLE width mismatch")
 	}
 	data = data[4:]
 	for channel := range 4 {
 		for x := 0; x < width; {
 			if len(data) < 2 {
-				return nil, fmt.Errorf("truncated RLE packet")
+				return nil, errors.New("truncated RLE packet")
 			}
 			code := int(data[0])
 			data = data[1:]
@@ -162,7 +163,7 @@ func decodeScanline(data, dst []byte) ([]byte, error) {
 				count -= 128
 			}
 			if count == 0 || count > width-x {
-				return nil, fmt.Errorf("invalid RLE packet length")
+				return nil, errors.New("invalid RLE packet length")
 			}
 			if code > 128 {
 				for i := range count {
@@ -171,7 +172,7 @@ func decodeScanline(data, dst []byte) ([]byte, error) {
 				data = data[1:]
 			} else {
 				if len(data) < count {
-					return nil, fmt.Errorf("truncated RLE literal")
+					return nil, errors.New("truncated RLE literal")
 				}
 				for i, value := range data[:count] {
 					dst[(x+i)*4+channel] = value

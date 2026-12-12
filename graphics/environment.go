@@ -1,13 +1,13 @@
 package graphics
 
 import (
-	"fmt"
+	"errors"
 	"image"
 	"image/color"
 	"math"
 	"math/bits"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // RadianceSource supplies linear HDR radiance along a world-space direction.
@@ -65,7 +65,7 @@ type rgbeEnvironmentEncoder struct{}
 
 func bakeEnvironment[S RadianceSource, E environmentEncoder, F environmentRadianceSampler[S]](source S, width, samples int, encoder E, filter F) (*image.NRGBA, error) {
 	if width < 16 || width > 2048 || width%2 != 0 || samples < 16 || samples > 4096 {
-		return nil, fmt.Errorf("graphics: invalid environment bake dimensions or sample count")
+		return nil, errors.New("graphics: invalid environment bake dimensions or sample count")
 	}
 	height := width / 2
 	result := image.NewNRGBA(image.Rect(0, 0, width, height*8))

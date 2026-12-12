@@ -1,10 +1,9 @@
 package project
 
 import (
-	"fmt"
-
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/physics"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func modWorldMatrix(t ModTransform) mgl32.Mat4 {
@@ -31,7 +30,7 @@ func validateModPhysicsTransforms(plan *ModPlan, placement mgl32.Mat4) error {
 		}
 		matrices[i] = parent.Mul4(modWorldMatrix(element.Transform))
 		if err := validate(matrices[i], element.Spec.Components); err != nil {
-			return fmt.Errorf("element %s: %w", element.Spec.ID, err)
+			return errutil.Wrap("element "+element.Spec.ID+": ", err)
 		}
 	}
 	return nil

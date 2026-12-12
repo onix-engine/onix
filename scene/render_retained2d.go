@@ -6,10 +6,10 @@ import (
 	"math/bits"
 	"slices"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -822,7 +822,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	if !full {
 		cache.scope.Reset(cache.dirty)
 		previous := world.SetQueryScope(&cache.scope)
-		items := collectRenderSnapshots2D(c, world, true)
+		items := collectRenderSnapshots2D(c, world, true, 0)
 		world.SetQueryScope(previous)
 		for _, entity := range cache.dirty {
 			cache.recordDamage(cache.nodes[entity])
@@ -942,7 +942,9 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 }
 
 func (cache *renderTree2D) extractDirect(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld) []renderItem2D {
-	items := collectRenderItems2D(c, world)
+	// The retained tree survives idle scratch trimming and supplies the last
+	// full draw count when dense changes switch back to direct extraction.
+	items := collectRenderSnapshots2D(c, world, false, len(cache.items))
 	for _, entity := range cache.dirty {
 		if node := cache.nodes[entity]; node != nil {
 			node.dirty = 0

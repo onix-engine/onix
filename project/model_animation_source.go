@@ -1,9 +1,11 @@
 package project
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/typedbin"
 )
 
@@ -64,7 +66,7 @@ func compileAnimationSources(clips []ModelAnimationSource, nodes []ModelNode) ([
 	clipNames := make(map[string]bool, len(clips))
 	for i, clip := range clips {
 		if clip.Name == "" || clipNames[clip.Name] || !finiteFloat32(clip.Duration) || clip.Duration < 0 || clip.BlendMode != 0 && clip.BlendMode != 2500 {
-			return nil, fmt.Errorf("invalid model animation %q", clip.Name)
+			return nil, errutil.Quoted("invalid model animation ", clip.Name)
 		}
 		clipNames[clip.Name] = true
 		result[i] = compiledModelAnimation{Name: clip.Name, Duration: clip.Duration}
@@ -72,14 +74,14 @@ func compileAnimationSources(clips []ModelAnimationSource, nodes []ModelNode) ([
 		for _, source := range clip.Tracks {
 			end := strings.LastIndexByte(source.Name, '.')
 			if end < 0 {
-				return nil, fmt.Errorf("animation %q: invalid track %q", clip.Name, source.Name)
+				return nil, errors.New("animation " + strconv.Quote(clip.Name) + ": invalid track " + strconv.Quote(source.Name))
 			}
 			path, ok := paths[source.Name[:end]]
 			if !ok {
 				path, ok = names[source.Name[:end]]
 			}
 			if !ok || path == "" {
-				return nil, fmt.Errorf("animation %q: missing or ambiguous node %q", clip.Name, source.Name[:end])
+				return nil, errors.New("animation " + strconv.Quote(clip.Name) + ": missing or ambiguous node " + strconv.Quote(source.Name[:end]))
 			}
 			track := compiledModelAnimationTrack{Path: path, Interpolation: "LINEAR", Components: 3}
 			switch source.Name[end+1:] {
@@ -90,23 +92,23 @@ func compileAnimationSources(clips []ModelAnimationSource, nodes []ModelNode) ([
 			case "quaternion":
 				track.Target, track.Components = "transform.rotation", 4
 			default:
-				return nil, fmt.Errorf("animation %q: unsupported track %q", clip.Name, source.Name)
+				return nil, errors.New("animation " + strconv.Quote(clip.Name) + ": unsupported track " + strconv.Quote(source.Name))
 			}
 			if source.Type != "vector" && track.Components == 3 || source.Type != "quaternion" && track.Components == 4 {
-				return nil, fmt.Errorf("animation track %q has mismatched type", source.Name)
+				return nil, errors.New("animation track " + strconv.Quote(source.Name) + " has mismatched type")
 			}
 			key := path + track.Target
 			if bindings[key] {
-				return nil, fmt.Errorf("duplicate animation track %q", source.Name)
+				return nil, errutil.Quoted("duplicate animation track ", source.Name)
 			}
 			bindings[key] = true
 			if len(source.Times) == 0 || len(source.Values) != len(source.Times)*int(track.Components) {
-				return nil, fmt.Errorf("animation track %q has invalid keyframe lengths", source.Name)
+				return nil, errors.New("animation track " + strconv.Quote(source.Name) + " has invalid keyframe lengths")
 			}
 			track.Keyframes = make([]compiledModelAnimationKeyframe, len(source.Times))
 			for k, time := range source.Times {
 				if !finiteFloat32(time) || time < 0 || time > clip.Duration+1e-5 || k > 0 && time <= source.Times[k-1] {
-					return nil, fmt.Errorf("animation track %q has invalid keyframe time", source.Name)
+					return nil, errors.New("animation track " + strconv.Quote(source.Name) + " has invalid keyframe time")
 				}
 				frame := &track.Keyframes[k]
 				frame.Time = time
@@ -114,12 +116,12 @@ func compileAnimationSources(clips []ModelAnimationSource, nodes []ModelNode) ([
 				length := float32(0)
 				for _, value := range frame.Value {
 					if !finiteFloat32(value) {
-						return nil, fmt.Errorf("animation track %q has non-finite value", source.Name)
+						return nil, errors.New("animation track " + strconv.Quote(source.Name) + " has non-finite value")
 					}
 					length += value * value
 				}
 				if track.Components == 4 && length < 1e-12 {
-					return nil, fmt.Errorf("animation track %q has zero quaternion", source.Name)
+					return nil, errors.New("animation track " + strconv.Quote(source.Name) + " has zero quaternion")
 				}
 			}
 			result[i].Tracks = append(result[i].Tracks, track)

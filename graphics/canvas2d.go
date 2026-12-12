@@ -2,11 +2,10 @@ package graphics
 
 import (
 	"errors"
-	"fmt"
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -510,7 +509,7 @@ func (c *Canvas2D) drawMeshesTo(target *render.RenderTarget, viewport render.Rec
 		if picking {
 			pickingDriver, ok := driver.(render.MeshPickingDriver)
 			if !ok {
-				pickingErr = fmt.Errorf("graphics: render driver does not support mesh picking")
+				pickingErr = errors.New("graphics: render driver does not support mesh picking")
 			} else {
 				pickingErr = pickingDriver.DrawMeshPicking(batch)
 			}
@@ -537,7 +536,7 @@ func (c *Canvas2D) drawMeshesTo(target *render.RenderTarget, viewport render.Rec
 func (c *Canvas2D) submitMeshes(batch render.MeshBatch3D) {
 	driver, ok := c.device.Driver().(render.MeshDriver)
 	if !ok {
-		c.setError(fmt.Errorf("graphics: render driver does not support 3D meshes"))
+		c.setError(errors.New("graphics: render driver does not support 3D meshes"))
 		return
 	}
 	if len(batch.Deformations) != 0 {

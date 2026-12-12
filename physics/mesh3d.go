@@ -2,12 +2,14 @@ package physics
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"math"
 	"math/bits"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
 )
 
@@ -31,7 +33,7 @@ func ParseCollisionMode(value string) (CollisionMode, error) {
 	case "convexdecomposition", "convex_decomposition", "compound":
 		return CollisionModeConvexDecomposition, nil
 	default:
-		return "", fmt.Errorf("physics: unsupported collision mode %q", value)
+		return "", errutil.Quoted("physics: unsupported collision mode ", value)
 	}
 }
 
@@ -127,10 +129,10 @@ func (mesh TriangleMesh) Cooked() bool       { return len(mesh.BVH) != 0 && len(
 // removed from the cooked copy.
 func NewTriangleMesh(vertices []Vector3D, indices []uint32) (TriangleMesh, error) {
 	if len(vertices) == 0 {
-		return TriangleMesh{}, fmt.Errorf("physics: triangle mesh has no vertices")
+		return TriangleMesh{}, errors.New("physics: triangle mesh has no vertices")
 	}
 	if len(indices) == 0 || len(indices)%3 != 0 {
-		return TriangleMesh{}, fmt.Errorf("physics: triangle mesh index count must be a non-zero multiple of three")
+		return TriangleMesh{}, errors.New("physics: triangle mesh index count must be a non-zero multiple of three")
 	}
 	scratch := triangleMeshCookPool.Get().(*triangleMeshCookScratch)
 	defer releaseTriangleMeshCookScratch(scratch)
@@ -143,7 +145,7 @@ func NewTriangleMesh(vertices []Vector3D, indices []uint32) (TriangleMesh, error
 	}
 	for index, vertex := range vertices {
 		if !finiteVector3D(vertex) {
-			return TriangleMesh{}, fmt.Errorf("physics: triangle mesh vertex %d is not finite", index)
+			return TriangleMesh{}, errors.New("physics: triangle mesh vertex " + strconv.Itoa(index) + " is not finite")
 		}
 		mapped, found := scratch.unique[vertex]
 		if !found {
@@ -159,7 +161,7 @@ func NewTriangleMesh(vertices []Vector3D, indices []uint32) (TriangleMesh, error
 	for triangle := 0; triangle < len(indices); triangle += 3 {
 		a, b, c := indices[triangle], indices[triangle+1], indices[triangle+2]
 		if int(a) >= len(vertices) || int(b) >= len(vertices) || int(c) >= len(vertices) {
-			return TriangleMesh{}, fmt.Errorf("physics: triangle mesh index exceeds %d vertices", len(vertices))
+			return TriangleMesh{}, errors.New("physics: triangle mesh index exceeds " + strconv.Itoa(len(vertices)) + " vertices")
 		}
 		a, b, c = scratch.remap[a], scratch.remap[b], scratch.remap[c]
 		if a == b || b == c || c == a {
@@ -175,7 +177,7 @@ func NewTriangleMesh(vertices []Vector3D, indices []uint32) (TriangleMesh, error
 		mesh.Bounds = mesh.Bounds.expand(bounds.Min).expand(bounds.Max)
 	}
 	if len(mesh.Indices) == 0 {
-		return TriangleMesh{}, fmt.Errorf("physics: triangle mesh has no non-degenerate triangles")
+		return TriangleMesh{}, errors.New("physics: triangle mesh has no non-degenerate triangles")
 	}
 	mesh.Indices = reuse.Exact(mesh.Indices)
 	mesh.buildBVH(scratch.refs)
@@ -315,14 +317,14 @@ func (hull ConvexHull) Cooked() bool {
 // simulation and scales quadratically for typical imported meshes.
 func NewConvexHull(vertices []Vector3D) (ConvexHull, error) {
 	if len(vertices) < 4 {
-		return ConvexHull{}, fmt.Errorf("physics: convex hull requires at least four vertices")
+		return ConvexHull{}, errors.New("physics: convex hull requires at least four vertices")
 	}
 	unique := make([]Vector3D, 0, len(vertices))
 	bounds := emptyBounds3D()
 	first, second := 0, 0
 	for index, vertex := range vertices {
 		if !finiteVector3D(vertex) {
-			return ConvexHull{}, fmt.Errorf("physics: convex hull vertex %d is not finite", index)
+			return ConvexHull{}, errors.New("physics: convex hull vertex " + strconv.Itoa(index) + " is not finite")
 		}
 		duplicate := false
 		for _, prior := range unique {
@@ -343,7 +345,7 @@ func NewConvexHull(vertices []Vector3D) (ConvexHull, error) {
 		}
 	}
 	if len(unique) < 4 {
-		return ConvexHull{}, fmt.Errorf("physics: convex hull has fewer than four unique vertices")
+		return ConvexHull{}, errors.New("physics: convex hull has fewer than four unique vertices")
 	}
 	hull := ConvexHull{Vertices: unique, Bounds: bounds}
 	epsilon := max(hull.Bounds.Size().LengthSquared()*1e-12, 1e-24)
@@ -360,7 +362,7 @@ func NewConvexHull(vertices []Vector3D) (ConvexHull, error) {
 		}
 	}
 	if lineLengthSquared <= epsilon || third < 0 || maxLineDistance <= epsilon*lineLengthSquared {
-		return ConvexHull{}, fmt.Errorf("physics: convex hull vertices are collinear")
+		return ConvexHull{}, errors.New("physics: convex hull vertices are collinear")
 	}
 	plane := line.Cross(unique[third].Sub(unique[first]))
 	fourth, maxPlaneDistance := -1, 0.0
@@ -374,7 +376,7 @@ func NewConvexHull(vertices []Vector3D) (ConvexHull, error) {
 		}
 	}
 	if fourth < 0 || maxPlaneDistance <= epsilon {
-		return ConvexHull{}, fmt.Errorf("physics: convex hull vertices are coplanar")
+		return ConvexHull{}, errors.New("physics: convex hull vertices are coplanar")
 	}
 	interior := unique[first].Add(unique[second]).Add(unique[third]).Add(unique[fourth]).Mul(.25)
 	scratch := convexHullCookPool.Get().(*convexHullCookScratch)
@@ -438,7 +440,7 @@ func NewConvexHull(vertices []Vector3D) (ConvexHull, error) {
 	}
 	scratch.faces = faces
 	if len(faces) == 0 {
-		return ConvexHull{}, fmt.Errorf("physics: convex hull has no surface faces")
+		return ConvexHull{}, errors.New("physics: convex hull has no surface faces")
 	}
 	hull.Faces = slices.Clone(faces)
 	hull.buildEdges(scratch)
@@ -491,7 +493,7 @@ func (compound Compound) Cooked() bool    { return len(compound.Children) != 0 &
 
 func NewCompound(children []CompoundChild) (Compound, error) {
 	if len(children) == 0 {
-		return Compound{}, fmt.Errorf("physics: compound requires at least one convex hull")
+		return Compound{}, errors.New("physics: compound requires at least one convex hull")
 	}
 	compound := Compound{}
 	compound.Children = append([]CompoundChild(nil), children...)
@@ -499,7 +501,7 @@ func NewCompound(children []CompoundChild) (Compound, error) {
 	for index := range compound.Children {
 		child := &compound.Children[index]
 		if len(child.Shape.Vertices) < 4 || len(child.Shape.Faces) == 0 {
-			return Compound{}, fmt.Errorf("physics: compound child %d is not a cooked convex hull", index)
+			return Compound{}, errors.New("physics: compound child " + strconv.Itoa(index) + " is not a cooked convex hull")
 		}
 		if len(child.Shape.Edges) == 0 {
 			scratch := convexHullCookPool.Get().(*convexHullCookScratch)
@@ -507,7 +509,7 @@ func NewCompound(children []CompoundChild) (Compound, error) {
 			releaseConvexHullCookScratch(scratch)
 		}
 		if !finiteVector3D(child.Position) || !finiteQuaternion(child.Rotation) {
-			return Compound{}, fmt.Errorf("physics: compound child %d transform is not finite", index)
+			return Compound{}, errors.New("physics: compound child " + strconv.Itoa(index) + " transform is not finite")
 		}
 		child.Rotation = child.Rotation.Normalize()
 		for _, vertex := range child.Shape.Vertices {

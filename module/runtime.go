@@ -2,14 +2,15 @@ package module
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/project"
@@ -229,7 +230,7 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 	}
 	index := slices.IndexFunc(r.plan.Scenes, func(p project.ScenePlan) bool { return p.ID == id })
 	if index < 0 {
-		return nil, fmt.Errorf("scene %q is not registered", id)
+		return nil, errors.New("scene " + strconv.Quote(string(id)) + " is not registered")
 	}
 	p := &r.plan.Scenes[index]
 	s := &Scene{runtime: r, plan: p, modules: make([]Context, len(p.Instances)), instances: make(map[string]int, len(p.Instances)), state: state}
@@ -310,7 +311,7 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 		var err error
 		c.root, err = r.spawnContent(c, definition.Transform, definition.Spec.Components, c.placement, 0, c.ui)
 		if err != nil {
-			return fail(fmt.Errorf("%s: content: %w", definition.ID, err))
+			return fail(errutil.Wrap(string(definition.ID)+": content: ", err))
 		}
 		c.entities = append(c.entities, c.root)
 		_ = r.world.Insert(c.root, entityOwner{context: c})
@@ -350,7 +351,7 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 			}
 			entity, err := r.spawnContent(c, element.Transform, element.Spec.Components, parent, j+len(c.slots)+1, ui)
 			if err != nil {
-				return fail(fmt.Errorf("%s element %s: %w", definition.ID, element.Spec.ID, err))
+				return fail(errutil.Wrap(string(definition.ID)+" element "+element.Spec.ID+": ", err))
 			}
 			_ = r.world.Insert(entity, entityOwner{context: c})
 			_ = r.world.Insert(entity, scene.Name{Value: element.Spec.ID})
@@ -374,13 +375,13 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 		c := &s.context
 		install := r.registry.scenes[id]
 		if i == -1 && p.Spec.Behavior != "" && install == nil {
-			return fail(fmt.Errorf("%s: behavior %s has no registration", id, p.Spec.Behavior))
+			return fail(errors.New(string(id) + ": behavior " + p.Spec.Behavior + " has no registration"))
 		}
 		if i >= 0 {
 			c = &s.modules[i]
 			install = r.registry.mods[c.definition.ID]
 			if c.definition.Spec.Behavior != "" && install == nil {
-				return fail(fmt.Errorf("%s: behavior %s has no registration", c.definition.ID, c.definition.Spec.Behavior))
+				return fail(errors.New(string(c.definition.ID) + ": behavior " + c.definition.Spec.Behavior + " has no registration"))
 			}
 			if err := r.installContent(c); err != nil {
 				return fail(err)
@@ -390,7 +391,7 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 		if install != nil {
 			if err := install(c); err != nil {
 				c.installing = false
-				return fail(fmt.Errorf("%s install: %w", c.name, err))
+				return fail(errutil.Wrap(c.name+" install: ", err))
 			}
 		}
 		c.installing = false

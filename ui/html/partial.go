@@ -2,12 +2,13 @@ package html
 
 import (
 	"cmp"
-	"github.com/onix-engine/onix/html/element"
-	"slices"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/internal/smallsort"
 	uinode "github.com/onix-engine/onix/scene/node"
 	onixtext "github.com/onix-engine/onix/text"
 )
@@ -309,10 +310,10 @@ func reconcileHTMLPartial(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 		}
 	}
 	// Context owners precede descendants; extents use the reverse order.
-	slices.SortFunc(state.RenderQueue, func(a, b *htmlBoxRendering) int { return cmp.Compare(a.Depth, b.Depth) })
+	smallsort.SortFunc(state.RenderQueue, func(a, b *htmlBoxRendering) int { return cmp.Compare(a.Depth, b.Depth) })
 	// Keep extents current even before the first clip is inserted. A later
 	// structural update can reuse an otherwise unchanged subtree's extent.
-	if needsLayout || clipChanged {
+	if htmlfeatures.Overflow && (needsLayout || clipChanged) {
 		for i := len(state.RenderQueue) - 1; i >= 0; i-- {
 			rendered := state.RenderQueue[i]
 			if structure || rendered.ExtentDirty || rendered.ExtentRect != rendered.Box.BorderBox() {
@@ -353,7 +354,7 @@ func reconcileHTMLPartial(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 		}
 	}
 	prepareHTMLNodeBindings(world, state)
-	if clipChanged {
+	if htmlfeatures.Overflow && clipChanged {
 		clearHTMLChangedClipRoutes(state)
 	}
 	// Focus bounds must finish unioning before converting to clip coordinates.
@@ -361,7 +362,7 @@ func reconcileHTMLPartial(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 		if !rendered.PaintDirty {
 			continue
 		}
-		if structure || clipChanged || len(state.OverflowBindings) != 0 {
+		if htmlfeatures.Overflow && (structure || clipChanged || len(state.OverflowBindings) != 0) {
 			refreshHTMLBoxOverflow(world, owner, state, rendered, stackIndex, visible)
 		}
 		finishHTMLBoxReconcile(world, state, rendered)

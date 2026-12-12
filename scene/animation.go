@@ -1,13 +1,15 @@
 package scene
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"slices"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // AnimationTween controls the curve applied from one keyframe to the next.
@@ -402,17 +404,17 @@ func (c *AnimationClip) prepare() error {
 		for keyIndex := range track.Keyframes {
 			key := &track.Keyframes[keyIndex]
 			if key.Tween == AnimationCubicSpline && (!isFiniteAnimationValue(key.InTangent) || !isFiniteAnimationValue(key.OutTangent)) {
-				c.prepareErr = fmt.Errorf("ecs: float animation track %d keyframe %d has non-finite cubic tangents", trackIndex, keyIndex)
+				c.prepareErr = errors.New("ecs: float animation track " + strconv.Itoa(trackIndex) + " keyframe " + strconv.Itoa(keyIndex) + " has non-finite cubic tangents")
 				return c.prepareErr
 			}
 			if key.QuaternionSpline.Component > 3 {
-				c.prepareErr = fmt.Errorf("ecs: float animation track %d keyframe %d has invalid quaternion component", trackIndex, keyIndex)
+				c.prepareErr = errors.New("ecs: float animation track " + strconv.Itoa(trackIndex) + " keyframe " + strconv.Itoa(keyIndex) + " has invalid quaternion component")
 				return c.prepareErr
 			}
 			if key.QuaternionSpline.Component != 0 {
 				for component := range 4 {
 					if !isFiniteAnimationValue(key.QuaternionSpline.Value[component]) || !isFiniteAnimationValue(key.QuaternionSpline.InTangent[component]) || !isFiniteAnimationValue(key.QuaternionSpline.OutTangent[component]) {
-						c.prepareErr = fmt.Errorf("ecs: float animation track %d keyframe %d quaternion spline is not finite", trackIndex, keyIndex)
+						c.prepareErr = errors.New("ecs: float animation track " + strconv.Itoa(trackIndex) + " keyframe " + strconv.Itoa(keyIndex) + " quaternion spline is not finite")
 						return c.prepareErr
 					}
 				}
@@ -473,7 +475,7 @@ func boolAnimationTargetCode(target animationTargetCode) bool {
 func (track *AnimationTrack[T]) prepare(allowed func(animationTargetCode) bool) error {
 	target := compileAnimationTarget(track.Binding.Target)
 	if !allowed(target) {
-		return fmt.Errorf("ecs: unsupported animation target %q", track.Binding.Target)
+		return errutil.Quoted("ecs: unsupported animation target ", string(track.Binding.Target))
 	}
 	if err := ValidateAnimationTimeCurve(track.TimeTween, track.TimeCurve); err != nil {
 		return err
@@ -975,7 +977,7 @@ func animationComponents(world *ecs.World, entity ecs.Entity, requirements uint8
 	if requirements&animationNeedsSprite != 0 {
 		result.sprite = bindings.sprite.Access(row)
 		if result.sprite.Ref() == nil {
-			return result, fmt.Errorf("ecs: animation requires Sprite2D")
+			return result, errors.New("ecs: animation requires Sprite2D")
 		}
 	}
 	if requirements&animationNeedsTransform != 0 {
@@ -984,13 +986,13 @@ func animationComponents(world *ecs.World, entity ecs.Entity, requirements uint8
 			result.ui = bindings.ui.Access(row)
 		}
 		if result.transform.Ref() == nil && result.ui.Ref() == nil {
-			return result, fmt.Errorf("ecs: animation requires Transform or UITransform")
+			return result, errors.New("ecs: animation requires Transform or UITransform")
 		}
 	}
 	if requirements&animationNeedsVisibility != 0 {
 		result.visibility = bindings.visibility.Access(row)
 		if result.visibility.Ref() == nil {
-			return result, fmt.Errorf("ecs: animation requires Visibility")
+			return result, errors.New("ecs: animation requires Visibility")
 		}
 	}
 	return result, nil
@@ -1066,10 +1068,10 @@ func applyRotationAnimationTarget(targets *animationTargetComponents, rotation a
 		return nil
 	}
 	if targets.ui.Ref() == nil {
-		return fmt.Errorf("ecs: animation rotation requires Transform or UITransform")
+		return errors.New("ecs: animation rotation requires Transform or UITransform")
 	}
 	if rotation.hasX || rotation.hasY {
-		return fmt.Errorf("ecs: X/Y rotation animation is not available on UITransform")
+		return errors.New("ecs: X/Y rotation animation is not available on UITransform")
 	}
 	if targets.ui.Ref().Rotation != rotation.z {
 		targets.ui.Mut().Rotation = rotation.z
@@ -1139,14 +1141,14 @@ func applyFloatAnimationTarget(targets *animationTargetComponents, target animat
 		case animationTargetScaleZ:
 			field = &transform.Scale[2]
 		default:
-			return fmt.Errorf("ecs: unsupported float animation target %d", target)
+			return errors.New("ecs: unsupported float animation target " + strconv.FormatUint(uint64(target), 10))
 		}
 		setAnimationFloat(targets.transform, field, value)
 		return nil
 	}
 	transform := targets.ui.Ref()
 	if transform == nil {
-		return fmt.Errorf("ecs: animation target %d requires Transform or UITransform", target)
+		return errors.New("ecs: animation target " + strconv.FormatUint(uint64(target), 10) + " requires Transform or UITransform")
 	}
 	switch target {
 	case animationTargetPositionX:
@@ -1158,7 +1160,7 @@ func applyFloatAnimationTarget(targets *animationTargetComponents, target animat
 	case animationTargetScaleY:
 		field = &transform.Scale[1]
 	default:
-		return fmt.Errorf("ecs: animation target %d is not available on UITransform", target)
+		return errors.New("ecs: animation target " + strconv.FormatUint(uint64(target), 10) + " is not available on UITransform")
 	}
 	setAnimationFloat(targets.ui, field, value)
 	return nil

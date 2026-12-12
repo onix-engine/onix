@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"crypto/sha256"
 	"errors"
 	"hash/crc32"
 	"io"
@@ -11,6 +10,8 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+
+	"github.com/onix-engine/onix/internal/sha256"
 )
 
 // directorySource exposes a project directory as a resource filesystem. Its
@@ -142,15 +143,13 @@ func (identity *lazyAssetIdentity) resolve() AssetInfo {
 			if err := readAtFull(identity.source, chunk, offset); err != nil {
 				return
 			}
-			_, _ = hash.Write(chunk)
+			hash.Write(chunk)
 			_, _ = checksum.Write(chunk)
 			offset += int64(len(chunk))
 			remaining -= int64(len(chunk))
 		}
 		identity.info.Checksum = checksum.Sum32()
-		var digest [sha256.Size]byte
-		hash.Sum(digest[:0])
-		identity.info.ContentID = ContentID(digest[:ContentIDSize])
+		identity.info.ContentID = digestContentID(hash.Sum())
 	})
 	return identity.info
 }

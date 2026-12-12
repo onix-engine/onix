@@ -40,7 +40,7 @@ func TestCompiledDocumentMatchesSourceAndOwnsNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := page.stylesheet(nil, size)
-		if err != nil || got.String() != want.String() {
+		if err != nil || got.CSS() != want.CSS() {
 			t.Fatalf("stylesheet at %g differs: %v", size, err)
 		}
 	}
@@ -50,7 +50,7 @@ func TestCompiledDocumentMatchesSourceAndOwnsNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := page.stylesheet(nil, 19)
-	if err != nil || got.String() != want.String() {
+	if err != nil || got.CSS() != want.CSS() {
 		t.Fatalf("surface CSS order differs: %v", err)
 	}
 	other, err := OpenCompiledDocument(packed)
@@ -65,7 +65,8 @@ func TestCompiledDocumentMatchesSourceAndOwnsNodes(t *testing.T) {
 
 func TestPackedCSSValuesMatchSourceCascade(t *testing.T) {
 	source := `<!doctype html><html><head><style>
-		main { font-size:125%; color:blue }
+		main { font-size:125%; color:blue; gap:8px; margin:2em; padding:5px; border-radius:7px }
+		p { margin: 10% !important; margin-left:3px; padding:1px 3px; border-radius:1em }
 		p { width:25vw; padding-left:1em; margin-right:10%; border-left:1px solid green;
 		    border-left-color:currentColor; font-weight:bold; background:red; color:color-mix(in srgb, currentColor 50%, white) }
 		p.tile { width:42px !important; background:#edcf72 }
@@ -94,6 +95,10 @@ func TestPackedCSSValuesMatchSourceCascade(t *testing.T) {
 		if packed.Rules[len(packed.Rules)-1].Declarations[0].Constant == nil {
 			t.Fatal("fixed width was not packed")
 		}
+		main := packed.Rules[2].Declarations
+		if main[2].Constant == nil || main[3].Constant != nil || main[4].Constant == nil || main[5].Constant == nil {
+			t.Fatal("fixed shorthands must be packed and relative lengths resolved during cascade")
+		}
 		plain, err := htmlStylesheet("", sheets, size)
 		if err != nil {
 			t.Fatal(err)
@@ -118,8 +123,11 @@ func TestPackedCSSValuesMatchSourceCascade(t *testing.T) {
 					t.Fatalf("relative lengths at font %g viewport %g class %q: width=%+v padding=%+v font=%+v", size, width, class, cell.Width, cell.Padding.Left, cell.FontSize)
 				}
 				want, err := style.ComputeWithViewport(page.Document, plain, viewport)
-				if err != nil || !reflect.DeepEqual(got[tile], want[tile]) {
+				if err != nil || !reflect.DeepEqual(got[tile], want[tile]) || !reflect.DeepEqual(got[tile.Parent], want[tile.Parent]) {
 					t.Fatalf("cascade mismatch at font %g viewport %g class %q: %v", size, width, class, err)
+				}
+				if cell.Margin.Left != style.LengthPercent(0.1) || cell.BorderRadius.TopLeft.Horizontal != cell.FontSize {
+					t.Fatalf("shorthand precedence or relative radius mismatch at font %g", size)
 				}
 			}
 		}

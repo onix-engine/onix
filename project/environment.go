@@ -2,11 +2,11 @@ package project
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
 	graphicshdr "github.com/onix-engine/onix/graphics/codec/hdr"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene/render3d"
 )
@@ -22,7 +22,7 @@ func NormalizeEnvironmentPath(value string) (string, error) {
 	path, err := NormalizeResourcePath(value)
 	lower := strings.ToLower(path)
 	if err != nil || !(strings.HasSuffix(lower, ".png") || strings.HasSuffix(lower, ".hdr") || strings.HasSuffix(lower, ".jpg") || strings.HasSuffix(lower, ".jpeg")) {
-		return "", fmt.Errorf("environment must be a PNG atlas, HDR or Ultra HDR JPEG panorama")
+		return "", errors.New("environment must be a PNG atlas, HDR or Ultra HDR JPEG panorama")
 	}
 	return path, nil
 }
@@ -33,15 +33,15 @@ func validateEnvironmentSpec(e *EnvironmentSpec) error {
 	}
 	for _, v := range [...]float32{e.Intensity, e.Exposure} {
 		if !finiteFloat32(v) || v < 0 {
-			return fmt.Errorf("environment intensity and exposure must be finite and non-negative")
+			return errors.New("environment intensity and exposure must be finite and non-negative")
 		}
 	}
 	if !finiteFloat32(e.Rotation) {
-		return fmt.Errorf("environment rotation must be finite")
+		return errors.New("environment rotation must be finite")
 	}
 	if e.Path == "" {
 		if e.Intensity > 0 || e.Background {
-			return fmt.Errorf("environment atlas path is required")
+			return errors.New("environment atlas path is required")
 		}
 		return nil
 	}
@@ -67,16 +67,16 @@ func (r *Resources) modEnvironment(spec *Camera3DSpec) (render3d.Environment, er
 	if !strings.HasSuffix(strings.ToLower(path), ".png") {
 		resource, err := r.panoramaEnvironmentFromPath(path)
 		if err != nil {
-			return render3d.Environment{}, fmt.Errorf("environment panorama: %w", err)
+			return render3d.Environment{}, errutil.Wrap("environment panorama: ", err)
 		}
 		return render3d.Environment{Atlas: resource.atlas, Panorama: resource.panorama, Encoding: render.EnvironmentRGBE, Intensity: e.Intensity, Rotation: e.Rotation, Exposure: e.Exposure, Background: e.Background}, nil
 	}
 	texture, _, err := r.textureFromPath(path, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	if err != nil {
-		return render3d.Environment{}, fmt.Errorf("environment atlas: %w", err)
+		return render3d.Environment{}, errutil.Wrap("environment atlas: ", err)
 	}
 	if texture.Width < 16 || texture.Width%2 != 0 || texture.Height != texture.Width*4 {
-		return render3d.Environment{}, fmt.Errorf("environment atlas must contain eight 2:1 tiles from BakeEnvironment")
+		return render3d.Environment{}, errors.New("environment atlas must contain eight 2:1 tiles from BakeEnvironment")
 	}
 	return render3d.Environment{Atlas: texture, Intensity: e.Intensity, Rotation: e.Rotation, Exposure: e.Exposure, Background: e.Background}, nil
 }

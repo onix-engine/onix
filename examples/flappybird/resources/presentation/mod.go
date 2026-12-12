@@ -1,7 +1,7 @@
 package presentation
 
 import (
-	"fmt"
+	"strconv"
 
 	"github.com/onix-engine/onix/examples/flappybird/contracts"
 	"github.com/onix-engine/onix/module"
@@ -93,7 +93,7 @@ func (m *Mod) OnFrame(c *module.Context, value contracts.FlappyFrame) error {
 		if !ok {
 			return module.ErrType
 		}
-		text.Value = fmt.Sprintf("Score: %d", value.Score)
+		text.Value = "Score: " + strconv.FormatInt(int64(value.Score), 10)
 		if err := c.Set(m.score, text); err != nil {
 			return err
 		}

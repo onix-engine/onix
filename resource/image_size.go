@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
-	"fmt"
 	"image"
 	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	onixpng "github.com/onix-engine/onix/images/png"
@@ -35,7 +35,7 @@ func Size(name string) (float64, float64, error) {
 	} else {
 		source, _, ok := Default()
 		if !ok {
-			return 0, 0, fmt.Errorf("resource: default source is not configured")
+			return 0, 0, errors.New("resource: default source is not configured")
 		}
 		if !fs.ValidPath(name) {
 			return 0, 0, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
@@ -51,7 +51,7 @@ func Size(name string) (float64, float64, error) {
 		return 0, 0, err
 	}
 	if config.Width <= 0 || config.Height <= 0 {
-		return 0, 0, fmt.Errorf("resource: image %q has invalid dimensions %dx%d", name, config.Width, config.Height)
+		return 0, 0, errors.New("resource: image " + strconv.Quote(name) + " has invalid dimensions " + strconv.Itoa(config.Width) + "x" + strconv.Itoa(config.Height))
 	}
 	return float64(config.Width), float64(config.Height), nil
 }

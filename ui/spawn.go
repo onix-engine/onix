@@ -1,15 +1,16 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
@@ -803,10 +804,10 @@ func SpawnSelector(world *ecs.World, opts SelectorOptions) ecs.Entity {
 // Its list and option entities are runtime-owned and hidden until opened.
 func BindSelector(world *ecs.World, entity ecs.Entity, opts SelectorOptions) error {
 	if world == nil || entity == 0 {
-		return fmt.Errorf("UI selector target is invalid")
+		return errors.New("UI selector target is invalid")
 	}
 	if world.Has[Selector](entity) {
-		return fmt.Errorf("UI selector target %d is already bound", entity)
+		return errors.New("UI selector target " + strconv.FormatUint(uint64(entity), 10) + " is already bound")
 	}
 	theme := themeForWorld(world, opts.Theme)
 	icon := iconWithFallback(opts.Icon, "v")

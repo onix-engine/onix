@@ -1,7 +1,7 @@
 package onix
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
@@ -24,7 +24,7 @@ type SystemSet interface {
 // Go linker.
 func (app *App) InstallSystems[T SystemSet]() error {
 	if app == nil {
-		return fmt.Errorf("app is nil")
+		return errors.New("app is nil")
 	}
 	var systems T
 	return systems.install(app)

@@ -66,9 +66,7 @@ func (c *columnState) compact(capacity int) {
 		if capacity == 0 {
 			column.SetZero()
 		} else {
-			values := reflect.MakeSlice(column.Type(), column.Len(), capacity)
-			reflect.Copy(values, column)
-			column.Set(values)
+			reuse.ResizeSlice(column, column.Len(), capacity)
 		}
 	}
 	if capacity == 0 {

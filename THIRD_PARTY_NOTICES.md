@@ -7,6 +7,10 @@ not replace the licenses of bundled third-party code, fonts or assets.
   in [images/webp/LICENSE](images/webp/LICENSE).
 - The Brotli implementation retains its MIT license in
   [internal/brotli/LICENSE](internal/brotli/LICENSE).
+- The SHA-256 implementation derives from Go 1.27.3 and retains its BSD license
+  in [internal/sha256/LICENSE](internal/sha256/LICENSE).
+- The float32 geometry routines derive from go-gl/mathgl v1.2.0 and retain
+  their BSD license in [mgl32/LICENSE](mgl32/LICENSE).
 - Skia-derived font code retains its BSD license in
   [font/resources/SKIA_LICENSE](font/resources/SKIA_LICENSE).
 - Noto Sans SC test fonts retain the SIL Open Font License and attribution in

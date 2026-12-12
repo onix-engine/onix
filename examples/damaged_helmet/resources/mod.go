@@ -1,12 +1,12 @@
 package viewer
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"time"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -30,7 +30,7 @@ func (m *Mod) Install(c *module.Context) error {
 	}
 	geometry, ok := c.Get[render3d.Mesh](helmet)
 	if !ok || geometry.Mesh == nil || len(geometry.Mesh.Vertices) == 0 {
-		return fmt.Errorf("DamagedHelmet has no imported geometry")
+		return errors.New("DamagedHelmet has no imported geometry")
 	}
 	transform, ok := c.Get[scene.Transform](helmet)
 	if !ok {

@@ -2,7 +2,7 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 )
 
 type LongHorMetric struct {
@@ -12,12 +12,12 @@ type LongHorMetric struct {
 
 func parseHmtx(data []byte, numGlyphs, numberOfHMetrics uint16) ([]LongHorMetric, error) {
 	if numberOfHMetrics == 0 {
-		return nil, fmt.Errorf("hhea numberOfHMetrics is zero")
+		return nil, errors.New("hhea numberOfHMetrics is zero")
 	}
 	metrics := make([]LongHorMetric, numGlyphs)
 	requiredLong := int(numberOfHMetrics) * 4
 	if len(data) < requiredLong {
-		return nil, fmt.Errorf("hmtx table too short for long metrics")
+		return nil, errors.New("hmtx table too short for long metrics")
 	}
 
 	var lastAdvance uint16
@@ -34,7 +34,7 @@ func parseHmtx(data []byte, numGlyphs, numberOfHMetrics uint16) ([]LongHorMetric
 	for i := int(numberOfHMetrics); i < int(numGlyphs); i++ {
 		entryOffset := lsbOffset + (i-int(numberOfHMetrics))*2
 		if entryOffset+2 > len(data) {
-			return nil, fmt.Errorf("hmtx table too short for left side bearings")
+			return nil, errors.New("hmtx table too short for left side bearings")
 		}
 		metrics[i] = LongHorMetric{
 			AdvanceWidth:    lastAdvance,

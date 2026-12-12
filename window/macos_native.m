@@ -12,6 +12,7 @@
 #include <string.h>
 
 #define ONIX_MAC_EVENT_CAPACITY 256
+#define ONIX_MAC_TEXT_LIMIT 4095
 #define ONIX_MAC_TITLEBAR_BUTTON_SIZE 18.0
 #define ONIX_MAC_TITLEBAR_BUTTON_LEFT_INSET 20.0
 #define ONIX_MAC_TITLEBAR_BUTTON_GAP 4.0
@@ -74,8 +75,15 @@ static NSCursor *onix_macos_cursor(int cursor) {
 
 static _Thread_local char onix_macos_error[512];
 
-static void onix_macos_push(OnixMacWindow *window, int kind, int arg0, double x, double y, const char *text) {
+static void onix_macos_push_bytes(OnixMacWindow *window, int kind, int arg0, double x, double y, const char *text, size_t length) {
     if (window == NULL) return;
+    char *long_text = NULL;
+    if (length >= sizeof(window->events[0].text)) {
+        long_text = malloc(length + 1);
+        if (long_text == NULL) return;
+        memcpy(long_text, text, length);
+        long_text[length] = '\0';
+    }
     if (arg0 > 0 && arg0 <= 348) {
         uint64_t bit = UINT64_C(1) << (arg0 % 64);
         if (kind == ONIX_MAC_EVENT_KEY_DOWN) window->keys[arg0 / 64] |= bit;
@@ -101,19 +109,24 @@ static void onix_macos_push(OnixMacWindow *window, int kind, int arg0, double x,
     event->arg0 = arg0;
     event->x = x;
     event->y = y;
-    if (text != NULL) {
-        size_t length = strlen(text);
-        if (length >= sizeof(event->text)) {
-            length = sizeof(event->text) - 1;
-            while (length > 0 && ((unsigned char)text[length] & 0xC0) == 0x80) length--;
-        }
-        memcpy(event->text, text, length);
-        event->text[length] = '\0';
-    }
+    event->long_text = long_text;
+    if (length && !long_text) memcpy(event->text, text, length);
     window->event_tail = next;
     // AppKit may deliver delegate callbacks inside nextEventMatchingMask
     // without returning an NSEvent. Wake the wait when our queue gains work.
     if (was_empty && window->waiting) onix_macos_wake();
+}
+
+static size_t onix_macos_text_chunk(const char *text, size_t length) {
+    if (length <= ONIX_MAC_TEXT_LIMIT) return length;
+    length = ONIX_MAC_TEXT_LIMIT;
+    while (length && ((unsigned char)text[length] & 0xC0) == 0x80) length--;
+    return length;
+}
+
+static void onix_macos_push(OnixMacWindow *window, int kind, int arg0, double x, double y, const char *text) {
+    size_t length = text ? onix_macos_text_chunk(text, strlen(text)) : 0;
+    onix_macos_push_bytes(window, kind, arg0, x, y, text, length);
 }
 
 static int onix_macos_key_held(OnixMacWindow *window, int key) {
@@ -153,15 +166,10 @@ static void onix_macos_sync_modifiers(OnixMacWindow *window, NSEventModifierFlag
 static void onix_macos_push_text_input(OnixMacWindow *window, const char *text) {
     if (window == NULL || text == NULL) return;
     size_t remaining = strlen(text);
-    size_t capacity = sizeof(window->events[0].text) - 1;
     while (remaining > 0) {
-        size_t length = remaining < capacity ? remaining : capacity;
-        while (length > 0 && length < remaining && ((unsigned char)text[length] & 0xC0) == 0x80) length--;
+        size_t length = onix_macos_text_chunk(text, remaining);
         if (length == 0) return;
-        char chunk[sizeof(window->events[0].text)];
-        memcpy(chunk, text, length);
-        chunk[length] = '\0';
-        onix_macos_push(window, ONIX_MAC_EVENT_TEXT, 0, 0, 0, chunk);
+        onix_macos_push_bytes(window, ONIX_MAC_EVENT_TEXT, 0, 0, 0, text, length);
         text += length;
         remaining -= length;
     }
@@ -909,6 +917,7 @@ int onix_macos_pop_event(OnixMacWindow *state, OnixMacEvent *event) {
     if (state == NULL || event == NULL || state->event_head == state->event_tail) return 0;
     *event = state->events[state->event_head];
     state->events[state->event_head].mouse_down = NULL;
+    state->events[state->event_head].long_text = NULL;
     state->event_head = (state->event_head + 1) % ONIX_MAC_EVENT_CAPACITY;
     return 1;
 }
@@ -917,6 +926,8 @@ void onix_macos_release_event(OnixMacEvent *event) {
     if (event == NULL) return;
     [(NSEvent *)event->mouse_down release];
     event->mouse_down = NULL;
+    free(event->long_text);
+    event->long_text = NULL;
 }
 
 int onix_macos_should_close(OnixMacWindow *state) { return state == NULL || state->should_close; }

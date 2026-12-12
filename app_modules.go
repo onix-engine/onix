@@ -1,11 +1,12 @@
 package onix
 
 import (
-	"fmt"
+	"errors"
 	"io/fs"
 	"path"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
@@ -29,7 +30,7 @@ func (app *App) OpenModuleWindow(spec project.ProjectSpec, source fs.FS, decoder
 	var icon []byte
 	if spec.Window.Icon != "" {
 		if !fs.ValidPath(spec.Window.Icon) || source == nil {
-			return fmt.Errorf("invalid project window icon %q", spec.Window.Icon)
+			return errutil.Quoted("invalid project window icon ", spec.Window.Icon)
 		}
 		var err error
 		icon, err = fs.ReadFile(source, path.Join("resources", spec.Window.Icon))
@@ -37,7 +38,18 @@ func (app *App) OpenModuleWindow(spec project.ProjectSpec, source fs.FS, decoder
 			return err
 		}
 	}
-	return app.configureProjectWindow(spec, icon, decoder)
+	if err := app.OpenProjectWindow(spec); err != nil {
+		return err
+	}
+	if decoder != nil {
+		app.Context.SetIconDecoder(decoder)
+	}
+	if len(icon) != 0 {
+		if err := app.SetWindowIcon(icon); err != nil {
+			return errutil.Wrap("set window icon: ", err)
+		}
+	}
+	return nil
 }
 
 // LoadModules mounts the entry of the new module format. It does not open a
@@ -47,7 +59,7 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 		return nil, module.ErrInvalid
 	}
 	if app.moduleRuntime != nil {
-		return nil, fmt.Errorf("module runtime is already loaded")
+		return nil, errors.New("module runtime is already loaded")
 	}
 	app.ensureECSResources()
 	if options.Wake == nil {

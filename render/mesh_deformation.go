@@ -1,9 +1,10 @@
 package render
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"slices"
+	"strconv"
 )
 
 const meshDeformationHeaderWords = 8
@@ -23,7 +24,7 @@ type meshDeformationSource interface {
 func packMeshDeformationStatic(dst []uint32, value MeshDeformationDescriptor) ([]uint32, meshDeformationLayout, error) {
 	layout := meshDeformationLayout{vertexCount: value.VertexCount, targetCount: value.TargetCount}
 	if value.VertexCount == 0 || len(value.Skin) != 0 && uint64(len(value.Skin)) != uint64(value.VertexCount) || uint64(len(value.MorphTargets)) != uint64(value.VertexCount)*uint64(value.TargetCount) {
-		return dst[:0], layout, fmt.Errorf("invalid static deformation dimensions")
+		return dst[:0], layout, errors.New("invalid static deformation dimensions")
 	}
 	// Offset zero means absent; reserve a sentinel even for an empty stream.
 	words := slices.Grow(dst[:0], 1+len(value.Skin)*8+len(value.MorphTargets)*9)[:1]
@@ -34,7 +35,7 @@ func packMeshDeformationStatic(dst []uint32, value MeshDeformationDescriptor) ([
 			words = append(words, vertex.Joints[:]...)
 			for influence, weight := range vertex.Weights {
 				if !finiteDeformationValue(weight) || weight < 0 || weight > 1 || weight > 0 && vertex.Joints[influence] == math.MaxUint32 {
-					return words[:0], layout, fmt.Errorf("invalid static skin influence")
+					return words[:0], layout, errors.New("invalid static skin influence")
 				}
 				if weight > 0 {
 					layout.requiredJoints = max(layout.requiredJoints, vertex.Joints[influence]+1)
@@ -49,7 +50,7 @@ func packMeshDeformationStatic(dst []uint32, value MeshDeformationDescriptor) ([
 			for _, vector := range [3][3]float32{vertex.Position, vertex.Normal, vertex.Tangent} {
 				for _, component := range vector {
 					if !finiteDeformationValue(component) {
-						return words[:0], layout, fmt.Errorf("static morph delta is not finite")
+						return words[:0], layout, errors.New("static morph delta is not finite")
 					}
 					words = append(words, math.Float32bits(component))
 				}
@@ -65,7 +66,7 @@ func packMeshDeformations[S meshDeformationSource](dst []uint32, batch MeshBatch
 	for index, value := range batch.Deformations {
 		layout, ok := source.deformationLayout(value.Mesh)
 		if !ok || uint64(len(value.JointMatrices)) < uint64(layout.requiredJoints) || uint64(len(value.MorphWeights)) > uint64(layout.targetCount) {
-			return dst[:0], fmt.Errorf("deformation %d mesh or animated parameters are invalid", index)
+			return dst[:0], errors.New("deformation " + strconv.Itoa(index) + " mesh or animated parameters are invalid")
 		}
 		// Reserve the headers with the first payload, avoiding a separate cold
 		// allocation. Subsequent payloads grow once, before writing components.
@@ -81,7 +82,7 @@ func packMeshDeformations[S meshDeformationSource](dst []uint32, batch MeshBatch
 			for _, matrix := range value.JointMatrices {
 				for _, component := range matrix {
 					if !finiteDeformationValue(component) {
-						return dst[:0], fmt.Errorf("deformation %d joint matrix is not finite", index)
+						return dst[:0], errors.New("deformation " + strconv.Itoa(index) + " joint matrix is not finite")
 					}
 					dst = append(dst, math.Float32bits(component))
 				}
@@ -96,7 +97,7 @@ func packMeshDeformations[S meshDeformationSource](dst []uint32, batch MeshBatch
 					weight = value.MorphWeights[weightIndex]
 				}
 				if !finiteDeformationValue(weight) {
-					return dst[:0], fmt.Errorf("deformation %d morph weight is not finite", index)
+					return dst[:0], errors.New("deformation " + strconv.Itoa(index) + " morph weight is not finite")
 				}
 				dst = append(dst, math.Float32bits(weight))
 			}
@@ -106,7 +107,7 @@ func packMeshDeformations[S meshDeformationSource](dst []uint32, batch MeshBatch
 	}
 	for drawIndex, draw := range batch.Draws {
 		if draw.DeformationIndex > uint32(len(batch.Deformations)) || draw.DeformationIndex != 0 && draw.Mesh != batch.Deformations[draw.DeformationIndex-1].Mesh {
-			return dst[:0], fmt.Errorf("draw %d deformation does not match its mesh", drawIndex)
+			return dst[:0], errors.New("draw " + strconv.Itoa(drawIndex) + " deformation does not match its mesh")
 		}
 	}
 	return dst, nil

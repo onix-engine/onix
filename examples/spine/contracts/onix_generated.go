@@ -2,7 +2,7 @@
 package contracts
 
 import (
-	"fmt"
+	"errors"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -14,14 +14,14 @@ type AnimationOption struct {
 func DecodeAnimationOption(v project.SlotValue) (AnimationOption, error) {
 	var out AnimationOption
 	if v.Type != "AnimationOption" || len(v.Fields) != 2 {
-		return out, fmt.Errorf("invalid AnimationOption value")
+		return out, errors.New("invalid AnimationOption value")
 	}
 	if v.Fields[0].Name != "index" || v.Fields[0].Value.Type != "int" {
-		return out, fmt.Errorf("invalid AnimationOption.index value")
+		return out, errors.New("invalid AnimationOption.index value")
 	}
 	out.Index = v.Fields[0].Value.Integer
 	if v.Fields[1].Name != "label" || v.Fields[1].Value.Type != "string" {
-		return out, fmt.Errorf("invalid AnimationOption.label value")
+		return out, errors.New("invalid AnimationOption.label value")
 	}
 	out.Label = v.Fields[1].Value.String
 	return out, nil
@@ -36,18 +36,18 @@ type GallerySelection struct {
 func DecodeGallerySelection(v project.SlotValue) (GallerySelection, error) {
 	var out GallerySelection
 	if v.Type != "GallerySelection" || len(v.Fields) != 3 {
-		return out, fmt.Errorf("invalid GallerySelection value")
+		return out, errors.New("invalid GallerySelection value")
 	}
 	if v.Fields[0].Name != "animation" || v.Fields[0].Value.Type != "int" {
-		return out, fmt.Errorf("invalid GallerySelection.animation value")
+		return out, errors.New("invalid GallerySelection.animation value")
 	}
 	out.Animation = v.Fields[0].Value.Integer
 	if v.Fields[1].Name != "count" || v.Fields[1].Value.Type != "int" {
-		return out, fmt.Errorf("invalid GallerySelection.count value")
+		return out, errors.New("invalid GallerySelection.count value")
 	}
 	out.Count = v.Fields[1].Value.Integer
 	if v.Fields[2].Name != "resource" || v.Fields[2].Value.Type != "int" {
-		return out, fmt.Errorf("invalid GallerySelection.resource value")
+		return out, errors.New("invalid GallerySelection.resource value")
 	}
 	out.Resource = v.Fields[2].Value.Integer
 	return out, nil

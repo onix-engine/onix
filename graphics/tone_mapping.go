@@ -1,6 +1,8 @@
 package graphics
 
-import "fmt"
+import (
+	"errors"
+)
 
 // ToneMapping selects a display curve for exposed linear scene radiance.
 // The zero value uses Reinhard. ACES uses the color transforms and RRT/ODT fit of ACESFilmicToneMapping.
@@ -16,6 +18,6 @@ func (t ToneMapping) Validate() error {
 	case "", ToneMappingReinhard, ToneMappingACES:
 		return nil
 	default:
-		return fmt.Errorf("tone mapping must be reinhard or aces")
+		return errors.New("tone mapping must be reinhard or aces")
 	}
 }

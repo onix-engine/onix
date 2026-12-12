@@ -2,13 +2,14 @@ package layout
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"github.com/onix-engine/onix/html/element"
 	"slices"
 
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/html/style"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -105,7 +106,7 @@ func (cache *Cache) BoxForNode(node *uinode.Node) *Box {
 // sorting their retained flex parent; topology handles DOM/display changes.
 func (cache *Cache) Update(root *uinode.Node, styles style.Map, face, boldFace *font.Face, width, height float64, dirty, reordered []*uinode.Node, topology, force bool) (*Box, error) {
 	if root == nil {
-		return nil, fmt.Errorf("layout root is nil")
+		return nil, errors.New("layout root is nil")
 	}
 	cache.Work = Work{}
 	clear(cache.Reordered)
@@ -170,7 +171,7 @@ func (cache *Cache) Update(root *uinode.Node, styles style.Map, face, boldFace *
 		cache.reorderFlexContainers(reordered)
 	}
 	if cache.Root == nil {
-		return nil, fmt.Errorf("no block layout tree could be built")
+		return nil, errors.New("no block layout tree could be built")
 	}
 	for _, node := range dirty {
 		for current := node; current != nil; current = current.Parent {
@@ -487,7 +488,7 @@ func (cache *Cache) reorderFlexContainers(nodes []*uinode.Node) {
 		scratch.orderPass = cache.pass
 		cache.Work.OrderContainers++
 		if !slices.IsSortedFunc(parent.Children, compareRetainedFlexOrder) {
-			slices.SortFunc(parent.Children, compareRetainedFlexOrder)
+			smallsort.SortFunc(parent.Children, compareRetainedFlexOrder)
 			scratch.reorderChangedPass = cache.pass
 			cache.Reordered = append(cache.Reordered, parent)
 			cache.markLayoutDirty(parent)

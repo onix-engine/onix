@@ -40,6 +40,8 @@ Resources unmatched by named packages enter `base.dat`. Configure `resources/pac
 
 For a release using `staticScene`, a JPEG camera environment in any registered scene retains the Ultra HDR importer. Set `"staticScene": {"ultraHDR": true}` in `resources/packages.json` when Go code supplies JPEG environments at runtime. Dynamic-package builds also retain the importer.
 
+Set `"staticScene": {"omitPNGGlyphs": true}` only when the project and its system font fallbacks can use outlines or layered COLR glyphs exclusively. This omits embedded PNG strikes (sbix and CBDT), including some color emoji, in static releases. Image resources select their own decoders. Debug and dynamic-package builds retain PNG glyphs.
+
 Add `"staticScene": {}` to `resources/packages.json` to let release builds omit unused cached text outputs and UI paint lists. Visual slots and declared font resources keep cached outputs. HTML components and the `ui-html` and `ui-markdown` engine features keep paint lists. The builder checks modules used by every registered scene, including their child elements.
 
 Declare any additional use from Go in the same object, for example `"staticScene": {"renderOutputs": true}` for a custom output consumer or font service, or `{"paintLists": true}` for hand-built UI paint lists. Projects that omit `staticScene`, and debug builds, include both capabilities. Standalone Go applications can select the same release configuration with the build tags `onix_release,onix_no_render_outputs,onix_no_paint_lists`, removing either omission tag when the application uses that feature.

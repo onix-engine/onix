@@ -2,9 +2,9 @@ package render3d
 
 import (
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // FXAA keeps a camera's complete SDR color image separate from subsequent UI.

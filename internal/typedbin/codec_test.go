@@ -5,7 +5,55 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/onix-engine/onix/mgl32"
 )
+
+func TestGeometryWireFormat(t *testing.T) {
+	// Encoded before the geometry types moved into Onix.
+	data := []byte("ONIXBIN2\x76\x27\xbf\x25\xcf\x8f\x90\xde\x00\x00\x80\x3f\x00\x00\x00\x40\x00\x00\x40\x40")
+	got, err := Unmarshal[mgl32.Vec3](data)
+	if err != nil || got != (mgl32.Vec3{1, 2, 3}) {
+		t.Fatalf("decode geometry: %v, %v", got, err)
+	}
+	encoded, err := Marshal(got)
+	if err != nil || !bytes.Equal(encoded, data) {
+		t.Fatalf("encode geometry: %x, %v", encoded, err)
+	}
+}
+
+func TestResourceMapDecoders(t *testing.T) {
+	type entry struct {
+		Label  *string
+		Values []struct{}
+	}
+	type lookup = map[string]map[int]entry
+	label := "resource"
+	want := lookup{
+		"missing": nil,
+		"empty":   {},
+		"items": {
+			1: {Label: &label, Values: make([]struct{}, 3)},
+			2: {},
+			3: {Values: []struct{}{}},
+		},
+	}
+	data, err := Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoders := []MapDecoder{Map[string, map[int]entry], Map[int, entry]}
+	got, err := UnmarshalResource[lookup](data, decoders...)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("decoded %#v, error %v", got, err)
+	}
+	if _, err := UnmarshalResource[lookup](data, decoders[0]); err == nil {
+		t.Fatal("accepted a missing nested map decoder")
+	}
+	if _, err := UnmarshalResource[lookup](data[:len(data)-1], decoders...); err == nil {
+		t.Fatal("accepted truncated map data")
+	}
+}
 
 type recursiveValue struct {
 	Optional *string

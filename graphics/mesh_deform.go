@@ -1,24 +1,25 @@
 package graphics
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // DeformVertices applies morph targets and linear-blend skinning into dst.
 // Reusing dst with enough capacity makes subsequent calls allocation-free.
 func (m *Mesh) DeformVertices(dst []render.Vertex3D, morphWeights []float32, jointMatrices []mgl32.Mat4) ([]render.Vertex3D, error) {
 	if m == nil || m.disposed {
-		return nil, fmt.Errorf("graphics: mesh is unavailable")
+		return nil, errors.New("graphics: mesh is unavailable")
 	}
 	if len(morphWeights) > len(m.MorphTargets) {
-		return nil, fmt.Errorf("graphics: %d morph weights exceed %d targets", len(morphWeights), len(m.MorphTargets))
+		return nil, errors.New("graphics: " + strconv.Itoa(len(morphWeights)) + " morph weights exceed " + strconv.Itoa(len(m.MorphTargets)) + " targets")
 	}
 	if len(m.Skin) != 0 && len(m.Skin) != len(m.Vertices) {
-		return nil, fmt.Errorf("graphics: skin vertex count does not match mesh")
+		return nil, errors.New("graphics: skin vertex count does not match mesh")
 	}
 	if cap(dst) < len(m.Vertices) {
 		dst = make([]render.Vertex3D, len(m.Vertices))
@@ -31,11 +32,11 @@ func (m *Mesh) DeformVertices(dst []render.Vertex3D, morphWeights []float32, joi
 			continue
 		}
 		if math.IsNaN(float64(weight)) || math.IsInf(float64(weight), 0) {
-			return nil, fmt.Errorf("graphics: morph weight %d is not finite", targetIndex)
+			return nil, errors.New("graphics: morph weight " + strconv.Itoa(targetIndex) + " is not finite")
 		}
 		target := m.MorphTargets[targetIndex]
 		if len(target.PositionDelta) != len(dst) || len(target.NormalDelta) != 0 && len(target.NormalDelta) != len(dst) || len(target.TangentDelta) != 0 && len(target.TangentDelta) != len(dst) {
-			return nil, fmt.Errorf("graphics: morph target %d does not match mesh vertices", targetIndex)
+			return nil, errors.New("graphics: morph target " + strconv.Itoa(targetIndex) + " does not match mesh vertices")
 		}
 		for vertex := range dst {
 			for component := range 3 {
@@ -63,7 +64,7 @@ func (m *Mesh) DeformVertices(dst []render.Vertex3D, morphWeights []float32, joi
 			}
 			joint := skin.Joints[influence]
 			if uint64(joint) >= uint64(len(jointMatrices)) {
-				return nil, fmt.Errorf("graphics: skin joint %d is out of range", joint)
+				return nil, errors.New("graphics: skin joint " + strconv.FormatUint(uint64(joint), 10) + " is out of range")
 			}
 			skinMatrix = skinMatrix.Add(jointMatrices[joint].Mul(weight))
 		}

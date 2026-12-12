@@ -1,7 +1,9 @@
 package project
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
 	"strings"
 )
 
@@ -15,10 +17,10 @@ type SpineSpec struct {
 
 func (s SpineSpec) validate() error {
 	if strings.TrimSpace(s.ID) == "" {
-		return fmt.Errorf("spine id is required")
+		return errors.New("spine id is required")
 	}
 	if strings.TrimSpace(s.Skeleton) == "" || strings.TrimSpace(s.Atlas) == "" || strings.TrimSpace(s.Texture) == "" {
-		return fmt.Errorf("spine %q requires skeleton, atlas, and texture files", s.ID)
+		return errors.New("spine " + strconv.Quote(s.ID) + " requires skeleton, atlas, and texture files")
 	}
 	for _, file := range [...]struct {
 		name string
@@ -29,7 +31,7 @@ func (s SpineSpec) validate() error {
 		{name: "texture", path: s.Texture},
 	} {
 		if _, err := NormalizeResourcePath(file.path); err != nil {
-			return fmt.Errorf("spine %q %s: %w", s.ID, file.name, err)
+			return errutil.Wrap("spine "+strconv.Quote(s.ID)+" "+file.name+": ", err)
 		}
 	}
 	return nil

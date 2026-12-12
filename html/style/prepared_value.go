@@ -37,6 +37,25 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 		return entry, true
 	}
 	switch id {
+	case propertyMargin, propertyPadding, propertyBorderRadius, propertyGap:
+		// A single fixed argument completely describes these shorthands.
+		// Keep the original declaration and its cascade position intact.
+		if strings.ContainsAny(raw, " \t\r\n\f/(") || relativeLength(raw) {
+			return entry, true
+		}
+		var value Value
+		switch id {
+		case propertyMargin:
+			value = computed.Margin.Top
+		case propertyPadding:
+			value = computed.Padding.Top
+		case propertyBorderRadius:
+			value = computed.BorderRadius.TopLeft.Horizontal
+		case propertyGap:
+			value = computed.RowGap
+		}
+		entry.parsed = &preparedValue{value: value}
+		return entry, true
 	case propertyBackground:
 		// A single color resets the other background layers.
 		if looksLikeColor(raw) {
@@ -54,8 +73,7 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 		propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth, propertyMaxHeight,
 		propertyTop, propertyRight, propertyBottom, propertyLeft, propertyFlexBasis, propertyRowGap, propertyColumnGap,
 		propertyTextIndent, propertyLetterSpacing, propertyTabSize, propertyScrollbarWidth:
-		value := strings.ToLower(raw)
-		if strings.Contains(value, "(") || strings.HasSuffix(value, "em") || strings.HasSuffix(value, "vw") || strings.HasSuffix(value, "vh") {
+		if strings.Contains(raw, "(") || relativeLength(raw) {
 			return entry, true
 		}
 	}
@@ -63,6 +81,11 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 		entry.parsed = &preparedValue{value: *field}
 	}
 	return entry, true
+}
+
+func relativeLength(raw string) bool {
+	value := strings.ToLower(raw)
+	return strings.HasSuffix(value, "em") || strings.HasSuffix(value, "vw") || strings.HasSuffix(value, "vh")
 }
 
 // PrecompileConstants prepares scalar declarations for serialization. Keep the

@@ -1,14 +1,15 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 	"math"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // PointLight is an isotropic source. Range, Radius and LuxDistance are meters.
@@ -95,14 +96,14 @@ func validLightNumbers(values ...float32) bool {
 
 func validateLightColor(c graphics.ColorRGBA) error {
 	if !validLightNumbers(c.R, c.G, c.B) {
-		return fmt.Errorf("light RGB must be finite and non-negative")
+		return errors.New("light RGB must be finite and non-negative")
 	}
 	return nil
 }
 
 func (l DirectionalLight) Validate() error {
 	if !validLightNumbers(l.Illuminance) {
-		return fmt.Errorf("directional illuminance must be finite and non-negative lux")
+		return errors.New("directional illuminance must be finite and non-negative lux")
 	}
 	if err := validateLightColor(l.Color); err != nil {
 		return err
@@ -115,10 +116,10 @@ func (l PointLight) Validate() error {
 		return err
 	}
 	if !validLightNumbers(l.Range, l.Radius, l.LuxDistance) || l.Range <= 0 || l.Unit == graphics.LightLux && l.LuxDistance <= 0 {
-		return fmt.Errorf("point light requires positive range and lux reference distance, non-negative radius")
+		return errors.New("point light requires positive range and lux reference distance, non-negative radius")
 	}
 	if !validLightNumbers(l.Candela()) {
-		return fmt.Errorf("point light intensity overflows")
+		return errors.New("point light intensity overflows")
 	}
 	if err := validateLightColor(l.Color); err != nil {
 		return err
@@ -139,28 +140,28 @@ func (l SpotLight) Validate() error {
 		return err
 	}
 	if !validLightNumbers(l.Range, l.Radius, l.LuxDistance, l.InnerConeAngle, l.OuterConeAngle, l.AspectRatio, l.Width, l.Height) || l.Range <= 0 || l.Unit == graphics.LightLux && l.Shape != SpotBox && l.LuxDistance <= 0 {
-		return fmt.Errorf("invalid spot light dimensions or lux reference distance")
+		return errors.New("invalid spot light dimensions or lux reference distance")
 	}
 	switch l.Shape {
 	case SpotCone, SpotPyramid:
 		if l.OuterConeAngle <= 0 || l.OuterConeAngle >= math.Pi || l.InnerConeAngle > l.OuterConeAngle || l.Shape == SpotPyramid && l.AspectRatio <= 0 {
-			return fmt.Errorf("spot full angles must satisfy 0 <= inner <= outer < pi, and pyramid aspect ratio must be positive")
+			return errors.New("spot full angles must satisfy 0 <= inner <= outer < pi, and pyramid aspect ratio must be positive")
 		}
 	case SpotBox:
 		if l.Width <= 0 || l.Height <= 0 {
-			return fmt.Errorf("box light dimensions must be positive")
+			return errors.New("box light dimensions must be positive")
 		}
 	default:
-		return fmt.Errorf("unsupported spot shape %q", l.Shape)
+		return errutil.Quoted("unsupported spot shape ", string(l.Shape))
 	}
 	if l.Shape == SpotPyramid {
 		x, y := l.PyramidTangents()
 		if !validLightNumbers(x, y) {
-			return fmt.Errorf("pyramid dimensions overflow")
+			return errors.New("pyramid dimensions overflow")
 		}
 	}
 	if !validLightNumbers(l.PhysicalIntensity()) {
-		return fmt.Errorf("spot light intensity overflows")
+		return errors.New("spot light intensity overflows")
 	}
 	if err := validateLightColor(l.Color); err != nil {
 		return err
@@ -214,7 +215,7 @@ func (l AreaLight) Validate() error {
 		return err
 	}
 	if !validLightNumbers(l.Range, l.Width, l.Height, l.Radius) || l.Range <= 0 || l.ProjectedArea() <= 0 || !validLightNumbers(l.ProjectedArea(), l.Nits()) {
-		return fmt.Errorf("invalid area light shape, dimensions or intensity")
+		return errors.New("invalid area light shape, dimensions or intensity")
 	}
 	return validateLightColor(l.Color)
 }

@@ -1,7 +1,7 @@
 package node
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -86,11 +86,11 @@ func (n *Node) writeTo(builder *strings.Builder, depth int) {
 		builder.WriteString("<")
 		builder.WriteString(n.Data)
 		for name, value := range n.SortedAttributes() {
-			builder.WriteString(fmt.Sprintf(" %s=%q", name, value))
+			builder.WriteString(" " + name + "=" + strconv.Quote(value))
 		}
 		builder.WriteString(">")
 	case TextNode:
-		builder.WriteString(fmt.Sprintf("%q", n.Data))
+		builder.WriteString(strconv.Quote(n.Data))
 	}
 
 	builder.WriteByte('\n')

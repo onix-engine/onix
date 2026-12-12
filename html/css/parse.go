@@ -1,7 +1,9 @@
 package css
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
 	"strings"
 )
 
@@ -37,7 +39,7 @@ func parseRuleList(tokenizer *Tokenizer, stylesheet *Stylesheet, rules []Rule, i
 		switch token.Type {
 		case TokenEOF:
 			if stopOnRBrace {
-				return nil, fmt.Errorf("unexpected end of input inside at-rule block")
+				return nil, errors.New("unexpected end of input inside at-rule block")
 			}
 			return rules, nil
 		case TokenWhitespace:
@@ -46,7 +48,7 @@ func parseRuleList(tokenizer *Tokenizer, stylesheet *Stylesheet, rules []Rule, i
 			}
 		case TokenRBrace:
 			if !stopOnRBrace {
-				return nil, fmt.Errorf("unexpected '}'")
+				return nil, errors.New("unexpected '}'")
 			}
 			if _, err := tokenizer.Next(); err != nil {
 				return nil, err
@@ -120,7 +122,7 @@ func parseRule(tokenizer *Tokenizer, inherited []RuleCondition) (Rule, error) {
 		return Rule{}, err
 	}
 	if brace.Type != TokenLBrace {
-		return Rule{}, fmt.Errorf("expected '{' after selectors")
+		return Rule{}, errors.New("expected '{' after selectors")
 	}
 
 	declarations, err := parseDeclarations(tokenizer)
@@ -137,7 +139,7 @@ func parseAtRule(tokenizer *Tokenizer, stylesheet *Stylesheet, inherited []RuleC
 		return nil, err
 	}
 	if token.Type != TokenAtKeyword {
-		return nil, fmt.Errorf("expected at-rule, got %q", token.Value)
+		return nil, errutil.Quoted("expected at-rule, got ", token.Value)
 	}
 	prelude, terminator, err := parseAtRulePrelude(tokenizer)
 	if err != nil {
@@ -156,7 +158,7 @@ func parseAtRule(tokenizer *Tokenizer, stylesheet *Stylesheet, inherited []RuleC
 		return nil, err
 	case "media", "container":
 		if terminator != TokenLBrace {
-			return nil, fmt.Errorf("@%s must use a block", token.Value)
+			return nil, errors.New("@" + token.Value + " must use a block")
 		}
 		kind := RuleConditionMedia
 		if token.Value == "container" {
@@ -182,7 +184,7 @@ func parseAtRulePrelude(tokenizer *Tokenizer) (string, TokenType, error) {
 		}
 		switch token.Type {
 		case TokenEOF:
-			return "", TokenEOF, fmt.Errorf("unexpected end of input inside at-rule prelude")
+			return "", TokenEOF, errors.New("unexpected end of input inside at-rule prelude")
 		case TokenLBrace:
 			if depthParen == 0 && depthBracket == 0 {
 				return strings.TrimSpace(builder.String()), TokenLBrace, nil
@@ -214,7 +216,7 @@ func parseAtRulePrelude(tokenizer *Tokenizer) (string, TokenType, error) {
 			}
 		}
 		if token.Type == TokenString {
-			fmt.Fprintf(&builder, "%q", token.Value)
+			builder.WriteString(strconv.Quote(token.Value))
 		} else {
 			builder.WriteString(token.Value)
 		}
@@ -230,7 +232,7 @@ func skipAtRuleBlock(tokenizer *Tokenizer) ([]Rule, error) {
 		}
 		switch token.Type {
 		case TokenEOF:
-			return nil, fmt.Errorf("unexpected end of input inside at-rule block")
+			return nil, errors.New("unexpected end of input inside at-rule block")
 		case TokenLBrace:
 			depth++
 		case TokenRBrace:
@@ -289,7 +291,7 @@ func parseSelectorList(tokenizer *Tokenizer) ([]Selector, error) {
 		case TokenLBrace:
 			return selectors, nil
 		default:
-			return nil, fmt.Errorf("expected ',' or '{' after selector, got %q", token.Value)
+			return nil, errutil.Quoted("expected ',' or '{' after selector, got ", token.Value)
 		}
 	}
 }
@@ -404,14 +406,14 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 				return CompoundSelector{}, err
 			}
 			if part.Tag != "" {
-				return CompoundSelector{}, fmt.Errorf("duplicate type selector %q", token.Value)
+				return CompoundSelector{}, errutil.Quoted("duplicate type selector ", token.Value)
 			}
 			part.Tag = strings.ToLower(token.Value)
 			consumed = true
 		case TokenDelim:
 			if token.Value != "*" {
 				if !consumed {
-					return CompoundSelector{}, fmt.Errorf("expected selector, got %q", token.Value)
+					return CompoundSelector{}, errutil.Quoted("expected selector, got ", token.Value)
 				}
 				return part, nil
 			}
@@ -419,7 +421,7 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 				return CompoundSelector{}, err
 			}
 			if part.Tag != "" {
-				return CompoundSelector{}, fmt.Errorf("duplicate type selector %q", token.Value)
+				return CompoundSelector{}, errutil.Quoted("duplicate type selector ", token.Value)
 			}
 			part.Tag = "*"
 			consumed = true
@@ -428,7 +430,7 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 				return CompoundSelector{}, err
 			}
 			if part.ID != "" {
-				return CompoundSelector{}, fmt.Errorf("duplicate ID selector %q", token.Value)
+				return CompoundSelector{}, errutil.Quoted("duplicate ID selector ", token.Value)
 			}
 			part.ID = token.Value
 			consumed = true
@@ -441,7 +443,7 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 				return CompoundSelector{}, err
 			}
 			if classToken.Type != TokenIdent {
-				return CompoundSelector{}, fmt.Errorf("expected class name after '.'")
+				return CompoundSelector{}, errors.New("expected class name after '.'")
 			}
 			part.Classes = append(part.Classes, classToken.Value)
 			consumed = true
@@ -461,7 +463,7 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 			consumed = true
 		default:
 			if !consumed {
-				return CompoundSelector{}, fmt.Errorf("expected selector, got %q", token.Value)
+				return CompoundSelector{}, errutil.Quoted("expected selector, got ", token.Value)
 			}
 			return part, nil
 		}
@@ -480,7 +482,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		return AttributeSelector{}, err
 	}
 	if name.Type != TokenIdent {
-		return AttributeSelector{}, fmt.Errorf("expected attribute name after '['")
+		return AttributeSelector{}, errors.New("expected attribute name after '['")
 	}
 	if err := skipWhitespace(tokenizer); err != nil {
 		return AttributeSelector{}, err
@@ -495,7 +497,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		return selector, nil
 	}
 	if operator.Type != TokenDelim || !isAttributeOperatorStart(operator.Value) {
-		return AttributeSelector{}, fmt.Errorf("expected attribute operator or ']' after %q", name.Value)
+		return AttributeSelector{}, errutil.Quoted("expected attribute operator or ']' after ", name.Value)
 	}
 	first, _ := tokenizer.Next()
 	selector.Operator = first.Value
@@ -504,7 +506,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		selector.Operator += "="
 	}
 	if selector.Operator != "=" && selector.Operator != "~=" && selector.Operator != "|=" && selector.Operator != "^=" && selector.Operator != "$=" && selector.Operator != "*=" {
-		return AttributeSelector{}, fmt.Errorf("unsupported attribute operator %q", selector.Operator)
+		return AttributeSelector{}, errutil.Quoted("unsupported attribute operator ", selector.Operator)
 	}
 	if err := skipWhitespace(tokenizer); err != nil {
 		return AttributeSelector{}, err
@@ -514,7 +516,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		return AttributeSelector{}, err
 	}
 	if value.Type != TokenIdent && value.Type != TokenString && value.Type != TokenHash {
-		return AttributeSelector{}, fmt.Errorf("expected attribute value after %q", selector.Operator)
+		return AttributeSelector{}, errutil.Quoted("expected attribute value after ", selector.Operator)
 	}
 	selector.Value = value.Value
 	if err := skipWhitespace(tokenizer); err != nil {
@@ -531,7 +533,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 			selector.CaseInsensitive = true
 		case "s":
 		default:
-			return AttributeSelector{}, fmt.Errorf("unsupported attribute modifier %q", modifier.Value)
+			return AttributeSelector{}, errutil.Quoted("unsupported attribute modifier ", modifier.Value)
 		}
 		if err := skipWhitespace(tokenizer); err != nil {
 			return AttributeSelector{}, err
@@ -542,7 +544,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		return AttributeSelector{}, err
 	}
 	if closing.Type != TokenRBracket {
-		return AttributeSelector{}, fmt.Errorf("expected ']' after attribute value %q", selector.Value)
+		return AttributeSelector{}, errutil.Quoted("expected ']' after attribute value ", selector.Value)
 	}
 	return selector, nil
 }
@@ -565,7 +567,7 @@ func parsePseudoClass(tokenizer *Tokenizer) (PseudoClass, error) {
 		return PseudoClass{}, err
 	}
 	if pseudoToken.Type != TokenIdent {
-		return PseudoClass{}, fmt.Errorf("expected pseudo-class name after ':'")
+		return PseudoClass{}, errors.New("expected pseudo-class name after ':'")
 	}
 	pseudoClass := PseudoClass{Name: strings.ToLower(pseudoToken.Value)}
 	next, err := tokenizer.Peek()
@@ -631,7 +633,7 @@ func parsePseudoSelectorList(tokenizer *Tokenizer) ([]Selector, error) {
 			}
 			return selectors, nil
 		}
-		return nil, fmt.Errorf("expected ',' or ')' in pseudo-class, got %q", token.Value)
+		return nil, errutil.Quoted("expected ',' or ')' in pseudo-class, got ", token.Value)
 	}
 }
 
@@ -644,7 +646,7 @@ func readPseudoFunctionValue(tokenizer *Tokenizer) (string, error) {
 			return "", err
 		}
 		if token.Type == TokenEOF {
-			return "", fmt.Errorf("unexpected end of input inside pseudo-class")
+			return "", errors.New("unexpected end of input inside pseudo-class")
 		}
 		if token.Type == TokenDelim {
 			switch token.Value {
@@ -711,7 +713,7 @@ func recoverDeclaration(tokenizer *Tokenizer) (bool, error) {
 		}
 		switch token.Type {
 		case TokenEOF:
-			return false, fmt.Errorf("unexpected end of input inside declaration block")
+			return false, errors.New("unexpected end of input inside declaration block")
 		case TokenLBracket:
 			bracketDepth++
 		case TokenRBracket:
@@ -751,7 +753,7 @@ func parseDeclaration(tokenizer *Tokenizer) (Declaration, error) {
 		return Declaration{}, err
 	}
 	if name.Type != TokenIdent {
-		return Declaration{}, fmt.Errorf("expected property name, got %q", name.Value)
+		return Declaration{}, errutil.Quoted("expected property name, got ", name.Value)
 	}
 
 	token, err := tokenizer.Peek()
@@ -768,7 +770,7 @@ func parseDeclaration(tokenizer *Tokenizer) (Declaration, error) {
 		}
 	}
 	if token.Type != TokenColon {
-		return Declaration{}, fmt.Errorf("expected ':' after property %q", name.Value)
+		return Declaration{}, errutil.Quoted("expected ':' after property ", name.Value)
 	}
 	if _, err := tokenizer.Next(); err != nil {
 		return Declaration{}, err
@@ -776,7 +778,7 @@ func parseDeclaration(tokenizer *Tokenizer) (Declaration, error) {
 
 	value := tokenizer.ReadDeclarationValue()
 	if value == "" {
-		return Declaration{}, fmt.Errorf("missing value for property %q", name.Value)
+		return Declaration{}, errutil.Quoted("missing value for property ", name.Value)
 	}
 
 	end, err := tokenizer.Peek()
@@ -791,7 +793,7 @@ func parseDeclaration(tokenizer *Tokenizer) (Declaration, error) {
 
 	value, important := SplitImportant(value)
 	if value == "" {
-		return Declaration{}, fmt.Errorf("missing value for property %q", name.Value)
+		return Declaration{}, errutil.Quoted("missing value for property ", name.Value)
 	}
 	return Declaration{Property: strings.ToLower(name.Value), Value: value, Important: important}, nil
 }

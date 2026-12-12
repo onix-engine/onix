@@ -12,8 +12,8 @@ func TestComputedValueStorageBudget(t *testing.T) {
 }
 
 func TestComputedStyleStorageBudget(t *testing.T) {
-	if size := unsafe.Sizeof(ComputedStyle{}); size > 5560 {
-		t.Fatalf("computed style stores %d bytes; want at most 5560", size)
+	if size := unsafe.Sizeof(ComputedStyle{}); size > 5320 {
+		t.Fatalf("computed style stores %d bytes; want at most 5320", size)
 	}
 	computed := defaultStyle(nil)
 	if computed.motion != nil || computed.HasMotion() || computed.Animations() != nil || computed.TransitionFor(0) != (TransformTransition{}) {

@@ -1,6 +1,8 @@
 package render
 
-import "fmt"
+import (
+	"errors"
+)
 
 type generationSlot[V any] struct {
 	value      V
@@ -95,7 +97,7 @@ func (p *GenerationPool[R, V]) Range(yield func(V) bool) {
 func (pool *GenerationPool[R, V]) destroyNativeResource(handle Handle[R], label string, destroy func(V) error) error {
 	native, ok := pool.Get(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid %s handle %s", label, handle)
+		return errors.New("render: invalid " + label + " handle " + handle.String())
 	}
 	if err := destroy(native); err != nil {
 		return err

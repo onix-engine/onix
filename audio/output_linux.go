@@ -5,12 +5,12 @@ package audio
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 var alsa struct {
@@ -64,7 +64,7 @@ func openNativeOutput() (linuxOutput, error) {
 
 func openALSA() (alsaOutput, error) {
 	if err := loadALSA(); err != nil {
-		return 0, fmt.Errorf("audio: load ALSA: %w", err)
+		return 0, errutil.Wrap("audio: load ALSA: ", err)
 	}
 	const (
 		playback      = 0
@@ -133,5 +133,5 @@ func (o alsaOutput) idle() error {
 }
 
 func alsaError(op string, code int32) error {
-	return fmt.Errorf("audio: ALSA %s: %s", op, alsa.strerror(code))
+	return errors.New("audio: ALSA " + op + ": " + alsa.strerror(code))
 }

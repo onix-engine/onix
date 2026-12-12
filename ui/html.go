@@ -4,12 +4,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -161,11 +161,13 @@ func captureHTMLFocusRebuildState(world *ecs.World) (htmlFocusRebuildState, bool
 		}
 	}
 	state := htmlFocusRebuildState{Entity: entity, Focusable: focusable, Ordinal: ordinal, FocusVisible: input.FocusVisible}
-	state.Field, state.HasField = world.Get[TextField](entity)
-	if state.HasField && !state.Field.Focused {
-		return htmlFocusRebuildState{}, false
+	if htmlfeatures.TextEditing {
+		state.Field, state.HasField = world.Get[TextField](entity)
+		if state.HasField && !state.Field.Focused {
+			return htmlFocusRebuildState{}, false
+		}
+		state.Textarea, state.HasTextarea = world.Get[Textarea](entity)
 	}
-	state.Textarea, state.HasTextarea = world.Get[Textarea](entity)
 	state.ControlState, state.HasState = world.Get[htmlControlState](entity)
 	return state, true
 }
@@ -200,11 +202,12 @@ func restoreHTMLFocusRebuildState(world *ecs.World, state htmlFocusRebuildState)
 		}
 		return
 	}
-	field := world.GetMut[TextField](entity)
-	if state.HasField && (field == nil) {
-		return
-	}
-	if state.HasField {
+	var field *TextField
+	if htmlfeatures.TextEditing && state.HasField {
+		field = world.GetMut[TextField](entity)
+		if field == nil {
+			return
+		}
 		authored := *field
 		*field = state.Field
 		field.Placeholder, field.Password, field.MaxRunes = authored.Placeholder, authored.Password, authored.MaxRunes
@@ -215,9 +218,8 @@ func restoreHTMLFocusRebuildState(world *ecs.World, state htmlFocusRebuildState)
 		length := field.Text().Runes()
 		field.Caret = max(0, min(field.Caret, length))
 		field.Anchor = max(0, min(field.Anchor, length))
-
 	}
-	if state.HasTextarea {
+	if htmlfeatures.TextEditing && state.HasTextarea {
 		if textarea := world.GetMut[Textarea](entity); textarea != nil {
 			wrap, padding, barSize, disableHorizontalScroll := textarea.Wrap, textarea.Padding, textarea.BarSize, textarea.DisableHorizontalScroll
 			*textarea = state.Textarea
@@ -245,13 +247,13 @@ func restoreHTMLFocusRebuildState(world *ecs.World, state htmlFocusRebuildState)
 		focus.Keyboard = entity
 	}
 	scene.RemapInputEntity2D(world, state.Entity, entity)
-	if state.HasField {
+	if field != nil {
 		if uiInputState, exists := world.GetResource[*input.State](); exists && uiInputState != nil {
 			selectionStart, selectionEnd := orderedSelection(field.Anchor, field.Caret)
 			uiInputState.SetTextInputSelection(selectionStart, selectionEnd)
 		}
 	}
-	if !state.HasField || field.Focused {
+	if field == nil || field.Focused {
 		htmlui.SetFocusableFocusVisible(world, entity, true, state.FocusVisible)
 	}
 }
@@ -322,7 +324,7 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			continue
 		}
 		controlType := htmlControlType(control)
-		if controlType == "checkbox" || controlType == "radio" {
+		if htmlfeatures.Forms && (controlType == "checkbox" || controlType == "radio") {
 			checked := controlType == "radio" || !control.Checked()
 			if checked == control.Checked() {
 				writeHTMLEvent(world, event.Entity, control, htmlui.EventClick)
@@ -340,9 +342,9 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			SetHTMLSelectOpen(world, event.Entity, !control.Open)
 		}
 		writeHTMLEvent(world, event.Entity, control, htmlui.EventClick)
-		switch htmlControlType(control) {
+		switch controlType {
 		case "reset":
-			if !htmlui.HasControlForm(world, event.Entity) {
+			if !htmlfeatures.Forms || !htmlui.HasControlForm(world, event.Entity) {
 				break
 			}
 			reset := htmlui.PublishEvent(world, htmlui.Event{
@@ -382,7 +384,9 @@ func updateHTMLRuntime(context *ecs.SystemContext) error {
 			writeHTMLEvent(world, event.Entity, control, htmlui.EventFocus)
 			continue
 		}
-		commitHTMLControl(world, event.Entity, control)
+		if htmlfeatures.TextEditing {
+			commitHTMLControl(world, event.Entity, control)
+		}
 		if state := world.GetMut[htmlControlState](event.Entity); state != nil {
 			state.FocusVisible = false
 		}

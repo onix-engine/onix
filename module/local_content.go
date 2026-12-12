@@ -1,10 +1,10 @@
 package module
 
 import (
-	"fmt"
 	"io"
 	"iter"
 	"reflect"
+	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
@@ -300,7 +300,7 @@ func (c *Content) RefreshTransforms() error {
 func (c *Content) MustMut[T any](e ecs.Entity) *T {
 	value := c.Mut[T](e)
 	if value == nil {
-		panic(fmt.Sprintf("module: private entity %d has no writable %s", e, reflect.TypeFor[T]()))
+		panic("module: private entity " + strconv.FormatUint(uint64(e), 10) + " has no writable " + reflect.TypeFor[T]().String())
 	}
 	return value
 }

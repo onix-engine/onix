@@ -2,7 +2,8 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	pathpkg "path"
 	"strings"
 )
@@ -24,7 +25,7 @@ type NoDecoder struct{}
 func (NoDecoder) MatchesFont([]byte, string) bool { return false }
 
 func (NoDecoder) DecodeFont(_ []byte, _ string) (*Face, error) {
-	return nil, fmt.Errorf("font decoder is not configured")
+	return nil, errors.New("font decoder is not configured")
 }
 
 // SFNTDecoder handles TTF, OTF, and TTC fonts in the core parser.
@@ -63,7 +64,7 @@ func (DecoderSet[A, B]) DecodeFont(data []byte, path string) (*Face, error) {
 	if face, matched, err := decodeFontFormat[B](data, path); matched {
 		return face, err
 	}
-	return nil, fmt.Errorf("unsupported font format %q", pathpkg.Ext(path))
+	return nil, errutil.Quoted("unsupported font format ", pathpkg.Ext(path))
 }
 
 func decodeFontFormat[D FormatDecoder](data []byte, path string) (*Face, bool, error) {

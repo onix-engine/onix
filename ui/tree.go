@@ -2,10 +2,12 @@ package ui
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
+	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/scene"
 	onixtext "github.com/onix-engine/onix/text"
@@ -326,7 +328,7 @@ func treeNodeVisible[T comparable](indices map[treeNodeKey[T]]int, states []tree
 	case treeHidden:
 		return false, nil
 	case treeVisiting:
-		return false, fmt.Errorf("ui: cycle detected in tree %d at node %v", state.node.Tree, state.node.ID)
+		return false, errors.New("ui: cycle detected in tree " + strconv.FormatUint(uint64(state.node.Tree), 10) + " at node " + errutil.Value(state.node.ID))
 	}
 	node := &state.node
 	if !node.HasParent {

@@ -2,10 +2,10 @@ package project
 
 import (
 	"errors"
-	"fmt"
 	iofs "io/fs"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/resource"
 )
 
@@ -54,5 +54,5 @@ func projectFileExists(source iofs.FS, name string) (bool, error) {
 	if errors.Is(err, iofs.ErrNotExist) {
 		return false, nil
 	}
-	return false, fmt.Errorf("stat %s: %w", name, err)
+	return false, errutil.Wrap("stat "+name+": ", err)
 }

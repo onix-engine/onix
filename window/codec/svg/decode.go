@@ -3,8 +3,9 @@ package svg
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"image"
+	"strconv"
 
 	onixsvg "github.com/onix-engine/onix/images/svg"
 )
@@ -24,7 +25,7 @@ func (Decoder[S]) DecodeIcon(data []byte) (image.Image, error) {
 	var size S
 	width, height := size.SVGIconSize()
 	if width <= 0 || height <= 0 {
-		return nil, fmt.Errorf("svg window icon size must be positive, got %dx%d", width, height)
+		return nil, errors.New("svg window icon size must be positive, got " + strconv.Itoa(width) + "x" + strconv.Itoa(height))
 	}
 	return onixsvg.Render(bytes.NewReader(data), onixsvg.Options{Width: width, Height: height})
 }

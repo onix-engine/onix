@@ -1,7 +1,7 @@
 package game
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"math/bits"
 	"math/rand/v2"
@@ -56,11 +56,12 @@ func (m *Mod) Install(c *module.Context) error {
 		id := "cell-" + strconv.Itoa(i)
 		parent, ok := document.FindByID(id)
 		if !ok {
-			return fmt.Errorf("2048: missing HTML node %q", id)
+			return errors.New("2048: missing HTML node " + strconv.Quote(id))
 		}
-		value, ok := document.FindByID("value-" + strconv.Itoa(i))
+		valueID := "value-" + strconv.Itoa(i)
+		value, ok := document.FindByID(valueID)
 		if !ok {
-			return fmt.Errorf("2048: missing HTML node %q", "value-"+strconv.Itoa(i))
+			return errors.New("2048: missing HTML node " + strconv.Quote(valueID))
 		}
 		m.tileParents[i], m.tiles[i] = parent, value
 	}
@@ -74,7 +75,7 @@ func (m *Mod) Install(c *module.Context) error {
 	} {
 		node, ok := document.FindByID(binding.id)
 		if !ok {
-			return fmt.Errorf("2048: missing HTML node %q", binding.id)
+			return errors.New("2048: missing HTML node " + strconv.Quote(binding.id))
 		}
 		*binding.node = node
 	}

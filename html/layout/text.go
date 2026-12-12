@@ -1,7 +1,6 @@
 package layout
 
 import (
-	"fmt"
 	"hash/maphash"
 	"math"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/resource"
@@ -1600,7 +1600,7 @@ func shapeToken(face *font.Face, token textToken, fontSize, letterSpacing float6
 		previousFace = glyphFace
 		metrics, err := glyphFace.HorizontalMetrics(glyphID)
 		if err != nil {
-			return nil, 0, fmt.Errorf("metrics for %q: %w", r, err)
+			return nil, 0, errutil.Wrap("metrics for "+strconv.QuoteRune(rune(r))+": ", err)
 		}
 		glyphAdvance := float64(metrics.AdvanceWidth) * scale
 		glyphs = append(glyphs, shapedGlyph{Rune: r, X: advance + float64(metrics.LeftSideBearing)*scale, PenX: float32(advance), Advance: glyphAdvance})

@@ -1,7 +1,8 @@
 package resource
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io/fs"
 	"path"
 	"strings"
@@ -22,7 +23,7 @@ func SetDefault(source fs.FS, root string) error {
 // SetDefaultProject mounts project-relative packaged files at their source project root.
 func SetDefaultProject(source fs.FS, root string) error {
 	if source == nil {
-		return fmt.Errorf("resource: default source is nil")
+		return errors.New("resource: default source is nil")
 	}
 	managerSource := source
 	normalized, err := normalizeProjectRoot(root)
@@ -37,7 +38,7 @@ func SetDefaultProject(source fs.FS, root string) error {
 
 func setDefault(source fs.FS, root string, managerSource fs.FS) error {
 	if source == nil {
-		return fmt.Errorf("resource: default source is nil")
+		return errors.New("resource: default source is nil")
 	}
 	normalized, err := normalizeProjectRoot(root)
 	if err != nil {
@@ -54,7 +55,7 @@ func setDefault(source fs.FS, root string, managerSource fs.FS) error {
 func normalizeProjectRoot(root string) (string, error) {
 	root = path.Clean(root)
 	if root != "." && (!fs.ValidPath(root) || strings.ContainsRune(root, '\\')) {
-		return "", fmt.Errorf("resource: invalid default project root %q", root)
+		return "", errutil.Quoted("resource: invalid default project root ", root)
 	}
 	return root, nil
 }
@@ -104,7 +105,7 @@ func Default() (fs.FS, string, bool) {
 func LoadDefaultPackage(name string) error {
 	manager, ok := DefaultManager()
 	if !ok {
-		return fmt.Errorf("resource: default source is not a package manager")
+		return errors.New("resource: default source is not a package manager")
 	}
 	return manager.Load(name)
 }
@@ -112,7 +113,7 @@ func LoadDefaultPackage(name string) error {
 func MountDefaultPackage(name string, data []byte) error {
 	manager, ok := DefaultManager()
 	if !ok {
-		return fmt.Errorf("resource: default source is not a package manager")
+		return errors.New("resource: default source is not a package manager")
 	}
 	return manager.MountBytes(name, data)
 }

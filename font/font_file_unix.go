@@ -3,8 +3,9 @@
 package font
 
 import (
-	"fmt"
+	"errors"
 	"os"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 )
@@ -25,7 +26,7 @@ func loadFontFile(path string) (*fontBacking, error) {
 	}
 	if info.Size() > maxFontFileSize() {
 		_ = file.Close()
-		return nil, fmt.Errorf("font %q is too large to map", path)
+		return nil, errors.New("font " + strconv.Quote(path) + " is too large to map")
 	}
 	data, err := unix.Mmap(int(file.Fd()), 0, int(info.Size()), unix.PROT_READ, unix.MAP_SHARED)
 	closeErr := file.Close()

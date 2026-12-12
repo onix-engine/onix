@@ -1,6 +1,9 @@
 package project
 
-import "fmt"
+import (
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
+)
 
 type TilemapSpec struct {
 	ID         string `json:"id"`
@@ -17,7 +20,7 @@ func (s TilemapSpec) validate() error {
 		return nil
 	}
 	if _, err := NormalizeResourcePath(s.Tileset); err != nil {
-		return fmt.Errorf("tilemap %q tileset: %w", s.ID, err)
+		return errutil.Wrap("tilemap "+strconv.Quote(s.ID)+" tileset: ", err)
 	}
 	return nil
 }

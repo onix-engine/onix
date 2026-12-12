@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestPreview3DColorTextureMatrixPreservesRenderTargetOrigin(t *testing.T) {

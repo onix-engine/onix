@@ -169,11 +169,6 @@ type styleCore struct {
 	FlexDirection            Value
 	FlexWrap                 Value
 	VerticalAlign            Value
-	BorderSpacingY           Value
-	GridColumnStart          Value
-	GridColumnEnd            Value
-	GridRowStart             Value
-	GridRowEnd               Value
 	JustifyContent           Value
 	JustifySelf              Value
 	AlignItems               Value
@@ -186,7 +181,6 @@ type styleCore struct {
 	RowGap                   Value
 	ColumnGap                Value
 	ContainerType            Value
-	BorderSpacingX           Value
 	Position                 Value
 	Float                    Value
 	Clear                    Value
@@ -208,6 +202,13 @@ type styleCore struct {
 	ScrollbarWidth           Value
 	OverflowX                Value
 	OverflowY                Value
+	// Grid line zero denotes auto. Border spacing resolves to absolute pixels.
+	GridColumnStart          int64
+	GridColumnEnd            int64
+	GridRowStart             int64
+	GridRowEnd               int64
+	BorderSpacingX           float64
+	BorderSpacingY           float64
 	TransformRotation        float64
 	TransformTranslateCrossY float64
 	TransformTranslateCrossX float64
@@ -235,7 +236,7 @@ type ComputedStyle struct {
 	styleCore
 }
 
-// Map stores one computed style per node. ComputedStyle is a large (~5.5KB)
+// Map stores one computed style per node. ComputedStyle is a large (~5KB)
 // struct, so it is shared by pointer: layout boxes and paint fragments
 // reference the same instance instead of copying it per node. The cascade
 // interns equal instances, so many nodes point at one allocation.

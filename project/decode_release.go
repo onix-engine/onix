@@ -3,11 +3,11 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 	pathpkg "path"
 )
 
 func decodeJSON[T any](_ []byte, path string) (T, error) {
 	var target T
-	return target, fmt.Errorf("decode %s: release builds require preprocessed ONIXBIN2 resources", pathpkg.Base(path))
+	return target, errors.New("decode " + pathpkg.Base(path) + ": release builds require preprocessed ONIXBIN2 resources")
 }

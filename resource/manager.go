@@ -3,7 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io"
 	"io/fs"
 	"os"
@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,7 @@ type PackageNotLoadedError struct {
 }
 
 func (e *PackageNotLoadedError) Error() string {
-	return fmt.Sprintf("resource: package %q is not loaded for %q", e.Package, e.Path)
+	return "resource: package " + strconv.Quote(e.Package) + " is not loaded for " + strconv.Quote(e.Path)
 }
 
 func (e *PackageNotLoadedError) Unwrap() error { return ErrPackageNotLoaded }
@@ -134,7 +135,7 @@ func (m *Manager) packageNamed(name string) *packageState {
 func readCatalogFile(directory string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(directory, CatalogFile))
 	if err != nil {
-		return nil, fmt.Errorf("resource: read catalog: %w", err)
+		return nil, errutil.Wrap("resource: read catalog: ", err)
 	}
 	return data, nil
 }
@@ -177,7 +178,7 @@ func NewMemoryManager(catalogData []byte, packages map[string][]byte) (*Manager,
 		}
 		data, ok := packages[info.File]
 		if !ok {
-			return PackageSource{}, fmt.Errorf("resource: package data %q is unavailable", info.File)
+			return PackageSource{}, errors.New("resource: package data " + strconv.Quote(info.File) + " is unavailable")
 		}
 		return PackageSource{ReaderAt: newMemorySource(data), Size: int64(len(data))}, nil
 	})
@@ -281,7 +282,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		state := m.packageNamed(name)
 		if state == nil {
 			m.mu.Unlock()
-			return fmt.Errorf("resource: package %q is not in the catalog", name)
+			return errors.New("resource: package " + strconv.Quote(name) + " is not in the catalog")
 		}
 		switch state.status {
 		case packageLoaded:
@@ -310,7 +311,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		var loadErr error
 		for _, dependency := range info.Dependencies {
 			if loadErr = m.retainDependency(ctx, dependency); loadErr != nil {
-				loadErr = fmt.Errorf("resource: load package %q dependency %q: %w", name, dependency, loadErr)
+				loadErr = errutil.Wrap("resource: load package "+strconv.Quote(name)+" dependency "+strconv.Quote(dependency)+": ", loadErr)
 				break
 			}
 			dependencies = append(dependencies, dependency)
@@ -323,7 +324,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 			} else {
 				source, loadErr = m.loader(ctx, info)
 				if loadErr != nil {
-					loadErr = fmt.Errorf("resource: open package %q: %w", name, loadErr)
+					loadErr = errutil.Wrap("resource: open package "+strconv.Quote(name)+": ", loadErr)
 				}
 			}
 			if loadErr == nil {
@@ -378,12 +379,12 @@ func openPackageReader(info PackageInfo, source PackageSource) (*Reader, error) 
 	}
 	if source.ReaderAt == nil || source.Size != info.Size {
 		closeSource()
-		return nil, fmt.Errorf("resource: package %q size is %d, want %d", info.Name, source.Size, info.Size)
+		return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " size is " + strconv.FormatInt(int64(source.Size), 10) + ", want " + strconv.FormatInt(int64(info.Size), 10))
 	}
 	reader, err := NewReader(source.ReaderAt, source.Size, info.Assets)
 	if err != nil {
 		closeSource()
-		return nil, fmt.Errorf("resource: open package %q: %w", info.Name, err)
+		return nil, errutil.Wrap("resource: open package "+strconv.Quote(info.Name)+": ", err)
 	}
 	reader.closer = source.Closer
 	return reader, nil
@@ -434,11 +435,11 @@ func (m *Manager) Unload(name string) error {
 		state := m.packageNamed(name)
 		if state == nil {
 			m.mu.Unlock()
-			return fmt.Errorf("resource: package %q is not in the catalog", name)
+			return errors.New("resource: package " + strconv.Quote(name) + " is not in the catalog")
 		}
 		if state.info.Required {
 			m.mu.Unlock()
-			return fmt.Errorf("resource: package %q: %w", name, ErrRequiredPackage)
+			return errutil.Wrap("resource: package "+strconv.Quote(name)+": ", ErrRequiredPackage)
 		}
 		if state.status == packageLoading {
 			wait := state.wait
@@ -452,7 +453,7 @@ func (m *Manager) Unload(name string) error {
 		}
 		if state.dependents != 0 || state.mounted.pins != 0 {
 			m.mu.Unlock()
-			return fmt.Errorf("resource: package %q: %w", name, ErrPackageInUse)
+			return errutil.Wrap("resource: package "+strconv.Quote(name)+": ", ErrPackageInUse)
 		}
 		state.explicit = false
 		closing := m.pruneLocked(state)

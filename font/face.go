@@ -2,9 +2,10 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"hash/fnv"
 	"runtime"
+	"strconv"
 	"sync"
 	"weak"
 )
@@ -255,7 +256,7 @@ func (f *Face) CacheKey() uint64 {
 
 func (f *Face) HorizontalMetrics(glyphID uint16) (LongHorMetric, error) {
 	if int(glyphID) >= len(f.Metrics) {
-		return LongHorMetric{}, fmt.Errorf("glyph id %d out of range", glyphID)
+		return LongHorMetric{}, errors.New("glyph id " + strconv.FormatUint(uint64(glyphID), 10) + " out of range")
 	}
 	return f.Metrics[glyphID], nil
 }
@@ -286,15 +287,15 @@ func (f *Face) textEdgeHeight(height int16, character rune) int16 {
 func (f *Face) Glyph(glyphID uint16) (*Glyph, error) {
 	defer runtime.KeepAlive(f)
 	if f.CFF != nil {
-		return nil, fmt.Errorf("glyph extraction is only available for glyf-based fonts")
+		return nil, errors.New("glyph extraction is only available for glyf-based fonts")
 	}
 	if int(glyphID)+1 >= len(f.Loca) {
-		return nil, fmt.Errorf("glyph id %d out of range", glyphID)
+		return nil, errors.New("glyph id " + strconv.FormatUint(uint64(glyphID), 10) + " out of range")
 	}
 	start := f.Loca[glyphID]
 	end := f.Loca[glyphID+1]
 	if start > end || int(end) > len(f.Glyf) {
-		return nil, fmt.Errorf("glyf offsets out of range for glyph %d", glyphID)
+		return nil, errors.New("glyf offsets out of range for glyph " + strconv.FormatUint(uint64(glyphID), 10))
 	}
 	return parseGlyph(f.Glyf[start:end], glyphID)
 }
@@ -314,18 +315,18 @@ func (f *Face) GlyphBounds(glyphID uint16) (Bounds, error) {
 		return outline.Bounds, nil
 	}
 	if int(glyphID)+1 >= len(f.Loca) {
-		return Bounds{}, fmt.Errorf("glyph id %d out of range", glyphID)
+		return Bounds{}, errors.New("glyph id " + strconv.FormatUint(uint64(glyphID), 10) + " out of range")
 	}
 	start, end := f.Loca[glyphID], f.Loca[glyphID+1]
 	if start > end || int(end) > len(f.Glyf) {
-		return Bounds{}, fmt.Errorf("glyf offsets out of range for glyph %d", glyphID)
+		return Bounds{}, errors.New("glyf offsets out of range for glyph " + strconv.FormatUint(uint64(glyphID), 10))
 	}
 	data := f.Glyf[start:end]
 	if len(data) == 0 {
 		return Bounds{}, nil
 	}
 	if len(data) < 10 {
-		return Bounds{}, fmt.Errorf("glyf header too short for glyph %d", glyphID)
+		return Bounds{}, errors.New("glyf header too short for glyph " + strconv.FormatUint(uint64(glyphID), 10))
 	}
 	return Bounds{
 		XMin: int16(binary.BigEndian.Uint16(data[2:4])),

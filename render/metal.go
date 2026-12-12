@@ -33,7 +33,7 @@ import "C"
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"unsafe"
 )
 
@@ -139,7 +139,7 @@ func (d *metalDriver) SetViewport(viewport Rect) {
 func (d *metalDriver) SetBlend(blend BlendState) error {
 	mode, ok := spriteBlendMode(blend)
 	if !ok {
-		return fmt.Errorf("render: Metal blend state is not compiled: %+v", blend)
+		return errors.New("render: Metal blend state is not compiled: " + blend.description())
 	}
 	if !d.changeBlend(blend) {
 		return nil
@@ -203,7 +203,7 @@ func (d *metalDriver) CreateExternalTexture(descriptor ExternalTextureDescriptor
 func (d *metalDriver) RefreshExternalTexture(handle TextureHandle) error {
 	native, ok := d.textures.Get(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid Metal texture handle %s", handle)
+		return errors.New("render: invalid Metal texture handle " + handle.String())
 	}
 	if C.onix_metal_refresh_external_texture(d.native, C.uint32_t(native)) == 0 {
 		return metalError("refresh CoreVideo texture")
@@ -302,7 +302,7 @@ func (d *metalDriver) ResizeRenderTarget(handle RenderTargetHandle, descriptor R
 	}
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return TextureHandle{}, fmt.Errorf("render: invalid Metal render target handle %s", handle)
+		return TextureHandle{}, errors.New("render: invalid Metal render target handle " + handle.String())
 	}
 	var color C.uint32_t
 	if C.onix_metal_resize_render_target(
@@ -324,7 +324,7 @@ func (d *metalDriver) ResizeRenderTarget(handle RenderTargetHandle, descriptor R
 func (d *metalDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return fmt.Errorf("render: invalid Metal render target handle %s", handle)
+		return errors.New("render: invalid Metal render target handle " + handle.String())
 	}
 	if C.onix_metal_destroy_render_target(d.native, C.uint32_t(target.native)) == 0 {
 		return metalError("destroy render target")
@@ -337,7 +337,7 @@ func (d *metalDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
 func (d *metalDriver) BeginRenderTarget(handle RenderTargetHandle, clear RenderTargetClear) error {
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return fmt.Errorf("render: invalid Metal render target handle %s", handle)
+		return errors.New("render: invalid Metal render target handle " + handle.String())
 	}
 	color := [4]C.float{C.float(clear.Color.R), C.float(clear.Color.G), C.float(clear.Color.B), C.float(clear.Color.A)}
 	if C.onix_metal_begin_render_target(
@@ -363,7 +363,7 @@ func (d *metalDriver) EndRenderTarget() error {
 func (d *metalDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return fmt.Errorf("render: invalid Metal render target readback %s", handle)
+		return errors.New("render: invalid Metal render target readback " + handle.String())
 	}
 	if len(destination) == 0 {
 		return errors.New("render: Metal render target readback destination is empty")
@@ -424,7 +424,7 @@ func createMetalShader[R ShaderResource](descriptor ShaderDescriptor, kind strin
 		return Handle[R]{}, err
 	}
 	if descriptor.MetalSource == "" {
-		return Handle[R]{}, fmt.Errorf("render: %s shader has no Metal source", kind)
+		return Handle[R]{}, errors.New("render: " + kind + " shader has no Metal source")
 	}
 	source := C.CString(descriptor.MetalSource)
 	defer C.free(unsafe.Pointer(source))
@@ -471,7 +471,7 @@ func (d *metalDriver) CreateMesh(vertices []Vertex3D, indices []uint32) (MeshHan
 func (d *metalDriver) DestroyMesh(handle MeshHandle) error {
 	mesh := d.meshes.getRef(handle)
 	if mesh == nil {
-		return fmt.Errorf("render: invalid Metal mesh handle %s", handle)
+		return errors.New("render: invalid Metal mesh handle " + handle.String())
 	}
 	if C.onix_metal_destroy_mesh(d.native, C.uint32_t(mesh.native)) == 0 {
 		return metalError("destroy mesh")
@@ -518,7 +518,7 @@ func (d *metalDriver) DrawMeshesDeformed(batch MeshBatch3D) error {
 	d.deformationWords = (&d.deformationRetention).resetScratch(d.deformationWords)
 	d.deformationWords, err = packMeshDeformations(d.deformationWords, batch, d)
 	if err != nil {
-		return fmt.Errorf("render: invalid Metal deformation: %w", err)
+		return errutil.Wrap("render: invalid Metal deformation: ", err)
 	}
 	return d.drawMeshes(batch, true)
 }
@@ -624,7 +624,7 @@ func metalError(operation string) error {
 	if message == "" {
 		message = "unknown Metal error"
 	}
-	return fmt.Errorf("render: %s: %s", operation, message)
+	return errors.New("render: " + operation + ": " + message)
 }
 
 func (d *metalDriver) deformationLayout(handle MeshHandle) (meshDeformationLayout, bool) {
@@ -638,7 +638,7 @@ func (d *metalDriver) deformationLayout(handle MeshHandle) (meshDeformationLayou
 func (d *metalDriver) SetMeshDeformation(handle MeshHandle, descriptor MeshDeformationDescriptor) error {
 	mesh := d.meshes.getRef(handle)
 	if mesh == nil {
-		return fmt.Errorf("render: invalid mesh handle %s", handle)
+		return errors.New("render: invalid mesh handle " + handle.String())
 	}
 	scratch := meshDeformationBuffers.get()
 	defer meshDeformationBuffers.put(scratch)

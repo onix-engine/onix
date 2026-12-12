@@ -3,8 +3,8 @@ package graphics
 import (
 	"math"
 
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 // GenerateTangents averages UV derivatives over shared vertices, preserving

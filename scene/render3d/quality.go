@@ -1,7 +1,7 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/render"
@@ -31,7 +31,7 @@ func (q Quality) Validate() error {
 	case QualityCustom, QualityLow, QualityMedium, QualityHigh:
 		return nil
 	default:
-		return fmt.Errorf("3D quality must be empty, low, medium or high")
+		return errors.New("3D quality must be empty, low, medium or high")
 	}
 }
 

@@ -1,10 +1,12 @@
 package graphics
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -74,14 +76,14 @@ func NewMeshOwned(vertices []render.Vertex3D, indices []uint32) (*Mesh, error) {
 
 func validateMeshGeometry(vertices []render.Vertex3D, indices []uint32) error {
 	if len(vertices) == 0 {
-		return fmt.Errorf("graphics: mesh has no vertices")
+		return errors.New("graphics: mesh has no vertices")
 	}
 	if len(indices) == 0 || len(indices)%3 != 0 {
-		return fmt.Errorf("graphics: mesh index count must be a non-zero multiple of three")
+		return errors.New("graphics: mesh index count must be a non-zero multiple of three")
 	}
 	for _, index := range indices {
 		if uint64(index) >= uint64(len(vertices)) {
-			return fmt.Errorf("graphics: mesh index %d exceeds %d vertices", index, len(vertices))
+			return errors.New("graphics: mesh index " + strconv.FormatUint(uint64(index), 10) + " exceeds " + strconv.Itoa(len(vertices)) + " vertices")
 		}
 	}
 	return nil
@@ -126,7 +128,7 @@ func (m *Mesh) Dispose() error {
 	m.gpuSkin = nil
 	m.gpuMorph = nil
 	m.disposed = true
-	m.err = fmt.Errorf("graphics: mesh is disposed")
+	m.err = errors.New("graphics: mesh is disposed")
 	return nil
 }
 
@@ -134,11 +136,11 @@ func (m *Mesh) Dispose() error {
 // The returned slices remain owned by the mesh and are valid until Dispose.
 func (m *Mesh) GPUDeformationData() ([]render.MeshSkinVertex, []render.MeshMorphVertex, error) {
 	if m == nil || m.disposed {
-		return nil, nil, fmt.Errorf("graphics: mesh is unavailable")
+		return nil, nil, errors.New("graphics: mesh is unavailable")
 	}
 	if len(m.Skin) != 0 {
 		if len(m.Skin) != len(m.Vertices) {
-			return nil, nil, fmt.Errorf("graphics: skin vertex count does not match mesh")
+			return nil, nil, errors.New("graphics: skin vertex count does not match mesh")
 		}
 		if len(m.gpuSkin) != len(m.Skin) {
 			m.gpuSkin = make([]render.MeshSkinVertex, len(m.Skin))
@@ -158,7 +160,7 @@ func (m *Mesh) GPUDeformationData() ([]render.MeshSkinVertex, []render.MeshMorph
 			for targetIndex, target := range m.MorphTargets {
 				if len(target.PositionDelta) != len(m.Vertices) || (len(target.NormalDelta) != 0 && len(target.NormalDelta) != len(m.Vertices)) || (len(target.TangentDelta) != 0 && len(target.TangentDelta) != len(m.Vertices)) {
 					m.gpuMorph = nil
-					return nil, nil, fmt.Errorf("graphics: morph target %d does not match mesh vertices", targetIndex)
+					return nil, nil, errors.New("graphics: morph target " + strconv.Itoa(targetIndex) + " does not match mesh vertices")
 				}
 				for vertex := range m.Vertices {
 					value := render.MeshMorphVertex{Position: target.PositionDelta[vertex]}
@@ -193,12 +195,12 @@ func (m *Mesh) ensureUploadedFor(device *render.Device) {
 	}
 	meshDriver, ok := driver.(render.MeshDriver)
 	if !ok {
-		m.err = fmt.Errorf("graphics: current renderer does not support meshes")
+		m.err = errors.New("graphics: current renderer does not support meshes")
 		return
 	}
 	m.handle, m.err = meshDriver.CreateMesh(m.Vertices, m.Indices)
 	if m.err != nil {
-		m.err = fmt.Errorf("graphics: upload mesh: %w", m.err)
+		m.err = errutil.Wrap("graphics: upload mesh: ", m.err)
 		return
 	}
 	if gpuDriver, ok := driver.(render.MeshGPUDeformationDriver); ok && (len(m.Skin) != 0 || len(m.MorphTargets) != 0) {
@@ -209,7 +211,7 @@ func (m *Mesh) ensureUploadedFor(device *render.Device) {
 		if err != nil {
 			_ = meshDriver.DestroyMesh(m.handle)
 			m.handle = render.MeshHandle{}
-			m.err = fmt.Errorf("graphics: upload mesh deformation: %w", err)
+			m.err = errutil.Wrap("graphics: upload mesh deformation: ", err)
 			return
 		}
 	}

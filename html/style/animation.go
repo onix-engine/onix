@@ -1,7 +1,7 @@
 package style
 
 import (
-	"fmt"
+	"errors"
 	"math"
 	"math/bits"
 	"slices"
@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/html/css"
+	"github.com/onix-engine/onix/internal/errutil"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -41,15 +42,15 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 		tokenizer := css.NewTokenizer(value)
 		token, err := tokenizer.Next()
 		if err != nil || (token.Type != css.TokenIdent && token.Type != css.TokenString) {
-			return fmt.Errorf("invalid animation name %q", raw)
+			return errutil.Quoted("invalid animation name ", raw)
 		}
 		if end, _ := tokenizer.Next(); end.Type != css.TokenEOF {
-			return fmt.Errorf("invalid animation name %q", raw)
+			return errutil.Quoted("invalid animation name ", raw)
 		}
 		if token.Type == css.TokenIdent {
 			switch lower {
 			case "initial", "inherit", "unset", "revert", "revert-layer":
-				return fmt.Errorf("invalid animation name %q", raw)
+				return errutil.Quoted("invalid animation name ", raw)
 			}
 		}
 		animation.Name = token.Value
@@ -59,7 +60,7 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 	case animationDuration, animationDelay:
 		time, valid, err := parseCSSTime(value)
 		if err != nil || !valid || (index == animationDuration && time < 0) {
-			return fmt.Errorf("invalid animation time %q", raw)
+			return errutil.Quoted("invalid animation time ", raw)
 		}
 		if index == animationDuration {
 			animation.Duration = time
@@ -69,7 +70,7 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 	case animationTiming:
 		timing, ok := ParseTimingFunction(value)
 		if !ok {
-			return fmt.Errorf("invalid animation timing %q", raw)
+			return errutil.Quoted("invalid animation timing ", raw)
 		}
 		animation.Timing = timing
 	case animationIterations:
@@ -78,7 +79,7 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 			var err error
 			count, err = strconv.ParseFloat(value, 64)
 			if err != nil || math.IsNaN(count) || math.IsInf(count, 0) || count < 0 {
-				return fmt.Errorf("invalid animation iterations %q", raw)
+				return errutil.Quoted("invalid animation iterations ", raw)
 			}
 		}
 		animation.Iterations = count
@@ -87,14 +88,14 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 		case "normal", "reverse", "alternate", "alternate-reverse":
 			animation.Direction = lower
 		default:
-			return fmt.Errorf("invalid animation direction %q", raw)
+			return errutil.Quoted("invalid animation direction ", raw)
 		}
 	case animationFill:
 		switch lower {
 		case "none", "forwards", "backwards", "both":
 			animation.Fill = lower
 		default:
-			return fmt.Errorf("invalid animation fill %q", raw)
+			return errutil.Quoted("invalid animation fill ", raw)
 		}
 	case animationPlay:
 		switch lower {
@@ -103,7 +104,7 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 		case "paused":
 			animation.Paused = true
 		default:
-			return fmt.Errorf("invalid animation state %q", raw)
+			return errutil.Quoted("invalid animation state ", raw)
 		}
 	}
 	return nil
@@ -114,7 +115,7 @@ func applyAnimationProperty(computed *ComputedStyle, property propertyID, raw st
 		index := int(property - propertyAnimationName)
 		entries := splitCSSList(raw)
 		if len(entries) == 0 {
-			return fmt.Errorf("empty animation value")
+			return errors.New("empty animation value")
 		}
 		for _, value := range entries {
 			if err := parseAnimationField(index, value, &CSSAnimation{}); err != nil {
@@ -127,7 +128,7 @@ func applyAnimationProperty(computed *ComputedStyle, property propertyID, raw st
 	var builders [8]strings.Builder
 	entries := splitCSSList(raw)
 	if len(entries) == 0 {
-		return fmt.Errorf("empty animation")
+		return errors.New("empty animation")
 	}
 	for item, entry := range entries {
 		values := animationInitial
@@ -171,7 +172,7 @@ func applyAnimationProperty(computed *ComputedStyle, property propertyID, raw st
 				}
 			}
 			if assigned[index] {
-				return fmt.Errorf("duplicate animation value %q", field)
+				return errutil.Quoted("duplicate animation value ", field)
 			}
 			if err := parseAnimationField(index, field, &CSSAnimation{}); err != nil {
 				return err

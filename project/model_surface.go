@@ -1,38 +1,38 @@
 package project
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/graphics"
 )
 
 func (s compiledMaterialSurface) validate() error {
 	if !finiteFloat32(s.IOR) || (s.IOR != 0 && s.IOR < 1) {
-		return fmt.Errorf("IOR must be finite and either zero or at least 1")
+		return errors.New("IOR must be finite and either zero or at least 1")
 	}
 	if !finiteFloat32(s.EmissiveStrength) || s.EmissiveStrength < 0 {
-		return fmt.Errorf("emissive strength must be finite and non-negative")
+		return errors.New("emissive strength must be finite and non-negative")
 	}
 	for _, v := range [...]float32{s.OcclusionStrength, s.SpecularFactor, s.ClearcoatFactor, s.ClearcoatRoughness, s.SheenRoughness, s.AnisotropyStrength} {
 		if !finiteFloat32(v) || v < 0 || v > 1 {
-			return fmt.Errorf("surface factors must be finite and between 0 and 1")
+			return errors.New("surface factors must be finite and between 0 and 1")
 		}
 	}
 	for _, v := range s.SpecularColor {
 		if !finiteFloat32(v) || v < 0 {
-			return fmt.Errorf("specular color must be finite and non-negative")
+			return errors.New("specular color must be finite and non-negative")
 		}
 	}
 	for _, v := range s.SheenColor {
 		if !finiteFloat32(v) || v < 0 || v > 1 {
-			return fmt.Errorf("sheen color must be finite and between 0 and 1")
+			return errors.New("sheen color must be finite and between 0 and 1")
 		}
 	}
 	if !finiteFloat32(s.ClearcoatNormalScale) || !finiteFloat32(s.AnisotropyRotation) {
-		return fmt.Errorf("invalid clearcoat normal scale or anisotropy rotation")
+		return errors.New("invalid clearcoat normal scale or anisotropy rotation")
 	}
 	if !finiteFloat32(s.NormalScale) || !finiteFloat32(s.AlphaCutoff) || s.AlphaCutoff < 0 || s.AlphaMode > graphics.AlphaBlend {
-		return fmt.Errorf("invalid normal scale, alpha cutoff or alpha mode")
+		return errors.New("invalid normal scale, alpha cutoff or alpha mode")
 	}
 	return nil
 }

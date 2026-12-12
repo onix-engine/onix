@@ -2,13 +2,15 @@ package mp3
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"io"
 	"io/fs"
 	"math"
+	"strconv"
 
 	"github.com/onix-engine/onix/audio"
 	"github.com/onix-engine/onix/audio/codec/mp3/internal/layer3"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 // streamReader exposes resampled stereo float32 PCM as little-endian bytes.
@@ -70,10 +72,10 @@ func (s *streamReader) Seek(offset int64, whence int) (int64, error) {
 	case io.SeekEnd:
 		base = s.length
 	default:
-		return 0, fmt.Errorf("audio: invalid MP3 seek mode %d", whence)
+		return 0, errutil.Int("audio: invalid MP3 seek mode ", whence)
 	}
 	if offset < -base {
-		return 0, fmt.Errorf("audio: negative MP3 position %d", base+offset)
+		return 0, errors.New("audio: negative MP3 position " + strconv.FormatInt(int64(base+offset), 10))
 	}
 	s.position = base + min(offset, s.length-base)
 	return s.position, nil

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/onix-engine/onix/mgl32"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 func TestText2DInkOffsetAffectsPaintOnly(t *testing.T) {

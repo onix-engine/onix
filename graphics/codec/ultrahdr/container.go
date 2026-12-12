@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/xml"
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io"
 	"math"
 	"strconv"
@@ -24,11 +25,11 @@ type metadata struct {
 // data. Marker-like bytes in EXIF, ICC or scan data cannot select another image.
 func jpegHeaders(data []byte, visit func(byte, []byte, int) error) error {
 	if len(data) < 2 || data[0] != 255 || data[1] != 216 {
-		return fmt.Errorf("ultrahdr: missing JPEG signature")
+		return errors.New("ultrahdr: missing JPEG signature")
 	}
 	for offset := 2; offset < len(data); {
 		if data[offset] != 255 {
-			return fmt.Errorf("ultrahdr: invalid JPEG marker")
+			return errors.New("ultrahdr: invalid JPEG marker")
 		}
 		for offset < len(data) && data[offset] == 255 {
 			offset++
@@ -42,7 +43,7 @@ func jpegHeaders(data []byte, visit func(byte, []byte, int) error) error {
 			return nil
 		}
 		if marker == 0 || marker == 216 || marker >= 208 && marker <= 215 {
-			return fmt.Errorf("ultrahdr: unexpected JPEG marker")
+			return errors.New("ultrahdr: unexpected JPEG marker")
 		}
 		if offset+2 > len(data) {
 			break
@@ -60,7 +61,7 @@ func jpegHeaders(data []byte, visit func(byte, []byte, int) error) error {
 		}
 		offset = end
 	}
-	return fmt.Errorf("ultrahdr: truncated JPEG headers")
+	return errors.New("ultrahdr: truncated JPEG headers")
 }
 
 func container(data []byte) (base, gain []byte, m metadata, profile []byte, err error) {
@@ -71,7 +72,7 @@ func container(data []byte) (base, gain []byte, m metadata, profile []byte, err 
 	err = jpegHeaders(data, func(marker byte, payload []byte, offset int) error {
 		if marker == 226 && bytes.HasPrefix(payload, []byte("MPF\x00")) {
 			if base != nil {
-				return fmt.Errorf("ultrahdr: duplicate MPF index")
+				return errors.New("ultrahdr: duplicate MPF index")
 			}
 			var e error
 			base, gain, e = mpfImages(data, payload[4:], offset+4)
@@ -79,11 +80,11 @@ func container(data []byte) (base, gain []byte, m metadata, profile []byte, err 
 		}
 		if marker == 226 && bytes.HasPrefix(payload, []byte("ICC_PROFILE\x00")) {
 			if len(payload) < 14 {
-				return fmt.Errorf("ultrahdr: truncated ICC segment")
+				return errors.New("ultrahdr: truncated ICC segment")
 			}
 			seq, total := int(payload[12]), int(payload[13])
 			if seq == 0 || seq > total || count != 0 && count != total || chunks[seq] != nil {
-				return fmt.Errorf("ultrahdr: invalid ICC sequence")
+				return errors.New("ultrahdr: invalid ICC sequence")
 			}
 			count = total
 			chunks[seq] = payload[14:]
@@ -95,7 +96,7 @@ func container(data []byte) (base, gain []byte, m metadata, profile []byte, err 
 		return
 	}
 	if base == nil || gain == nil {
-		err = fmt.Errorf("ultrahdr: missing two-image MPF index")
+		err = errors.New("ultrahdr: missing two-image MPF index")
 		return
 	}
 	err = jpegHeaders(gain, func(marker byte, payload []byte, _ int) error { return readMetadata(marker, payload, fields, &iso) })
@@ -112,7 +113,7 @@ func container(data []byte) (base, gain []byte, m metadata, profile []byte, err 
 	}
 	for i := 1; i <= count; i++ {
 		if chunks[i] == nil {
-			err = fmt.Errorf("ultrahdr: incomplete ICC profile")
+			err = errors.New("ultrahdr: incomplete ICC profile")
 			return
 		}
 		profile = append(profile, chunks[i]...)
@@ -121,7 +122,7 @@ func container(data []byte) (base, gain []byte, m metadata, profile []byte, err 
 }
 
 func mpfImages(data, tiff []byte, origin int) ([]byte, []byte, error) {
-	fail := func() ([]byte, []byte, error) { return nil, nil, fmt.Errorf("ultrahdr: invalid MPF index") }
+	fail := func() ([]byte, []byte, error) { return nil, nil, errors.New("ultrahdr: invalid MPF index") }
 	if len(tiff) < 8 {
 		return fail()
 	}
@@ -200,7 +201,7 @@ func readMetadata(marker byte, payload []byte, fields map[string][]string, iso *
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("ultrahdr: invalid XMP: %w", err)
+			return errutil.Wrap("ultrahdr: invalid XMP: ", err)
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
@@ -233,10 +234,10 @@ func readMetadata(marker byte, payload []byte, fields map[string][]string, iso *
 func parseXMP(fields map[string][]string) (metadata, error) {
 	var m metadata
 	if v := fields["Version"]; len(v) != 1 || v[0] != "1.0" {
-		return m, fmt.Errorf("ultrahdr: missing supported gain map version")
+		return m, errors.New("ultrahdr: missing supported gain map version")
 	}
 	if v := fields["BaseRenditionIsHDR"]; len(v) > 0 && (len(v) != 1 || v[0] != "False") {
-		return m, fmt.Errorf("ultrahdr: HDR primary image is unsupported")
+		return m, errors.New("ultrahdr: HDR primary image is unsupported")
 	}
 	targets := []struct {
 		value    *[3]float64
@@ -254,12 +255,12 @@ func parseXMP(fields map[string][]string) (metadata, error) {
 			continue
 		}
 		if len(values) != 1 && len(values) != 3 {
-			return m, fmt.Errorf("ultrahdr: invalid %s", target.name)
+			return m, errutil.String("ultrahdr: invalid ", target.name)
 		}
 		for c := range 3 {
 			value, err := strconv.ParseFloat(values[min(c, len(values)-1)], 64)
 			if err != nil {
-				return m, fmt.Errorf("ultrahdr: invalid %s", target.name)
+				return m, errutil.String("ultrahdr: invalid ", target.name)
 			}
 			target.value[c] = value
 		}
@@ -274,11 +275,11 @@ func parseXMP(fields map[string][]string) (metadata, error) {
 			continue
 		}
 		if len(v) != 1 {
-			return m, fmt.Errorf("ultrahdr: invalid %s", target.name)
+			return m, errutil.String("ultrahdr: invalid ", target.name)
 		}
 		value, err := strconv.ParseFloat(v[0], 64)
 		if err != nil {
-			return m, fmt.Errorf("ultrahdr: invalid %s", target.name)
+			return m, errutil.String("ultrahdr: invalid ", target.name)
 		}
 		*target.value = value
 	}
@@ -289,11 +290,11 @@ func (m metadata) validate() error {
 	for c := range 3 {
 		for _, v := range [...]float64{m.min[c], m.max[c], m.gamma[c], m.sdr[c], m.hdr[c], m.capacityMin, m.capacityMax} {
 			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return fmt.Errorf("ultrahdr: non-finite gain map metadata")
+				return errors.New("ultrahdr: non-finite gain map metadata")
 			}
 		}
 		if m.min[c] < -120 || m.max[c] > 120 || m.min[c] > m.max[c] || m.gamma[c] <= 0 || m.sdr[c] < 0 || m.hdr[c] < 0 || m.capacityMin < 0 || m.capacityMax <= m.capacityMin {
-			return fmt.Errorf("ultrahdr: gain map metadata outside valid range")
+			return errors.New("ultrahdr: gain map metadata outside valid range")
 		}
 	}
 	return nil
@@ -302,11 +303,11 @@ func (m metadata) validate() error {
 func parseISO(data []byte) (metadata, error) {
 	var m metadata
 	if len(data) < 5 || binary.BigEndian.Uint16(data) != 0 {
-		return m, fmt.Errorf("ultrahdr: unsupported ISO metadata version")
+		return m, errors.New("ultrahdr: unsupported ISO metadata version")
 	}
 	flags := data[4]
 	if flags&4 != 0 || flags&2 == 0 || flags&0xf0 != 0 {
-		return m, fmt.Errorf("ultrahdr: ISO HDR primary or alternate color space is unsupported")
+		return m, errors.New("ultrahdr: ISO HDR primary or alternate color space is unsupported")
 	}
 	channels := 1
 	if flags&1 != 0 {
@@ -316,7 +317,7 @@ func parseISO(data []byte) (metadata, error) {
 	common := uint32(0)
 	read := func() (uint32, error) {
 		if pos+4 > len(data) {
-			return 0, fmt.Errorf("ultrahdr: truncated ISO metadata")
+			return 0, errors.New("ultrahdr: truncated ISO metadata")
 		}
 		v := binary.BigEndian.Uint32(data[pos:])
 		pos += 4
@@ -328,7 +329,7 @@ func parseISO(data []byte) (metadata, error) {
 			return m, err
 		}
 		if v == 0 {
-			return m, fmt.Errorf("ultrahdr: zero ISO denominator")
+			return m, errors.New("ultrahdr: zero ISO denominator")
 		}
 		common = v
 	}
@@ -345,7 +346,7 @@ func parseISO(data []byte) (metadata, error) {
 			}
 		}
 		if d == 0 {
-			return 0, fmt.Errorf("ultrahdr: zero ISO denominator")
+			return 0, errors.New("ultrahdr: zero ISO denominator")
 		}
 		value := float64(n)
 		if signed {

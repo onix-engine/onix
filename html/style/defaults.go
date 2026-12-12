@@ -16,21 +16,19 @@ var (
 	noBorder     = Value{Keyword: "none"}
 
 	initialStyle = ComputedStyle{styleCore: styleCore{
-		Display:        Keyword("inline"),
-		TableLayout:    Keyword("auto"),
-		BorderSpacingX: LengthPx(0),
-		BorderSpacingY: LengthPx(0),
-		VerticalAlign:  Keyword("baseline"),
-		Visibility:     Keyword("visible"),
-		PointerEvents:  Keyword("auto"),
-		Appearance:     Keyword("auto"),
-		BoxSizing:      Keyword("content-box"),
-		Width:          Auto(),
-		Height:         Auto(),
-		MinWidth:       Auto(),
-		MinHeight:      Auto(),
-		MaxWidth:       Auto(),
-		MaxHeight:      Auto(),
+		Display:       Keyword("inline"),
+		TableLayout:   Keyword("auto"),
+		VerticalAlign: Keyword("baseline"),
+		Visibility:    Keyword("visible"),
+		PointerEvents: Keyword("auto"),
+		Appearance:    Keyword("auto"),
+		BoxSizing:     Keyword("content-box"),
+		Width:         Auto(),
+		Height:        Auto(),
+		MinWidth:      Auto(),
+		MinHeight:     Auto(),
+		MaxWidth:      Auto(),
+		MaxHeight:     Auto(),
 		Background: BackgroundLayer{
 			SizeX: Keyword("auto"), SizeY: Keyword("auto"),
 			PosX: Number(0), PosY: Number(0),
@@ -67,10 +65,6 @@ var (
 		TextOverflow:             Keyword("clip"),
 		FlexDirection:            Keyword("row"),
 		FlexWrap:                 Keyword("nowrap"),
-		GridColumnStart:          Auto(),
-		GridColumnEnd:            Auto(),
-		GridRowStart:             Auto(),
-		GridRowEnd:               Auto(),
 		JustifyContent:           Keyword("flex-start"),
 		JustifyItems:             Keyword("stretch"),
 		JustifySelf:              Keyword("auto"),
@@ -124,7 +118,7 @@ func defaultStyle(node *uinode.Node) ComputedStyle {
 			computed.Display = Keyword("list-item")
 		case "table":
 			computed.Display = Keyword("table")
-			computed.BorderSpacingX, computed.BorderSpacingY = LengthPx(2), LengthPx(2)
+			computed.BorderSpacingX, computed.BorderSpacingY = 2, 2
 		case "thead":
 			computed.Display = Keyword("table-header-group")
 		case "tbody":

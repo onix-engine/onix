@@ -1,11 +1,11 @@
 package render3d
 
 import (
-	"fmt"
+	"errors"
 	"math"
 
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
-	"github.com/go-gl/mathgl/mgl32"
 )
 
 type extractedShadowLight3D struct {
@@ -24,10 +24,10 @@ func (s PunctualShadowSettings) Validate(lightRange float32) error {
 		return nil
 	}
 	if s.Resolution < 64 || s.Resolution > 8192 || s.Resolution&(s.Resolution-1) != 0 {
-		return fmt.Errorf("shadow resolution must be a power of two between 64 and 8192")
+		return errors.New("shadow resolution must be a power of two between 64 and 8192")
 	}
 	if !validLightNumbers(s.Near, s.Bias, s.NormalBias) || s.Near <= 0 || s.Near >= lightRange {
-		return fmt.Errorf("local shadows require 0 < near < light range and finite non-negative bias")
+		return errors.New("local shadows require 0 < near < light range and finite non-negative bias")
 	}
 	return nil
 }
@@ -104,7 +104,7 @@ func setupShadowAtlas3D(view *renderView3D, settings [render.MaxMeshLights]extra
 	}
 	if resolutionOverride > 0 {
 		if resolutionOverride < 64 || resolutionOverride > 8192 || resolutionOverride&(resolutionOverride-1) != 0 {
-			return fmt.Errorf("ecs: invalid shadow resolution override")
+			return errors.New("ecs: invalid shadow resolution override")
 		}
 		for index := range sizes[:count] {
 			sizes[index] = resolutionOverride
@@ -245,7 +245,7 @@ func cascadeShadowMatrices3D(camera extractedView3D, direction mgl32.Vec3, s Sha
 	var matrices [6]mgl32.Mat4
 	var ranges [4][2]float32
 	if determinant := camera.viewProjection.Det(); math.IsNaN(float64(determinant)) || math.IsInf(float64(determinant), 0) || determinant == 0 {
-		return matrices, ranges, [4]float32{}, fmt.Errorf("ecs: cascaded shadows require an invertible camera projection")
+		return matrices, ranges, [4]float32{}, errors.New("ecs: cascaded shadows require an invertible camera projection")
 	}
 	inverse := camera.viewProjection.Inv()
 	unproject := func(x, y, z float32) mgl32.Vec3 {
@@ -256,7 +256,7 @@ func cascadeShadowMatrices3D(camera extractedView3D, direction mgl32.Vec3, s Sha
 	forward := farCenter.Sub(nearCenter).Normalize()
 	near := max(.001, nearCenter.Sub(camera.position).Dot(forward))
 	if s.Distance <= near {
-		return matrices, ranges, [4]float32{}, fmt.Errorf("ecs: shadow distance must exceed camera near distance")
+		return matrices, ranges, [4]float32{}, errors.New("ecs: shadow distance must exceed camera near distance")
 	}
 	previous, prior := near, near
 	for cascade := 0; cascade < s.Cascades; cascade++ {

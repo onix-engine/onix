@@ -1,7 +1,7 @@
 package svg
 
 import (
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"strconv"
 	"strings"
 )
@@ -74,7 +74,7 @@ func (s *numberScanner) readNumber() (float64, error) {
 		}
 	}
 	if !digits {
-		return 0, fmt.Errorf("svg: expected number near %q", s.s[start:])
+		return 0, errutil.Quoted("svg: expected number near ", s.s[start:])
 	}
 	if !s.done() && (s.s[s.i] == 'e' || s.s[s.i] == 'E') {
 		exp := s.i
@@ -93,7 +93,7 @@ func (s *numberScanner) readNumber() (float64, error) {
 	}
 	value, err := strconv.ParseFloat(s.s[start:s.i], 64)
 	if err != nil {
-		return 0, fmt.Errorf("svg: parse number %q: %w", s.s[start:s.i], err)
+		return 0, errutil.Wrap("svg: parse number "+strconv.Quote(s.s[start:s.i])+": ", err)
 	}
 	return value, nil
 }

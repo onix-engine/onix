@@ -2,7 +2,7 @@
 package contracts
 
 import (
-	"fmt"
+	"errors"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -17,26 +17,26 @@ type FlappyFrame struct {
 func DecodeFlappyFrame(v project.SlotValue) (FlappyFrame, error) {
 	var out FlappyFrame
 	if v.Type != "FlappyFrame" || len(v.Fields) != 5 {
-		return out, fmt.Errorf("invalid FlappyFrame value")
+		return out, errors.New("invalid FlappyFrame value")
 	}
 	if v.Fields[0].Name != "bird" || v.Fields[0].Value.Type != "vec2" {
-		return out, fmt.Errorf("invalid FlappyFrame.bird value")
+		return out, errors.New("invalid FlappyFrame.bird value")
 	}
 	copy(out.Bird[:], v.Fields[0].Value.Vector[:2])
 	if v.Fields[1].Name != "ground" || v.Fields[1].Value.Type != "number" {
-		return out, fmt.Errorf("invalid FlappyFrame.ground value")
+		return out, errors.New("invalid FlappyFrame.ground value")
 	}
 	out.Ground = v.Fields[1].Value.Number
 	if v.Fields[2].Name != "phase" || v.Fields[2].Value.Type != "int" {
-		return out, fmt.Errorf("invalid FlappyFrame.phase value")
+		return out, errors.New("invalid FlappyFrame.phase value")
 	}
 	out.Phase = v.Fields[2].Value.Integer
 	if v.Fields[3].Name != "pipes" || v.Fields[3].Value.Type != "vec2" {
-		return out, fmt.Errorf("invalid FlappyFrame.pipes value")
+		return out, errors.New("invalid FlappyFrame.pipes value")
 	}
 	copy(out.Pipes[:], v.Fields[3].Value.Vector[:2])
 	if v.Fields[4].Name != "score" || v.Fields[4].Value.Type != "int" {
-		return out, fmt.Errorf("invalid FlappyFrame.score value")
+		return out, errors.New("invalid FlappyFrame.score value")
 	}
 	out.Score = v.Fields[4].Value.Integer
 	return out, nil

@@ -2,7 +2,7 @@ package brotli
 
 import (
 	"encoding/binary"
-	"fmt"
+	"strconv"
 )
 
 type hasherCommon struct {
@@ -294,7 +294,7 @@ func newHasher(typ int) hasherHandle {
 
 	}
 
-	panic(fmt.Sprintf("unknown hasher type: %d", typ))
+	panic("unknown hasher type: " + strconv.Itoa(typ))
 }
 
 func hasherSetup(handle *hasherHandle, params *encoderParams, data []byte, position uint, input_size uint, is_last bool) {

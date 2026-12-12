@@ -1,13 +1,14 @@
 package scene
 
 import (
-	"fmt"
+	"errors"
 	"math"
+	"strconv"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/entitycache"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type UITransform struct {
@@ -359,7 +360,7 @@ func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (res
 		return workspace.current(entity), nil
 	}
 	if node.state == uiTransformVisiting {
-		return resolvedUITransform{}, fmt.Errorf("ecs: cycle detected in UI Parent hierarchy at entity %d", entity)
+		return resolvedUITransform{}, errors.New("ecs: cycle detected in UI Parent hierarchy at entity " + strconv.FormatUint(uint64(entity), 10))
 	}
 	node.state = uiTransformVisiting
 	parentTransform := resolvedUITransform{matrix: mgl32.Ident4()}

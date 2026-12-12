@@ -53,7 +53,7 @@ func TestAttributeOperatorsAndGeneralSibling(t *testing.T) {
 	if !Match(selector, doc.Children[1]) || !Match(selector, doc.Children[2]) {
 		t.Fatal("general sibling selector did not match both following elements")
 	}
-	if got := selector.String(); got != `[data-kind^="Card" i] ~ .target` {
+	if got := selector.CSS(); got != `[data-kind^="Card" i] ~ .target` {
 		t.Fatalf("selector serialization = %q", got)
 	}
 }
@@ -140,7 +140,7 @@ func TestAttributePresenceSelectors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse attribute selectors: %v", err)
 	}
-	if got, want := stylesheet.Rules[0].Selectors[0].String(), "div[hidden]"; got != want {
+	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "div[hidden]"; got != want {
 		t.Fatalf("attribute selector string = %q, want %q", got, want)
 	}
 	if !Match(stylesheet.Rules[0].Selectors[0], hidden) || Match(stylesheet.Rules[0].Selectors[0], shown) {
@@ -192,13 +192,13 @@ func TestUniversalSelector(t *testing.T) {
 		t.Fatalf("parse universal selector: %v", err)
 	}
 
-	if got, want := stylesheet.Rules[0].Selectors[0].String(), "*"; got != want {
+	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "*"; got != want {
 		t.Fatalf("universal selector string = %q, want %q", got, want)
 	}
 	if got := CalculateSpecificity(stylesheet.Rules[0].Selectors[0]); got != (Specificity{}) {
 		t.Fatalf("universal selector specificity = %#v, want zero", got)
 	}
-	if got, want := stylesheet.Rules[1].Selectors[0].String(), "*.card"; got != want {
+	if got, want := stylesheet.Rules[1].Selectors[0].CSS(), "*.card"; got != want {
 		t.Fatalf("universal compound selector string = %q, want %q", got, want)
 	}
 
@@ -220,7 +220,7 @@ func TestChildCombinatorSelector(t *testing.T) {
 		t.Fatalf("parse child selector: %v", err)
 	}
 	selector := stylesheet.Rules[0].Selectors[0]
-	if got, want := selector.String(), ".parent > .direct"; got != want {
+	if got, want := selector.CSS(), ".parent > .direct"; got != want {
 		t.Fatalf("child selector string = %q, want %q", got, want)
 	}
 
@@ -277,7 +277,7 @@ func TestParseAndMatchSelectors(t *testing.T) {
 		t.Fatalf("declaration count = %d, want 2", len(rule.Declarations))
 	}
 
-	if got, want := rule.Selectors[0].String(), "body .hero"; got != want {
+	if got, want := rule.Selectors[0].CSS(), "body .hero"; got != want {
 		t.Fatalf("selector string = %q, want %q", got, want)
 	}
 
@@ -288,16 +288,16 @@ func TestParseAndMatchSelectors(t *testing.T) {
 
 	target := doc.Children[0].Children[1].Children[0]
 	if !Match(rule.Selectors[0], target) {
-		t.Fatalf("selector %q should match target node", rule.Selectors[0].String())
+		t.Fatalf("selector %q should match target node", rule.Selectors[0].CSS())
 	}
 
 	if !Match(rule.Selectors[1], target) {
-		t.Fatalf("selector %q should match target node", rule.Selectors[1].String())
+		t.Fatalf("selector %q should match target node", rule.Selectors[1].CSS())
 	}
 
 	child := target.Children[0]
 	if Match(rule.Selectors[1], child) {
-		t.Fatalf("selector %q should not match child node", rule.Selectors[1].String())
+		t.Fatalf("selector %q should not match child node", rule.Selectors[1].CSS())
 	}
 }
 
@@ -309,7 +309,7 @@ func TestParseConditionalRulesFlattensNestedQueries(t *testing.T) {
 	if len(stylesheet.Rules) != 2 {
 		t.Fatalf("rule count = %d, want 2", len(stylesheet.Rules))
 	}
-	if got := stylesheet.Rules[0].Selectors[0].String(); got != ".wide" {
+	if got := stylesheet.Rules[0].Selectors[0].CSS(); got != ".wide" {
 		t.Fatalf("rule 0 selector = %q", got)
 	}
 	if len(stylesheet.Rules[0].Conditions) != 1 || stylesheet.Rules[0].Conditions[0].Kind != RuleConditionMedia {
@@ -359,7 +359,7 @@ func TestParsePseudoClasses(t *testing.T) {
 		t.Fatalf("parsed selectors = %#v", stylesheet.Rules)
 	}
 
-	if got, want := stylesheet.Rules[0].Selectors[0].String(), "html:root body input:disabled:first-child"; got != want {
+	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "html:root body input:disabled:first-child"; got != want {
 		t.Fatalf("selector string = %q, want %q", got, want)
 	}
 	second := stylesheet.Rules[0].Selectors[1].Parts[0]
@@ -416,7 +416,7 @@ func TestParseAndMatchFunctionalPseudoClasses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse css: %v", err)
 	}
-	if got, want := stylesheet.Rules[0].Selectors[0].String(), "li:not(.skip):nth-child(2n+1)"; got != want {
+	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "li:not(.skip):nth-child(2n+1)"; got != want {
 		t.Fatalf("selector string = %q, want %q", got, want)
 	}
 
@@ -453,7 +453,7 @@ func TestMatchNthLastAndPlaceholderShownPseudoClasses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse css: %v", err)
 	}
-	if got, want := stylesheet.Rules[0].Selectors[0].String(), "li:nth-last-child(2)"; got != want {
+	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "li:nth-last-child(2)"; got != want {
 		t.Fatalf("selector string = %q, want %q", got, want)
 	}
 
@@ -506,17 +506,17 @@ func TestMatchContextCachesChildIndicesPerParent(t *testing.T) {
 		}
 		for _, selector := range selectorSheet.Rules[0].Selectors {
 			if !MatchWithStateAndContext(selector, child, nil, ctx) {
-				t.Fatalf("selector %q did not match %s", selector.String(), child.Data)
+				t.Fatalf("selector %q did not match %s", selector.CSS(), child.Data)
 			}
 		}
 	}
 	globalForward, globalReverse := []int{1, 3, 4}, []int{4, 2, 1}
 	for index, child := range []*uinode.Node{list.Children[0], list.Children[2], list.Children[3]} {
 		data := ctx.nodes[child]
-		if data.indexFlags&childIndexLoaded == 0 || int(data.childIndex) != globalForward[index] || data.indexFlags&childReverseLoaded == 0 || int(data.childReverse) != globalReverse[index] {
+		if int(data.childIndex) != globalForward[index] || int(data.childReverse) != globalReverse[index] {
 			t.Fatalf("cached child position %d = %+v", index, data)
 		}
-		if data.indexFlags&typeIndexLoaded == 0 || int(data.typeIndex) != index+1 || data.indexFlags&typeReverseLoaded == 0 || int(data.typeReverse) != 3-index {
+		if int(data.typeIndex) != index+1 || int(data.typeReverse) != 3-index {
 			t.Fatalf("cached type position %d = %+v", index, data)
 		}
 	}
@@ -629,7 +629,7 @@ func TestAdjacentSelectorAndAncestorBacktracking(t *testing.T) {
 			if got := Match(sheet.Rules[0].Selectors[0], target); got != tc.want {
 				t.Fatalf("match=%v want %v", got, tc.want)
 			}
-			if _, err := Parse(sheet.String()); err != nil {
+			if _, err := Parse(sheet.CSS()); err != nil {
 				t.Fatal(err)
 			}
 			if allocations := testing.AllocsPerRun(100, func() { Match(sheet.Rules[0].Selectors[0], target) }); allocations != 0 {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 func TestEqualAnimationSamplesPreserveComponentChanges(t *testing.T) {

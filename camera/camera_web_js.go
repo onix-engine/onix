@@ -4,8 +4,9 @@ package camera
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"image"
+	"strconv"
 	"strings"
 	"syscall/js"
 )
@@ -53,7 +54,7 @@ func open(options Options) (frameSource, error) {
 	constraints.Set("video", videoOptions)
 	stream, err := awaitPromise(js.Global().Get("navigator").Get("mediaDevices").Call("getUserMedia", constraints))
 	if err != nil {
-		return nil, fmt.Errorf("camera: open video stream: %w", err)
+		return nil, errutil.Wrap("camera: open video stream: ", err)
 	}
 	document := js.Global().Get("document")
 	video := document.Call("createElement", "video")
@@ -63,7 +64,7 @@ func open(options Options) (frameSource, error) {
 	video.Set("srcObject", stream)
 	if _, err := awaitPromise(video.Call("play")); err != nil {
 		stopStream(stream)
-		return nil, fmt.Errorf("camera: start video stream: %w", err)
+		return nil, errutil.Wrap("camera: start video stream: ", err)
 	}
 	canvas := document.Call("createElement", "canvas")
 	contextOptions := js.Global().Get("Object").New()
@@ -86,7 +87,7 @@ func (c *webCamera) Frame() (frame *image.NRGBA, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			frame = nil
-			err = fmt.Errorf("camera: capture frame: %v", recovered)
+			err = errors.New("camera: capture frame: " + errutil.Value(recovered))
 		}
 	}()
 	sourceWidth, sourceHeight := c.video.Get("videoWidth").Int(), c.video.Get("videoHeight").Int()
@@ -102,7 +103,7 @@ func (c *webCamera) Frame() (frame *image.NRGBA, err error) {
 	pixels := c.ctx.Call("getImageData", 0, 0, width, height).Get("data")
 	frame = image.NewNRGBA(image.Rect(0, 0, width, height))
 	if copied := js.CopyBytesToGo(frame.Pix, pixels); copied != len(frame.Pix) {
-		return nil, fmt.Errorf("camera: copied %d of %d frame bytes", copied, len(frame.Pix))
+		return nil, errors.New("camera: copied " + strconv.Itoa(int(copied)) + " of " + strconv.Itoa(len(frame.Pix)) + " frame bytes")
 	}
 	return frame, nil
 }

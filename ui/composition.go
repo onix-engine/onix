@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/reuse"
@@ -141,7 +141,7 @@ func SpawnControl[T any](world *ecs.World, opts ControlOptions, component T) ecs
 // BindControl installs reusable control behavior on an existing static entity.
 func BindControl[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions, component T) error {
 	if world == nil || entity == 0 {
-		return fmt.Errorf("UI control target is invalid")
+		return errors.New("UI control target is invalid")
 	}
 	if !world.Has[Control](entity) {
 		if err := world.Insert(entity, Control{}); err != nil {
@@ -172,7 +172,7 @@ func BindControl[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions
 
 func BindVariant[T comparable](world *ecs.World, owner ecs.Entity, variant Variant[T]) error {
 	if variant.Entity == 0 {
-		return fmt.Errorf("UI variant entity is zero")
+		return errors.New("UI variant entity is zero")
 	}
 	if variants := world.GetMut[Variants[T]](owner); variants != nil {
 		for index := range variants.Items {

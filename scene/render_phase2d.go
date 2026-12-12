@@ -3,9 +3,9 @@ package scene
 import (
 	"cmp"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // Filtered views store only positions in the immutable extracted item array.

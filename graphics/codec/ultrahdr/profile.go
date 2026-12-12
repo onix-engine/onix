@@ -2,11 +2,11 @@ package ultrahdr
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"math"
 
 	"github.com/onix-engine/onix/graphics"
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type colorTransform struct {
@@ -28,7 +28,7 @@ func decodeProfile(data []byte) (colorTransform, error) {
 		return t, nil
 	}
 	fail := func() (colorTransform, error) {
-		return t, fmt.Errorf("ultrahdr: unsupported or invalid RGB matrix/TRC ICC profile")
+		return t, errors.New("ultrahdr: unsupported or invalid RGB matrix/TRC ICC profile")
 	}
 	if len(data) < 132 || string(data[36:40]) != "acsp" || string(data[16:20]) != "RGB " || string(data[20:24]) != "XYZ " || uint64(binary.BigEndian.Uint32(data)) != uint64(len(data)) {
 		return fail()
@@ -82,7 +82,7 @@ func decodeProfile(data []byte) (colorTransform, error) {
 func fixed(data []byte) float64 { return float64(int32(binary.BigEndian.Uint32(data))) / 65536 }
 
 func decodeCurve(data []byte, table *[256]float64) error {
-	bad := func() error { return fmt.Errorf("ultrahdr: unsupported or invalid ICC transfer curve") }
+	bad := func() error { return errors.New("ultrahdr: unsupported or invalid ICC transfer curve") }
 	if len(data) < 12 {
 		return bad()
 	}

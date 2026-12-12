@@ -2,10 +2,11 @@ package typedbin
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"math"
 	"math/bits"
 	"reflect"
+	"strconv"
 )
 
 // The uvarint 1<<32 cannot be the first absolute uint32. It introduces a
@@ -41,7 +42,7 @@ func (d *valueDecoder) decodeUint32Slice(values []uint32, typeOf reflect.Type) e
 			return atIndex(index, err)
 		}
 		if delta < -previous || delta > math.MaxUint32-previous {
-			return atIndex(index, fmt.Errorf("typedbin: delta %d from %d overflows %s", delta, previous, typeOf))
+			return atIndex(index, errors.New("typedbin: delta "+strconv.FormatInt(int64(delta), 10)+" from "+strconv.FormatInt(int64(previous), 10)+" overflows "+typeOf.String()))
 		}
 		previous += delta
 		values[index] = uint32(previous)
@@ -64,7 +65,7 @@ func (d *valueDecoder) decodeUint32s(values []uint32, typeOf reflect.Type) error
 			return atIndex(index, err)
 		}
 		if value > uint64(^uint32(0)) {
-			return atIndex(index, fmt.Errorf("typedbin: %d overflows %s", value, typeOf))
+			return atIndex(index, errors.New("typedbin: "+strconv.FormatUint(value, 10)+" overflows "+typeOf.String()))
 		}
 		values[index] = uint32(value)
 	}

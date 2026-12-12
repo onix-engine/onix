@@ -1,7 +1,9 @@
 package project
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
+	"strconv"
 )
 
 // RuntimeFeatureID identifies one engine-owned runtime feature in a project
@@ -74,43 +76,43 @@ type EngineConfig struct {
 func (config EngineConfig) Validate() error {
 	for index, id := range config.Resources {
 		if !validResourceID(id) {
-			return fmt.Errorf("unsupported project resource %q", id)
+			return errutil.Quoted("unsupported project resource ", string(id))
 		}
 		for _, previous := range config.Resources[:index] {
 			if previous == id {
-				return fmt.Errorf("duplicate project resource %q", id)
+				return errutil.Quoted("duplicate project resource ", string(id))
 			}
 		}
 	}
 	for index, id := range config.ImageDecoders {
 		if !validImageDecoderID(id) {
-			return fmt.Errorf("unsupported image decoder %q", id)
+			return errutil.Quoted("unsupported image decoder ", string(id))
 		}
 		for _, previous := range config.ImageDecoders[:index] {
 			if previous == id {
-				return fmt.Errorf("duplicate image decoder %q", id)
+				return errutil.Quoted("duplicate image decoder ", string(id))
 			}
 		}
 	}
 	for index, id := range config.Features {
 		if !validRuntimeFeatureID(id) {
-			return fmt.Errorf("unsupported runtime feature %q", id)
+			return errutil.Quoted("unsupported runtime feature ", string(id))
 		}
 		for _, previous := range config.Features[:index] {
 			if previous == id {
-				return fmt.Errorf("duplicate runtime feature %q", id)
+				return errutil.Quoted("duplicate runtime feature ", string(id))
 			}
 		}
 	}
 	for _, id := range config.Resources {
 		if id == ResourceSpine && !containsResource(config.Resources, ResourceImages) {
-			return fmt.Errorf("resource %q requires %q", id, ResourceImages)
+			return errors.New("resource " + strconv.Quote(string(id)) + " requires " + strconv.Quote(string(ResourceImages)))
 		}
 	}
 	for _, id := range config.Features {
 		for _, dependency := range id.Dependencies() {
 			if !containsRuntimeFeature(config.Features, dependency) {
-				return fmt.Errorf("runtime feature %q requires %q", id, dependency)
+				return errors.New("runtime feature " + strconv.Quote(string(id)) + " requires " + strconv.Quote(string(dependency)))
 			}
 		}
 	}

@@ -1,7 +1,8 @@
 package css
 
 import (
-	"fmt"
+	"errors"
+	"github.com/onix-engine/onix/internal/errutil"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -225,7 +226,7 @@ func (t *Tokenizer) scanString() (Token, error) {
 			builder.WriteString(t.input[start:t.pos])
 			t.pos++
 			if t.pos >= len(t.input) {
-				return Token{}, fmt.Errorf("unterminated css string")
+				return Token{}, errors.New("unterminated css string")
 			}
 			builder.WriteByte(t.input[t.pos])
 			t.pos++
@@ -234,7 +235,7 @@ func (t *Tokenizer) scanString() (Token, error) {
 		}
 		t.pos++
 	}
-	return Token{}, fmt.Errorf("unterminated css string")
+	return Token{}, errors.New("unterminated css string")
 }
 
 func (t *Tokenizer) scanAtKeyword() (Token, error) {
@@ -251,7 +252,7 @@ func (t *Tokenizer) scanAtKeyword() (Token, error) {
 func (t *Tokenizer) scanHash() (Token, error) {
 	t.pos++
 	if t.pos >= len(t.input) {
-		return Token{}, fmt.Errorf("expected identifier after '#' at end of input")
+		return Token{}, errors.New("expected identifier after '#' at end of input")
 	}
 
 	start := t.pos
@@ -264,7 +265,7 @@ func (t *Tokenizer) scanHash() (Token, error) {
 	}
 
 	if start == t.pos {
-		return Token{}, fmt.Errorf("expected identifier after '#' at position %d", start)
+		return Token{}, errutil.Int("expected identifier after '#' at position ", start)
 	}
 
 	return Token{Type: TokenHash, Value: t.input[start:t.pos]}, nil
@@ -285,7 +286,7 @@ func (t *Tokenizer) scanIdent() Token {
 func (t *Tokenizer) skipComment() error {
 	end := strings.Index(t.input[t.pos+2:], "*/")
 	if end < 0 {
-		return fmt.Errorf("unterminated css comment")
+		return errors.New("unterminated css comment")
 	}
 	t.pos += 2 + end + 2
 	return nil

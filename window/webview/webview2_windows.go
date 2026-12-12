@@ -4,11 +4,11 @@ package webview
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/scene"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -110,26 +110,26 @@ type webViewWndClass struct {
 }
 
 var (
-	webViewKernel32 = syscall.NewLazyDLL("kernel32.dll").Handle()
-	webViewUser32   = syscall.NewLazyDLL("user32.dll").Handle()
-	webViewOle32    = syscall.NewLazyDLL("ole32.dll").Handle()
+	webViewKernel32 = syscall.NewLazyDLL("kernel32.dll")
+	webViewUser32   = syscall.NewLazyDLL("user32.dll")
+	webViewOle32    = syscall.NewLazyDLL("ole32.dll")
 
-	webViewGetModuleHandle    func(*uint16) uintptr
-	webViewGetCurrentThreadID func() uint32
-	webViewRegisterClass      func(*webViewWndClass) uint16
-	webViewCreateWindow       func(uint32, *uint16, *uint16, uint32, int32, int32, int32, int32, uintptr, uintptr, uintptr, unsafe.Pointer) uintptr
-	webViewDestroyWindow      func(uintptr) bool
-	webViewDefWindowProc      func(uintptr, uint32, uintptr, uintptr) uintptr
-	webViewShowWindow         func(uintptr, int32) bool
-	webViewSetWindowPos       func(uintptr, uintptr, int32, int32, int32, int32, uint32) bool
-	webViewGetClientRect      func(uintptr, *webViewRect) bool
-	webViewPostMessage        func(uintptr, uint32, uintptr, uintptr) bool
-	webViewGetMessage         func(*webViewMessage, uintptr, uint32, uint32) int32
-	webViewTranslateMessage   func(*webViewMessage) bool
-	webViewDispatchMessage    func(*webViewMessage) uintptr
-	webViewPostQuitMessage    func(int32)
-	webViewCoInitializeEx     func(unsafe.Pointer, uint32) uintptr
-	webViewCoUninitialize     func()
+	webViewGetModuleHandleProc    = webViewKernel32.NewProc("GetModuleHandleW")
+	webViewGetCurrentThreadIDProc = webViewKernel32.NewProc("GetCurrentThreadId")
+	webViewRegisterClassProc      = webViewUser32.NewProc("RegisterClassExW")
+	webViewCreateWindowProc       = webViewUser32.NewProc("CreateWindowExW")
+	webViewDestroyWindowProc      = webViewUser32.NewProc("DestroyWindow")
+	webViewDefWindowProcProc      = webViewUser32.NewProc("DefWindowProcW")
+	webViewShowWindowProc         = webViewUser32.NewProc("ShowWindow")
+	webViewSetWindowPosProc       = webViewUser32.NewProc("SetWindowPos")
+	webViewGetClientRectProc      = webViewUser32.NewProc("GetClientRect")
+	webViewPostMessageProc        = webViewUser32.NewProc("PostMessageW")
+	webViewGetMessageProc         = webViewUser32.NewProc("GetMessageW")
+	webViewTranslateMessageProc   = webViewUser32.NewProc("TranslateMessage")
+	webViewDispatchMessageProc    = webViewUser32.NewProc("DispatchMessageW")
+	webViewPostQuitMessageProc    = webViewUser32.NewProc("PostQuitMessage")
+	webViewCoInitializeExProc     = webViewOle32.NewProc("CoInitializeEx")
+	webViewCoUninitializeProc     = webViewOle32.NewProc("CoUninitialize")
 
 	webViewHostClassName = syscall.StringToUTF16("OnixWebView2Host")
 	webViewHostClassOnce sync.Once
@@ -139,23 +139,89 @@ var (
 	webViewHosts   = make(map[uintptr]*windowsWebViewHandle)
 )
 
-func init() {
-	purego.RegisterLibFunc(&webViewGetModuleHandle, webViewKernel32, "GetModuleHandleW")
-	purego.RegisterLibFunc(&webViewGetCurrentThreadID, webViewKernel32, "GetCurrentThreadId")
-	purego.RegisterLibFunc(&webViewRegisterClass, webViewUser32, "RegisterClassExW")
-	purego.RegisterLibFunc(&webViewCreateWindow, webViewUser32, "CreateWindowExW")
-	purego.RegisterLibFunc(&webViewDestroyWindow, webViewUser32, "DestroyWindow")
-	purego.RegisterLibFunc(&webViewDefWindowProc, webViewUser32, "DefWindowProcW")
-	purego.RegisterLibFunc(&webViewShowWindow, webViewUser32, "ShowWindow")
-	purego.RegisterLibFunc(&webViewSetWindowPos, webViewUser32, "SetWindowPos")
-	purego.RegisterLibFunc(&webViewGetClientRect, webViewUser32, "GetClientRect")
-	purego.RegisterLibFunc(&webViewPostMessage, webViewUser32, "PostMessageW")
-	purego.RegisterLibFunc(&webViewGetMessage, webViewUser32, "GetMessageW")
-	purego.RegisterLibFunc(&webViewTranslateMessage, webViewUser32, "TranslateMessage")
-	purego.RegisterLibFunc(&webViewDispatchMessage, webViewUser32, "DispatchMessageW")
-	purego.RegisterLibFunc(&webViewPostQuitMessage, webViewUser32, "PostQuitMessage")
-	purego.RegisterLibFunc(&webViewCoInitializeEx, webViewOle32, "CoInitializeEx")
-	purego.RegisterLibFunc(&webViewCoUninitialize, webViewOle32, "CoUninitialize")
+func webViewGetModuleHandle(name *uint16) uintptr {
+	result, _, _ := syscall.SyscallN(webViewGetModuleHandleProc.Addr(), uintptr(unsafe.Pointer(name)))
+	return result
+}
+
+func webViewGetCurrentThreadID() uint32 {
+	result, _, _ := syscall.SyscallN(webViewGetCurrentThreadIDProc.Addr())
+	return uint32(result)
+}
+
+func webViewRegisterClass(class *webViewWndClass) uint16 {
+	result, _, _ := syscall.SyscallN(webViewRegisterClassProc.Addr(), uintptr(unsafe.Pointer(class)))
+	return uint16(result)
+}
+
+func webViewCreateWindow(exStyle uint32, className *uint16, windowName *uint16, style uint32, x int32, y int32, width int32, height int32, parent uintptr, menu uintptr, instance uintptr, param unsafe.Pointer) uintptr {
+	result, _, _ := syscall.SyscallN(webViewCreateWindowProc.Addr(),
+		uintptr(exStyle), uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(windowName)),
+		uintptr(style), uintptr(x), uintptr(y),
+		uintptr(width), uintptr(height), parent,
+		menu, instance, uintptr(param))
+	return result
+}
+
+func webViewDestroyWindow(window uintptr) bool {
+	result, _, _ := syscall.SyscallN(webViewDestroyWindowProc.Addr(), window)
+	return int32(result) != 0
+}
+
+func webViewDefWindowProc(window uintptr, message uint32, wParam uintptr, lParam uintptr) uintptr {
+	result, _, _ := syscall.SyscallN(webViewDefWindowProcProc.Addr(), window, uintptr(message), wParam, lParam)
+	return result
+}
+
+func webViewShowWindow(window uintptr, command int32) bool {
+	result, _, _ := syscall.SyscallN(webViewShowWindowProc.Addr(), window, uintptr(command))
+	return int32(result) != 0
+}
+
+func webViewSetWindowPos(window uintptr, after uintptr, x int32, y int32, width int32, height int32, flags uint32) bool {
+	result, _, _ := syscall.SyscallN(webViewSetWindowPosProc.Addr(),
+		window, after, uintptr(x),
+		uintptr(y), uintptr(width), uintptr(height),
+		uintptr(flags))
+	return int32(result) != 0
+}
+
+func webViewGetClientRect(window uintptr, bounds *webViewRect) bool {
+	result, _, _ := syscall.SyscallN(webViewGetClientRectProc.Addr(), window, uintptr(unsafe.Pointer(bounds)))
+	return int32(result) != 0
+}
+
+func webViewPostMessage(window uintptr, message uint32, wParam uintptr, lParam uintptr) bool {
+	result, _, _ := syscall.SyscallN(webViewPostMessageProc.Addr(), window, uintptr(message), wParam, lParam)
+	return int32(result) != 0
+}
+
+func webViewGetMessage(message *webViewMessage, window uintptr, first uint32, last uint32) int32 {
+	result, _, _ := syscall.SyscallN(webViewGetMessageProc.Addr(), uintptr(unsafe.Pointer(message)), window, uintptr(first), uintptr(last))
+	return int32(result)
+}
+
+func webViewTranslateMessage(message *webViewMessage) bool {
+	result, _, _ := syscall.SyscallN(webViewTranslateMessageProc.Addr(), uintptr(unsafe.Pointer(message)))
+	return int32(result) != 0
+}
+
+func webViewDispatchMessage(message *webViewMessage) uintptr {
+	result, _, _ := syscall.SyscallN(webViewDispatchMessageProc.Addr(), uintptr(unsafe.Pointer(message)))
+	return result
+}
+
+func webViewPostQuitMessage(code int32) {
+	syscall.SyscallN(webViewPostQuitMessageProc.Addr(), uintptr(code))
+}
+
+func webViewCoInitializeEx(reserved unsafe.Pointer, flags uint32) uintptr {
+	result, _, _ := syscall.SyscallN(webViewCoInitializeExProc.Addr(), uintptr(reserved), uintptr(flags))
+	return result
+}
+
+func webViewCoUninitialize() {
+	syscall.SyscallN(webViewCoUninitializeProc.Addr())
 }
 
 func currentWebViewThreadID() uint32 {
@@ -183,7 +249,7 @@ func registerWebViewHostClass() error {
 			className: &webViewHostClassName[0],
 		}
 		if webViewRegisterClass(&class) == 0 {
-			webViewHostClassErr = fmt.Errorf("window: register WebView2 host class: %w", syscall.GetLastError())
+			webViewHostClassErr = errutil.Wrap("window: register WebView2 host class: ", syscall.GetLastError())
 		}
 	})
 	return webViewHostClassErr
@@ -385,7 +451,7 @@ func (h *windowsWebViewHandle) createNative(options scene.WebViewOptions) error 
 		nil,
 	)
 	if h.native.window == 0 {
-		return fmt.Errorf("window: create WebView2 host: %w", syscall.GetLastError())
+		return errutil.Wrap("window: create WebView2 host: ", syscall.GetLastError())
 	}
 	webViewHostsMu.Lock()
 	webViewHosts[h.native.window] = h
@@ -428,7 +494,7 @@ func (h *windowsWebViewHandle) initializeNative() error {
 	}
 	userData, err := syscall.UTF16FromString(webView2UserDataDirectory())
 	if err != nil {
-		return fmt.Errorf("window: WebView2 user data path: %w", err)
+		return errutil.Wrap("window: WebView2 user data path: ", err)
 	}
 	result, _, _ := procedure.Call(
 		1,
@@ -600,7 +666,7 @@ func (h *windowsWebViewHandle) setBoundsNative(bounds scene.WebViewBounds) error
 		height,
 		webViewSWPNoZOrder|webViewSWPNoActivate,
 	) {
-		return fmt.Errorf("window: resize WebView2 host: %w", syscall.GetLastError())
+		return errutil.Wrap("window: resize WebView2 host: ", syscall.GetLastError())
 	}
 	return h.resizeNative()
 }
@@ -611,7 +677,7 @@ func (h *windowsWebViewHandle) resizeNative() error {
 	}
 	var bounds webViewRect
 	if !webViewGetClientRect(h.native.window, &bounds) {
-		return fmt.Errorf("window: get WebView2 host bounds: %w", syscall.GetLastError())
+		return errutil.Wrap("window: get WebView2 host bounds: ", syscall.GetLastError())
 	}
 	result := putWebViewControllerBounds(h.native.controller, bounds)
 	if hresultFailed(result) {
@@ -686,7 +752,7 @@ func (h *windowsWebViewHandle) messageReceived(arguments unsafe.Pointer) {
 
 	var request webViewBridgeRequest
 	if err := decodeWebViewBridgeRequest(message, &request); err != nil {
-		h.reportError(fmt.Errorf("window: decode WebView2 bridge request: %w", err))
+		h.reportError(errutil.Wrap("window: decode WebView2 bridge request: ", err))
 		return
 	}
 	var result string
@@ -729,7 +795,7 @@ func (h *windowsWebViewHandle) navigationCompleted(_ unsafe.Pointer, arguments u
 		if result := comCall1(args, webView2NavigationArgsGetError, uintptr(unsafe.Pointer(&status))); hresultFailed(result) {
 			h.reportError(hresultError("read WebView2 navigation error", result))
 		} else {
-			h.reportError(fmt.Errorf("window: WebView2 navigation failed with status %d", status))
+			h.reportError(errors.New("window: WebView2 navigation failed with status " + strconv.Itoa(int(status))))
 		}
 		return
 	}
@@ -854,7 +920,7 @@ func appendUTF16String(destination []uint16, value string) ([]uint16, error) {
 func callCOMString1(object *webView2Core, slot int, scratch *[]uint16, value, operation string) error {
 	wide, err := appendUTF16String((*scratch)[:0], value)
 	if err != nil {
-		return fmt.Errorf("window: %s: %w", operation, err)
+		return errutil.Wrap("window: "+operation+": ", err)
 	}
 	*scratch = wide
 	result := comCall1(object, slot, uintptr(unsafe.Pointer(&wide[0])))
@@ -868,7 +934,7 @@ func callCOMString1(object *webView2Core, slot int, scratch *[]uint16, value, op
 func callCOMString2(object *webView2Core, slot int, scratch *[]uint16, value string, second uintptr, operation string) error {
 	wide, err := appendUTF16String((*scratch)[:0], value)
 	if err != nil {
-		return fmt.Errorf("window: %s: %w", operation, err)
+		return errutil.Wrap("window: "+operation+": ", err)
 	}
 	*scratch = wide
 	result := comCall2(object, slot, uintptr(unsafe.Pointer(&wide[0])), second)
@@ -915,7 +981,7 @@ func hresultFailed(result uintptr) bool {
 }
 
 func hresultError(operation string, result uintptr) error {
-	return fmt.Errorf("window: %s failed (HRESULT 0x%08X)", operation, uint32(result))
+	return errors.New("window: " + operation + " failed (HRESULT 0x" + strings.ToUpper(errutil.Hex(uint64(uint32(result)), 8)) + ")")
 }
 
 var webView2Runtime struct {
@@ -943,19 +1009,19 @@ func loadWebView2Runtime() (*syscall.Proc, error) {
 		case "arm64":
 			architecture = "arm64"
 		default:
-			webView2Runtime.err = fmt.Errorf("window: WebView2 does not support %s", runtime.GOARCH)
+			webView2Runtime.err = errors.New("window: WebView2 does not support " + runtime.GOARCH)
 			return
 		}
 		path := filepath.Join(directory, "EBWebView", architecture, "EmbeddedBrowserWebView.dll")
 		library, err := syscall.LoadDLL(path)
 		if err != nil {
-			webView2Runtime.err = fmt.Errorf("window: load WebView2 runtime %q: %w", path, err)
+			webView2Runtime.err = errutil.Wrap("window: load WebView2 runtime "+strconv.Quote(path)+": ", err)
 			return
 		}
 		procedure, err := library.FindProc("CreateWebViewEnvironmentWithOptionsInternal")
 		if err != nil {
 			library.Release()
-			webView2Runtime.err = fmt.Errorf("window: load WebView2 entry point: %w", err)
+			webView2Runtime.err = errutil.Wrap("window: load WebView2 entry point: ", err)
 			return
 		}
 		webView2Runtime.library = library

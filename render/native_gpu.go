@@ -33,7 +33,7 @@ import "C"
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"unsafe"
 )
 
@@ -145,7 +145,7 @@ func (d *nativeGPUDriver) SetViewport(viewport Rect) {
 func (d *nativeGPUDriver) SetBlend(blend BlendState) error {
 	mode, ok := spriteBlendMode(blend)
 	if !ok {
-		return fmt.Errorf("render: GPU blend state is not compiled: %+v", blend)
+		return errors.New("render: GPU blend state is not compiled: " + blend.description())
 	}
 	if !d.changeBlend(blend) {
 		return nil
@@ -222,7 +222,7 @@ func (d *nativeGPUDriver) CreateExternalTexture(descriptor ExternalTextureDescri
 func (d *nativeGPUDriver) RefreshExternalTexture(handle TextureHandle) error {
 	native, ok := d.textures.Get(handle)
 	if !ok {
-		return fmt.Errorf("render: invalid GPU texture handle %s", handle)
+		return errors.New("render: invalid GPU texture handle " + handle.String())
 	}
 	if C.onix_gpu_refresh_external_texture(d.native, C.uint32_t(native)) == 0 {
 		return nativeGPUError("refresh D3D11 texture")
@@ -321,7 +321,7 @@ func (d *nativeGPUDriver) ResizeRenderTarget(handle RenderTargetHandle, descript
 	}
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return TextureHandle{}, fmt.Errorf("render: invalid GPU render target handle %s", handle)
+		return TextureHandle{}, errors.New("render: invalid GPU render target handle " + handle.String())
 	}
 	var color C.uint32_t
 	if C.onix_gpu_resize_render_target(
@@ -343,7 +343,7 @@ func (d *nativeGPUDriver) ResizeRenderTarget(handle RenderTargetHandle, descript
 func (d *nativeGPUDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return fmt.Errorf("render: invalid GPU render target handle %s", handle)
+		return errors.New("render: invalid GPU render target handle " + handle.String())
 	}
 	if C.onix_gpu_destroy_render_target(d.native, C.uint32_t(target.native)) == 0 {
 		return nativeGPUError("destroy render target")
@@ -356,7 +356,7 @@ func (d *nativeGPUDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
 func (d *nativeGPUDriver) BeginRenderTarget(handle RenderTargetHandle, clear RenderTargetClear) error {
 	target := d.targets.getRef(handle)
 	if target == nil {
-		return fmt.Errorf("render: invalid GPU render target handle %s", handle)
+		return errors.New("render: invalid GPU render target handle " + handle.String())
 	}
 	color := [4]C.float{C.float(clear.Color.R), C.float(clear.Color.G), C.float(clear.Color.B), C.float(clear.Color.A)}
 	if C.onix_gpu_begin_render_target(
@@ -382,7 +382,7 @@ func (d *nativeGPUDriver) EndRenderTarget() error {
 func (d *nativeGPUDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
 	target := d.targets.getRef(handle)
 	if target == nil || len(destination) == 0 {
-		return fmt.Errorf("render: invalid GPU render target readback %s", handle)
+		return errors.New("render: invalid GPU render target readback " + handle.String())
 	}
 	if C.onix_gpu_read_render_target(d.native, C.uint32_t(target.native), C.int32_t(region.X), C.int32_t(region.Y), C.uint32_t(region.Width), C.uint32_t(region.Height), (*C.uint8_t)(unsafe.Pointer(&destination[0])), C.size_t(len(destination))) == 0 {
 		return nativeGPUError("read render target")
@@ -438,7 +438,7 @@ func createNativeGPUShader[R ShaderResource](descriptor ShaderDescriptor, defaul
 		vertex, fragment = descriptor.DirectXVertexHLSL, descriptor.DirectXFragmentHLSL
 	}
 	if len(vertex) == 0 && len(fragment) == 0 {
-		return Handle[R]{}, fmt.Errorf("render: %s shader has no %s source", kind, CompiledBackend)
+		return Handle[R]{}, errors.New("render: " + kind + " shader has no " + CompiledBackend.String() + " source")
 	}
 	if len(vertex) == 0 {
 		vertex = defaultVertex
@@ -489,7 +489,7 @@ func (d *nativeGPUDriver) CreateMesh(vertices []Vertex3D, indices []uint32) (Mes
 func (d *nativeGPUDriver) DestroyMesh(handle MeshHandle) error {
 	mesh := d.meshes.getRef(handle)
 	if mesh == nil {
-		return fmt.Errorf("render: invalid GPU mesh handle %s", handle)
+		return errors.New("render: invalid GPU mesh handle " + handle.String())
 	}
 	if C.onix_gpu_destroy_mesh(d.native, C.uint32_t(mesh.native)) == 0 {
 		return nativeGPUError("destroy mesh")
@@ -546,7 +546,7 @@ func (d *nativeGPUDriver) DrawMeshesDeformed(batch MeshBatch3D) error {
 	d.deformationWords = (&d.deformationRetention).resetScratch(d.deformationWords)
 	d.deformationWords, err = packMeshDeformations(d.deformationWords, batch, d)
 	if err != nil {
-		return fmt.Errorf("render: invalid GPU deformation: %w", err)
+		return errutil.Wrap("render: invalid GPU deformation: ", err)
 	}
 	return d.drawMeshes(batch, true)
 }
@@ -658,7 +658,7 @@ func nativeGPUError(operation string) error {
 	if message == "" {
 		message = "unknown GPU error"
 	}
-	return fmt.Errorf("render: %s: %s", operation, message)
+	return errors.New("render: " + operation + ": " + message)
 }
 
 func (d *nativeGPUDriver) deformationLayout(handle MeshHandle) (meshDeformationLayout, bool) {
@@ -672,7 +672,7 @@ func (d *nativeGPUDriver) deformationLayout(handle MeshHandle) (meshDeformationL
 func (d *nativeGPUDriver) SetMeshDeformation(handle MeshHandle, descriptor MeshDeformationDescriptor) error {
 	mesh := d.meshes.getRef(handle)
 	if mesh == nil {
-		return fmt.Errorf("render: invalid mesh handle %s", handle)
+		return errors.New("render: invalid mesh handle " + handle.String())
 	}
 	scratch := meshDeformationBuffers.get()
 	defer meshDeformationBuffers.put(scratch)

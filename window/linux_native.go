@@ -23,7 +23,6 @@ import "C"
 
 import (
 	"errors"
-	"fmt"
 	"runtime"
 	"unsafe"
 
@@ -310,7 +309,7 @@ func (c *Context) SetIcon(data []byte) error {
 	}
 	pixels := nrgbaToARGB32(icon)
 	if len(pixels) == 0 {
-		return fmt.Errorf("decode window icon: empty image")
+		return errors.New("decode window icon: empty image")
 	}
 
 	C.onix_window_set_icon(

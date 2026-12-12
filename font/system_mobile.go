@@ -1,71 +1,75 @@
 package font
 
 import (
-	"encoding/xml"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/html/parse"
 )
 
-// Read system configuration once; filenames and collection indices may vary
-// by vendor. Prefer the regular sans-serif face rather than a guessed filename.
+// Android's familyset files contain family and font elements with quoted
+// attributes. Only direct text inside a font names its file, even when the
+// font also has nested variable-axis elements.
 func androidFontReference(reader io.Reader, directories []string) (systemFontReference, bool) {
-	decoder := xml.NewDecoder(reader)
+	var source strings.Builder
+	if _, err := io.Copy(&source, reader); err != nil {
+		return systemFontReference{}, false
+	}
+	tokens := parse.NewTokenizer(source.String())
 	var best systemFontReference
 	bestScore := int(^uint(0) >> 1)
 	familyCount, familyRank := 0, -1
 	for {
-		token, err := decoder.Token()
-		if err != nil {
-			return best, err == io.EOF && best.path != ""
+		token, err := tokens.Next()
+		if err != nil || token.Type == parse.TokenError {
+			return systemFontReference{}, false
 		}
-		switch element := token.(type) {
-		case xml.StartElement:
-			switch element.Name.Local {
+		switch token.Type {
+		case parse.TokenEOF:
+			return best, best.path != ""
+		case parse.TokenEndTag:
+			if token.Data == "family" {
+				familyRank = -1
+			}
+		case parse.TokenStartTag:
+			switch token.Data {
 			case "family":
 				familyRank = -1
-				if familyCount == 0 {
+				if token.AttrValue("name") == "sans-serif" {
+					familyRank = 0
+				} else if familyCount == 0 {
 					familyRank = 1
 				}
 				familyCount++
-				for _, attr := range element.Attr {
-					if attr.Name.Local == "name" && attr.Value == "sans-serif" {
-						familyRank = 0
-					}
-				}
-				if familyRank < 0 {
-					if err := decoder.Skip(); err != nil {
-						return systemFontReference{}, false
-					}
-				}
 			case "font":
-				if familyRank < 0 {
+				if familyRank < 0 || token.AttrValue("style") == "italic" {
 					continue
 				}
-				var entry struct {
-					File   string `xml:",chardata"`
-					Style  string `xml:"style,attr"`
-					Weight int    `xml:"weight,attr"`
-					Index  int    `xml:"index,attr"`
-				}
-				if err := decoder.DecodeElement(&entry, &element); err != nil {
-					return systemFontReference{}, false
-				}
-				if entry.Style == "italic" || entry.Index < 0 || entry.Weight < 0 || entry.Weight > 1000 {
+				weight, ok := androidFontNumber(token.AttrValue("weight"))
+				if !ok || weight > 1000 {
 					continue
 				}
-				if entry.Weight == 0 {
-					entry.Weight = 400
+				index, ok := androidFontNumber(token.AttrValue("index"))
+				if !ok {
+					continue
 				}
-				score := familyRank*1000 + max(entry.Weight-400, 400-entry.Weight)
+				if weight == 0 {
+					weight = 400
+				}
+				score := familyRank*1000 + max(weight-400, 400-weight)
 				if score >= bestScore {
 					continue
 				}
-				name := strings.TrimSpace(entry.File)
+				name := androidFontFilename(tokens)
+				if !isSupportedFontPath(name) {
+					continue
+				}
 				path := ""
 				if filepath.IsAbs(name) {
 					if fileExists(name) {
-						path = name
+						path = strings.Clone(name)
 					}
 				} else {
 					for _, directory := range directories {
@@ -76,18 +80,54 @@ func androidFontReference(reader io.Reader, directories []string) (systemFontRef
 						}
 					}
 				}
-				if !isSupportedFontPath(path) {
+				if path == "" {
 					continue
 				}
-				best, bestScore = systemFontReference{path: path, index: entry.Index}, score
+				best, bestScore = systemFontReference{path: path, index: index}, score
 				if score == 0 {
 					return best, true
 				}
 			}
-		case xml.EndElement:
-			if element.Name.Local == "family" {
-				familyRank = -1
+		}
+	}
+}
+
+func androidFontNumber(value string) (int, bool) {
+	if value == "" {
+		return 0, true
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(value))
+	return number, err == nil && number >= 0
+}
+
+func androidFontFilename(tokens *parse.Tokenizer) string {
+	var name string
+	depth := 0
+	for {
+		token, err := tokens.Next()
+		if err != nil {
+			return ""
+		}
+		switch token.Type {
+		case parse.TokenText:
+			if depth == 0 {
+				name += token.Data
 			}
+		case parse.TokenStartTag:
+			depth++
+		case parse.TokenSelfClosingTag:
+			continue
+		case parse.TokenEndTag:
+			if depth != 0 {
+				depth--
+				continue
+			}
+			if token.Data == "font" {
+				return strings.TrimSpace(name)
+			}
+			return ""
+		default:
+			return ""
 		}
 	}
 }

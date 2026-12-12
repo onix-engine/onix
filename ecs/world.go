@@ -2,9 +2,10 @@ package ecs
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"github.com/onix-engine/onix/internal/smallsort"
 )
@@ -199,7 +200,7 @@ func (w *World) prepareBundle(bundle Bundle, entries []preparedBundleEntry) (has
 	}
 	for index := 1; index < len(entries); index++ {
 		if entries[index-1].id == entries[index].id {
-			panic(fmt.Sprintf("ecs: duplicate component %s in bundle", w.componentInfos[entries[index].id].typ))
+			panic("ecs: duplicate component " + w.componentInfos[entries[index].id].typ.String() + " in bundle")
 		}
 	}
 	return hasBuilders
@@ -220,7 +221,7 @@ func (w *World) spawnReserved(entity Entity, entries []preparedBundleEntry, hasB
 		panic("ecs: reserved entity is invalid")
 	}
 	if !w.entities[index].reservedFor(entity) {
-		panic(fmt.Sprintf("ecs: entity %d is not reserved", entity))
+		panic("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " is not reserved")
 	}
 	var pooledValues *[]bundleValue
 	committed := false
@@ -249,7 +250,7 @@ func (w *World) spawnReserved(entity Entity, entries []preparedBundleEntry, hasB
 			}
 		}
 		if !w.entities[index].reservedFor(entity) {
-			panic(fmt.Sprintf("ecs: entity %d reservation changed while materializing bundle", entity))
+			panic("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " reservation changed while materializing bundle")
 		}
 	}
 
@@ -377,14 +378,12 @@ func (world *World) Insert[T any](entity Entity, value T) error {
 		return err
 	}
 	id := world.registerComponent[T]()
-	tick := world.mutationTick()
 	storage, row := world.insertColumn(entity, index, meta, id)
 	column := storage.typed[T]()
 	if row < 0 {
-		column.append(value, tick)
+		column.appendValue(value)
 	} else {
 		column.values[row] = value
-		column.state.markChanged(row, tick)
 	}
 	return nil
 }
@@ -394,7 +393,7 @@ func (w *World) structuralEntity(entity Entity) (uint32, *entityMeta, error) {
 	w.assertStructuralMutationAllowed()
 	index, meta, ok := w.entityMeta(entity)
 	if !ok {
-		return 0, nil, fmt.Errorf("ecs: entity %d does not exist", entity)
+		return 0, nil, errors.New("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " does not exist")
 	}
 	return index, meta, nil
 }
@@ -402,8 +401,10 @@ func (w *World) structuralEntity(entity Entity) (uint32, *entityMeta, error) {
 // insertColumn returns the existing row, or migrates the entity and returns
 // -1 so the caller appends the entity's value to the destination column.
 func (world *World) insertColumn(entity Entity, index uint32, meta *entityMeta, id componentID) (*columnState, int) {
+	tick := world.mutationTick()
 	source, row := world.archetypes[meta.archetypeID], int(meta.row)
 	if column := source.column(id); column != nil {
+		column.markChanged(row, tick)
 		return column, row
 	}
 	target := world.archetypeWithAdded(source, id)
@@ -412,7 +413,9 @@ func (world *World) insertColumn(entity Entity, index uint32, meta *entityMeta, 
 	moveSharedRow(source, target, row, added)
 	world.removeArchetypeEntity(source, row)
 	world.commitMigration(index, target, targetRow)
-	return target.columns[added], -1
+	column := target.columns[added]
+	column.appendNewTicks(tick)
+	return column, -1
 }
 
 // commitMigration binds one metadata slot to its destination row and records
@@ -577,7 +580,7 @@ func (world *World) SetIfChanged[T comparable](entity Entity, value T) bool {
 func (world *World) MustMut[T any](entity Entity) *T {
 	value := world.GetMut[T](entity)
 	if value == nil {
-		panic(fmt.Sprintf("ecs: entity %d has no component %s", entity, reflect.TypeFor[T]()))
+		panic("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " has no component " + reflect.TypeFor[T]().String())
 	}
 	return value
 }

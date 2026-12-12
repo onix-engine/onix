@@ -4,7 +4,7 @@ package webview
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 	"sync"
 
 	"github.com/onix-engine/onix/scene"
@@ -246,7 +246,7 @@ func (h *windowsWebViewHandle) execute(command windowsWebViewCommand) error {
 		h.destroyNative()
 		return nil
 	default:
-		return fmt.Errorf("window: unknown WebView2 command %d", command.kind)
+		return errors.New("window: unknown WebView2 command " + strconv.Itoa(int(command.kind)))
 	}
 }
 

@@ -3,12 +3,13 @@
 package filedialog
 
 import (
-	"fmt"
 	"net/url"
 	"path/filepath"
+	"strconv"
 
-	"github.com/onix-engine/onix/window"
 	"github.com/godbus/dbus/v5"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/window"
 )
 
 const (
@@ -35,7 +36,7 @@ type portalResponse struct {
 func open(context *window.Context, options window.FileDialogOptions) ([]string, error) {
 	bus, err := dbus.SessionBus()
 	if err != nil {
-		return nil, fmt.Errorf("%w: connect to desktop portal: %v", window.ErrFileDialogUnavailable, err)
+		return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": connect to desktop portal: "+err.Error())
 	}
 	defer bus.Close()
 	signals := make(chan *dbus.Signal, 1)
@@ -45,7 +46,7 @@ func open(context *window.Context, options window.FileDialogOptions) ([]string, 
 		dbus.WithMatchInterface("org.freedesktop.portal.Request"),
 		dbus.WithMatchMember("Response"),
 	); err != nil {
-		return nil, fmt.Errorf("%w: subscribe to desktop portal: %v", window.ErrFileDialogUnavailable, err)
+		return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": subscribe to desktop portal: "+err.Error())
 	}
 
 	portalOptions := make(map[string]dbus.Variant, 5)
@@ -75,11 +76,11 @@ func open(context *window.Context, options window.FileDialogOptions) ([]string, 
 	portal := bus.Object(portalName, portalPath)
 	call := portal.Call(portalInterface+".OpenFile", 0, portalParent(context), options.Title, portalOptions)
 	if call.Err != nil {
-		return nil, fmt.Errorf("%w: open desktop portal: %v", window.ErrFileDialogUnavailable, call.Err)
+		return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": open desktop portal: "+call.Err.Error())
 	}
 	var requestPath dbus.ObjectPath
 	if err := call.Store(&requestPath); err != nil {
-		return nil, fmt.Errorf("%w: read desktop portal request: %v", window.ErrFileDialogUnavailable, err)
+		return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": read desktop portal request: "+err.Error())
 	}
 
 	for signal := range signals {
@@ -88,7 +89,7 @@ func open(context *window.Context, options window.FileDialogOptions) ([]string, 
 		}
 		var response portalResponse
 		if err := dbus.Store(signal.Body, &response.Code, &response.Results); err != nil {
-			return nil, fmt.Errorf("%w: decode desktop portal response: %v", window.ErrFileDialogUnavailable, err)
+			return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": decode desktop portal response: "+err.Error())
 		}
 		return response.paths()
 	}
@@ -101,7 +102,7 @@ func (response portalResponse) paths() ([]string, error) {
 		return nil, nil
 	case 0:
 	default:
-		return nil, fmt.Errorf("%w: desktop portal response code %d", window.ErrFileDialogUnavailable, response.Code)
+		return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": desktop portal response code "+strconv.FormatUint(uint64(response.Code), 10))
 	}
 	value, ok := response.Results["uris"]
 	if !ok {
@@ -109,7 +110,7 @@ func (response portalResponse) paths() ([]string, error) {
 	}
 	uris, ok := value.Value().([]string)
 	if !ok {
-		return nil, fmt.Errorf("%w: desktop portal returned invalid paths", window.ErrFileDialogUnavailable)
+		return nil, errutil.WithDetail(window.ErrFileDialogUnavailable, ": desktop portal returned invalid paths")
 	}
 	paths := make([]string, 0, len(uris))
 	for _, rawURI := range uris {
@@ -128,7 +129,7 @@ func portalParent(context *window.Context) string {
 	if windowID == 0 {
 		return ""
 	}
-	return fmt.Sprintf("x11:%x", uint64(windowID))
+	return "x11:" + strconv.FormatUint(uint64(uint64(windowID)), 16)
 }
 
 func portalFileDialogPath(path string) ([]byte, error) {

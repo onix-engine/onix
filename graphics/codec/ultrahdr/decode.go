@@ -5,14 +5,15 @@ package ultrahdr
 
 import (
 	"bytes"
-	"fmt"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 // Panorama owns linear sRGB pixels. Decode restores the full HDR rendition,
@@ -38,7 +39,7 @@ func ImportEnvironment(data []byte, width, samples int) (graphics.EnvironmentIma
 		return graphics.EnvironmentImages{}, err
 	}
 	if p.width != p.height*2 {
-		return graphics.EnvironmentImages{}, fmt.Errorf("ultrahdr: environment panorama must have a 2:1 aspect ratio")
+		return graphics.EnvironmentImages{}, errors.New("ultrahdr: environment panorama must have a 2:1 aspect ratio")
 	}
 	return graphics.BakePanoramaEnvironment(p, width, samples)
 }
@@ -62,7 +63,7 @@ func Decode(data []byte) (*Panorama, error) {
 	}
 	b, g := primary.Bounds(), gainmap.Bounds()
 	if b.Dx()*g.Dy() != b.Dy()*g.Dx() {
-		return nil, fmt.Errorf("ultrahdr: base and gain map aspect ratios differ")
+		return nil, errors.New("ultrahdr: base and gain map aspect ratios differ")
 	}
 	p := &Panorama{width: b.Dx(), height: b.Dy(), pixels: make([]mgl32.Vec3, b.Dx()*b.Dy())}
 	// Transfer functions are evaluated once, and integer gain values share a LUT.
@@ -86,14 +87,14 @@ func Decode(data []byte) (*Panorama, error) {
 				}
 				value := (transform.transfer[c][rgb[c]]+meta.sdr[c])*boost - meta.hdr[c]
 				if math.IsNaN(value) || math.IsInf(value, 0) || value > math.Exp2(120) {
-					return nil, fmt.Errorf("ultrahdr: recovered radiance exceeds RGBE range")
+					return nil, errors.New("ultrahdr: recovered radiance exceeds RGBE range")
 				}
 				linear[c] = float32(max(0, value))
 			}
 			converted := transform.matrix.Mul3x1(linear)
 			for c, value := range converted {
 				if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) || value > float32(math.Exp2(120)) {
-					return nil, fmt.Errorf("ultrahdr: converted radiance exceeds RGBE range")
+					return nil, errors.New("ultrahdr: converted radiance exceeds RGBE range")
 				}
 				converted[c] = max(0, value)
 			}
@@ -106,19 +107,19 @@ func Decode(data []byte) (*Panorama, error) {
 func decodeJPEG(data []byte) (image.Image, error) {
 	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("ultrahdr: JPEG header: %w", err)
+		return nil, errutil.Wrap("ultrahdr: JPEG header: ", err)
 	}
 	if config.Width <= 0 || config.Height <= 0 || config.Width > 16384 || config.Height > 16384 || config.Width > (1<<24)/config.Height {
-		return nil, fmt.Errorf("ultrahdr: excessive JPEG dimensions")
+		return nil, errors.New("ultrahdr: excessive JPEG dimensions")
 	}
 	img, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("ultrahdr: JPEG pixels: %w", err)
+		return nil, errutil.Wrap("ultrahdr: JPEG pixels: ", err)
 	}
 	switch img.(type) {
 	case *image.YCbCr, *image.Gray:
 	default:
-		return nil, fmt.Errorf("ultrahdr: expected RGB or grayscale JPEG")
+		return nil, errors.New("ultrahdr: expected RGB or grayscale JPEG")
 	}
 	return img, nil
 }

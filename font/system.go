@@ -2,12 +2,12 @@ package font
 
 import (
 	"errors"
-	"fmt"
+	"github.com/onix-engine/onix/internal/errutil"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -35,20 +35,20 @@ func LoadDefault() (*Face, error) {
 	}
 	backing, err := loadFontFile(reference.path)
 	if err != nil {
-		return nil, fmt.Errorf("read font: %w", err)
+		return nil, errutil.Wrap("read font: ", err)
 	}
 	index := reference.index
 	if reference.face != "" {
 		index, err = CollectionIndex(backing.data, reference.face)
 		if err != nil {
 			_ = backing.close()
-			return nil, fmt.Errorf("find font face %q: %w", reference.face, err)
+			return nil, errutil.Wrap("find font face "+strconv.Quote(reference.face)+": ", err)
 		}
 	}
 	face, err := ParseIndex(backing.data, index)
 	if err != nil {
 		_ = backing.close()
-		return nil, fmt.Errorf("parse font: %w", err)
+		return nil, errutil.Wrap("parse font: ", err)
 	}
 	face.attachBacking(backing)
 	return face, nil
@@ -84,10 +84,6 @@ func findDefaultFont() (systemFontReference, error) {
 		return reference, nil
 	}
 
-	if path := fontConfigMatch(defaultFontPattern()); path != "" {
-		return systemFontReference{path: path}, nil
-	}
-
 	if path := firstExistingPath(defaultFontCandidates()...); path != "" {
 		return systemFontReference{path: path}, nil
 	}
@@ -99,24 +95,6 @@ func findDefaultFont() (systemFontReference, error) {
 	}
 
 	return systemFontReference{}, errors.New("no local default font found")
-}
-
-func defaultFontPattern() string {
-	for _, value := range [...]string{os.Getenv("LC_ALL"), os.Getenv("LC_CTYPE"), os.Getenv("LANG")} {
-		locale := strings.TrimSpace(value)
-		if index := strings.IndexByte(locale, '.'); index >= 0 {
-			locale = locale[:index]
-		}
-		if index := strings.IndexByte(locale, '@'); index >= 0 {
-			locale = locale[:index]
-		}
-		locale = strings.TrimSpace(strings.ReplaceAll(locale, "_", "-"))
-		if locale == "" || strings.EqualFold(locale, "c") || strings.EqualFold(locale, "posix") {
-			continue
-		}
-		return "sans-serif:lang=" + strings.ToLower(locale)
-	}
-	return "sans-serif"
 }
 
 func findDefaultCFFFontPath() (string, error) {
@@ -146,24 +124,6 @@ func isCFFFont(path string) bool {
 	}
 	defer face.Close()
 	return face.CFF != nil
-}
-
-func fontConfigMatch(pattern string) string {
-	if _, err := exec.LookPath("fc-match"); err != nil {
-		return ""
-	}
-	output, err := exec.Command("fc-match", "-f", "%{file}\n", pattern).Output()
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(output), "\n") {
-		path := strings.TrimSpace(line)
-		if path == "" || !isSupportedFontPath(path) || !fileExists(path) {
-			continue
-		}
-		return path
-	}
-	return ""
 }
 
 func findFontByBaseName(baseNames []string, accept func(path string) bool) string {

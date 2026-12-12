@@ -2,7 +2,7 @@ package font
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 )
 
 type Hhea struct {
@@ -18,7 +18,7 @@ type Hhea struct {
 
 func parseHhea(data []byte) (Hhea, error) {
 	if len(data) < 36 {
-		return Hhea{}, fmt.Errorf("hhea table too short")
+		return Hhea{}, errors.New("hhea table too short")
 	}
 	return Hhea{
 		Ascent:              int16(binary.BigEndian.Uint16(data[4:6])),

@@ -4,9 +4,11 @@
 package projectaudio
 
 import (
-	"fmt"
+	"errors"
+	"strconv"
 
 	"github.com/onix-engine/onix/audio"
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -19,23 +21,23 @@ func (Feature[D]) ConfigureResources(context project.ResourceLoadContext, entrie
 	var decoder D
 	for _, entry := range entries.Audio {
 		if entry.ID == "" || entry.Path == "" {
-			return fmt.Errorf("resources.json audio entry requires id and path")
+			return errors.New("resources.json audio entry requires id and path")
 		}
 		path, err := project.NormalizeResourcePath(entry.Path)
 		if err != nil {
-			return fmt.Errorf("audio %q path: %w", entry.ID, err)
+			return errutil.Wrap("audio "+strconv.Quote(entry.ID)+" path: ", err)
 		}
 		entry.Path = path
 		format, err := audio.FormatFromPath(path)
 		if err != nil {
-			return fmt.Errorf("audio %q: %w", entry.ID, err)
+			return errutil.Wrap("audio "+strconv.Quote(entry.ID)+": ", err)
 		}
 		entry := entry
 		if err := context.RegisterNamedResource(resourceKind, entry.ID, project.ResourceRegistration[*audio.Clip]{
 			Load: func() (*audio.Clip, error) {
 				source, err := context.OpenBlob(entry.Path)
 				if err != nil {
-					return nil, fmt.Errorf("open %s: %w", entry.Path, err)
+					return nil, errutil.Wrap("open "+entry.Path+": ", err)
 				}
 				return decoder.DecodeAudio(source, format, entry.Stream)
 			},

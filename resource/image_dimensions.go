@@ -2,7 +2,7 @@ package resource
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"image"
 	"io"
 )
@@ -42,7 +42,7 @@ func decodeJPEGDimensions(reader io.Reader) (image.Config, error) {
 			return image.Config{}, err
 		}
 		if scratch[0] != 0xff {
-			return image.Config{}, fmt.Errorf("jpeg: missing marker prefix")
+			return image.Config{}, errors.New("jpeg: missing marker prefix")
 		}
 		for scratch[1] == 0xff {
 			if _, err := io.ReadFull(reader, scratch[1:2]); err != nil {
@@ -52,7 +52,7 @@ func decodeJPEGDimensions(reader io.Reader) (image.Config, error) {
 		marker := scratch[1]
 		switch {
 		case marker == 0xda || marker == 0xd9:
-			return image.Config{}, fmt.Errorf("jpeg: missing frame header")
+			return image.Config{}, errors.New("jpeg: missing frame header")
 		case marker == 0x01 || marker >= 0xd0 && marker <= 0xd7:
 			continue // Standalone markers do not carry a segment length.
 		}
@@ -61,17 +61,17 @@ func decodeJPEGDimensions(reader io.Reader) (image.Config, error) {
 		}
 		size := int(binary.BigEndian.Uint16(scratch[:2])) - 2
 		if size < 0 {
-			return image.Config{}, fmt.Errorf("jpeg: invalid segment length")
+			return image.Config{}, errors.New("jpeg: invalid segment length")
 		}
 		if marker == 0xc0 || marker == 0xc1 || marker == 0xc2 {
 			if size != 9 && size != 15 && size != 18 {
-				return image.Config{}, fmt.Errorf("jpeg: invalid frame header length")
+				return image.Config{}, errors.New("jpeg: invalid frame header length")
 			}
 			if _, err := io.ReadFull(reader, scratch[:size]); err != nil {
 				return image.Config{}, err
 			}
 			if scratch[0] != 8 || int(scratch[5])*3+6 != size {
-				return image.Config{}, fmt.Errorf("jpeg: invalid frame header")
+				return image.Config{}, errors.New("jpeg: invalid frame header")
 			}
 			return image.Config{
 				Width:  int(binary.BigEndian.Uint16(scratch[3:5])),

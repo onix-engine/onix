@@ -9,7 +9,6 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	xwindows "golang.org/x/sys/windows"
 )
 
@@ -65,12 +64,38 @@ var (
 )
 
 var loadWindowsFileDialog = sync.OnceFunc(func() {
-	ole32 := xwindows.NewLazySystemDLL("ole32.dll").Handle()
-	purego.RegisterLibFunc(&coTaskMemFree, ole32, "CoTaskMemFree")
-	purego.RegisterLibFunc(&coInitializeEx, ole32, "CoInitializeEx")
-	purego.RegisterLibFunc(&coUninitialize, ole32, "CoUninitialize")
-	purego.RegisterLibFunc(&coCreateInstance, ole32, "CoCreateInstance")
-	purego.RegisterLibFunc(&shCreateItemFromParsingName, shell32, "SHCreateItemFromParsingName")
+	ole32 := xwindows.NewLazySystemDLL("ole32.dll")
+	coTaskMemFreeAddr := ole32.NewProc("CoTaskMemFree").Addr()
+	coInitializeExAddr := ole32.NewProc("CoInitializeEx").Addr()
+	coUninitializeAddr := ole32.NewProc("CoUninitialize").Addr()
+	coCreateInstanceAddr := ole32.NewProc("CoCreateInstance").Addr()
+	shCreateItemFromParsingNameAddr := shell32.NewProc("SHCreateItemFromParsingName").Addr()
+	coTaskMemFree = func(memory unsafe.Pointer) {
+		syscall.SyscallN(coTaskMemFreeAddr, uintptr(memory))
+	}
+
+	coInitializeEx = func(reserved uintptr, flags uint32) int32 {
+		result, _, _ := syscall.SyscallN(coInitializeExAddr, reserved, uintptr(flags))
+		return int32(result)
+	}
+
+	coUninitialize = func() {
+		syscall.SyscallN(coUninitializeAddr)
+	}
+
+	coCreateInstance = func(class *guid, outer unsafe.Pointer, context uint32, iid *guid, out *unsafe.Pointer) int32 {
+		result, _, _ := syscall.SyscallN(coCreateInstanceAddr,
+			uintptr(unsafe.Pointer(class)), uintptr(outer), uintptr(context),
+			uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(out)))
+		return int32(result)
+	}
+
+	shCreateItemFromParsingName = func(path *uint16, context unsafe.Pointer, iid *guid, out *unsafe.Pointer) int32 {
+		result, _, _ := syscall.SyscallN(shCreateItemFromParsingNameAddr,
+			uintptr(unsafe.Pointer(path)), uintptr(context), uintptr(unsafe.Pointer(iid)),
+			uintptr(unsafe.Pointer(out)))
+		return int32(result)
+	}
 })
 
 func openNativeFileDialog(context *Context, options FileDialogOptions) ([]string, error) {

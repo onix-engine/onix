@@ -2,10 +2,8 @@ package resource
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"hash/crc32"
 	"io"
 	iofs "io/fs"
@@ -13,10 +11,14 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/internal/sha256"
 )
 
 const (
@@ -109,10 +111,10 @@ func PackWithProgress(writer io.Writer, inputs []PackInput, progress func(PackPr
 			return PackResult{}, err
 		}
 		if index > 0 && input.Path == ordered[index-1].Path {
-			return PackResult{}, fmt.Errorf("resource: duplicate package path %q", input.Path)
+			return PackResult{}, errutil.Quoted("resource: duplicate package path ", input.Path)
 		}
 		if input.Source != "" && input.Data != nil {
-			return PackResult{}, fmt.Errorf("resource: package input %q has both data and a source file", input.Path)
+			return PackResult{}, errors.New("resource: package input " + strconv.Quote(input.Path) + " has both data and a source file")
 		}
 	}
 	if err := validateSortedResourcePaths(ordered); err != nil {
@@ -130,7 +132,7 @@ func PackWithProgress(writer io.Writer, inputs []PackInput, progress func(PackPr
 		}
 		asset, err := inspectPackInput(input, buffer)
 		if err != nil {
-			return PackResult{}, fmt.Errorf("resource: inspect %s: %w", input.Path, err)
+			return PackResult{}, errutil.Wrap("resource: inspect "+input.Path+": ", err)
 		}
 		entry := packedEntry{input: input, asset: asset, offset: dataSize, canonical: index}
 		key := blobKey{id: asset.ContentID, size: asset.Size}
@@ -164,10 +166,10 @@ func PackWithProgress(writer io.Writer, inputs []PackInput, progress func(PackPr
 	binary.LittleEndian.PutUint64(header[16:24], uint64(len(index)))
 	binary.LittleEndian.PutUint64(header[24:32], dataSize)
 	if err := writeAll(writer, header[:]); err != nil {
-		return PackResult{}, fmt.Errorf("resource: write package header: %w", err)
+		return PackResult{}, errutil.Wrap("resource: write package header: ", err)
 	}
 	if err := writeAll(writer, index); err != nil {
-		return PackResult{}, fmt.Errorf("resource: write package index: %w", err)
+		return PackResult{}, errutil.Wrap("resource: write package index: ", err)
 	}
 	for index, entry := range entries {
 		if progress != nil {
@@ -181,10 +183,10 @@ func PackWithProgress(writer io.Writer, inputs []PackInput, progress func(PackPr
 		}
 		written, err := writePackInput(writer, entry.input, buffer)
 		if err != nil {
-			return PackResult{}, fmt.Errorf("resource: write %s: %w", entry.input.Path, err)
+			return PackResult{}, errutil.Wrap("resource: write "+entry.input.Path+": ", err)
 		}
 		if written != entry.asset {
-			return PackResult{}, fmt.Errorf("resource: source %q changed while packaging", entry.input.Path)
+			return PackResult{}, errors.New("resource: source " + strconv.Quote(entry.input.Path) + " changed while packaging")
 		}
 		if progress != nil {
 			progress(PackProgress{Path: entry.input.Path, Writing: true, Completed: len(entries) + index + 1, Total: 2 * len(entries)})
@@ -200,10 +202,9 @@ func PackWithProgress(writer io.Writer, inputs []PackInput, progress func(PackPr
 
 func inspectPackInput(input PackInput, buffer []byte) (AssetInfo, error) {
 	if input.Source == "" {
-		digest := sha256.Sum256(input.Data)
 		return AssetInfo{
 			Path: input.Path, Size: int64(len(input.Data)), Checksum: crc32.ChecksumIEEE(input.Data),
-			ContentID: ContentID(digest[:ContentIDSize]),
+			ContentID: contentID(input.Data),
 		}, nil
 	}
 	file, err := os.Open(input.Source)
@@ -222,7 +223,7 @@ func inspectReader(name string, reader io.Reader, buffer []byte) (AssetInfo, err
 		count, err := reader.Read(buffer)
 		if count > 0 {
 			chunk := buffer[:count]
-			_, _ = hash.Write(chunk)
+			hash.Write(chunk)
 			_, _ = checksum.Write(chunk)
 			size += int64(count)
 		}
@@ -236,11 +237,9 @@ func inspectReader(name string, reader io.Reader, buffer []byte) (AssetInfo, err
 			return AssetInfo{}, io.ErrNoProgress
 		}
 	}
-	var digest [sha256.Size]byte
-	hash.Sum(digest[:0])
 	return AssetInfo{
 		Path: name, Size: size, Checksum: checksum.Sum32(),
-		ContentID: ContentID(digest[:ContentIDSize]),
+		ContentID: digestContentID(hash.Sum()),
 	}, nil
 }
 
@@ -266,7 +265,7 @@ func writePackInput(writer io.Writer, input PackInput, buffer []byte) (AssetInfo
 			if err := writeAll(writer, chunk); err != nil {
 				return AssetInfo{}, err
 			}
-			_, _ = hash.Write(chunk)
+			hash.Write(chunk)
 			_, _ = checksum.Write(chunk)
 			size += int64(count)
 		}
@@ -280,11 +279,9 @@ func writePackInput(writer io.Writer, input PackInput, buffer []byte) (AssetInfo
 			return AssetInfo{}, io.ErrNoProgress
 		}
 	}
-	var digest [sha256.Size]byte
-	hash.Sum(digest[:0])
 	return AssetInfo{
 		Path: input.Path, Size: size, Checksum: checksum.Sum32(),
-		ContentID: ContentID(digest[:ContentIDSize]),
+		ContentID: digestContentID(hash.Sum()),
 	}, nil
 }
 
@@ -339,7 +336,7 @@ func validateSortedResourcePaths(inputs []PackInput) error {
 			offset += slash
 			parent := name[:offset]
 			if _, exists := sort.Find(len(inputs), func(index int) int { return strings.Compare(parent, inputs[index].Path) }); exists {
-				return fmt.Errorf("resource: package path %q is both a file and directory", parent)
+				return errors.New("resource: package path " + strconv.Quote(parent) + " is both a file and directory")
 			}
 		}
 	}
@@ -377,20 +374,20 @@ func NewReader(source io.ReaderAt, size int64, assets []AssetInfo) (*Reader, err
 	}
 	var header [headerSize]byte
 	if _, err := source.ReadAt(header[:], 0); err != nil {
-		return nil, fmt.Errorf("resource: read package header: %w", err)
+		return nil, errutil.Wrap("resource: read package header: ", err)
 	}
 	if !bytes.Equal(header[:8], formatMagic[:]) {
 		return nil, errors.New("resource: invalid package format marker")
 	}
 	if version := binary.LittleEndian.Uint16(header[8:10]); version != FormatVersion {
-		return nil, fmt.Errorf("resource: unsupported package version %d", version)
+		return nil, errors.New("resource: unsupported package version " + strconv.FormatUint(uint64(version), 10))
 	}
 	if declared := binary.LittleEndian.Uint16(header[10:12]); declared != headerSize {
-		return nil, fmt.Errorf("resource: invalid package header size %d", declared)
+		return nil, errors.New("resource: invalid package header size " + strconv.FormatUint(uint64(declared), 10))
 	}
 	count := binary.LittleEndian.Uint32(header[12:16])
 	if uint64(count) != uint64(len(assets)) {
-		return nil, fmt.Errorf("resource: package contains %d assets, catalog contains %d", count, len(assets))
+		return nil, errors.New("resource: package contains " + strconv.FormatUint(uint64(count), 10) + " assets, catalog contains " + strconv.Itoa(len(assets)))
 	}
 	indexSize := binary.LittleEndian.Uint64(header[16:24])
 	dataSize := binary.LittleEndian.Uint64(header[24:32])
@@ -405,7 +402,7 @@ func NewReader(source io.ReaderAt, size int64, assets []AssetInfo) (*Reader, err
 	}
 	indexData := make([]byte, int(indexSize))
 	if _, err := source.ReadAt(indexData, headerSize); err != nil {
-		return nil, fmt.Errorf("resource: read package index: %w", err)
+		return nil, errutil.Wrap("resource: read package index: ", err)
 	}
 	offsets, err := decodeIndex(indexData, assets, dataSize)
 	if err != nil {
@@ -426,31 +423,31 @@ func decodeIndex(data []byte, assets []AssetInfo, dataSize uint64) ([]uint64, er
 	for index, asset := range assets {
 		offset, ok := consumeUvarint(&data)
 		if !ok {
-			return nil, fmt.Errorf("resource: invalid package asset %q offset", asset.Path)
+			return nil, errors.New("resource: invalid package asset " + strconv.Quote(asset.Path) + " offset")
 		}
 		if len(data) == 0 {
-			return nil, fmt.Errorf("resource: package asset %q flags are truncated", asset.Path)
+			return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " flags are truncated")
 		}
 		flags := data[0]
 		data = data[1:]
 		if flags&^byte(entryAliasFlag) != 0 {
-			return nil, fmt.Errorf("resource: unsupported package asset flags 0x%x", flags)
+			return nil, errors.New("resource: unsupported package asset flags 0x" + strconv.FormatUint(uint64(flags), 16))
 		}
 		if offset > dataSize || uint64(asset.Size) > dataSize-offset {
-			return nil, fmt.Errorf("resource: package asset %q has invalid data bounds", asset.Path)
+			return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " has invalid data bounds")
 		}
 		identity := blobIdentity{size: asset.Size, checksum: asset.Checksum, id: asset.ContentID}
 		if flags&entryAliasFlag != 0 {
 			canonicalOffset, exists := canonical[identity]
 			if !exists || canonicalOffset != offset {
-				return nil, fmt.Errorf("resource: package asset %q does not match its canonical blob", asset.Path)
+				return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " does not match its canonical blob")
 			}
 		} else {
 			if offset != expectedOffset {
-				return nil, fmt.Errorf("resource: package asset %q has invalid data offset", asset.Path)
+				return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " has invalid data offset")
 			}
 			if _, exists := canonical[identity]; exists {
-				return nil, fmt.Errorf("resource: package asset %q duplicates a canonical blob", asset.Path)
+				return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " duplicates a canonical blob")
 			}
 			canonical[identity] = offset
 			expectedOffset += uint64(asset.Size)
@@ -474,7 +471,7 @@ func consumeUvarint(data *[]byte) (uint64, bool) {
 
 func validateResourcePath(name string) error {
 	if name == "." || !iofs.ValidPath(name) || strings.ContainsRune(name, '\\') {
-		return fmt.Errorf("resource: invalid package path %q", name)
+		return errutil.Quoted("resource: invalid package path ", name)
 	}
 	return nil
 }
@@ -559,8 +556,7 @@ func validateAssetData(asset AssetInfo, data []byte) error {
 	if crc32.ChecksumIEEE(data) != asset.Checksum {
 		return errors.New("resource checksum mismatch")
 	}
-	digest := sha256.Sum256(data)
-	if ContentID(digest[:ContentIDSize]) != asset.ContentID {
+	if contentID(data) != asset.ContentID {
 		return errors.New("resource content ID mismatch")
 	}
 	return nil
@@ -921,7 +917,7 @@ func validateAssetReader(source io.ReaderAt, offset int64, asset AssetInfo) erro
 		if err := readAtFull(source, chunk, offset); err != nil {
 			return err
 		}
-		_, _ = hash.Write(chunk)
+		hash.Write(chunk)
 		_, _ = checksum.Write(chunk)
 		offset += int64(len(chunk))
 		remaining -= int64(len(chunk))
@@ -929,9 +925,7 @@ func validateAssetReader(source io.ReaderAt, offset int64, asset AssetInfo) erro
 	if checksum.Sum32() != asset.Checksum {
 		return errors.New("resource checksum mismatch")
 	}
-	var digest [sha256.Size]byte
-	hash.Sum(digest[:0])
-	if ContentID(digest[:ContentIDSize]) != asset.ContentID {
+	if digestContentID(hash.Sum()) != asset.ContentID {
 		return errors.New("resource content ID mismatch")
 	}
 	return nil

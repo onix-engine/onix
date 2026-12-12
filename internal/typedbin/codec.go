@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"hash/fnv"
 	"math"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
 )
 
@@ -60,6 +60,12 @@ func Marshal[T any](value T) ([]byte, error) {
 
 // Unmarshal decodes data directly into T.
 func Unmarshal[T any](data []byte) (T, error) {
+	return UnmarshalResource[T](data, dynamicMaps...)
+}
+
+// UnmarshalResource decodes a fixed resource schema. Supply one Map entry
+// per map type so the linker can discard general-purpose map assignment.
+func UnmarshalResource[T any](data []byte, maps ...MapDecoder) (T, error) {
 	var value T
 	if len(data) < headerSize || !IsEncoded(data) {
 		return value, errors.New("typedbin: invalid format marker")
@@ -70,14 +76,14 @@ func Unmarshal[T any](data []byte) (T, error) {
 		return value, err
 	}
 	if encoded := binary.LittleEndian.Uint64(data[8:16]); encoded != fingerprint {
-		return value, fmt.Errorf("typedbin: schema mismatch: encoded %016x, target %016x", encoded, fingerprint)
+		return value, errors.New("typedbin: schema mismatch: encoded " + errutil.Hex(encoded, 16) + ", target " + errutil.Hex(fingerprint, 16))
 	}
-	decoder := valueDecoder{data: data[headerSize:]}
+	decoder := valueDecoder{data: data[headerSize:], maps: maps}
 	if err := decoder.decode(reflect.ValueOf(&value).Elem(), typeOf); err != nil {
 		return value, err
 	}
 	if len(decoder.data) != 0 {
-		return value, fmt.Errorf("typedbin: %d trailing bytes", len(decoder.data))
+		return value, errors.New("typedbin: " + strconv.Itoa(len(decoder.data)) + " trailing bytes")
 	}
 	return value, nil
 }
@@ -111,7 +117,13 @@ func buildSchemaFingerprint(root reflect.Type) (uint64, error) {
 		}
 		seen[typeOf] = uint64(len(seen))
 		_, _ = hash.Write([]byte{byte(typeOf.Kind())})
-		appendString(typeOf.PkgPath())
+		pkg := typeOf.PkgPath()
+		// The package name participates in the ONIXBIN2 wire fingerprint.
+		// Keep the published geometry schema independent of its Go import path.
+		if pkg == "github.com/onix-engine/onix/mgl32" {
+			pkg = "github.com/go-gl/mathgl/mgl32"
+		}
+		appendString(pkg)
 		appendString(typeOf.Name())
 		switch typeOf.Kind() {
 		case reflect.Bool,
@@ -133,7 +145,7 @@ func buildSchemaFingerprint(root reflect.Type) (uint64, error) {
 			for index := range typeOf.NumField() {
 				field := typeOf.Field(index)
 				if !field.IsExported() {
-					return fmt.Errorf("typedbin: %s contains unexported field %s", typeOf, field.Name)
+					return errors.New("typedbin: " + typeOf.String() + " contains unexported field " + field.Name)
 				}
 				appendString(field.Name)
 				if err := appendType(field.Type); err != nil {
@@ -142,7 +154,7 @@ func buildSchemaFingerprint(root reflect.Type) (uint64, error) {
 			}
 			return nil
 		default:
-			return fmt.Errorf("typedbin: unsupported type %s", typeOf)
+			return errors.New("typedbin: unsupported type " + typeOf.String())
 		}
 	}
 	if err := appendType(root); err != nil {
@@ -197,7 +209,7 @@ func (e *valueEncoder) encode(value reflect.Value, typeOf reflect.Type) error {
 		e.data = append(e.data, 1)
 		current := visit{typeOf: typeOf, pointer: value.Pointer()}
 		if _, cyclic := e.pointers[current]; cyclic {
-			return fmt.Errorf("typedbin: cyclic pointer of type %s", typeOf)
+			return errors.New("typedbin: cyclic pointer of type " + typeOf.String())
 		}
 		if e.pointers == nil {
 			e.pointers = make(map[visit]struct{})
@@ -253,7 +265,7 @@ func (e *valueEncoder) encode(value reflect.Value, typeOf reflect.Type) error {
 			}
 		}
 	default:
-		return fmt.Errorf("typedbin: unsupported type %s", typeOf)
+		return errors.New("typedbin: unsupported type " + typeOf.String())
 	}
 	return nil
 }
@@ -304,7 +316,7 @@ func (e *valueEncoder) encodeMap(value reflect.Value, typeOf reflect.Type) error
 	for index := 0; iterator.Next(); index++ {
 		start := len(scratch.keys.data)
 		if err := scratch.keys.encode(iterator.Key(), typeOf.Key()); err != nil {
-			return fmt.Errorf("typedbin: encode map key: %w", err)
+			return errutil.Wrap("typedbin: encode map key: ", err)
 		}
 		scratch.entries[index] = encodedMapEntry{keyStart: start, keyEnd: len(scratch.keys.data), value: iterator.Value()}
 	}
@@ -344,7 +356,10 @@ func (e *valueEncoder) appendBytes(value []byte) {
 	e.data = append(e.data, value...)
 }
 
-type valueDecoder struct{ data []byte }
+type valueDecoder struct {
+	data []byte
+	maps []MapDecoder
+}
 
 func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 	switch typeOf.Kind() {
@@ -354,7 +369,7 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if encoded > 1 {
-			return fmt.Errorf("typedbin: invalid bool %d", encoded)
+			return errors.New("typedbin: invalid bool " + strconv.FormatUint(uint64(encoded), 10))
 		}
 		value.SetBool(encoded == 1)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -363,7 +378,7 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if value.OverflowInt(encoded) {
-			return fmt.Errorf("typedbin: %d overflows %s", encoded, typeOf)
+			return errors.New("typedbin: " + strconv.FormatInt(int64(encoded), 10) + " overflows " + typeOf.String())
 		}
 		value.SetInt(encoded)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
@@ -372,7 +387,7 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if value.OverflowUint(encoded) {
-			return fmt.Errorf("typedbin: %d overflows %s", encoded, typeOf)
+			return errors.New("typedbin: " + strconv.FormatUint(encoded, 10) + " overflows " + typeOf.String())
 		}
 		value.SetUint(encoded)
 	case reflect.Float32:
@@ -394,19 +409,20 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 		}
 		value.SetString(string(encoded))
 	case reflect.Array:
-		if typeOf.Elem().Kind() == reflect.Uint32 && typeOf.Len() != 0 {
-			return d.decodeUint32s(unsafe.Slice((*uint32)(value.Addr().UnsafePointer()), typeOf.Len()), typeOf.Elem())
+		elem, length := typeOf.Elem(), typeOf.Len()
+		if elem.Kind() == reflect.Uint32 && length != 0 {
+			return d.decodeUint32s(unsafe.Slice((*uint32)(unsafe.Pointer(value.UnsafeAddr())), length), elem)
 		}
-		if nativeLittleEndian && typeOf.Elem().Kind() == reflect.Float32 && typeOf.Len() != 0 {
-			encoded, err := d.take(typeOf.Len() * 4)
+		if nativeLittleEndian && elem.Kind() == reflect.Float32 && length != 0 {
+			encoded, err := d.take(length * 4)
 			if err != nil {
 				return err
 			}
-			copy(unsafe.Slice((*byte)(value.Addr().UnsafePointer()), typeOf.Len()*4), encoded)
+			copy(unsafe.Slice((*byte)(unsafe.Pointer(value.UnsafeAddr())), len(encoded)), encoded)
 			break
 		}
-		for index := range typeOf.Len() {
-			if err := d.decode(value.Index(index), typeOf.Elem()); err != nil {
+		for index := range length {
+			if err := d.decode(value.Index(index), elem); err != nil {
 				return atIndex(index, err)
 			}
 		}
@@ -416,11 +432,14 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if present > 1 {
-			return fmt.Errorf("typedbin: invalid pointer marker %d", present)
+			return errors.New("typedbin: invalid pointer marker " + strconv.FormatUint(uint64(present), 10))
 		}
 		if present == 1 {
-			value.Set(reflect.New(typeOf.Elem()))
-			return d.decode(value.Elem(), typeOf.Elem())
+			elem := typeOf.Elem()
+			target := reflect.New(elem).Elem()
+			// The schema guarantees that the destination is exactly *elem.
+			*(*unsafe.Pointer)(unsafe.Pointer(value.UnsafeAddr())) = unsafe.Pointer(target.UnsafeAddr())
+			return d.decode(target, elem)
 		}
 	case reflect.Slice:
 		length, isNil, err := d.takeCollectionLength()
@@ -428,7 +447,8 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if !isNil {
-			if typeOf.Elem().Kind() == reflect.Uint8 {
+			elem := typeOf.Elem()
+			if elem.Kind() == reflect.Uint8 {
 				encoded, err := d.take(length)
 				if err != nil {
 					return err
@@ -436,28 +456,33 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 				value.SetBytes(bytes.Clone(encoded))
 				return nil
 			}
-			if err := d.validateCollectionLength(length, minimumEncodedSize(typeOf.Elem())); err != nil {
+			if err := d.validateCollectionLength(length, minimumEncodedSize(elem)); err != nil {
 				return err
 			}
-			value.Set(reflect.MakeSlice(typeOf, length, length))
-			if typeOf.Elem().Kind() == reflect.Uint32 && length != 0 {
-				return d.decodeUint32Slice(unsafe.Slice((*uint32)(value.UnsafePointer()), length), typeOf.Elem())
-			}
-			if nativeLittleEndian && typeOf.Elem().Kind() == reflect.Float32 && length != 0 {
+			if nativeLittleEndian && elem.Kind() == reflect.Float32 {
 				encoded, err := d.take(length * 4)
 				if err != nil {
 					return err
 				}
-				copy(unsafe.Slice((*byte)(value.UnsafePointer()), length*4), encoded)
-				break
+				floats := make([]float32, length)
+				copy(unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(floats))), len(encoded)), encoded)
+				*(*[]float32)(unsafe.Pointer(value.UnsafeAddr())) = floats
+				return nil
 			}
-			if nativeLittleEndian && length != 0 {
-				if layout, ok := numericStructLayout(typeOf.Elem()); ok {
-					return d.decodeNumericStructs(value, layout)
+			base := reuse.ResizeSlice(value, length, length)
+			if length == 0 {
+				return nil
+			}
+			if elem.Kind() == reflect.Uint32 {
+				return d.decodeUint32Slice(unsafe.Slice((*uint32)(base), length), elem)
+			}
+			if nativeLittleEndian && elem.Kind() == reflect.Struct {
+				if layout, ok := numericStructLayout(elem); ok {
+					return d.decodeNumericStructs(base, length, elem, &layout)
 				}
 			}
 			for index := range length {
-				if err := d.decode(value.Index(index), typeOf.Elem()); err != nil {
+				if err := d.decode(value.Index(index), elem); err != nil {
 					return atIndex(index, err)
 				}
 			}
@@ -472,23 +497,13 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			if err := d.validateCollectionLength(length, minimum); err != nil {
 				return err
 			}
-			value.Set(reflect.MakeMapWithSize(typeOf, length))
-			if length == 0 {
-				break
-			}
-			key := reflect.New(typeOf.Key()).Elem()
-			item := reflect.New(typeOf.Elem()).Elem()
-			for index := range length {
-				key.SetZero()
-				if err := d.decode(key, typeOf.Key()); err != nil {
-					return fmt.Errorf("typedbin: decode map key %d: %w", index, err)
+			for _, decode := range d.maps {
+				if remaining, matched, err := decode(*d, value, length); matched {
+					d.data = remaining
+					return err
 				}
-				item.SetZero()
-				if err := d.decode(item, typeOf.Elem()); err != nil {
-					return atIndex(index, err)
-				}
-				value.SetMapIndex(key, item)
 			}
+			return errors.New("typedbin: missing map decoder for " + typeOf.String())
 		}
 	case reflect.Struct:
 		fields := typeOf.NumField()
@@ -497,18 +512,19 @@ func (d *valueDecoder) decode(value reflect.Value, typeOf reflect.Type) error {
 			return err
 		}
 		if fields%8 != 0 && bitmap[len(bitmap)-1]>>uint(fields%8) != 0 {
-			return fmt.Errorf("typedbin: invalid field bitmap for %s", typeOf)
+			return errors.New("typedbin: invalid field bitmap for " + typeOf.String())
 		}
 		for index := range fields {
 			if bitmap[index/8]&(1<<(index%8)) == 0 {
 				continue
 			}
-			if err := d.decode(value.Field(index), typeOf.Field(index).Type); err != nil {
+			field := value.Field(index)
+			if err := d.decode(field, field.Type()); err != nil {
 				return atField(typeOf.Field(index).Name, err)
 			}
 		}
 	default:
-		return fmt.Errorf("typedbin: unsupported type %s", typeOf)
+		return errors.New("typedbin: unsupported type " + typeOf.String())
 	}
 	return nil
 }
@@ -581,7 +597,7 @@ func (d *valueDecoder) takeCollectionLength() (length int, isNil bool, err error
 	}
 	encoded--
 	if encoded > uint64(^uint(0)>>1) {
-		return 0, false, fmt.Errorf("typedbin: collection length %d overflows int", encoded)
+		return 0, false, errors.New("typedbin: collection length " + strconv.FormatUint(encoded, 10) + " overflows int")
 	}
 	return int(encoded), false, nil
 }
@@ -589,12 +605,12 @@ func (d *valueDecoder) takeCollectionLength() (length int, isNil bool, err error
 func (d *valueDecoder) validateCollectionLength(length, minimumSize int) error {
 	if minimumSize == 0 {
 		if length > maxZeroSizeCollection {
-			return fmt.Errorf("typedbin: zero-size collection length %d exceeds limit", length)
+			return errors.New("typedbin: zero-size collection length " + strconv.Itoa(length) + " exceeds limit")
 		}
 		return nil
 	}
 	if length > len(d.data)/minimumSize {
-		return fmt.Errorf("typedbin: collection length %d exceeds remaining data", length)
+		return errors.New("typedbin: collection length " + strconv.Itoa(length) + " exceeds remaining data")
 	}
 	return nil
 }
@@ -627,9 +643,9 @@ func byteFromBool(value bool) byte {
 }
 
 func atField(field string, err error) error {
-	return fmt.Errorf("typedbin: field %s: %w", field, err)
+	return errutil.Wrap("typedbin: field "+field+": ", err)
 }
 
 func atIndex(index int, err error) error {
-	return fmt.Errorf("typedbin: index %d: %w", index, err)
+	return errutil.Wrap("typedbin: index "+strconv.Itoa(index)+": ", err)
 }

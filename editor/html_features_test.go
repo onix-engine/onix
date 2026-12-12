@@ -18,23 +18,29 @@ func TestStaticHTMLFeatureDetection(t *testing.T) {
 		page string
 		used htmlFeatures
 	}{
-		{`<button style="display:flex">Move</button><input type="checkbox">`, 0},
+		{`<button style="display:flex">Move</button><input type="checkbox">`, htmlForms},
+		{`<form><button type="reset">Reset</button></form>`, htmlForms},
+		{`<style>.clip {overflow-x:hidden}</style>`, htmlOverflow},
+		{`<div style="position:sticky"></div>`, htmlOverflow},
 		{`<select multiple hidden><option>One</option></select>`, htmlSelect},
 		{`<picture><img hidden></picture>`, htmlImageSize},
-		{`<input type="unknown">`, htmlTextEditing},
+		{`<input type="unknown">`, htmlTextEditing | htmlForms},
 		{`<textarea hidden></textarea><div contenteditable></div>`, htmlTextEditing},
 		{`<table hidden><tr><td>1</td></tr></table>`, htmlTable},
 		{`<span style="FL&#x4f;AT: right"></span>`, htmlFloat},
 		{`<style>@media print { .later { clear: both } }</style>`, htmlFloat},
 		{`<div style="display:flow-root"></div>`, 0},
 		{`<section style="display:inline-gr&#x69;d"></section>`, htmlGrid},
-		{`<style>@media (width > 1200px) { .later { display: inline-grid; transition: transform 1s } }</style>`, htmlGrid | htmlMotion | htmlComposite},
+		{`<style>@media (width > 1200px) { .later { display: inline-grid; transition: transform 1s } }</style>`, htmlGrid | htmlMotion | htmlComposite | htmlTransform},
 		{`<style>@keyframes fade { to {opacity: 0} } .later { display:table }</style>`, htmlTable | htmlMotion | htmlComposite},
 		{`<div style="OPAC&#x49;TY:0.5"><span>Text</span></div>`, htmlComposite},
 		{`<div style="transition:200ms ease"></div>`, htmlMotion | htmlComposite},
-		{`<style>@keyframes turn { to { transform:rotate(1rad) } }</style>`, htmlMotion},
+		{`<style>@keyframes turn { to { transform:rotate(1rad) } }</style>`, htmlMotion | htmlTransform},
 		{`<style>div {display: var(--layout)}</style>`, htmlCSSFeatures},
-		{`<div style="background:LINEAR-GRADIENT(red,blue)"></div>`, htmlGradient},
+		{`<div style="background:LINEAR-GRADIENT(red,blue)"></div>`, htmlGradient | htmlBackgroundLayers},
+		{`<div style="background: #123; background-color: red"></div>`, 0},
+		{`<style>div{background:rgba(0,0,0,.5)} p{background:url(a.png) center}</style>`, htmlBackgroundLayers},
+		{`<img style="object-position:left">`, htmlBackgroundLayers | htmlImageSize},
 		{`<style>@media (width > 800px) { .later:hover { box-shadow: 0 1px 2px black } }</style>`, htmlBoxShadow},
 		{`<button style="filter:drop-shadow(0 2px 1px red)">Go</button>`, htmlFilter | htmlComposite},
 		{`<svg><defs><filter id="blur"><feGaussianBlur stdDeviation="2"/></filter></defs></svg>`, htmlFilter | htmlComposite},
@@ -79,7 +85,7 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 	build(BuildModeRelease, allHTMLFeatures&^htmlGrid)
 	moduleBuildFile(t, dir, "asset/page.html", "<textarea></textarea><select><option>One</option></select>")
 	moduleBuildFile(t, dir, "asset/theme.css", ".later {display:grid; background:linear-gradient(red, blue); filter:blur(1px); float:left}")
-	build(BuildModeRelease, allHTMLFeatures&^(htmlGrid|htmlTextEditing|htmlSelect|htmlGradient|htmlFilter|htmlFloat|htmlComposite))
+	build(BuildModeRelease, allHTMLFeatures&^(htmlGrid|htmlTextEditing|htmlSelect|htmlGradient|htmlFilter|htmlFloat|htmlComposite|htmlBackgroundLayers))
 }
 
 func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {

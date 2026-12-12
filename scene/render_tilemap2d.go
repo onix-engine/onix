@@ -3,7 +3,7 @@ package scene
 import (
 	"math"
 
-	"github.com/go-gl/mathgl/mgl32"
+	"github.com/onix-engine/onix/mgl32"
 )
 
 type tileRange2D struct {

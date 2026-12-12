@@ -2,10 +2,11 @@ package module
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"io/fs"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
@@ -80,7 +81,7 @@ func (c *Context) Element(name string) (Entity, error) {
 	}
 	e := c.elements[name]
 	if e == 0 || !c.runtime.world.IsAlive(e) {
-		return Entity{}, fmt.Errorf("module: private element %q does not exist", name)
+		return Entity{}, errors.New("module: private element " + strconv.Quote(name) + " does not exist")
 	}
 	return Entity{c, e}, nil
 }
@@ -253,7 +254,7 @@ func (c *Context) Reparent(child, parent Entity) error {
 	}
 	for ancestor := parent.entity; ancestor != 0; ancestor = c.runtime.privateParent(ancestor) {
 		if ancestor == child.entity {
-			return fmt.Errorf("module: cyclic private hierarchy")
+			return errors.New("module: cyclic private hierarchy")
 		}
 	}
 	return c.runtime.command(structuralCommand{context: c, entity: child.entity, parent: parent.entity})
@@ -280,11 +281,11 @@ func (c *Context) OpenResource(name string) (fs.File, error) {
 		return nil, ErrDisposed
 	}
 	if c.runtime.options.Source == nil {
-		return nil, fmt.Errorf("module: resource source is not configured")
+		return nil, errors.New("module: resource source is not configured")
 	}
 	index, ok := slices.BinarySearchFunc(c.definition.Resources, name, func(p project.ModResourcePlan, name string) int { return cmp.Compare(p.Name, name) })
 	if !ok {
-		return nil, fmt.Errorf("module: resource %q is not declared", name)
+		return nil, errors.New("module: resource " + strconv.Quote(name) + " is not declared")
 	}
 	return c.runtime.options.Source.Open(c.definition.Resources[index].Path)
 }
@@ -296,7 +297,7 @@ func (c *Context) OpenFile(name string) (fs.File, error) {
 		return nil, ErrDisposed
 	}
 	if c.runtime.options.Source == nil {
-		return nil, fmt.Errorf("module: resource source is not configured")
+		return nil, errors.New("module: resource source is not configured")
 	}
 	path, err := project.ResolveModResourcePath(c.definition.ID, name)
 	if err != nil {

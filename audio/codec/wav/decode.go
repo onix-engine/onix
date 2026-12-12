@@ -3,10 +3,11 @@ package wav
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/onix-engine/onix/audio"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 const (
@@ -28,14 +29,14 @@ func (Decoder) SupportsAudioFormat(format audio.Format) bool { return format == 
 
 func (Decoder) DecodeAudio(source audio.Source, format audio.Format, stream bool) (*audio.Clip, error) {
 	if stream {
-		return nil, errors.Join(fmt.Errorf("audio: streaming format %q is not supported", format), source.Close())
+		return nil, errors.Join(errors.New("audio: streaming format "+strconv.Quote(string(format))+" is not supported"), source.Close())
 	}
 	return audio.DecodeClip(format, source, decode)
 }
 
 func decode(data []byte) (audio.DecodedAudio, error) {
 	if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return audio.DecodedAudio{}, fmt.Errorf("invalid RIFF/WAVE header")
+		return audio.DecodedAudio{}, errors.New("invalid RIFF/WAVE header")
 	}
 	var header wavHeader
 	var pcm []byte
@@ -44,7 +45,7 @@ func decode(data []byte) (audio.DecodedAudio, error) {
 		start := offset + 8
 		end := start + size
 		if size < 0 || end < start || end > len(data) {
-			return audio.DecodedAudio{}, fmt.Errorf("invalid %q chunk size %d", data[offset:offset+4], size)
+			return audio.DecodedAudio{}, errors.New("invalid " + strconv.Quote(string(data[offset:offset+4])) + " chunk size " + strconv.Itoa(size))
 		}
 		switch string(data[offset : offset+4]) {
 		case "fmt ":
@@ -57,13 +58,13 @@ func decode(data []byte) (audio.DecodedAudio, error) {
 		offset = end + size%2
 	}
 	if header.sampleRate == 0 {
-		return audio.DecodedAudio{}, fmt.Errorf("missing fmt chunk")
+		return audio.DecodedAudio{}, errors.New("missing fmt chunk")
 	}
 	if len(pcm) == 0 {
-		return audio.DecodedAudio{}, fmt.Errorf("missing data chunk")
+		return audio.DecodedAudio{}, errors.New("missing data chunk")
 	}
 	if len(pcm)%header.blockAlign != 0 {
-		return audio.DecodedAudio{}, fmt.Errorf("PCM size %d is not aligned to %d bytes", len(pcm), header.blockAlign)
+		return audio.DecodedAudio{}, errors.New("PCM size " + strconv.Itoa(len(pcm)) + " is not aligned to " + strconv.Itoa(header.blockAlign) + " bytes")
 	}
 
 	bytesPerChannel := header.bits / 8
@@ -89,7 +90,7 @@ func decode(data []byte) (audio.DecodedAudio, error) {
 
 func (h *wavHeader) parse(data []byte) error {
 	if len(data) < 16 {
-		return fmt.Errorf("invalid fmt chunk size %d", len(data))
+		return errutil.Int("invalid fmt chunk size ", len(data))
 	}
 	h.format = binary.LittleEndian.Uint16(data)
 	h.channels = int(binary.LittleEndian.Uint16(data[2:]))
@@ -97,25 +98,25 @@ func (h *wavHeader) parse(data []byte) error {
 	h.blockAlign = int(binary.LittleEndian.Uint16(data[12:]))
 	h.bits = int(binary.LittleEndian.Uint16(data[14:]))
 	if h.channels < 1 || h.channels > audio.OutputChannels {
-		return fmt.Errorf("unsupported channel count %d", h.channels)
+		return errutil.Int("unsupported channel count ", h.channels)
 	}
 	if h.sampleRate <= 0 || h.blockAlign <= 0 || h.bits%8 != 0 {
-		return fmt.Errorf("invalid WAV format: rate=%d align=%d bits=%d", h.sampleRate, h.blockAlign, h.bits)
+		return errors.New("invalid WAV format: rate=" + strconv.Itoa(h.sampleRate) + " align=" + strconv.Itoa(h.blockAlign) + " bits=" + strconv.Itoa(h.bits))
 	}
 	if h.blockAlign < h.channels*h.bits/8 {
-		return fmt.Errorf("invalid block alignment %d", h.blockAlign)
+		return errutil.Int("invalid block alignment ", h.blockAlign)
 	}
 	switch h.format {
 	case wavFormatPCM:
 		if h.bits != 8 && h.bits != 16 && h.bits != 24 && h.bits != 32 {
-			return fmt.Errorf("unsupported PCM bit depth %d", h.bits)
+			return errutil.Int("unsupported PCM bit depth ", h.bits)
 		}
 	case wavFormatFloat:
 		if h.bits != 32 && h.bits != 64 {
-			return fmt.Errorf("unsupported float bit depth %d", h.bits)
+			return errutil.Int("unsupported float bit depth ", h.bits)
 		}
 	default:
-		return fmt.Errorf("unsupported WAV encoding %d", h.format)
+		return errors.New("unsupported WAV encoding " + strconv.FormatUint(uint64(h.format), 10))
 	}
 	return nil
 }
@@ -141,6 +142,6 @@ func (h wavHeader) sample(data []byte) (float32, error) {
 	case 32:
 		return audio.NormalizeSigned(int32(binary.LittleEndian.Uint32(data)), 32), nil
 	default:
-		return 0, fmt.Errorf("unsupported PCM bit depth %d", h.bits)
+		return 0, errutil.Int("unsupported PCM bit depth ", h.bits)
 	}
 }

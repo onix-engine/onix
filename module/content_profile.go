@@ -1,7 +1,7 @@
 package module
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -146,7 +146,7 @@ func (base contentSupport) with(extra contentSupport) contentSupport {
 
 func (s contentSupport) appendTo(r *project.Resources, b *ecs.Bundle, c project.ModComponents) error {
 	if c.ContentFeatures()&^s.features != 0 {
-		return fmt.Errorf("module component requires an additional content profile capability")
+		return errors.New("module component requires an additional content profile capability")
 	}
 	return s.append(r, b, c)
 }
