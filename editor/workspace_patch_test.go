@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -8,6 +9,42 @@ import (
 
 	"github.com/onix-engine/onix/project"
 )
+
+func TestWorkspacePatchArrayTail(t *testing.T) {
+	data := []byte(`[0 , 1 , {"value":2} , 3 , {"int":9007199254740993, "text":"a,]\""}]`)
+	patches := []DocumentPatch{
+		{Pointer: "/0", Remove: true},
+		{Pointer: "/0", Remove: true},
+		{Pointer: "/1", Value: json.RawMessage(`30`)},
+		{Pointer: "/0/value", Value: json.RawMessage(`20`)},
+		{Pointer: "/0", Remove: true},
+		{Pointer: "/0", Remove: true},
+		{Pointer: "/0", Remove: true},
+	}
+	for i, want := range []string{
+		`[1,{"value":2},3,{"int":9007199254740993,"text":"a,]\""}]`,
+		`[{"value":2},3,{"int":9007199254740993,"text":"a,]\""}]`,
+		`[{"value":2},30,{"int":9007199254740993,"text":"a,]\""}]`,
+		`[{"value":20},30,{"int":9007199254740993,"text":"a,]\""}]`,
+		`[30,{"int":9007199254740993,"text":"a,]\""}]`,
+		`[{"int":9007199254740993,"text":"a,]\""}]`,
+		`[]`,
+	} {
+		got, err := applyDocumentPatches(data, patches[:i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, got); err != nil || compact.String() != want {
+			t.Fatalf("after patch %d: got %s, want %s (%v)", i, got, want, err)
+		}
+	}
+	for _, invalid := range []string{`[0,1`, `[0,]`, `[0] []`, `{"x":1} []`} {
+		if _, err := applyDocumentPatches([]byte(invalid), patches[:1]); err == nil {
+			t.Fatalf("accepted invalid input %q", invalid)
+		}
+	}
+}
 
 func TestWorkspacePatchBatchOrderAndPrecision(t *testing.T) {
 	data := []byte(`{"items":[{"value":1},{"value":2},{"value":3}],"integer":9007199254740993,"a/b":{"~key":0}}`)
@@ -77,11 +114,11 @@ func BenchmarkWorkspacePatchBatch(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	for _, count := range []int{1, 8, 16} {
-		b.Run(fmt.Sprintf("fields_%d", count), func(b *testing.B) {
+	run := func(name string, start, count int) {
+		b.Run(name, func(b *testing.B) {
 			patches := make([]DocumentPatch, count)
 			for i := range patches {
-				patches[i] = DocumentPatch{Pointer: fmt.Sprintf("/elements/%d/transform/position/0", i), Value: json.RawMessage(`1`)}
+				patches[i] = DocumentPatch{Pointer: fmt.Sprintf("/elements/%d/transform/position/0", start+i), Value: json.RawMessage(`1`)}
 			}
 			b.ReportAllocs()
 			for b.Loop() {
@@ -91,4 +128,8 @@ func BenchmarkWorkspacePatchBatch(b *testing.B) {
 			}
 		})
 	}
+	for _, count := range []int{1, 8, 16} {
+		run(fmt.Sprintf("fields_%d", count), 0, count)
+	}
+	run("last_element", len(mod.Elements)-1, 1)
 }

@@ -286,6 +286,8 @@ func (a *ModuleEditor) updateOutlinerMenu(in *input.State) {
 				a.changed()
 			}
 		}
+	} else if a.dimension == previewDimension3D && (a.viewport3D.view.settingsOpen || a.viewport3D.view.orientation.dragging) && in.KeyPressed(input.KeyEscape) {
+		return
 	} else if a.editingModule.Scene != "" && in.KeyPressed(input.KeyEscape) && !a.componentPickerOpen && a.componentMenu == "" && a.menuOpen == "" && a.elementPicker.Field == "" {
 		a.exitModuleEdit()
 	}

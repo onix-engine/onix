@@ -269,22 +269,37 @@ func nativeReleaseEnvironment(env []string, platform BuildPlatform, mode BuildMo
 		return env, nil
 	}
 
-	// Ask the target Go toolchain for the effective values, including go env -w
-	// and the flags configured for cross-compilation and vcpkg.
-	cmd := exec.Command("go", "env", "-json", "CGO_CPPFLAGS", "CGO_LDFLAGS")
-	cmd.Env = env
-	data, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("read native build flags: %w", err)
+	// Target overrides come last. Only missing flags need the toolchain's
+	// defaults and settings from go env -w.
+	var flags struct {
+		CPPFlags string `json:"CGO_CPPFLAGS"`
+		LDFlags  string `json:"CGO_LDFLAGS"`
 	}
-	var flags map[string]string
-	if err := json.Unmarshal(data, &flags); err != nil {
-		return nil, fmt.Errorf("decode native build flags: %w", err)
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		switch name {
+		case "CGO_CPPFLAGS":
+			flags.CPPFlags = value
+		case "CGO_LDFLAGS":
+			flags.LDFlags = value
+		}
 	}
-	if platform != BuildPlatformMacOS {
-		env = setEnvironmentValue(env, "CGO_CPPFLAGS", strings.TrimSpace(flags["CGO_CPPFLAGS"]+" -ffunction-sections -fdata-sections"))
+	needsCPP := platform != BuildPlatformMacOS
+	if flags.LDFlags == "" || needsCPP && flags.CPPFlags == "" {
+		cmd := exec.Command("go", "env", "-json", "CGO_CPPFLAGS", "CGO_LDFLAGS")
+		cmd.Env = env
+		data, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("read native build flags: %w", err)
+		}
+		if err := json.Unmarshal(data, &flags); err != nil {
+			return nil, fmt.Errorf("decode native build flags: %w", err)
+		}
 	}
-	return setEnvironmentValue(env, "CGO_LDFLAGS", strings.TrimSpace(flags["CGO_LDFLAGS"]+" "+linkerFlag)), nil
+	if needsCPP {
+		env = setEnvironmentValue(env, "CGO_CPPFLAGS", strings.TrimSpace(flags.CPPFlags+" -ffunction-sections -fdata-sections"))
+	}
+	return setEnvironmentValue(env, "CGO_LDFLAGS", strings.TrimSpace(flags.LDFlags+" "+linkerFlag)), nil
 }
 
 func macOSArchitectureConfigs() []macOSArchitectureConfig {

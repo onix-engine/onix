@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
@@ -40,6 +41,7 @@ type workspaceViewport2D struct {
 	err              error
 	sceneTarget      editorRenderTarget
 	mods             map[project.ModID]workspace2DMod
+	textOriginals    map[ecs.Entity]string
 	world            *ecs.World
 	local            project.ModID
 	clearColorSource string
@@ -64,6 +66,67 @@ type workspaceViewport2D struct {
 	animated         bool
 	focusPending     bool
 	paletteVisible   bool
+}
+
+// Text values have no resource dependencies. Update all visible instances while
+// typing and let the next full sync reconcile the draft with the document.
+func (v *workspaceViewport2D) previewText(field workspaceField, value string) bool {
+	mod, ok := strings.CutSuffix(string(field.Target), "/"+project.ModFileName)
+	if !ok || v.world == nil || v.err != nil {
+		return false
+	}
+	base, ok := strings.CutSuffix(field.Pointer, "/components/text/value")
+	if !ok {
+		return false
+	}
+	index := -1
+	if base != "" {
+		part, ok := strings.CutPrefix(base, "/elements/")
+		n, err := strconv.Atoi(part)
+		if !ok || err != nil || n < 0 {
+			return false
+		}
+		index = n
+	}
+	for i := range v.rows {
+		row := &v.rows[i]
+		if row.mod != project.ModID(mod) {
+			continue
+		}
+		entity := row.root
+		if index >= 0 {
+			if index >= len(row.parts) {
+				return false
+			}
+			entity = row.parts[index]
+		}
+		text := v.world.GetMut[scene.Text2D](entity)
+		if text == nil {
+			return false
+		}
+		if v.textOriginals == nil {
+			v.textOriginals = make(map[ecs.Entity]string)
+		}
+		if _, exists := v.textOriginals[entity]; !exists {
+			v.textOriginals[entity] = text.Value
+		}
+		text.Value = value
+	}
+	v.sceneTarget.renderedOn, v.target.renderedOn = nil, nil
+	return true
+}
+
+func (v *workspaceViewport2D) restorePreviewText() {
+	if len(v.textOriginals) == 0 {
+		return
+	}
+	for entity, original := range v.textOriginals {
+		if text := v.world.GetMut[scene.Text2D](entity); text != nil {
+			text.Value = original
+		}
+	}
+	clear(v.textOriginals)
+	v.sceneTarget.renderedOn, v.target.renderedOn = nil, nil
 }
 
 func (v *workspaceViewport2D) dispose() {

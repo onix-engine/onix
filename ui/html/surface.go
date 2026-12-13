@@ -4459,6 +4459,11 @@ func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rec
 	bundle.putOptional(spriteSlot, sprite)
 	(&bundle).putHTML(scene.Size2D{Width: width, Height: height})
 	bundle.putOptional(clipRectSlot, scene.ClipRect2D{Width: width, Height: height})
+	// A block control is parented to its own padding-box overflow clip.
+	// Keep that clip on the contents but paint and hit-test the full border.
+	if box := bundle.state.EmittingBox; htmlfeatures.Overflow && box != nil && box.Box.Node == node && htmlBoxNeedsOverflowClip(bundle.state, box.Box) {
+		bundle.putOptional(clipExemptSlot, scene.ClipExempt2D{ParentOnly: true, SelfOnly: true})
+	}
 	bundle.putOptional(inputTargetSlot, scene.InputTarget2D{Width: width, Height: height, Disabled: control.Disabled, AllowDisabledInput: true})
 	bundle.ensureComponent[scene.InputState2D]()
 	(&bundle).putHTML(control)

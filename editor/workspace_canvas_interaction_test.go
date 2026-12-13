@@ -329,11 +329,15 @@ func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
 		if err := a.sync(context); err != nil {
 			t.Fatal(err)
 		}
-		bounds, ok, _ := a.viewport3DSelectionGeometry(0)
+		target, ok := a.viewport3DTarget()
 		if !ok {
-			t.Fatal("3D selection has no projected bounds", element)
+			t.Fatal("3D selection has no editable target", element)
 		}
-		x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
+		gizmo, ok := a.viewport3DGizmo(target, a.viewport3DCamera())
+		if !ok {
+			t.Fatal("3D selection has no projected pivot", element)
+		}
+		x, y := gizmo.center.X(), gizmo.center.Y()
 		revision, history, sceneRevision := a.Document.Revision, len(a.Document.undo), a.Document.Scene().Revision
 		a.beginCanvasDrag("model", element, x, y)
 		if a.canvasDrag.ID != "model" || a.canvasDrag.Element != element || !a.canvasDrag.ThreeD {
@@ -355,7 +359,7 @@ func TestWorkspace3DCanvasModuleAndElementDrag(t *testing.T) {
 		if global == original || global.Col(3).Vec3().Sub(original.Col(3).Vec3()).Sub(a.canvasDrag.WorldDelta).Len() > .001 || a.Document.Revision != revision || len(a.Document.undo) != history {
 			t.Fatal("3D drag did not preview descendants without authoring", element)
 		}
-		if allocs := testing.AllocsPerRun(100, func() { move(35); move(25); a.viewport3DSelectionGeometry(0) }); allocs != 0 {
+		if allocs := testing.AllocsPerRun(100, func() { move(35); move(25); a.viewport3DGizmo(target, a.viewport3DCamera()) }); allocs != 0 {
 			t.Fatalf("3D drag and selection allocated %g", allocs)
 		}
 		a.updatePlacementDrag(input.Pointer{X: x + 25, Y: y + 15, Released: true})

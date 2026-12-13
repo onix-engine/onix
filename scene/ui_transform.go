@@ -91,7 +91,7 @@ type uiTransformNode struct {
 	baseSize         mgl32.Vec2
 	hasClip          bool
 	state            uint8
-	parentClipExempt bool
+	exemption        ClipExempt2D
 	clipExempt       bool
 	hasRoundedClip   bool
 	dirty            bool
@@ -333,18 +333,16 @@ func (workspace *uiTransformWorkspace) refresh(world *ecs.World, entity ecs.Enti
 	parent, _ := b.parent.Get(row)
 	clip, hasClip := b.clip.Get(row)
 	rounded, hasRounded := b.rounded.Get(row)
-	exemption := b.exempt.Access(row).Ref()
-	exempt := exemption != nil
-	parentExempt := exempt && exemption.ParentOnly
+	exemption, exempt := b.exempt.Get(row)
 	baseSize := b.baseSize(row)
 	_, hasGlobal := b.global.Get(row)
 	topologyChanged := node.seen == 0 || node.parent != parent.Entity
 	dirty := force || topologyChanged || !hasGlobal || node.transform != transform || node.baseSize != baseSize ||
-		node.localClip != clip || node.hasClip != hasClip || node.localRoundedClip != rounded || node.hasRoundedClip != hasRounded || node.clipExempt != exempt || node.parentClipExempt != parentExempt
+		node.localClip != clip || node.hasClip != hasClip || node.localRoundedClip != rounded || node.hasRoundedClip != hasRounded || node.clipExempt != exempt || node.exemption != exemption
 	node.seen = workspace.generation
 	node.transform, node.parent, node.baseSize = transform, parent.Entity, baseSize
 	node.localClip, node.hasClip, node.localRoundedClip, node.hasRoundedClip, node.clipExempt = clip, hasClip, rounded, hasRounded, exempt
-	node.parentClipExempt = parentExempt
+	node.exemption = exemption
 	if dirty {
 		node.local = transform.LocalMatrix(UIResolveContext{ScaleFactor: scaleFactor, BaseSize: baseSize, Viewport: viewport})
 		workspace.mark(entity)
@@ -389,6 +387,7 @@ func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (res
 	node.parentRevision = parentTransform.revision
 	workspace.recomputed++
 	node.state = uiTransformResolved
+	resolved.clip = node.childClip(value)
 	return resolved, nil
 }
 
@@ -398,25 +397,42 @@ func (workspace *uiTransformWorkspace) current(entity ecs.Entity) resolvedUITran
 		return resolvedUITransform{matrix: mgl32.Ident4()}
 	}
 	global, _ := workspace.bindings.global.Get(workspace.bindings.world.Row(entity))
-	return resolvedUITransform{matrix: global.Matrix, clip: global.clip, inheritedClip: node.inheritedClip, revision: node.revision}
+	return resolvedUITransform{matrix: global.Matrix, clip: node.childClip(global), inheritedClip: node.inheritedClip, revision: node.revision}
+}
+
+func (node *uiTransformNode) childClip(global UIGlobalTransform) clipRect2D {
+	if node.exemption.SelfOnly {
+		// Start from the original parent clip so a shared rounded ancestor
+		// is not intersected with itself at the child's smaller bounds.
+		return node.applyLocalClip(global.Matrix, node.inheritedClip)
+	}
+	return global.clip
 }
 
 func composeUITransform(node *uiTransformNode, parent resolvedUITransform) resolvedUITransform {
-	resolved := resolvedUITransform{matrix: parent.matrix.Mul4(node.local), clip: parent.clip, revision: node.revision + 1}
+	resolved := resolvedUITransform{matrix: parent.matrix.Mul4(node.local), inheritedClip: parent.clip, revision: node.revision + 1}
+	clip := parent.clip
 	if node.clipExempt {
-		resolved.clip = clipRect2D{}
-		if node.parentClipExempt {
-			resolved.clip = parent.inheritedClip
+		clip = clipRect2D{}
+		if node.exemption.ParentOnly {
+			clip = parent.inheritedClip
+		}
+		if !node.exemption.SelfOnly {
+			resolved.inheritedClip = clip
 		}
 	}
-	resolved.inheritedClip = resolved.clip
+	resolved.clip = node.applyLocalClip(resolved.matrix, clip)
+	return resolved
+}
+
+func (node *uiTransformNode) applyLocalClip(matrix mgl32.Mat4, clip clipRect2D) clipRect2D {
 	if node.hasClip {
-		resolved.clip = intersectClipRect2D(resolved.clip, clipRectFromLocal2D(resolved.matrix, node.localClip))
+		clip = intersectClipRect2D(clip, clipRectFromLocal2D(matrix, node.localClip))
 	}
 	if node.hasRoundedClip {
-		resolved.clip = addRoundedClip2D(resolved.clip, roundedClipFromLocal2D(resolved.matrix, node.localRoundedClip))
+		clip = addRoundedClip2D(clip, roundedClipFromLocal2D(matrix, node.localRoundedClip))
 	}
-	return resolved
+	return clip
 }
 
 func (b *uiTransformBindings) baseSize(row ecs.EntityRow) mgl32.Vec2 {

@@ -112,6 +112,11 @@ func TestWorkspace3DHelpersDrawPickAndMoveWithoutMeshes(t *testing.T) {
 				}
 			}
 			x, y := workspace3DCanvasPoint(t, a, entity)
+			a.applyViewport3DControl(preview3DHelpers)
+			if id, _ := a.pickViewport3DTarget(x, y); id != "" {
+				t.Fatal("hidden helper intercepted pointer", id)
+			}
+			a.applyViewport3DControl(preview3DHelpers)
 			original := v.world.GetRef[scene.GlobalTransform](entity).Matrix
 			revision, history, modRevision := a.Document.Revision, len(a.Document.undo), a.Document.Mods["helpers"].Revision
 			a.pressViewport3D(x, y)
@@ -260,7 +265,7 @@ func TestWorkspace3DHelperRenderingAndPickingDoNotAllocate(t *testing.T) {
 	frame := func() {
 		driver.shapes = driver.shapes[:0]
 		a.drawViewport3DHelpers(canvas, projection, view)
-		a.viewport3DSelectionGeometry(len(a.viewport3D.rows) - 1)
+		a.drawViewport3DGizmo(canvas, view)
 		a.pickViewport3DTarget(x, y)
 		if err := canvas.FinishFrame(); err != nil {
 			panic(err)

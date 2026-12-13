@@ -77,7 +77,7 @@ func (v *workspaceViewport3D) dispose() {
 	for _, resources := range v.retired {
 		_ = resources.Dispose()
 	}
-	for _, texture := range [...]*graphics.Texture{v.view.axisTexture, v.view.studioTexture} {
+	for _, texture := range [...]*graphics.Texture{v.view.axisTexture, v.view.gridTexture, v.view.studioTexture} {
 		if texture != nil {
 			_ = texture.Dispose()
 		}
@@ -95,7 +95,7 @@ func (a *ModuleEditor) initViewport3D() error {
 	v := &a.viewport3D
 	v.world, v.mods = ecs.NewWorld(), make(map[project.ModID]workspace3DMod)
 	render3d.Register(v.world)
-	v.view.distance, v.view.target = 14, mgl32.Vec3{4, 4, 0}
+	v.view.distance, v.view.yaw, v.view.pitch = 14, .62, .38
 	v.view.labels = make(map[string]*scene.Text2D)
 	bundle := ecs.NewBundle(7)
 	camera := scene.NewCamera()
@@ -192,7 +192,7 @@ func (a *ModuleEditor) syncViewport3D() (resultErr error) {
 			matrix, visible := item.Content.Mul4(part.matrix), item.Visible && part.visible
 			drag := &a.canvasDrag
 			if part.selected || drag.ID != "" && drag.ThreeD && !drag.Definition && index > drag.Index && index < drag.End {
-				matrix = mgl32.Translate3D(drag.WorldDelta[0], drag.WorldDelta[1], drag.WorldDelta[2]).Mul4(matrix)
+				matrix = drag.gizmo.delta.Mul4(matrix)
 			}
 			if value, _ := v.world.Get[scene.GlobalTransform](part.entity); value.Matrix != matrix {
 				v.world.GetMut[scene.GlobalTransform](part.entity).Matrix = matrix
@@ -280,10 +280,13 @@ func (a *ModuleEditor) focusViewport3D() {
 	found := false
 	bounds := a.canvasBounds()
 	projection := v.world.GetRef[scene.Projection](v.view.camera)
-	camera := preview3DCameraTransformAround(v.view.target, v.view.yaw, v.view.pitch, v.view.distance/max(.05, a.zoom)).LocalMatrix()
+	camera := a.viewport3DCamera()
 	var helpers preview3DHelperGeometry
-	for _, row := range v.rows {
-		if a.Selected != "" && row.id != a.Selected && a.Local == "" {
+	for index := range v.rows {
+		row := &v.rows[index]
+		parent := a.Preview.Items[index].Parent
+		row.selected = a.Selected == "" || a.Local != "" || a.isSelected(row.id) || parent >= 0 && v.rows[parent].selected
+		if !row.selected {
 			continue
 		}
 		mod := a.previewDocument().Mods[row.mod]
@@ -296,21 +299,19 @@ func (a *ModuleEditor) focusViewport3D() {
 			if !part.selected {
 				continue
 			}
-			mesh, ok := v.world.Get[render3d.Mesh](part.entity)
 			visible, _ := v.world.Get[scene.Visibility](part.entity)
 			if !visible.Visible {
 				continue
 			}
 			global, _ := v.world.Get[scene.GlobalTransform](part.entity)
-			if ok && mesh.Mesh != nil {
-				center := global.Matrix.Mul4x1(mesh.Mesh.Bounds.Center.Vec4(1)).Vec3()
-				radius := mesh.Mesh.Bounds.Radius * max(global.Matrix.Col(0).Vec3().Len(), global.Matrix.Col(1).Vec3().Len(), global.Matrix.Col(2).Vec3().Len())
-				for axis := range 3 {
-					low[axis], high[axis] = min(low[axis], center[axis]-radius), max(high[axis], center[axis]+radius)
+			if part.high != part.low {
+				for _, point := range part.corners(global.Matrix) {
+					for axis := range point {
+						low[axis], high[axis] = min(low[axis], point[axis]), max(high[axis], point[axis])
+					}
 				}
 				found = true
-			}
-			if part.helper {
+			} else if part.helper && !v.view.hideHelpers {
 				a.viewport3DHelperGeometry(part, projection, camera, bounds, &helpers)
 				origin := global.Matrix.Col(3).Vec3()
 				for axis := range 3 {
@@ -327,7 +328,7 @@ func (a *ModuleEditor) focusViewport3D() {
 			}
 		}
 	}
-	v.view.target, v.view.distance = mgl32.Vec3{4, 4, 0}, 14
+	v.view.target, v.view.distance = mgl32.Vec3{}, 14
 	if found {
 		v.view.target = low.Add(high).Mul(.5)
 		halfFov := projection.Perspective.Fov * .5
@@ -335,8 +336,15 @@ func (a *ModuleEditor) focusViewport3D() {
 			halfFov = float32(math.Atan(math.Tan(float64(halfFov)) * float64(aspect)))
 		}
 		v.view.distance = max(.1, high.Sub(low).Len()*.5/float32(math.Sin(float64(halfFov)))*1.2)
+	} else if target, ok := a.viewport3DTarget(); ok {
+		v.view.target = target.pivot()
 	}
 	a.syncViewport3DProjection()
+}
+
+func (a *ModuleEditor) viewport3DCamera() mgl32.Mat4 {
+	v := &a.viewport3D.view
+	return preview3DCameraTransformAround(v.target, v.yaw, v.pitch, v.distance/max(.05, a.zoom)).LocalMatrix()
 }
 
 func (a *ModuleEditor) updateViewport3DInput(in *input.State) {
@@ -348,15 +356,17 @@ func (a *ModuleEditor) updateViewport3DInput(in *input.State) {
 		a.updatePlacementDrag(in.Pointer())
 		return
 	}
-	if a.handleViewport3DControls(in) || a.handlePreview3DOrientation(in) {
-		return
-	}
 	pointer, bounds := in.Pointer(), a.canvasBounds()
-	inside := pointer.X >= bounds.X && pointer.X < bounds.X+bounds.W && pointer.Y >= bounds.Y && pointer.Y < bounds.Y+bounds.H
+	inside := viewport3DContains(bounds, pointer.X, pointer.Y)
 	navigation := in.MouseHeld(input.MouseRight) || in.MouseHeld(input.MouseMiddle)
 	if !navigation {
 		v.navigating = false
-	} else if inside && (in.MousePressed(input.MouseRight) || in.MousePressed(input.MouseMiddle)) {
+	}
+	if !v.navigating && (a.handleViewport3DControls(in) || a.handlePreview3DOrientation(in)) {
+		a.hoverViewport3DHandle(handleNone)
+		return
+	}
+	if inside && (in.MousePressed(input.MouseRight) || in.MousePressed(input.MouseMiddle)) {
 		v.navigating = true
 	}
 	if inside && pointer.WheelY != 0 {
@@ -367,7 +377,7 @@ func (a *ModuleEditor) updateViewport3DInput(in *input.State) {
 	}
 	if v.navigating && (pointer.DeltaX != 0 || pointer.DeltaY != 0) {
 		if in.MouseHeld(input.MouseMiddle) && (in.KeyHeld(input.KeyLeftShift) || in.KeyHeld(input.KeyRightShift)) {
-			camera := preview3DCameraTransformAround(v.view.target, v.view.yaw, v.view.pitch, v.view.distance/a.zoom).LocalMatrix()
+			camera := a.viewport3DCamera()
 			projection, _ := v.world.Get[scene.Projection](v.view.camera)
 			units := preview3DWorldPerPixel(&projection, v.view.distance/a.zoom, bounds)
 			v.view.target = v.view.target.Sub(camera.Col(0).Vec3().Mul(pointer.DeltaX * units)).Add(camera.Col(1).Vec3().Mul(pointer.DeltaY * units))
@@ -377,18 +387,33 @@ func (a *ModuleEditor) updateViewport3DInput(in *input.State) {
 		}
 		a.changedCanvas()
 	}
-	if inside && in.KeyPressed(input.KeyF) {
-		a.zoom = 1
-		a.focusViewport3D()
-		a.changed()
+	if !inside || v.navigating || a.hasDrafts() {
+		a.hoverViewport3DHandle(handleNone)
+		return
 	}
-	if inside && in.KeyPressed(input.KeyO) {
-		v.view.orthographic = !v.view.orthographic
-		a.syncViewport3DProjection()
-		a.changedCanvas()
+	if !in.KeyHeld(input.KeyLeftControl) && !in.KeyHeld(input.KeyRightControl) {
+		action := preview3DNone
+		switch {
+		case in.KeyPressed(input.KeyQ):
+			action = preview3DSelectTool
+		case in.KeyPressed(input.KeyW):
+			action = preview3DMoveTool
+		case in.KeyPressed(input.KeyE):
+			action = preview3DRotateTool
+		case in.KeyPressed(input.KeyR):
+			action = preview3DScaleTool
+		case in.KeyPressed(input.KeyO):
+			action = preview3DProjection
+		}
+		if action != preview3DNone && !a.workspaceControlFocused() {
+			a.applyViewport3DControl(action)
+		}
 	}
-	if inside && in.MousePressed(input.MouseLeft) && !a.hasDrafts() {
+	pressed := in.MousePressed(input.MouseLeft)
+	if !a.handleViewport3DGizmo(pointer.X, pointer.Y, pressed) && pressed {
 		a.pressViewport3D(pointer.X, pointer.Y)
+	}
+	if pressed {
 		a.updatePlacementDrag(pointer)
 	}
 }
@@ -396,7 +421,7 @@ func (a *ModuleEditor) updateViewport3DInput(in *input.State) {
 func (a *ModuleEditor) pickViewport3DTarget(x, y float32) (string, string) {
 	v := &a.viewport3D
 	projection, _ := v.world.Get[scene.Projection](v.view.camera)
-	camera := preview3DCameraTransformAround(v.view.target, v.view.yaw, v.view.pitch, v.view.distance/a.zoom).LocalMatrix()
+	camera := a.viewport3DCamera()
 	ray, ok := preview3DViewportRay(a.canvasBounds(), x, y, projection, camera)
 	if !ok {
 		return "", ""
@@ -406,10 +431,19 @@ func (a *ModuleEditor) pickViewport3DTarget(x, y float32) (string, string) {
 	bounds := a.canvasBounds()
 	clip := projection.Matrix(bounds.W, bounds.H).Mul4(camera.Inv())
 	var helpers preview3DHelperGeometry
+	borderHit := false
 	for rowIndex := range v.rows {
 		row := &v.rows[rowIndex]
+		primary := a.Selected != "" && (a.Selected == row.id || a.Local != "" && a.Selected == a.editingModule.ID)
 		for i := range row.parts {
 			part := &row.parts[i]
+			if primary {
+				part.selected = a.selectedElement == ""
+				if i > 0 && !part.selected {
+					element := a.previewDocument().Mods[row.mod].Plan.Elements[i-1]
+					part.selected = element.Spec.ID == a.selectedElement || element.Parent >= 0 && row.parts[element.Parent+1].selected
+				}
+			}
 			mesh, meshOK := v.world.Get[render3d.Mesh](part.entity)
 			visibility, _ := v.world.Get[scene.Visibility](part.entity)
 			if !visibility.Visible {
@@ -419,9 +453,12 @@ func (a *ModuleEditor) pickViewport3DTarget(x, y float32) (string, string) {
 			if meshOK {
 				if distance, hit := preview3DMeshRayDistance(ray, global.Matrix, mesh.Mesh); hit && distance < best {
 					selectedRow, selectedPart, best = rowIndex, i, distance
+				} else if primary && part.selected && !borderHit && selectedRow < 0 && a.selectedResource == "" && a.selectedSlot == "" && !a.slotCreating {
+					helpers.selectionBox(part, global.Matrix)
+					_, borderHit = helpers.hit(clip, bounds, mgl32.Vec2{x, y})
 				}
 			}
-			if part.helper {
+			if part.helper && !v.view.hideHelpers {
 				a.viewport3DHelperGeometry(part, &projection, camera, bounds, &helpers)
 				if depth, hit := helpers.hit(clip, bounds, mgl32.Vec2{x, y}); hit && depth > helperDepth {
 					helperRow, helperPart, helperDepth = rowIndex, i, depth
@@ -434,6 +471,9 @@ func (a *ModuleEditor) pickViewport3DTarget(x, y float32) (string, string) {
 		selectedRow, selectedPart = helperRow, helperPart
 	}
 	if selectedRow < 0 {
+		if borderHit {
+			return a.Selected, a.selectedElement
+		}
 		return "", ""
 	}
 	row := &v.rows[selectedRow]
@@ -484,8 +524,8 @@ func (a *ModuleEditor) render(context *ecs.SystemContext) error {
 	drawPreview3DColorTexture(c, v.view.colorTexture, bounds, editorPanelCornerRadius-1)
 	c.PushClipRect(bounds.X, bounds.Y, bounds.W, bounds.H)
 	a.drawViewport3DHelpers(c, projection, cameraMatrix)
-	a.drawViewport3DSelection(c)
 	a.drawPreview3DAxes(c, projection, cameraMatrix)
+	a.drawViewport3DGizmo(c, cameraMatrix)
 	a.drawPreview3DOrientation(c, cameraMatrix)
 	a.drawViewport3DControls(c)
 	c.PopClipRect()

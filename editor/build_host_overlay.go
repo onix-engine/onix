@@ -22,10 +22,17 @@ func applyHostOverlay(projectDir string, platform BuildPlatform, hostDir string,
 	defer project.Close()
 
 	overlayPath := filepath.Join(hostOverlayDir, string(platform))
-	source, err := project.OpenRoot(overlayPath)
+	info, err := project.Stat(overlayPath)
 	if os.IsNotExist(err) {
 		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("stat host overlay %s: %w", overlayPath, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("host overlay %s must be a directory", overlayPath)
+	}
+	source, err := project.OpenRoot(overlayPath)
 	if err != nil {
 		return fmt.Errorf("open host overlay %s: %w", filepath.Join(projectDir, overlayPath), err)
 	}

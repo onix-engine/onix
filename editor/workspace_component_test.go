@@ -6,15 +6,91 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/ecs"
 	editorresources "github.com/onix-engine/onix/editor/resources"
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
 	"github.com/onix-engine/onix/ui/html"
 )
+
+func TestWorkspaceTextInputFollowsScrolledCaretAndReusesPreview(t *testing.T) {
+	a := contentEditorFixture(t, project.ModComponents{
+		Text: &project.TextComponentSpec{FontSize: 16, Color: "#112233"},
+	})
+	app := onix.NewApp()
+	app.World = a.world
+	state := input.NewState()
+	app.World.InsertResource(state)
+	if err := a.installSystems(app); err != nil {
+		t.Fatal(err)
+	}
+	frame := func() {
+		t.Helper()
+		for _, stage := range [...]onix.Stage{onix.StageUpdate, onix.StagePostUpdate} {
+			if err := app.Schedule(stage).Run(app.World); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state.EndFrame()
+		app.World.AdvanceMessages()
+	}
+	frame()
+	id := workspaceFieldID(modDocumentID("button"), "/elements/0/components/text/value", "")
+	control, ok := html.ControlByID(app.World, a.shell, id)
+	if !ok || !engineui.FocusControl(app.World, control) {
+		t.Fatal("could not focus the Text textarea")
+	}
+	content, ok := app.World.Get[html.ScrollContent](control)
+	if !ok {
+		t.Fatal("textarea is missing its inspector scroll container")
+	}
+	scroll := app.World.GetMut[scene.UIScroll](content.Area)
+	scroll.Position[1] = scroll.ViewportSize[1] - scroll.ContentSize[1]
+	frame()
+	before := state.TextInputConfig()
+	origin := app.World.GetRef[scene.UIGlobalTransform](control).Matrix
+	if !before.Active || !before.Multiline || before.Caret.Height <= 0 ||
+		before.Caret.X != origin[12]+8 || before.Caret.Y != origin[13]+6 {
+		t.Fatalf("initial IME caret %+v, textarea at (%g, %g)", before.Caret, origin[12], origin[13])
+	}
+	v := &a.viewport2D
+	part := v.rows[0].parts[0]
+	state.ApplyTextComposition(input.TextComposition{Text: "shu'r", Active: true})
+	frame()
+	after := state.TextInputConfig()
+	if after.Revision != before.Revision || after.Caret.X <= before.Caret.X || after.Caret.Y != before.Caret.Y {
+		t.Fatalf("IME caret did not follow composition: %+v -> %+v", before, after)
+	}
+	if a.hasDrafts() || v.world.GetRef[scene.Text2D](part).Value != "" {
+		t.Fatal("uncommitted composition reached the preview")
+	}
+	state.ApplyTextComposition(input.TextComposition{})
+	state.CommitText("输入")
+	frame()
+	state.CommitText("\n第二行")
+	frame()
+	if caret := state.TextInputConfig().Caret; caret.Y <= before.Caret.Y {
+		t.Fatalf("IME caret stayed on first line: %+v", caret)
+	}
+	if part != v.rows[0].parts[0] {
+		t.Fatal("editing text rebuilt the preview entity")
+	}
+	const want = "输入\n第二行"
+	if a.drafts[id] != want || v.world.GetRef[scene.Text2D](part).Value != want {
+		t.Fatal("committed text did not reach the draft and preview")
+	}
+	clear(a.drafts)
+	a.changed()
+	frame()
+	if v.world.GetRef[scene.Text2D](v.rows[0].parts[0]).Value != "" {
+		t.Fatal("discarded text remained in the preview")
+	}
+}
 
 func TestWorkspaceComponentsRetainControlsAndFocusAcrossUpdates(t *testing.T) {
 	a := workspaceEditorFixture(t)

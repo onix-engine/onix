@@ -201,6 +201,9 @@ func renderEditorDialogComponent(context html.RenderContext[editorDialogComponen
 			}
 		}
 		if element.CheckedSet {
+			if element.LabelRef != "" && !element.Hidden {
+				view.Event(element.LabelRef, html.EventClick)
+			}
 			if element.Checked {
 				view.Attr(element.ID, "checked", "")
 			} else {

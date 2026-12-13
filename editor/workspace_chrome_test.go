@@ -5,11 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -325,6 +328,283 @@ func TestWorkspaceProjectSettingsCategoriesSaveAsOneUndoableTransaction(t *testi
 	a.action("file.save")
 	if _, err := os.Stat(a.Document.Absolute("resources/packages.json")); !os.IsNotExist(err) {
 		t.Fatal("undo did not remove newly created package config", err)
+	}
+}
+
+func TestWorkspaceEngineSettingsLayout(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	a.action("edit.project-settings")
+	syncWorkspaceTest(t, a, world)
+	owner := a.dialogUI.htmlDialogs["project"]
+	bounds := func(id string) htmlui.Rect {
+		t.Helper()
+		node, ok := htmlui.NodeByID(world, owner, id)
+		box, visible := node.Bounds()
+		if !ok || !visible || box.Width <= 0 || box.Height <= 0 {
+			t.Fatalf("missing %s bounds: %+v", id, box)
+		}
+		return box
+	}
+	workspaceDialogTestEvent(t, a, world, "project-category-features", "", htmlui.EventClick)
+	panel := bounds("project-features")
+	first := bounds(htmlDialogFieldID("project", "project.engine.features.render2d"))
+	label := bounds("project-label-project.engine.features.render2d")
+	second := bounds(htmlDialogFieldID("project", "project.engine.features.render3d"))
+	last := bounds(htmlDialogFieldID("project", "project.engine.features.file-dialogs"))
+	if first.Y != second.Y || label.X < first.X+first.Width || second.X < label.X+label.Width || last.Y+last.Height > panel.Y+panel.Height {
+		t.Fatal("runtime groups overlap or overflow the default panel")
+	}
+	workspaceDialogTestEvent(t, a, world, "project-category-resources", "", htmlui.EventClick)
+	panel = bounds("project-resources")
+	paths := bounds(htmlDialogFieldID("project", textureExcludesField))
+	if paths.Y+paths.Height > panel.Y+panel.Height {
+		t.Fatal("texture exclusions overflow the default panel")
+	}
+	graphics.BindFrame(world, graphics.NewCanvas2D(render.ActiveDevice(), 650, 520))
+	syncWorkspaceTest(t, a, world)
+	first = bounds(htmlDialogFieldID("project", "project.engine.resources.images"))
+	second = bounds(htmlDialogFieldID("project", "project.engine.resources.fonts"))
+	node, _ := htmlui.NodeByID(world, owner, "project-resources")
+	if _, ok := node.ScrollContainer(); !ok || second.Y < first.Y+first.Height {
+		t.Fatal("narrow panel must stack and scroll")
+	}
+}
+
+func TestWorkspaceProjectSettingsPages(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	a.action("edit.project-settings")
+	syncWorkspaceTest(t, a, world)
+	owner := a.dialogUI.htmlDialogs["project"]
+	bounds := func(id string) htmlui.Rect {
+		t.Helper()
+		node, _ := htmlui.NodeByID(world, owner, id)
+		box, ok := node.Bounds()
+		if !ok || box.Width <= 0 || box.Height <= 0 {
+			t.Fatalf("missing %s bounds: %+v", id, box)
+		}
+		return box
+	}
+	input := func(name string) htmlui.Rect {
+		return bounds(htmlDialogFieldID("project", name))
+	}
+	click := func(id string) {
+		workspaceDialogTestEvent(t, a, world, id, "", htmlui.EventClick)
+	}
+	checkRow := func(left, right htmlui.Rect) {
+		t.Helper()
+		if left.Y != right.Y || left.X+left.Width > right.X+.01 {
+			t.Fatalf("overlapping or unaligned controls: %+v %+v", left, right)
+		}
+	}
+	windowPage := bounds("project-window")
+	checkRow(input(projectWindowIconField), bounds(htmlDialogFieldID("project", projectWindowIconField)+"-browse"))
+	checkRow(input("project.window.width"), input("project.window.tps"))
+	last := input("project.window.drmConnectorId")
+	if last.Y+last.Height > windowPage.Y+windowPage.Height {
+		t.Fatal("window controls overflow the settings page")
+	}
+	click("project-category-rendering")
+	checkRow(input("project.viewport.height"), bounds("project-match-window"))
+	checkRow(input(projectClearColorField), bounds("project-color-picker"))
+	click("project-category-resource-packages")
+	click("project-resource-packages-add")
+	packages := bounds("project-packages")
+	checkRow(bounds(packageSelectID), bounds("project-resource-packages-add"))
+	checkRow(input(resourcePackagesIncludeField), input(resourcePackagesExcludeField))
+	keep := input(resourcePackagesKeepField)
+	if keep.Y+keep.Height > packages.Y+packages.Height {
+		t.Fatal("package controls overflow the settings page")
+	}
+	graphics.BindFrame(world, graphics.NewCanvas2D(render.ActiveDevice(), 650, 520))
+	syncWorkspaceTest(t, a, world)
+	packages = bounds("project-packages")
+	remove := bounds("project-resource-packages-remove")
+	if remove.X+remove.Width > packages.X+packages.Width || input(resourcePackagesIncludeField).Y >= input(resourcePackagesExcludeField).Y {
+		t.Fatal("package fields did not reflow in a narrow window")
+	}
+}
+
+func TestWorkspaceProjectSettingsColorAndDimensions(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	a.action("edit.project-settings")
+	syncWorkspaceTest(t, a, world)
+	click := func(id string) {
+		workspaceDialogTestEvent(t, a, world, id, "", htmlui.EventClick)
+	}
+	edit := func(name, value string) {
+		workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", "project."+name), value, htmlui.EventInput)
+	}
+	edit("window.width", "1024")
+	edit("window.height", "768")
+	edit("window.titleBarHeight", "23.5")
+	edit("window.cornerRadius", "8")
+	edit("window.drmConnectorId", "12")
+	edit("window.drmDevice", "/dev/dri/card0")
+	click("project-label-project.window.alwaysOnTop")
+	click("project-category-rendering")
+	click("project-match-window")
+	edit("clearColor", "#123456")
+	click("project-color-picker")
+	if a.dialog != "color-picker" || a.colorPicker.hex() != "#123456" {
+		t.Fatal("picker ignored the current draft")
+	}
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("color-picker", "color-picker.hex"), "#abcdef80", htmlui.EventInput)
+	click("color-picker-close")
+	if a.dialog != "project" || a.projectCategory != projectSettingsRendering || a.dialogFields[clearColorID].Value != "#abcdef80" || a.Document.Dirty() || a.hasDrafts() {
+		t.Fatal("picker did not return to the settings draft")
+	}
+	click("project-save")
+	spec := a.Document.Spec
+	if a.modalVisible() || spec.Viewport.Width != 1024 || spec.Viewport.Height != 768 || spec.ClearColor != "#abcdef80" {
+		t.Fatal("viewport or clear color not saved", spec, a.status)
+	}
+	w := spec.Window
+	if w.Width != 1024 || w.Height != 768 || w.AlwaysOnTop == nil || !*w.AlwaysOnTop || w.DRMConnectorID != 12 || w.DRMDevice != "/dev/dri/card0" || w.TitleBarHeight != 23.5 || w.CornerRadius != 8 {
+		t.Fatal("window draft lost", w)
+	}
+}
+
+func TestWorkspaceProjectSettingsInheritedDimensions(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	data, err := applyDocumentPatches(a.Document.states["resources/project.json"].data, []DocumentPatch{{Pointer: "/viewport", Remove: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Document.commit(workspaceCommand{Label: "Use window size", Edits: []documentEdit{{Target: "resources/project.json", After: data}}}); err != nil {
+		t.Fatal(err)
+	}
+	a.action("edit.project-settings")
+	syncWorkspaceTest(t, a, world)
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", "project.window.height"), "777", htmlui.EventInput)
+	workspaceDialogTestEvent(t, a, world, "project-category-rendering", "", htmlui.EventClick)
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", "project.viewport.width"), "1234", htmlui.EventInput)
+	workspaceDialogTestEvent(t, a, world, "project-save", "", htmlui.EventClick)
+	if v := a.Document.Spec.Viewport; v.Width != 1234 || v.Height != 777 {
+		t.Fatal("editing inherited viewport lost the other axis", v, a.status)
+	}
+}
+
+func TestWorkspacePackageSettingsReferences(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	a.action("edit.project-settings")
+	syncWorkspaceTest(t, a, world)
+	click := func(id string) {
+		workspaceDialogTestEvent(t, a, world, id, "", htmlui.EventClick)
+	}
+	edit := func(name, value string) {
+		workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", name), value, htmlui.EventInput)
+	}
+	selectPackage := func(name string) {
+		workspaceDialogTestEvent(t, a, world, packageSelectID, name, htmlui.EventChange)
+	}
+	click("project-category-resource-packages")
+	edit(resourcePackagesKeepField, "images/**\n")
+	click("project-resource-packages-add")
+	edit(resourcePackagesNameField, "package2")
+	edit(resourcePackagesIncludeField, "images/**")
+	click("project-resource-packages-add")
+	if a.packages.Packages[1].Name == "package2" || a.dialogFields[htmlDialogFieldID("project", resourcePackagesKeepField)].Value != "images/**\n" {
+		t.Fatal("new package collided or lost the global keep draft")
+	}
+	edit(resourcePackagesNameField, "levels")
+	edit(resourcePackagesIncludeField, "levels/**")
+	edit(resourcePackagesDependenciesField, "package2")
+	click("project-label-resource-packages.required")
+	selectPackage("package2")
+	edit(resourcePackagesNameField, "levels")
+	selectPackage("levels")
+	if a.packageIndex != 0 || a.dialogError == "" {
+		t.Fatal("duplicate name accepted")
+	}
+	edit(resourcePackagesNameField, "textures")
+	selectPackage("levels")
+	if a.dialogFields[htmlDialogFieldID("project", resourcePackagesDependenciesField)].Value != "textures" {
+		t.Fatal("rename lost the dependency")
+	}
+	selectPackage("textures")
+	click("project-resource-packages-remove")
+	if a.dialogError == "" || len(a.packages.Packages) != 2 {
+		t.Fatal("removed a referenced package")
+	}
+	click("project-save")
+	config, err := loadResourcePackageConfig(a.Document.ProjectDir)
+	if err != nil || len(config.Packages) != 2 || !config.Packages[1].Required || !slices.Equal(config.Packages[1].Dependencies, []string{"textures"}) {
+		t.Fatal("invalid saved packages", config, err, a.status)
+	}
+	a.action("edit.project-settings")
+	syncWorkspaceTest(t, a, world)
+	click("project-category-resource-packages")
+	selectPackage("levels")
+	click("project-resource-packages-remove")
+	click("project-resource-packages-remove")
+	if len(a.packages.Packages) != 0 {
+		t.Fatal("last package was not removed")
+	}
+	click("project-resource-packages-add")
+	if a.packageIndex != 0 || a.dialogFields[packageNameID].Value != "package1" || a.dialogFields[htmlDialogFieldID("project", resourcePackagesIncludeField)].Value != "" {
+		t.Fatal("new package inherited deleted rules")
+	}
+}
+
+func TestWorkspaceTextureExcludesDraft(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	open := func() {
+		a.action("edit.project-settings")
+		syncWorkspaceTest(t, a, world)
+		workspaceDialogTestEvent(t, a, world, "project-category-resources", "", htmlui.EventClick)
+	}
+	open()
+	paths := htmlDialogFieldID("project", textureExcludesField)
+	draft := " resources/pixel,art.png \r\n\nresources/ui.png\n"
+	workspaceDialogTestEvent(t, a, world, paths, draft, htmlui.EventInput)
+	owner := a.dialogUI.htmlDialogs["project"]
+	label, _ := htmlui.NodeByID(world, owner, "project-label-project.engine.textureCompression")
+	box, _ := label.Bounds()
+	panel, _ := htmlui.NodeByID(world, owner, "project-resources")
+	origin, _ := panel.Bounds()
+	position := scene.UITransformFromXY(box.X-origin.X, box.Y-origin.Y).Translation
+	for entity, access := range world.Query[scene.UITransform]().All {
+		if access.Get().Translation == position && world.Has[scene.InputTarget2D](entity) {
+			scene.DispatchInputEvent(world, scene.InputEvent{Entity: entity, Kind: scene.InputEventTap})
+			break
+		}
+	}
+	if err := a.update(&ecs.SystemContext{World: world}); err != nil {
+		t.Fatal(err)
+	}
+	if !a.projectEngine.TextureCompression {
+		t.Fatal("clicking the compression label did not toggle its checkbox")
+	}
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", "project.engine.resources.spine"), "true", htmlui.EventChange)
+	workspaceDialogTestEvent(t, a, world, "project-category-features", "", htmlui.EventClick)
+	workspaceDialogTestEvent(t, a, world, "project-category-resources", "", htmlui.EventClick)
+	if a.dialogFields[paths].Value != draft || a.Document.Spec.Engine.TextureCompression {
+		t.Fatal("editing or switching categories corrupted the draft")
+	}
+	workspaceDialogTestEvent(t, a, world, "project-save", "", htmlui.EventClick)
+	engine := a.Document.Spec.Engine
+	want := []string{"resources/pixel,art.png", "resources/ui.png"}
+	if !engine.TextureCompression || !engine.HasResource(project.ResourceImages) || !slices.Equal(engine.TextureCompressionExcludes, want) {
+		t.Fatal("saved engine settings", engine, a.status)
+	}
+	open()
+	if a.dialogFields[paths].Value != strings.Join(want, "\n") {
+		t.Fatal("saved paths not restored")
+	}
+	workspaceDialogTestEvent(t, a, world, paths, "", htmlui.EventInput)
+	workspaceDialogTestEvent(t, a, world, "project-save", "", htmlui.EventClick)
+	if len(a.Document.Spec.Engine.TextureCompressionExcludes) != 0 {
+		t.Fatal("clearing paths did not persist")
+	}
+	a.action("edit.undo")
+	if !slices.Equal(a.Document.Spec.Engine.TextureCompressionExcludes, want) {
+		t.Fatal("undo did not restore compression exclusions")
 	}
 }
 

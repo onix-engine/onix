@@ -35,8 +35,12 @@ type editorViewport3D struct {
 	distance      float32
 	pitch         float32
 	yaw           float32
+	tool          viewport3DTool
+	hoverTool     preview3DControl
+	hoverHandle   viewport3DHandle
 	orthographic  bool
 	settingsOpen  bool
+	hideHelpers   bool
 }
 
 type editorRenderTarget struct {

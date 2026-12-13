@@ -252,8 +252,8 @@ func TestWorkspace3DEmptyCanvasSkipsModuleResources(t *testing.T) {
 	for range v.world.Query[render3d.Mesh]().All {
 		t.Fatal("guides became retained scene meshes")
 	}
-	if v.view.target != (mgl32.Vec3{4, 4, 0}) || v.view.distance != 14 || v.view.yaw != 0 || v.view.pitch != 0 {
-		t.Fatal("empty canvas lost the legacy default camera", v.view)
+	if v.view.target != (mgl32.Vec3{}) || v.view.distance != 14 || v.view.yaw == 0 || v.view.pitch <= 0 {
+		t.Fatal("empty scene should look down towards the grid origin")
 	}
 	if allocs := testing.AllocsPerRun(50, func() {
 		a.action("toggle-dimension")
@@ -310,7 +310,7 @@ func TestWorkspace3DOrientationAndProjectionStayPrivate(t *testing.T) {
 func TestWorkspace3DOrthographicDragAndFixedSnap(t *testing.T) {
 	a, context := workspace3DEditorFixture(t, nil)
 	a.selectInstance("model")
-	a.viewport3D.view.orthographic = true
+	a.snapPreview3DOrientation(2, 1)
 	a.focusViewport3D()
 	index := len(a.viewport3D.rows) - 1
 	x, y := workspace3DCanvasPoint(t, a, a.viewport3D.rows[index].parts[0].entity)
@@ -410,5 +410,13 @@ func TestWorkspace3DGuideDrawingDoesNotAllocate(t *testing.T) {
 	frame()
 	if allocs := testing.AllocsPerRun(30, frame); allocs != 0 {
 		t.Fatalf("stable viewport rendering allocated %g", allocs)
+	}
+	a.selectInstance("model")
+	a.focusViewport3D()
+	a.setViewport3DTool(viewport3DRotate)
+	a.viewport3D.view.settingsOpen = true
+	frame()
+	if allocs := testing.AllocsPerRun(30, frame); allocs != 0 {
+		t.Fatalf("rotation handles and view settings allocated %g", allocs)
 	}
 }

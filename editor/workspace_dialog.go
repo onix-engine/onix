@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -244,7 +243,10 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 			a.dialogClose(name)
 		}
 		if a.dialogError != "" && name != "build-error" && name != "run-failure" && name != "progress" {
-			errorY, errorHeight := panel.H-92, float32(32)
+			errorY, errorHeight, errorWidth := panel.H-92, float32(32), panel.W-48
+			if name == "project" {
+				errorY, errorWidth = panel.H-50, panel.W-buttonTextWidth("Save Project", true)-64
+			}
 			if name == "color-picker" {
 				errorY = 272
 			} else if name == "nine-slice" {
@@ -256,7 +258,7 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 				}
 			}
 			frame.dynamic(editorDialogDynamic{Key: editorDialogDynamicKey("workspace-dialog-error"), Tag: "span", Text: a.dialogError,
-				Attrs: []editorDialogAttr{{Name: "id", Value: "workspace-dialog-error"}, {Name: "role", Value: "alert"}, {Name: "style", Value: fmt.Sprintf("position:absolute;left:24px;top:%gpx;width:%gpx;height:%gpx;color:#f38b9c;overflow:auto;pointer-events:auto", errorY, panel.W-48, errorHeight)}}})
+				Attrs: []editorDialogAttr{{Name: "id", Value: "workspace-dialog-error"}, {Name: "role", Value: "alert"}, {Name: "style", Value: fmt.Sprintf("position:absolute;left:24px;top:%gpx;width:%gpx;height:%gpx;color:#f38b9c;overflow:auto;pointer-events:auto", errorY, errorWidth, errorHeight)}}})
 		}
 	}
 	u.hideInactiveHTMLDialogNodes(world)
@@ -431,6 +433,13 @@ func (a *ModuleEditor) dialogEvent(event htmlui.Event) bool {
 			if a.dialogValues == nil {
 				a.dialogValues = make(map[string]string)
 			}
+			if name == "project" {
+				a.setProjectDialogValue(event.ID, field, value)
+				if event.Kind == htmlui.EventChange && field.Name == resourcePackagesNameField {
+					a.report(a.commitPackageName())
+				}
+				return true
+			}
 			a.dialogValues[event.ID] = value
 			a.handleWorkspaceDialogValue(field.Name, value)
 		}
@@ -517,22 +526,25 @@ func (a *ModuleEditor) dialogEvent(event htmlui.Event) bool {
 				break
 			}
 		}
+	case id == "project-match-window":
+		a.matchViewportToWindow()
+	case id == "project-color-picker":
+		a.openProjectColorPicker()
+	case strings.HasPrefix(id, "project-label-"):
+		name := strings.TrimPrefix(id, "project-label-")
+		input := htmlDialogFieldID("project", name)
+		field := a.dialogFields[input]
+		if field.Kind == "bool" {
+			a.setProjectDialogValue(input, field, strconv.FormatBool(field.Value != "true"))
+		}
 	case id == "project-save":
 		a.report(a.saveWorkspaceProjectSettings())
 	case id == "project-resource-packages-add":
-		a.packageDirty = true
-		a.packages.Packages = append(a.packages.Packages, resourcePackageRule{Name: fmt.Sprintf("package%d", len(a.packages.Packages)+1), Include: []string{"**"}})
-		a.packageIndex = len(a.packages.Packages) - 1
-		a.clearPackageDialogValues()
-		a.changed()
+		a.dialogError = ""
+		a.report(a.addWorkspacePackage())
 	case id == "project-resource-packages-remove":
-		a.packageDirty = true
-		if a.packageIndex >= 0 && a.packageIndex < len(a.packages.Packages) {
-			a.packages.Packages = slices.Delete(a.packages.Packages, a.packageIndex, a.packageIndex+1)
-			a.packageIndex = min(a.packageIndex, len(a.packages.Packages)-1)
-			a.clearPackageDialogValues()
-			a.changed()
-		}
+		a.dialogError = ""
+		a.report(a.removeWorkspacePackage())
 	case name == "build":
 		a.handleWorkspaceBuildAction(id)
 	case id == "build-success-open-directory":
@@ -543,6 +555,20 @@ func (a *ModuleEditor) dialogEvent(event htmlui.Event) bool {
 		a.copyWorkspaceOutput(a.runOutput)
 	}
 	return true
+}
+
+func (a *ModuleEditor) setProjectDialogValue(id string, field workspaceDialogField, value string) {
+	if a.dialogError != "" {
+		a.dialogError = ""
+		a.changed()
+	}
+	if !strings.HasPrefix(field.Name, "project.engine.") || field.Kind != "bool" {
+		a.dialogValues[id] = value
+	}
+	a.handleWorkspaceDialogValue(field.Name, value)
+	if field.Kind == "bool" || field.Name == projectClearColorField {
+		a.changed()
+	}
 }
 
 func (a *ModuleEditor) handleWorkspaceDialogValue(name, value string) {
@@ -598,15 +624,41 @@ func (a *ModuleEditor) handleWorkspaceDialogValue(name, value string) {
 
 func (a *ModuleEditor) clearPackageDialogValues() {
 	for id, field := range a.dialogFields {
-		if strings.HasPrefix(field.Name, "resource-packages.") {
+		if field.Name != resourcePackagesKeepField && strings.HasPrefix(field.Name, "resource-packages.") {
 			delete(a.dialogValues, id)
 		}
 	}
 }
 
 func (a *ModuleEditor) saveWorkspaceProjectSettings() error {
+	if err := a.commitPackageName(); err != nil {
+		a.projectCategory = projectSettingsResourcePackages
+		return err
+	}
 	if err := a.applyDrafts(); err != nil {
 		return err
+	}
+	// When an inherited size is edited, materialize both axes together.
+	w, v := a.Document.Spec.Window, a.Document.Spec.Viewport
+	for _, pair := range [...]struct {
+		prefix    string
+		inherited bool
+	}{
+		{"project.window.", w.Width == 0 || w.Height == 0},
+		{"project.viewport.", v.Width == 0 || v.Height == 0},
+	} {
+		if !pair.inherited {
+			continue
+		}
+		width := htmlDialogFieldID("project", pair.prefix+"width")
+		height := htmlDialogFieldID("project", pair.prefix+"height")
+		_, widthEdited := a.dialogValues[width]
+		_, heightEdited := a.dialogValues[height]
+		if widthEdited && !heightEdited {
+			a.dialogValues[height] = a.dialogFields[height].Value
+		} else if heightEdited && !widthEdited {
+			a.dialogValues[width] = a.dialogFields[width].Value
+		}
 	}
 	var patches []DocumentPatch
 	for id, value := range a.dialogValues {
@@ -618,13 +670,27 @@ func (a *ModuleEditor) saveWorkspaceProjectSettings() error {
 		if field.Kind == "string" {
 			raw, _ = json.Marshal(value)
 		}
+		if strings.HasSuffix(field.Name, ".width") || strings.HasSuffix(field.Name, ".height") {
+			if n, err := strconv.Atoi(value); err != nil || n <= 0 {
+				return fmt.Errorf("%s must be a positive integer", field.Name)
+			}
+		}
 		if !json.Valid(raw) {
 			return fmt.Errorf("%s: invalid value", field.Name)
 		}
 		patches = append(patches, DocumentPatch{Pointer: "/" + strings.ReplaceAll(strings.TrimPrefix(field.Name, "project."), ".", "/"), Value: raw})
 	}
 	if a.projectEngineDirty {
-		raw, _ := json.Marshal(a.projectEngine)
+		engine := a.projectEngine
+		if value, ok := a.dialogValues[textureExcludesID]; ok {
+			engine.TextureCompressionExcludes = nil
+			for line := range strings.Lines(value) {
+				if path := strings.TrimSpace(line); path != "" {
+					engine.TextureCompressionExcludes = append(engine.TextureCompressionExcludes, path)
+				}
+			}
+		}
+		raw, _ := json.Marshal(engine)
 		patches = append(patches, DocumentPatch{Pointer: "/engine", Value: raw})
 	}
 	data, err := applyDocumentPatches(a.Document.states["resources/project.json"].data, patches)
@@ -635,12 +701,13 @@ func (a *ModuleEditor) saveWorkspaceProjectSettings() error {
 	if err != nil {
 		return err
 	}
-	if spec.Window.Width <= 0 || spec.Window.Height <= 0 || spec.Viewport.Width <= 0 || spec.Viewport.Height <= 0 {
-		return fmt.Errorf("window and viewport dimensions must be positive")
+	if (spec.Window.Width <= 0 || spec.Window.Height <= 0) && (spec.Viewport.Width <= 0 || spec.Viewport.Height <= 0) {
+		return fmt.Errorf("set a positive window or viewport size")
 	}
 	command := workspaceCommand{Label: "Project settings", Edits: []documentEdit{{Target: "resources/project.json", After: data}}}
 	if a.packageDirty {
 		if err := validateResourcePackageConfig(a.packages); err != nil {
+			a.projectCategory = projectSettingsResourcePackages
 			return err
 		}
 		var raw []byte

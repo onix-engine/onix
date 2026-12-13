@@ -246,12 +246,8 @@ func (g *preview3DHelperGeometry) hit(clip mgl32.Mat4, viewport rect, point mgl3
 		if !ok {
 			continue
 		}
-		delta := end.Vec2().Sub(start.Vec2())
-		t := float32(0)
-		if length := delta.LenSqr(); length > 1e-6 {
-			t = clamp(point.Sub(start.Vec2()).Dot(delta)/length, 0, 1)
-		}
-		if point.Sub(start.Vec2().Add(delta.Mul(t))).LenSqr() <= preview3DHelperPickRadius*preview3DHelperPickRadius {
+		distance, t := viewport3DLineDistanceSquared(point, start.Vec2(), end.Vec2())
+		if distance <= preview3DHelperPickRadius*preview3DHelperPickRadius {
 			best = max(best, start.Z()+(end.Z()-start.Z())*t)
 		}
 	}
@@ -263,6 +259,14 @@ func preview3DHelperColor(selected bool) graphics.ColorRGBA {
 		return rgba(255, 175, 41, 255)
 	}
 	return rgba(148, 154, 163, 230)
+}
+
+func (g *preview3DHelperGeometry) draw(c *graphics.Canvas2D, clip mgl32.Mat4, viewport rect, color graphics.ColorRGBA, width float32) {
+	for _, line := range g.lines[:g.count] {
+		if start, end, ok := preview3DProjectHelperLine(clip, viewport, line); ok {
+			drawPreview3DScreenLine(c, start.Vec2(), end.Vec2(), width, color)
+		}
+	}
 }
 
 func (a *ModuleEditor) drawViewport3DHelpers(c *graphics.Canvas2D, projection *scene.Projection, camera mgl32.Mat4) {
@@ -281,15 +285,18 @@ func (a *ModuleEditor) drawViewport3DHelpers(c *graphics.Canvas2D, projection *s
 			if i > 0 && mod.Plan.Elements[i-1].Parent >= 0 {
 				part.selected = part.selected || row.parts[mod.Plan.Elements[i-1].Parent+1].selected
 			}
-			if !part.helper || part.entity == 0 || !v.world.GetRef[scene.Visibility](part.entity).Visible {
+			helper := part.helper && !v.view.hideHelpers
+			if (!helper && !part.selected) || part.entity == 0 || !v.world.GetRef[scene.Visibility](part.entity).Visible {
 				continue
 			}
-			a.viewport3DHelperGeometry(part, projection, camera, viewport, &geometry)
-			color := preview3DHelperColor(part.selected)
-			for _, line := range geometry.lines[:geometry.count] {
-				if start, end, ok := preview3DProjectHelperLine(clip, viewport, line); ok {
-					drawPreview3DScreenLine(c, start.Vec2(), end.Vec2(), 1.25, color)
-				}
+			mesh := part.selected && part.high != part.low
+			if helper {
+				a.viewport3DHelperGeometry(part, projection, camera, viewport, &geometry)
+				geometry.draw(c, clip, viewport, preview3DHelperColor(part.selected && !mesh), 1.25)
+			}
+			if mesh {
+				geometry.selectionBox(part, v.world.GetRef[scene.GlobalTransform](part.entity).Matrix)
+				geometry.draw(c, clip, viewport, rgba(255, 181, 66, 179), 1.25)
 			}
 		}
 	}

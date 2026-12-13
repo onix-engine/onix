@@ -41,12 +41,13 @@ type preview3DOrientationLayout struct {
 
 func (a *ModuleEditor) preview3DOrientationRect() rect {
 	v := a.canvasBounds()
-	const width, height, margin = float32(112), float32(140), float32(12)
+	const width, height, margin = float32(100), float32(126), float32(10)
 	y := v.Y + margin
-	if v.W < 288 {
-		y += 34 // Keep the 2D/3D and View controls accessible in narrow viewports.
+	group := viewport3DToolbarLayout(v).groups[1]
+	if group.X+group.W+6 > v.X+v.W-width-margin {
+		y = group.Y + group.H + 6
 	}
-	if v.W < width+margin*2 || y+height > v.Y+v.H-32 {
+	if v.W < width+margin*2 || y+height > v.Y+v.H-margin {
 		return rect{}
 	}
 	return rect{X: v.X + v.W - width - margin, Y: y, W: width, H: height}
@@ -55,8 +56,8 @@ func (a *ModuleEditor) preview3DOrientationRect() rect {
 func preview3DOrientationGeometry(bounds rect, camera mgl32.Mat4) preview3DOrientationLayout {
 	layout := preview3DOrientationLayout{
 		bounds:     bounds,
-		projection: rect{X: bounds.X + 8, Y: bounds.Y + 110, W: bounds.W - 16, H: 22},
-		center:     mgl32.Vec2{bounds.X + bounds.W*0.5, bounds.Y + 53},
+		projection: rect{X: bounds.X + 12, Y: bounds.Y + 102, W: bounds.W - 24, H: 24},
+		center:     mgl32.Vec2{bounds.X + bounds.W*0.5, bounds.Y + 50},
 	}
 	right, up, forward := camera.Col(0).Vec3(), camera.Col(1).Vec3(), camera.Col(2).Vec3()
 	for i := range layout.nodes {
@@ -182,14 +183,13 @@ func (a *ModuleEditor) drawPreview3DOrientation(c *graphics.Canvas2D, camera mgl
 	}
 	layout := preview3DOrientationGeometry(bounds, camera)
 	s := &a.viewport3D.view.orientation
-	border := editorTheme.panelBorder
+	background := rgba(23, 26, 34, 105)
 	if s.hover != preview3DOrientationNone || s.dragging {
-		border = editorTheme.accent
+		background = rgba(23, 26, 34, 190)
 	}
-	drawPreview3DOrientationShape(c, bounds, 14, rgba(24, 27, 34, 242), border, 1)
 	center := layout.center
-	drawPreview3DOrientationShape(c, rect{X: center.X() - 47, Y: center.Y() - 47, W: 94, H: 94}, 47,
-		editorTheme.panelSoft, editorTheme.panelSoft, 1)
+	drawPreview3DOrientationShape(c, rect{X: center.X() - 48, Y: center.Y() - 48, W: 96, H: 96}, 48,
+		background, graphics.ColorRGBA{}, 0)
 	drawPreview3DOrientationShape(c, rect{X: center.X() - 3, Y: center.Y() - 3, W: 6, H: 6}, 3,
 		editorTheme.textMuted, graphics.ColorRGBA{}, 0)
 	for _, node := range layout.nodes {
@@ -231,9 +231,9 @@ func (a *ModuleEditor) drawPreview3DOrientation(c *graphics.Canvas2D, camera mgl
 	if s.hover == preview3DOrientationProjection {
 		fill = editorTheme.hover
 	}
-	drawPreview3DOrientationShape(c, layout.projection, 6, fill, border, 1)
+	drawPreview3DOrientationShape(c, layout.projection, 5, fill, editorTheme.panelBorder, 1)
 	a.drawPreview3DOrientationText(c, "preview3d/orientation/projection",
-		[...]string{"Persp · O", "Ortho · O"}[boolIndex(a.viewport3D.view.orthographic)],
+		[...]string{"Perspective", "Ortho"}[boolIndex(a.viewport3D.view.orthographic)],
 		mgl32.Vec2{layout.projection.X + layout.projection.W*0.5, layout.projection.Y + layout.projection.H*0.5}, editorTheme.textMuted)
 }
 

@@ -8,18 +8,16 @@ import (
 
 type projectImageDecoderDescriptor struct {
 	ID         project.ImageDecoderID
-	Label      string
-	FieldName  string
 	ImportName string
 	ImportPath string
 	GoType     string
 }
 
 var projectImageDecoderDescriptors = [...]projectImageDecoderDescriptor{
-	{ID: project.ImageDecoderGIF, Label: "GIF", FieldName: "project.engine.imageDecoders.gif", ImportName: "graphicsgif", ImportPath: "github.com/onix-engine/onix/graphics/codec/gif", GoType: "graphicsgif.Decoder"},
-	{ID: project.ImageDecoderJPEG, Label: "JPEG (.jpg)", FieldName: "project.engine.imageDecoders.jpeg", ImportName: "graphicsjpeg", ImportPath: "github.com/onix-engine/onix/graphics/codec/jpeg", GoType: "graphicsjpeg.Decoder"},
-	{ID: project.ImageDecoderPNG, Label: "PNG", FieldName: "project.engine.imageDecoders.png", ImportName: "graphicspng", ImportPath: "github.com/onix-engine/onix/graphics/codec/png", GoType: "graphicspng.Decoder"},
-	{ID: project.ImageDecoderWebP, Label: "WebP", FieldName: "project.engine.imageDecoders.webp", ImportName: "graphicswebp", ImportPath: "github.com/onix-engine/onix/graphics/codec/webp", GoType: "graphicswebp.Decoder"},
+	{ID: project.ImageDecoderGIF, ImportName: "graphicsgif", ImportPath: "github.com/onix-engine/onix/graphics/codec/gif", GoType: "graphicsgif.Decoder"},
+	{ID: project.ImageDecoderJPEG, ImportName: "graphicsjpeg", ImportPath: "github.com/onix-engine/onix/graphics/codec/jpeg", GoType: "graphicsjpeg.Decoder"},
+	{ID: project.ImageDecoderPNG, ImportName: "graphicspng", ImportPath: "github.com/onix-engine/onix/graphics/codec/png", GoType: "graphicspng.Decoder"},
+	{ID: project.ImageDecoderWebP, ImportName: "graphicswebp", ImportPath: "github.com/onix-engine/onix/graphics/codec/webp", GoType: "graphicswebp.Decoder"},
 }
 
 // projectTextureContainerDecoder is not a user-selectable image format. A
@@ -27,7 +25,6 @@ var projectImageDecoderDescriptors = [...]projectImageDecoderDescriptor{
 // so the container decoder follows the texture compression switch instead of
 // the image decoder list.
 var projectTextureContainerDecoder = projectImageDecoderDescriptor{
-	Label:      "Compressed texture container",
 	ImportName: "ontex",
 	ImportPath: "github.com/onix-engine/onix/graphics/codec/ontex",
 	GoType:     "ontex.Decoder",
@@ -61,7 +58,6 @@ func setProjectImageDecoder(decoders []project.ImageDecoderID, id project.ImageD
 
 type projectRuntimeFeatureDescriptor struct {
 	ID         project.RuntimeFeatureID
-	Label      string
 	GoType     string
 	ImportName string
 	ImportPath string
@@ -72,42 +68,23 @@ type projectRuntimeFeatureDescriptor struct {
 // Keep this table in the editor because it is the code-generation boundary:
 // manifest IDs are stable data, while Go type names are compile-time API.
 var projectRuntimeFeatureDescriptors = [...]projectRuntimeFeatureDescriptor{
-	{ID: project.FeatureRender2D, Label: "Render 2D", GoType: "Render2D"},
-	{ID: project.FeatureRender3D, Content: []string{"Render3DContent"}, Label: "Render 3D", GoType: "Render3D"},
-	{ID: project.FeatureInput2D, Label: "Input 2D", GoType: "Input2D"},
-	{ID: project.FeatureAnimations2D, Content: []string{"AnimationsContent"}, Label: "Animations 2D", GoType: "Animations2D"},
-	{ID: project.FeatureSpriteTrails2D, Content: []string{"TrailsContent"}, Label: "Sprite Trails 2D", GoType: "SpriteTrails2D"},
-	{ID: project.FeatureParticles2D, Content: []string{"ParticlesContent"}, Label: "Particles 2D", GoType: "Particles2D"},
-	{ID: project.FeatureTilemaps2D, Content: []string{"TilemapsContent"}, Label: "Tilemaps 2D", GoType: "Tilemaps2D"},
-	{ID: project.FeatureSpine2D, Content: []string{"SpineContent"}, Label: "Spine 2D", GoType: "Spine2D"},
-	{ID: project.FeaturePhysics2D, Content: []string{"Physics2DContent"}, Label: "Physics 2D", GoType: "Physics2D"},
-	{ID: project.FeaturePhysics3D, Content: []string{"Physics3DContent"}, Label: "Physics 3D", GoType: "Physics3D"},
-	{ID: project.FeatureUIControls, Content: []string{"LayoutContent"}, Label: "UI Controls", GoType: "UIControls"},
-	{ID: project.FeatureUIWidgets, Content: []string{"LayoutContent"}, Label: "UI Widgets", GoType: "UIWidgets"},
-	{ID: project.FeatureUITextInput, Content: []string{"LayoutContent"}, Label: "UI Text Input", GoType: "UITextInput"},
-	{ID: project.FeatureUIMarkdown, Content: []string{"LayoutContent"}, Label: "UI Markdown", GoType: "UIMarkdown[markdown.Feature]", ImportName: "markdown", ImportPath: "github.com/onix-engine/onix/ui/markdown"},
-	{ID: project.FeatureUIHTML, Content: []string{"LayoutContent", "HTMLContent"}, Label: "UI HTML", GoType: "UIHTML"},
-	{ID: project.FeatureWebView, Content: []string{"LayoutContent"}, Label: "WebView", GoType: "WebView", ImportName: "onixwebview", ImportPath: "github.com/onix-engine/onix/window/webview", Register: true},
-	{ID: project.FeatureFileDialogs, Label: "File Dialogs", ImportName: "filedialog", ImportPath: "github.com/onix-engine/onix/window/filedialog", Register: true},
-}
-
-type projectResourceDescriptor struct {
-	ID        project.ResourceID
-	Label     string
-	FieldName string
-}
-
-var projectResourceDescriptors = [...]projectResourceDescriptor{
-	{ID: project.ResourceImages, Label: "Images", FieldName: "project.engine.resources.images"},
-	{ID: project.ResourceFonts, Label: "Fonts", FieldName: "project.engine.resources.fonts"},
-	{ID: project.ResourceAudio, Label: "Audio", FieldName: "project.engine.resources.audio"},
-	{ID: project.ResourceVideos, Label: "Video", FieldName: "project.engine.resources.videos"},
-	{ID: project.ResourceParticles, Label: "Particles", FieldName: "project.engine.resources.particles"},
-	{ID: project.ResourceTilemaps, Label: "Tilemaps", FieldName: "project.engine.resources.tilemaps"},
-	{ID: project.ResourceModels, Label: "3D Models", FieldName: "project.engine.resources.models"},
-	{ID: project.ResourceSpine, Label: "Spine", FieldName: "project.engine.resources.spine"},
-	{ID: project.ResourceShaders, Label: "Shaders", FieldName: "project.engine.resources.shaders"},
-	{ID: project.ResourceHTML, Label: "HTML", FieldName: "project.engine.resources.html"},
+	{ID: project.FeatureRender2D, GoType: "Render2D"},
+	{ID: project.FeatureRender3D, Content: []string{"Render3DContent"}, GoType: "Render3D"},
+	{ID: project.FeatureInput2D, GoType: "Input2D"},
+	{ID: project.FeatureAnimations2D, Content: []string{"AnimationsContent"}, GoType: "Animations2D"},
+	{ID: project.FeatureSpriteTrails2D, Content: []string{"TrailsContent"}, GoType: "SpriteTrails2D"},
+	{ID: project.FeatureParticles2D, Content: []string{"ParticlesContent"}, GoType: "Particles2D"},
+	{ID: project.FeatureTilemaps2D, Content: []string{"TilemapsContent"}, GoType: "Tilemaps2D"},
+	{ID: project.FeatureSpine2D, Content: []string{"SpineContent"}, GoType: "Spine2D"},
+	{ID: project.FeaturePhysics2D, Content: []string{"Physics2DContent"}, GoType: "Physics2D"},
+	{ID: project.FeaturePhysics3D, Content: []string{"Physics3DContent"}, GoType: "Physics3D"},
+	{ID: project.FeatureUIControls, Content: []string{"LayoutContent"}, GoType: "UIControls"},
+	{ID: project.FeatureUIWidgets, Content: []string{"LayoutContent"}, GoType: "UIWidgets"},
+	{ID: project.FeatureUITextInput, Content: []string{"LayoutContent"}, GoType: "UITextInput"},
+	{ID: project.FeatureUIMarkdown, Content: []string{"LayoutContent"}, GoType: "UIMarkdown[markdown.Feature]", ImportName: "markdown", ImportPath: "github.com/onix-engine/onix/ui/markdown"},
+	{ID: project.FeatureUIHTML, Content: []string{"LayoutContent", "HTMLContent"}, GoType: "UIHTML"},
+	{ID: project.FeatureWebView, Content: []string{"LayoutContent"}, GoType: "WebView", ImportName: "onixwebview", ImportPath: "github.com/onix-engine/onix/window/webview", Register: true},
+	{ID: project.FeatureFileDialogs, ImportName: "filedialog", ImportPath: "github.com/onix-engine/onix/window/filedialog", Register: true},
 }
 
 func setProjectResource(config project.EngineConfig, id project.ResourceID, enabled bool) (project.EngineConfig, []project.ResourceID) {

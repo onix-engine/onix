@@ -18,6 +18,7 @@ type workspacePlacementDrag struct {
 	Entity         ecs.Entity
 	End            int
 	Index          int
+	gizmo          viewport3DTransformDrag
 	Inverse3D      mgl32.Mat4
 	Transform      project.ModTransform
 	Inverse        [4]float32
@@ -54,7 +55,9 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 	}
 	delete(a.collapsedScenes, a.Document.Active)
 	if a.dimension == previewDimension3D {
-		a.beginViewport3DDrag(id, element, x, y)
+		if a.viewport3D.view.tool == viewport3DMove {
+			a.beginViewport3DDrag(id, element, x, y)
+		}
 		return
 	}
 	for index, item := range a.Preview.Items {
@@ -179,16 +182,32 @@ func (a *ModuleEditor) updatePlacementDrag(pointer input.Pointer) {
 
 func (a *ModuleEditor) finishPlacementDrag() {
 	drag := &a.canvasDrag
-	if drag.Moved && (drag.Delta != [2]float32{} || drag.DeltaZ != 0) {
-		position := []float32{drag.Position[0] + drag.Delta[0], drag.Position[1] + drag.Delta[1], drag.Position[2] + drag.DeltaZ}
+	changed := drag.Delta != [2]float32{} || drag.DeltaZ != 0
+	if drag.gizmo.tool == viewport3DRotate || drag.gizmo.tool == viewport3DScale {
+		changed = drag.gizmo.current != drag.Transform
+	}
+	if drag.Moved && changed {
+		apply := func(t *project.ModTransformSpec) {
+			switch drag.gizmo.tool {
+			case viewport3DRotate:
+				rotation := drag.gizmo.current.Rotation
+				t.Rotation = rotation[:]
+			case viewport3DScale:
+				scale := drag.gizmo.current.Scale
+				t.Scale = scale[:]
+			default:
+				t.Position = []float32{drag.Position[0] + drag.Delta[0], drag.Position[1] + drag.Delta[1], drag.Position[2] + drag.DeltaZ}
+			}
+		}
+		verb := drag.gizmo.tool.label()
 		if drag.Definition {
-			a.report(a.Document.EditMod(drag.Mod, "Move module content in preview", func(value *project.ModSpec) error {
+			a.report(a.Document.EditMod(drag.Mod, verb+" module content in preview", func(value *project.ModSpec) error {
 				if drag.Element == "" {
-					value.Transform.Position = position
+					apply(&value.Transform)
 				} else {
 					for i := range value.Elements {
 						if value.Elements[i].ID == drag.Element {
-							value.Elements[i].Transform.Position = position
+							apply(&value.Elements[i].Transform)
 							break
 						}
 					}
@@ -196,7 +215,10 @@ func (a *ModuleEditor) finishPlacementDrag() {
 				return nil
 			}))
 		} else {
-			a.report(a.Document.EditInstance(drag.ID, "Move instance in preview", func(value *project.ModInstanceSpec) error { value.Placement.Position = position; return nil }))
+			a.report(a.Document.EditInstance(drag.ID, verb+" instance in preview", func(value *project.ModInstanceSpec) error {
+				apply(&value.Placement)
+				return nil
+			}))
 		}
 	}
 	a.cancelPlacementDrag()

@@ -28,7 +28,7 @@ func (a *ModuleEditor) setupPreview3DGuides() {
 }
 
 func preview3DAxisColor(color graphics.ColorRGBA) graphics.ColorRGBA {
-	color.A = 0.65
+	color.A = 0.5
 	return color
 }
 
@@ -69,7 +69,7 @@ func (a *ModuleEditor) drawPreview3DDepthGrid(c *graphics.Canvas2D, projection *
 		ortho = 1
 	}
 	v.gridInstances[0] = render.Instance3D{
-		Model: [16]float32(mgl32.Ident4()), BaseColor: [4]float32{0.48, 0.51, 0.56, 1},
+		Model: [16]float32(mgl32.Ident4()), BaseColor: [4]float32{0.48, 0.51, 0.56, .68},
 		Material: [4]float32{-1, 0, 0, 8192}, UVTransform: [4]float32{1, 1, 0, 0},
 		Custom: [4][4]float32{{step, blend, float32(preview3DRenderScale(a.settings.Viewport3D.Supersample)), float32(normal)}, {center[firstAxis], center[secondAxis], radius, 0}, {forward.X(), forward.Y(), forward.Z(), ortho}},
 	}
@@ -151,7 +151,7 @@ func (a *ModuleEditor) drawPreview3DAxesDepth(c *graphics.Canvas2D, projection *
 		for _, sign := range [...]float32{-1, 1} {
 			start, end, ok := projectPreview3DAxisRay(clipFromWorld, axis.vector.Mul(sign))
 			if ok {
-				appendPreview3DFadedAxisRibbon(&vertices, &indices, viewport, start, end, 2,
+				appendPreview3DFadedAxisRibbon(&vertices, &indices, viewport, start, end, 1.5,
 					clipFromWorld, axis.vector, center, radius, normal, cameraTransform, projection.Kind == scene.ProjectionOrthographic)
 			}
 		}

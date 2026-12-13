@@ -87,6 +87,12 @@ func (a *ModuleEditor) closeWorkspaceDialog() {
 	if a.buildDone != nil || a.runBuilding {
 		return
 	}
+	if a.dialog == "color-picker" && a.colorPicker.projectValues != nil {
+		values, fields := a.colorPicker.projectValues, a.colorPicker.projectFields
+		a.showWorkspaceDialog("project")
+		a.dialogValues, a.dialogFields = values, fields
+		return
+	}
 	a.closeWorkspacePopup()
 	a.dialog, a.pendingAction, a.menuOpen, a.submenu = "", "", "", ""
 	a.buildOpen = false

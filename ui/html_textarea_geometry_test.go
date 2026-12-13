@@ -11,6 +11,56 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+func TestHTMLTextareaOverflowPreservesRoundedBorder(t *testing.T) {
+	world := ecs.NewWorld()
+	RegisterRuntimeFeature[HTMLRenderer](world)
+	const style = "display:block;box-sizing:border-box;width:664px;height:345px;margin:0;padding:16px;background:#12151c;border:2px solid #353d50;border-radius:18px;overflow:"
+	html := htmlui.New(`<div id="frame" style="width:700px;height:380px;overflow:hidden;background:#1a1e28"><textarea id="ed" style="` + style + `auto"></textarea></div>`)
+	html.Width, html.Height, html.Font = 720, 400, notosanssc.NotoSansSCRegular
+	bundle := ecs.NewBundle(1)
+	bundle.Put(html)
+	owner := world.Spawn(bundle)
+	verify := func(width, height, inset float32) {
+		t.Helper()
+		if err := SyncSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		if err := scene.SyncUIGlobalTransformSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
+		control := htmlControlByID(t, world, owner, "ed")
+		sprite := world.GetRef[scene.Sprite2D](control)
+		if sprite.Shape.BorderWidth != 2 || sprite.Shape.Radius != 18 {
+			t.Fatalf("missing rounded border: %+v", sprite.Shape)
+		}
+		checkClip := func(entity ecs.Entity, want scene.ClipRect2D) {
+			t.Helper()
+			got, ok := world.GetRef[scene.UIGlobalTransform](entity).ClipRect()
+			if !ok || got != want {
+				t.Errorf("entity %v clip = %+v, want %+v", entity, got, want)
+			}
+		}
+		checkClip(control, scene.ClipRect2D{Width: min(width, 664), Height: min(height, 345)})
+		padding := scene.ClipRect2D{X: inset, Y: inset, Width: min(width-inset, 664-2*inset), Height: min(height-inset, 345-2*inset)}
+		text, _ := htmlTextareaValueText(t, world, control)
+		checkClip(text, padding)
+		for entity, access := range world.Query[htmlui.ControlVisual]().All {
+			if access.Ref().Control == control {
+				checkClip(entity, padding)
+			}
+		}
+	}
+	verify(700, 380, 2)
+	textarea, _ := htmlui.NodeByID(world, owner, "ed")
+	textarea.SetAttribute("style", style+"hidden")
+	verify(700, 380, 2)
+	frame, _ := htmlui.NodeByID(world, owner, "frame")
+	frame.SetAttribute("style", "width:600px;height:300px;overflow:hidden")
+	verify(600, 300, 2)
+	textarea.SetAttribute("style", style+"visible")
+	verify(600, 300, 0)
+}
+
 func TestHTMLTextareaScrollbarsInheritRoundedOverflowClip(t *testing.T) {
 	world := ecs.NewWorld()
 	RegisterRuntimeFeature[HTMLRenderer](world)
@@ -71,6 +121,11 @@ func TestHTMLTextareaScrollbarsInheritRoundedOverflowClip(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyClip(110, 70)
+	frame.SetAttribute("style", "width:160px;height:120px;overflow:hidden;border-radius:12px")
+	if err := SyncSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	verifyClip(140, 100)
 }
 
 func TestHTMLTextareaScrollUsesCSSContentBox(t *testing.T) {

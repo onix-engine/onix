@@ -15,6 +15,8 @@ import (
 )
 
 type workspaceColorPicker struct {
+	projectValues                      map[string]string
+	projectFields                      map[string]workspaceDialogField
 	sv, hues                           *graphics.Texture
 	field, mode, drag                  string
 	pixels                             []byte
@@ -32,22 +34,34 @@ func (a *ModuleEditor) openWorkspaceColorPicker(id string) error {
 	if draft, ok := a.drafts[id]; ok {
 		value = draft
 	}
-	rgba, err := workspacePickerRGBA(value)
-	if err != nil {
-		rgba = [4]uint8{255, 255, 255, 255}
-	}
 	anchor := rect{X: a.width - a.rightPanelWidth, Y: a.height / 2}
 	if node, ok := htmlui.NodeByID(a.world, a.shell, "content-color:"+id); ok {
 		if bounds, ok := node.Bounds(); ok {
 			anchor = rect{X: bounds.X, Y: bounds.Y, W: bounds.Width, H: bounds.Height}
 		}
 	}
+	a.showColorPicker(id, value, anchor)
+	return nil
+}
+
+func (a *ModuleEditor) openProjectColorPicker() {
+	swatch, _ := htmlui.NodeByID(a.world, a.dialogUI.htmlDialogs["project"], "project-color-picker")
+	box, _ := swatch.Bounds()
+	values, fields := a.dialogValues, a.dialogFields
+	a.showColorPicker(projectClearColorField, fields[clearColorID].Value, rect{X: box.X, Y: box.Y, W: box.Width, H: box.Height})
+	a.colorPicker.projectValues, a.colorPicker.projectFields = values, fields
+}
+
+func (a *ModuleEditor) showColorPicker(id, value string, anchor rect) {
+	rgba, err := workspacePickerRGBA(value)
+	if err != nil {
+		rgba = [4]uint8{255, 255, 255, 255}
+	}
 	a.showWorkspaceDialog("color-picker")
 	p := &a.colorPicker
 	p.field, p.mode, p.anchor, p.rgba = id, "hex", anchor, rgba
 	p.hue, p.saturation, p.value = rgbToHSV(rgba[0], rgba[1], rgba[2])
 	p.rebuildTextures()
-	return nil
 }
 
 func workspacePickerRGBA(value string) ([4]uint8, error) {
@@ -167,10 +181,14 @@ func (a *ModuleEditor) setWorkspacePickerValue(name, value string) error {
 
 func (a *ModuleEditor) stageWorkspacePickerColor() {
 	p := &a.colorPicker
-	a.drafts[p.field] = p.hex()
+	if p.projectValues != nil {
+		p.projectValues[clearColorID] = p.hex()
+	} else {
+		a.drafts[p.field] = p.hex()
+		a.status = "Color modified. Press Ctrl+S to save"
+	}
 	clear(a.dialogValues)
 	a.dialogError = ""
-	a.status = "Color modified. Press Ctrl+S to save"
 	a.changed()
 }
 
@@ -269,6 +287,7 @@ func workspacePopupContains(r rect, x, y float32) bool {
 
 func (a *ModuleEditor) closeWorkspacePopup() {
 	a.colorPicker.field, a.colorPicker.drag = "", ""
+	a.colorPicker.projectValues, a.colorPicker.projectFields = nil, nil
 	a.disposeWorkspaceNineSlice()
 	a.disposeWorkspaceImage()
 }

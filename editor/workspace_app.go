@@ -169,6 +169,13 @@ func Run(directory string) error {
 	app.OnCloseRequested(a.closeRequested)
 	app.Context.SetViewportMode(window.ViewportModeAdaptive)
 	app.Context.SetViewport(1, 1)
+	if err := a.installSystems(app); err != nil {
+		return err
+	}
+	return app.Run()
+}
+
+func (a *ModuleEditor) installSystems(app *onix.App) error {
 	registerEditorUIRenderers2D(app.World)
 	scene.RegisterCameraRenderer2D(app.World)
 	engineui.RegisterRuntimeFeature[engineui.FullRuntime](app.World)
@@ -195,19 +202,17 @@ func Run(directory string) error {
 		ecs.SystemConfig{Name: "mod_editor_scroll", After: []string{"mod_editor_restore_scroll", "mod_editor_restore_animation_scroll"}, System: scene.UIScrollSystem("").System},
 		ecs.SystemConfig{Name: "mod_editor_after_layout", After: []string{"mod_editor_scroll"}, System: engineui.SyncAfterLayoutSystem("").System},
 		ecs.SystemConfig{Name: "mod_editor_ui_transform", After: []string{"mod_editor_after_layout"}, System: scene.SyncUIGlobalTransformSystem("").System},
+		ecs.SystemConfig{Name: "mod_editor_text_input", After: []string{"mod_editor_ui_transform"}, System: engineui.SyncTextInputSystem("").System},
 	); err != nil {
 		return err
 	}
-	if err := app.AddSystems(onix.StageRender,
+	return app.AddSystems(onix.StageRender,
 		ecs.SystemConfig{Name: "mod_editor_viewport", System: a.render},
 		ecs.SystemConfig{Name: "mod_editor_cameras", After: []string{"mod_editor_viewport"}, System: scene.ExtractCamerasSystem("").System},
 		ecs.SystemConfig{Name: "mod_editor_extract", After: []string{"mod_editor_cameras"}, System: scene.ExtractRender2DSystem("").System},
 		ecs.SystemConfig{Name: "mod_editor_render", After: []string{"mod_editor_extract"}, System: scene.RenderCamerasSystem("").System},
 		ecs.SystemConfig{Name: "mod_editor_window_border", After: []string{"mod_editor_render"}, System: a.renderWindowBorder},
-	); err != nil {
-		return err
-	}
-	return app.Run()
+	)
 }
 
 func (a *ModuleEditor) open(directory string) error {
@@ -427,6 +432,11 @@ func (a *ModuleEditor) handleEvent(event htmlui.Event) {
 				value = fmt.Sprint(event.Checked)
 			}
 			a.drafts[event.ID] = value
+			if field.Kind == "text" && event.Kind == htmlui.EventInput && !a.dirty && a.dimension == previewDimension2D && a.viewport2D.previewText(field, value) {
+				a.controlValues[event.ID] = value
+				a.changedTitlebar()
+				return
+			}
 			if field.Animation && event.Kind == htmlui.EventChange {
 				previous := a.animation
 				err := a.editAnimation(func(*project.AnimationClipSpec, *project.ModElementSpec) error { return nil })
@@ -995,6 +1005,7 @@ func (a *ModuleEditor) sync(context *ecs.SystemContext) error {
 		return nil
 	}
 	a.dirty, a.canvasDirty, a.progressDirty, a.titlebarDirty = false, false, false, false
+	a.viewport2D.restorePreviewText()
 	if a.Document != nil {
 		a.syncDraftPreview()
 		doc := a.previewDocument()

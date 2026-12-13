@@ -267,6 +267,9 @@ type Size2D struct {
 type ClipExempt2D struct {
 	// ParentOnly skips the immediate parent's clip while retaining ancestor clips.
 	ParentOnly bool
+	// SelfOnly limits the exemption to this entity. Children still inherit
+	// the skipped clip, for example when a control paints its own border.
+	SelfOnly bool
 }
 
 // textGlyph2D keeps only raster-space bitmap metrics: logical placement divides
