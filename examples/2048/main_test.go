@@ -46,8 +46,21 @@ func TestProjectInputAndLayout(t *testing.T) {
 	for entity := range world.Query[htmlui.Surface]().All {
 		page = entity
 	}
-	if page == 0 {
-		t.Fatal("project has no HTML surface")
+	surface, ok := world.Get[htmlui.Surface](page)
+	if !ok || surface.Font == nil || surface.BoldFont == nil || surface.Font == surface.BoldFont {
+		t.Fatal("2048 needs bundled regular and bold fonts for Web")
+	}
+	// Check the faces directly so system fallback cannot hide missing glyphs.
+	for _, path := range []string{"resources/game/game.html", "resources/game/mod.go"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range string(data) {
+			if r >= ' ' && (surface.Font.GlyphIndex(r) == 0 || surface.BoldFont.GlyphIndex(r) == 0) {
+				t.Fatalf("missing glyph %q from %s, regenerate the font subsets per README.md", r, path)
+			}
+		}
 	}
 	nodeText := func(id string) string {
 		t.Helper()

@@ -2,6 +2,15 @@
   "name": "2048",
   "behavior": "Mod",
   "space": "ui",
-  "components": {"size": [540, 850], "html": {"resource": "page"}, "input": {"pointer": true}},
-  "resources": {"page": {"kind": "html", "path": "game.html"}}
+  "components": {
+    "size": [540, 850],
+    "html": {"resource": "page", "font": "regular", "boldFont": "bold"},
+    "input": {"pointer": true}
+  },
+  "resources": {
+    "page": {"kind": "html", "path": "game.html"},
+    "regular": {"kind": "font", "path": "fonts/NotoSansSC-Regular.ttf"},
+    "bold": {"kind": "font", "path": "fonts/NotoSansSC-Bold.ttf"},
+    "font-license": {"kind": "data", "path": "fonts/OFL.txt"}
+  }
 }

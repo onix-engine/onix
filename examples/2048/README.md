@@ -1,7 +1,7 @@
 # 2048
 
-A 2048 game built with the Onix module system and HTML/CSS UI, with no external
-assets. The example uses the engine repository's Go module and a 540 × 850
+A 2048 game built with the Onix module system and HTML/CSS UI. The example
+uses the engine repository's Go module and a 540 × 850
 logical viewport that scales while preserving its aspect ratio.
 
 From the engine repository root, enter the example directory and run:
@@ -53,3 +53,22 @@ go test ./examples/2048 ./examples/2048/resources/game
 ```
 
 Visual acceptance is manual, following the repository guidelines.
+
+## Bundled fonts
+
+The HTML surface uses regular and bold Noto Sans SC subsets so Web builds can
+render Chinese text, numbers and arrows without access to system font files.
+Both subsets and their [license](resources/game/fonts/OFL.txt) ship with the game.
+
+After adding new characters to the UI, regenerate the subsets from the
+repository root with FontTools 4.68.0. The project test checks both fonts.
+
+```sh
+game=examples/2048/resources/game
+for weight in Regular Bold; do
+  python3 -m fontTools.subset "testdata/fonts/Noto_Sans_SC/static/NotoSansSC-$weight.ttf" \
+    --unicodes=U+0020-007E --text-file="$game/game.html" --text-file="$game/mod.go" \
+    --name-IDs='*' --name-languages='*' --notdef-outline --recommended-glyphs \
+    --output-file="$game/fonts/NotoSansSC-$weight.ttf"
+done
+```
