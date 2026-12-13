@@ -3,7 +3,6 @@ package editor
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -197,18 +196,15 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 				bar.Attrs = append(bar.Attrs, editorDialogAttr{Name: "aria-valuenow", Value: strconv.Itoa(int(a.buildState.Value * 100))})
 			}
 			a.dialogElement(name, "progress-bar", 24, 120, width*clamp(a.buildState.Value, 0, 1), 8).Style += ";background:#84ccff"
-			if a.buildState.Indeterminate && !a.runBuilding {
-				activityWidth := width / 4
-				phase := float32(a.time - math.Floor(a.time))
-				a.dialogElement(name, "progress-activity", 24+(width-activityWidth)*phase, 120, activityWidth, 8).Style += ";background:#84ccff"
-			}
 			elapsed := time.Duration(0)
 			if a.buildProgress != nil {
-				elapsed = time.Since(a.buildProgress.started).Truncate(time.Second)
+				elapsed = a.buildProgress.elapsed
 			}
-			detail := fmt.Sprintf("%d%% · Elapsed %s", int(a.buildState.Value*100), elapsed)
+			var detail string
 			if a.buildState.Indeterminate {
 				detail = "Working · Elapsed " + elapsed.String()
+			} else {
+				detail = fmt.Sprintf("%d%% · Elapsed %s", int(a.buildState.Value*100), elapsed)
 			}
 			a.dialogLabel(name, "progress-detail", detail, 24, 136, width, 24)
 			e := a.dialogField(name, "log", "log", a.buildLog, 24, 172, width, max(32, panel.H-196))

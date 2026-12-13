@@ -353,7 +353,7 @@ func editorDialogDefinition(name string) (*html.Definition[editorDialogComponent
 		cache := &editorDialogDefinitions[index]
 		cache.once.Do(func() {
 			cache.definition, cache.err = html.DefineScoped[editorDialogComponentProps, editorDialogComponentState](
-				html.NewTemplate(editorresources.DialogHTML(name)), "", html.Behavior[editorDialogComponentProps, editorDialogComponentState]{
+				html.NewTemplate(editorresources.DialogHTML(name)), editorresources.DialogCSS, html.Behavior[editorDialogComponentProps, editorDialogComponentState]{
 					Render: renderEditorDialogComponent,
 					Update: updateEditorDialogComponent,
 				},

@@ -19,6 +19,7 @@ type buildProgressFeed struct {
 	wake    func()
 	state   BuildProgress
 	log     runOutputCapture
+	elapsed time.Duration // Whole seconds displayed by the UI thread.
 	mu      sync.Mutex
 	dirty   bool
 }
@@ -118,20 +119,20 @@ func runCommandWithProgress(progress func(BuildProgress), root string, env []str
 }
 
 func (a *ModuleEditor) updateBuildProgress() {
-	if a.buildProgress == nil {
+	f := a.buildProgress
+	if f == nil {
 		return
 	}
-	if state, log, changed := a.buildProgress.snapshot(); changed {
+	if state, log, changed := f.snapshot(); changed {
 		a.buildState, a.buildLog, a.status = state, log, state.Message
 		a.progressDirty = true
 	}
-	// Keep activity and elapsed time moving even while a single compiler or
-	// resource conversion runs silently. This does not invent a completion %.
-	if a.buildState.Indeterminate {
+	if elapsed := time.Since(f.started).Truncate(time.Second); elapsed != f.elapsed {
+		f.elapsed = elapsed
 		a.progressDirty = true
-		if a.requestWake != nil {
-			a.requestWake(time.Now().Add(time.Second / 20))
-		}
+	}
+	if a.buildState.Indeterminate && a.requestWake != nil {
+		a.requestWake(f.started.Add(f.elapsed + time.Second))
 	}
 	if a.progressDirty && a.requestRender != nil {
 		a.requestRender()

@@ -1,0 +1,11 @@
+#content textarea { resize: none; white-space: pre-wrap; }
+
+#content textarea, #build-error-body, #workspace-dialog-error {
+    scrollbar-width: thin;
+    scrollbar-color: #65708280 transparent;
+}
+
+#content textarea:hover, #content textarea:focus,
+#build-error-body:hover, #workspace-dialog-error:hover {
+    scrollbar-color: #8992a280 transparent;
+}

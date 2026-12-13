@@ -109,16 +109,26 @@ func TestModuleResourceProgressListsPackagesAndCachedRestores(t *testing.T) {
 	}
 }
 
-func TestWorkspaceProgressShowsPlayLogWithoutActivityBar(t *testing.T) {
+func TestWorkspaceProgressShowsLogWithoutActivityBar(t *testing.T) {
+	t.Run("Build", func(t *testing.T) { checkWorkspaceProgress(t, false) })
+	t.Run("Play", func(t *testing.T) { checkWorkspaceProgress(t, true) })
+}
+
+func checkWorkspaceProgress(t *testing.T, play bool) {
+	t.Helper()
 	a := workspaceEditorFixture(t)
-	a.runBuilding, a.runDone = true, make(chan runProcessResult, 1)
+	if play {
+		a.runBuilding, a.runDone = true, make(chan runProcessResult, 1)
+	} else {
+		a.buildDone = make(chan buildResult, 1)
+	}
 	a.buildProgress = newBuildProgressFeed(nil)
 	a.buildProgress.report(BuildProgress{Message: "Compiling example.com/game", Value: .65, Indeterminate: true})
 	var wakes int
 	a.requestWake = func(time.Time) { wakes++ }
 	a.updateBuildProgress()
 	if !a.modalVisible() || a.activeWorkspaceDialog() != "progress" || wakes != 1 {
-		t.Fatal("Play compilation did not display a refreshing progress dialog")
+		t.Fatal("compilation did not display a refreshing progress dialog")
 	}
 	world := ecs.NewWorld()
 	syncWorkspaceTest(t, a, world)
@@ -129,12 +139,12 @@ func TestWorkspaceProgressShowsPlayLogWithoutActivityBar(t *testing.T) {
 	if _, ok := htmlui.NodeByID(world, a.dialogUI.htmlDialogs["progress"], htmlDialogFieldID("progress", "log")); !ok {
 		t.Fatal("progress log field missing from authored HTML")
 	}
-	if !frame.element("progress-activity").Hidden || frame.element("progress-bar").Hidden {
-		t.Fatal("Play compilation should show only the main progress bar")
+	if bar := frame.Elements["progress-bar"]; bar == nil || bar.Hidden || frame.Elements["progress-activity"] != nil {
+		t.Fatal("compilation should show only the main progress bar")
 	}
 	a.closeWorkspaceDialog()
 	if a.activeWorkspaceDialog() != "progress" {
-		t.Fatal("active Play compilation dialog was dismissed")
+		t.Fatal("active compilation dialog was dismissed")
 	}
 }
 
@@ -258,11 +268,26 @@ func TestPlayPreparesResourcesInBackground(t *testing.T) {
 	}
 }
 
-func TestBuildProgressAnimationOnlyDirtiesDialog(t *testing.T) {
+func TestBuildProgressOnlyDirtiesDialogOnChange(t *testing.T) {
 	a := &ModuleEditor{buildProgress: newBuildProgressFeed(nil)}
+	var wake time.Time
+	a.requestWake = func(at time.Time) { wake = at }
 	a.buildProgress.report(BuildProgress{Message: "Linking", Value: .65, Indeterminate: true})
 	a.updateBuildProgress()
 	if !a.progressDirty || a.dirty || a.canvasDirty {
 		t.Fatal("progress refresh requires rebuilding the workspace or preview")
+	}
+	if !wake.Equal(a.buildProgress.started.Add(time.Second)) {
+		t.Fatal("expected the next refresh at one second elapsed")
+	}
+	a.progressDirty = false
+	a.updateBuildProgress()
+	if a.progressDirty {
+		t.Fatal("unchanged progress triggered a refresh")
+	}
+	a.buildProgress.started = a.buildProgress.started.Add(-time.Second)
+	a.updateBuildProgress()
+	if !a.progressDirty {
+		t.Fatal("elapsed time did not trigger a refresh")
 	}
 }

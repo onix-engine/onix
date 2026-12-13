@@ -9,10 +9,15 @@ body { margin: 0; font-family: sans-serif; color: #e7ebf3; font-size: 13px; over
 .panel-title-action { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 0 0 0 auto; padding: 0; border: 1px solid transparent; background: transparent; }
 .panel-body { position: absolute; left: 0; top: 34px; width: 100%; height: calc(100% - 34px); padding: 12px; overflow: auto; }
 .outliner .panel-body { overflow-x: hidden; overflow-y: auto; }
-.panel-body, .content-picker, .animation-timeline, textarea { scrollbar-width: thin; scrollbar-color: #65708233 transparent; }
-.panel-body:hover, .panel-body:focus-within, .content-picker:hover, .content-picker:focus-within, .animation-timeline:hover, .animation-timeline:focus-within { scrollbar-color: #8992a266 transparent; }
-textarea { scrollbar-color: #65708233 transparent; }
-textarea:hover, textarea:focus { scrollbar-color: #8992a266 transparent; }
+.panel-body, .content-picker, .animation-toolbar, .animation-timeline, .animation-curve-popup, textarea {
+    scrollbar-width: thin;
+    scrollbar-color: #65708233 transparent;
+}
+.panel-body:hover, .panel-body:focus-within, .content-picker:hover, .content-picker:focus-within,
+.animation-toolbar:hover, .animation-toolbar:focus-within, .animation-timeline:hover, .animation-timeline:focus-within,
+.animation-curve-popup:hover, .animation-curve-popup:focus-within, textarea:hover, textarea:focus {
+    scrollbar-color: #8992a266 transparent;
+}
 .content-browser .panel-title { height: 38px; }
 .content-browser .panel-body { top: 38px; height: calc(100% - 38px); }
 .welcome { padding: 80px 28px; }
@@ -164,7 +169,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .animation-editor .animation-action-button { flex-shrink: 0; gap: 6px; height: 28px; padding: 0 8px; }
 .animation-action-button img { display: block; flex-shrink: 0; width: 16px; height: 16px; }
 .animation-editor > .animation-toolbar { flex-shrink: 0; }
-.animation-toolbar { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: thin; }
+.animation-toolbar { display: flex; align-items: center; gap: 6px; overflow-x: auto; }
 .animation-toolbar strong { flex-shrink: 0; margin-right: 8px; }
 .animation-toolbar button { margin: 0; white-space: nowrap; }
 .animation-toolbar > select { flex: 0 0 160px; width: 160px; }
@@ -179,7 +184,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .animation-timeline { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .animation-timeline-content { flex-shrink: 0; min-width: 328px; }
 .animation-curve-overlay { z-index: 600; background: #00000060; }
-.animation-curve-popup { padding: 16px; background: #252932; border: 1px solid #3d434f; border-radius: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: #65708233 transparent; }
+.animation-curve-popup { padding: 16px; background: #252932; border: 1px solid #3d434f; border-radius: 10px; overflow: auto; }
 .animation-curve-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .animation-curve-header h2 { flex: 1; min-width: 0; margin: 0; }
 .animation-curve-popup button { display: flex; align-items: center; justify-content: center; line-height: 18px; }

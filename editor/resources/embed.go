@@ -42,6 +42,9 @@ var WorkspaceInspectorHTML string
 //go:embed ui/workspace.css
 var WorkspaceCSS string
 
+//go:embed ui/dialog.css
+var DialogCSS string
+
 //go:embed environment/studio.png
 var StudioEnvironment []byte
 
