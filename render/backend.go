@@ -22,12 +22,14 @@ func Backends(platform string) []Backend {
 	switch platform {
 	case "windows":
 		return []Backend{BackendDirectX, BackendVulkan, BackendOpenGL}
-	case "darwin", "macos":
+	case "macos":
 		return []Backend{BackendMetal, BackendVulkan, BackendOpenGL}
 	case "linux":
 		return []Backend{BackendOpenGL, BackendVulkan}
-	case "js", "web":
+	case "web":
 		return []Backend{BackendWebGPU, BackendWebGL}
+	case "harmonyos":
+		return []Backend{BackendVulkan, BackendWebGL}
 	case "wechat":
 		return []Backend{BackendWebGL}
 	case "android":

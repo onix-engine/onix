@@ -10,7 +10,6 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/layout"
-	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -265,7 +264,7 @@ func TestHTMLToolbarRoundedBorderUpdatesRetainedPaint(t *testing.T) {
 }
 
 func TestHTMLRoundedBorderTextureFollowsCanvasDensity(t *testing.T) {
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 320, 200)
+	canvas := graphics.NewCanvas2D(nil, 320, 200)
 	world, owner := incrementalHTMLFixture(t, `<button id="button" style="box-sizing:border-box;padding:0;width:36px;height:24px;background:transparent;border:1px solid #84ccff;border-radius:5px 0 0 5px"></button>`)
 	graphics.BindFrame(world, canvas)
 	defer Dispose(world)

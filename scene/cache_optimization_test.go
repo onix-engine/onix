@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 type cacheOptimizationMarker struct{}
@@ -224,7 +225,7 @@ func TestRetainedRenderSkipsIntermediateComponentCopies(t *testing.T) {
 func TestRetainedTextPreservesCollectorState(t *testing.T) {
 	world, canvas, _, entities := incrementalRenderFixture(t, 1, false)
 	RegisterTextRenderer2D(world)
-	text := Text2D{Value: "World and UI", Font: outputTestFont(t), FontSize: 18, DPI: 72, Color: graphics.White, Alpha: 1,
+	text := Text2D{Value: piecetree.FromString("World and UI"), Font: outputTestFont(t), FontSize: 18, DPI: 72, Color: graphics.White, Alpha: 1,
 		Spans: []TextSpan2D{{Start: 0, End: 5, Color: graphics.White}}}
 	if err := world.Insert(entities[0], text); err != nil {
 		t.Fatal(err)

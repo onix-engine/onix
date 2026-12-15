@@ -114,3 +114,67 @@ func TestCameraRegistrationInvalidatesIdleInputWithoutTopologyChange(t *testing.
 		t.Fatalf("idle input allocated %v times", allocations)
 	}
 }
+
+func TestRendererRegistrationOnlyInvalidatesDependentCaches(t *testing.T) {
+	w := ecs.NewWorld()
+	spawnInputCameraForTest(t, w, 320, 180)
+	cache := w.ScopeValue[inputPickCache2D, inputPickCache2D]()
+	cache.refresh(w, 0, 0)
+	RegisterSpriteRenderer2D(w)
+	if cache.refresh(w, 0, 0) {
+		t.Fatal("creating the draw registry invalidated input")
+	}
+	state := RenderWorldFor(w)
+	register := func() {
+		RegisterSpriteRenderer2D(w)
+		RegisterUIRenderer2D(w)
+		RegisterTextRenderer2D(w)
+		RegisterCameraRenderer2D(w)
+		RegisterParticleRenderer2D(w)
+		state.RegisterMaterial2D[customMaterial2DTest]()
+	}
+	register()
+	revision := state.registry2D
+	if cache.refresh(w, 0, 0) {
+		t.Fatal("drawing registration invalidated input")
+	}
+	if n := testing.AllocsPerRun(50, register); n != 0 || state.registry2D != revision {
+		t.Fatalf("repeat registration allocated %g or changed registry", n)
+	}
+	state.RegisterCameraRenderer[testCameraSettings](CameraPipeline3D, testCameraOptions, nil)
+	if state.registry2D != revision || !cache.refresh(w, 0, 0) {
+		t.Fatal("camera registration invalidated the wrong cache")
+	}
+}
+
+func TestFallbackCameraCaptureAcrossScenes(t *testing.T) {
+	w := ecs.NewWorld()
+	fallback := spawnInputCameraForTest(t, w, 320, 180)
+	w.GetMut[Camera](fallback).Fallback = true
+	roots := w.NewSpawner1[SceneLayer]()
+	back := roots.Spawn(SceneLayer{ID: 1, Order: 1})
+	front := roots.Spawn(SceneLayer{ID: 2, Order: 2})
+	targets := w.NewSpawner4[UIGlobalTransform, Visibility, InputTarget2D, Parent]()
+	spawn := func(parent ecs.Entity) ecs.Entity {
+		return targets.Spawn(UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, InputTarget2D{Width: 20, Height: 20}, Parent{Entity: parent})
+	}
+	first := spawn(front)
+	second := spawn(back)
+	cache := w.ScopeValue[inputPickCache2D, inputPickCache2D]()
+	cache.refresh(w, second, fallback)
+	if len(cache.cameras) != 2 || cache.lookup.camera == nil || cache.lookup.camera.Scene.ID != 1 {
+		t.Fatal("capture lost the fallback camera of the lower scene")
+	}
+	picked, _, _, ok := pickInputTarget2D(cache.cameras, cache.targets, 1, 1)
+	if !ok || picked.entity != first {
+		t.Fatal("pick order did not match scene order")
+	}
+	explicit := spawnInputCameraForTest(t, w, 320, 180)
+	if err := w.Insert(explicit, Parent{Entity: front}); err != nil {
+		t.Fatal(err)
+	}
+	cache.refresh(w, second, fallback)
+	if len(cache.cameras) != 2 || cache.cameras[1].defaultUI != explicit || cache.lookup.camera == nil {
+		t.Fatal("authored camera replaced another scene's fallback")
+	}
+}

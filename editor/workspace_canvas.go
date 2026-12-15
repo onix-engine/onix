@@ -123,7 +123,7 @@ func (a *ModuleEditor) syncCanvas(w *ecs.World) error {
 	preview, _ := root.FindByID("scene-preview")
 	preview.SetAttribute("src", a.viewport2D.imageName)
 	style := "position:absolute;left:0;top:0;width:100%;height:100%"
-	if a.viewport2D.target.colorTexture != nil && a.viewport2D.bottomLeft() {
+	if a.viewport2D.target.colorTexture != nil && graphics.DeviceFor(w).RendererInfo().RenderTargetBottomLeft {
 		style += ";transform:scaleY(-1)"
 	}
 	preview.SetAttribute("style", style)

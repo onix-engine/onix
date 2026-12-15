@@ -22,7 +22,7 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
-func buildLinuxPackage(root string, options BuildOptions) (string, error) {
+func (build *moduleBuild) buildLinux(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing Linux application...", Value: 0.08, Indeterminate: true})
 	}
@@ -44,11 +44,11 @@ func buildLinuxPackage(root string, options BuildOptions) (string, error) {
 	return withTemporaryBuildDir(layout.BaseDir, stageDir, func() (string, error) {
 		layout.ResourceDir = filepath.Join(bundleDir, "resources")
 		layout.NativeResourceDir = "resources"
-		icon, err := loadBuildIcon(options.ProjectDir)
+		icon, err := loadBuildIcon(options.ProjectDir, build.inputs.Spec.Window.Icon)
 		if err != nil {
 			return "", err
 		}
-		if err := prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
+		if err := build.prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
 			return "", err
 		}
 		if err := copyProjectThirdPartyNotices(layout.ProjectDir, bundleDir); err != nil {
@@ -84,7 +84,7 @@ func buildLinuxPackage(root string, options BuildOptions) (string, error) {
 	})
 }
 
-func buildWindowsPackage(root string, options BuildOptions) (string, error) {
+func (build *moduleBuild) buildWindows(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing Windows application...", Value: 0.08, Indeterminate: true})
 	}
@@ -106,11 +106,11 @@ func buildWindowsPackage(root string, options BuildOptions) (string, error) {
 	return withTemporaryBuildDir(layout.BaseDir, stageDir, func() (string, error) {
 		layout.ResourceDir = filepath.Join(bundleDir, "resources")
 		layout.NativeResourceDir = "resources"
-		icon, err := loadBuildIcon(options.ProjectDir)
+		icon, err := loadBuildIcon(options.ProjectDir, build.inputs.Spec.Window.Icon)
 		if err != nil {
 			return "", err
 		}
-		if err := prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
+		if err := build.prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
 			return "", err
 		}
 		if err := copyProjectThirdPartyNotices(layout.ProjectDir, bundleDir); err != nil {
@@ -183,7 +183,7 @@ func windowsBuildEnvironment(hostOS, architecture string, lookPath func(string) 
 	return appendVcpkgEnvironment(env, "windows", architecture)
 }
 
-func buildMacOSPackage(root string, options BuildOptions) (string, error) {
+func (build *moduleBuild) buildMacOS(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing macOS application...", Value: 0.08, Indeterminate: true})
 	}
@@ -205,13 +205,13 @@ func buildMacOSPackage(root string, options BuildOptions) (string, error) {
 	}
 	layout.ResourceDir = filepath.Join(appBundle, "Contents", "Resources")
 	layout.NativeResourceDir = "../Resources"
-	if err := prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
+	if err := build.prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
 		return "", errors.Join(err, removeTemporaryArtifact(appBundle))
 	}
 	if err := copyProjectThirdPartyNotices(layout.ProjectDir, layout.ResourceDir); err != nil {
 		return "", errors.Join(err, cleanupResourceOverlay(layout), removeTemporaryArtifact(appBundle))
 	}
-	icon, err := loadBuildIcon(options.ProjectDir)
+	icon, err := loadBuildIcon(options.ProjectDir, build.inputs.Spec.Window.Icon)
 	if err != nil {
 		return "", errors.Join(err, cleanupResourceOverlay(layout), removeTemporaryArtifact(appBundle))
 	}

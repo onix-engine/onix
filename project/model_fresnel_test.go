@@ -31,7 +31,7 @@ func TestModelFresnelImportOverridesAndPreprocessing(t *testing.T) {
 				t.Fatal(err)
 			}
 			if binary {
-				files, err := preprocessModelResources(source, ".", []ModelSpec{spec}, nil)
+				files, err := preprocessModelResources(source, []ModelSpec{spec}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -40,7 +40,7 @@ func TestModelFresnelImportOverridesAndPreprocessing(t *testing.T) {
 				}
 			}
 			resources := newResources()
-			resources.source, resources.baseDir = source, "."
+			resources.source = source
 			bundle, err := resources.ModContent(ModComponents{Model: &spec})
 			if err != nil {
 				t.Fatal(err)

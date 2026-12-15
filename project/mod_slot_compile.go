@@ -7,34 +7,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+
+	"github.com/onix-engine/onix/internal/strictjson"
 )
-
-func isModValueType(kind ValueType) bool {
-	switch kind {
-	case StringValue, BoolValue, NumberValue, IntValue, ColorValue, Vec2Value, Vec3Value, VisualValue:
-		return true
-	}
-	return false
-}
-
-func isModProtocolType(kind ValueType) bool {
-	switch kind {
-	case "SceneSwitchRequest", "SceneSwitchResult", "SceneStartup", "TextRenderRequest", "TextRenderResult", "Collision2D", "Collision3D":
-		return true
-	}
-	return false
-}
 
 func compileSlotValue(kind ValueType, data []byte, types map[ValueType]ValueSchema, depth int) (SlotValue, error) {
 	result := SlotValue{Type: kind}
 	if depth > 32 {
 		return result, fmt.Errorf("cyclic or excessively nested value type %q", kind)
-	}
-	if kind == "" {
-		if len(data) != 0 && !bytes.Equal(bytes.TrimSpace(data), []byte("{}")) {
-			return result, fmt.Errorf("an event without a payload type only accepts {}")
-		}
-		return result, nil
 	}
 	if kind == VisualValue {
 		if len(data) != 0 && !bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
@@ -49,24 +29,24 @@ func compileSlotValue(kind ValueType, data []byte, types map[ValueType]ValueSche
 		var err error
 		switch kind {
 		case StringValue, ColorValue:
-			err = decodeModJSON(data, &result.String)
+			err = strictjson.Decode(data, &result.String)
 			if err == nil && kind == ColorValue {
-				color, colorErr := parseColorValue(result.String, 1)
+				color, colorErr := ParseColor(result.String, 1)
 				err = colorErr
 				result.Vector = [4]float32{color.R, color.G, color.B, color.A}
 			}
 		case BoolValue:
-			err = decodeModJSON(data, &result.Bool)
+			err = strictjson.Decode(data, &result.Bool)
 		case NumberValue:
-			err = decodeModJSON(data, &result.Number)
+			err = strictjson.Decode(data, &result.Number)
 			if math.IsNaN(result.Number) || math.IsInf(result.Number, 0) {
 				err = fmt.Errorf("number must be finite")
 			}
 		case IntValue:
-			err = decodeModJSON(data, &result.Integer)
+			err = strictjson.Decode(data, &result.Integer)
 		case Vec2Value, Vec3Value:
 			var values []float32
-			err = decodeModJSON(data, &values)
+			err = strictjson.Decode(data, &values)
 			count := 2
 			if kind == Vec3Value {
 				count = 3
@@ -87,7 +67,7 @@ func compileSlotValue(kind ValueType, data []byte, types map[ValueType]ValueSche
 	}
 	var fields map[string]json.RawMessage
 	if len(data) != 0 {
-		if err := decodeModJSON(data, &fields); err != nil {
+		if err := strictjson.Decode(data, &fields); err != nil {
 			return result, fmt.Errorf("expected %s object: %w", kind, err)
 		}
 		for name := range fields {
@@ -101,6 +81,9 @@ func compileSlotValue(kind ValueType, data []byte, types map[ValueType]ValueSche
 			return result, fmt.Errorf("%s.%s: invalid field name", kind, name)
 		}
 		fieldType := schema.Fields[name]
+		if fieldType == VisualValue {
+			return result, fmt.Errorf("%s.%s: visual handles must be declared as top-level slots", kind, name)
+		}
 		if fieldType == "" {
 			return result, fmt.Errorf("%s.%s: field type is required", kind, name)
 		}

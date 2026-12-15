@@ -41,11 +41,15 @@ func (b *browserBackend) Create(value scene.WebViewOptions, invoke scene.WebView
 }
 
 func TestWebViewModuleOwnsPageBoundsBridgeAndLifecycle(t *testing.T) {
-	plan, err := project.CompileProjectDirectory(".")
+	compiled, err := project.CompileProject(os.DirFS("."), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan.Scenes = append(plan.Scenes, project.ScenePlan{ID: "pause.json", Transform: project.ModTransform{Scale: [3]float32{1, 1, 1}}})
+	second := compiled.Scenes[compiled.Entry]
+	second.ID, second.Behavior = "second.json", ""
+	compiled.Scenes = append(compiled.Scenes, second)
+	compiled.Scenes[compiled.Entry].ExitPolicy = project.SceneExitRetain
+	compiled.Scenes = append(compiled.Scenes, project.CompiledScene{ID: "pause.json", Transform: project.ModTransform{Scale: [3]float32{1, 1, 1}}})
 	registry, err := OnixRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -57,13 +61,13 @@ func TestWebViewModuleOwnsPageBoundsBridgeAndLifecycle(t *testing.T) {
 	if err := OnixInstallSystems(app); err != nil {
 		t.Fatal(err)
 	}
-	entry, err := app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(os.DirFS(".")))
+	entry, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(os.DirFS(".")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sync := func() {
 		t.Helper()
-		if err := scene.SyncWebViews(app.World); err != nil {
+		if err := scene.WebViewSystem("").Run(app.World); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -107,46 +111,37 @@ func TestWebViewModuleOwnsPageBoundsBridgeAndLifecycle(t *testing.T) {
 	if backend.handles[0].bounds != (scene.WebViewBounds{X: 12, Y: 24, Width: 320, Height: 240}) {
 		t.Fatal("bounds slot not applied")
 	}
-	second, err := app.Modules().MountEntry()
-	if err != nil {
-		t.Fatal(err)
+	switchScene := func(id project.SceneID) {
+		t.Helper()
+		if err := app.Modules().Manager().Switch(module.SceneSwitchRequest{Scene: id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Modules().Dispatch(); err != nil {
+			t.Fatal(err)
+		}
+		sync()
 	}
-	sync()
+	switchScene("second.json")
 	if len(backend.handles) != 2 || backend.handles[1].bounds.Width != 760 {
 		t.Fatal("reused browser instance shares bounds")
 	}
-	if err := second.Dispose(); err != nil {
-		t.Fatal(err)
-	}
-	sync()
+	switchScene("main.json")
 	if !backend.handles[1].destroyed || backend.handles[0].destroyed {
 		t.Fatal("browser lifetime escaped owning scene")
 	}
-	if err := app.Modules().Manager().Switch(module.SceneSwitchRequest{Scene: "pause.json", Retain: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Modules().Dispatch(); err != nil {
-		t.Fatal(err)
-	}
-	sync()
+	switchScene("pause.json")
 	if backend.handles[0].visible {
 		t.Fatal("suspended browser remained visible")
 	}
 	if _, err := backend.invokes[0]("ping", "{}"); err == nil {
 		t.Fatal("suspended browser invoked its module")
 	}
-	if err := app.Modules().Manager().Switch(module.SceneSwitchRequest{Scene: "main.json"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Modules().Dispatch(); err != nil {
-		t.Fatal(err)
-	}
-	sync()
+	switchScene("main.json")
 	if !backend.handles[0].visible {
 		t.Fatal("browser did not restore visibility")
 	}
 	step := func() {
-		if err := scene.SyncWebViews(app.World); err != nil {
+		if err := scene.WebViewSystem("").Run(app.World); err != nil {
 			panic(err)
 		}
 	}

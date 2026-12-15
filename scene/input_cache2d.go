@@ -31,7 +31,7 @@ var inputPickInputs2D = [...]inputPickInput2D{
 	pickInput2D[UIGlobalTransform](inputPickTransforms2D),
 	pickInput2D[Camera](inputPickCameras2D), pickInput2D[Projection](inputPickCameras2D), pickInput2D[Camera2D](inputPickCameras2D),
 	pickInput2D[InputTarget2D](inputPickTargets2D), pickInput2D[InputBlocker2D](inputPickTargets2D),
-	pickInput2D[Visibility](inputPickTargets2D),
+	pickInput2D[Visibility](inputPickCameras2D | inputPickTargets2D), pickInput2D[SceneLayer](inputPickCameras2D | inputPickTargets2D),
 	pickInput2D[Activity](inputPickCameras2D | inputPickTargets2D), pickInput2D[Parent](inputPickCameras2D | inputPickTargets2D),
 	pickInput2D[RenderLayers](inputPickCameras2D | inputPickTargets2D),
 	pickInput2D[UITargetCamera](inputPickTargets2D), pickInput2D[PainterGroup2D](inputPickTargets2D),
@@ -45,7 +45,7 @@ type inputPickCache2D struct {
 	renderState      *RenderWorld
 	changes          ecs.SystemContext
 	targets          inputPickList2D
-	cameras          []inputCamera2D
+	cameras          []ExtractedCamera
 	lookup           inputCaptureLookup2D
 	versions         [len(inputPickInputs2D)]uint64
 	retention        [2]reuse.Retention
@@ -53,10 +53,10 @@ type inputPickCache2D struct {
 	registryRevision uint64
 	scopeVersion     uint64
 	pipelineRevision uint64
-	defaultUICamera  ecs.Entity
-	generation       uint64
-	lastRun          ecs.Tick
-	initialized      bool
+
+	generation  uint64
+	lastRun     ecs.Tick
+	initialized bool
 }
 
 func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Entity) bool {
@@ -83,8 +83,12 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 	_, scopeVersion := world.QueryScopeKey()
 	state, _ := world.GetResource[*RenderWorld]()
 	registryRevision, pipelineRevision := uint64(0), uint64(0)
+	if state != nil && state.cameraRegistry == 0 {
+		// A draw-only registry has no effect on camera routing.
+		state = nil
+	}
 	if state != nil {
-		registryRevision = state.registry2D
+		registryRevision = state.cameraRegistry
 		for _, source := range state.cameraSettings {
 			if source.revision != nil {
 				pipelineRevision += source.revision(world)
@@ -100,20 +104,10 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 	if changes == 0 && cache.lookup.entity == entity && cache.lookup.cameraEntity == camera {
 		return false
 	}
-	lookup := inputCaptureLookup2D{entity: entity, cameraEntity: camera}
 	if changes&inputPickCameras2D != 0 {
-		previous := cache.cameras
-		cache.cameras, cache.defaultUICamera = collectInputCamerasInto2D(world, cache.cameras, &lookup)
-		clearSnapshotTail(cache.cameras, len(previous))
-	} else {
-		lookup.defaultUICamera = cache.defaultUICamera
-		for _, candidate := range cache.cameras {
-			if candidate.entity == camera {
-				lookup.camera, lookup.cameraFound = candidate, true
-				break
-			}
-		}
+		cache.cameras = collectCameras(world, cache.cameras, state, nil)
 	}
+	lookup := inputCaptureLookup2D{entity: entity, cameraEntity: camera, cameras: cache.cameras}
 	if changes&inputPickTargets2D == 0 && changes&inputPickTransforms2D != 0 {
 		since := cache.lastRun
 		if since == world.ChangeTick() {
@@ -130,10 +124,8 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 		previous := cache.targets
 		cache.targets.collect(world, &lookup)
 		clearSnapshotTail(cache.targets, len(previous))
-	} else if lookup.cameraFound && entity != 0 {
-		for i := range cache.targets {
-			lookup.consider(&cache.targets[i])
-		}
+	} else if camera != 0 && entity != 0 {
+		lookup.find(cache.targets)
 	}
 	if changes != 0 {
 		cache.versions, cache.transformMembers = versions, members
@@ -165,7 +157,7 @@ func (cache *inputPickCache2D) refreshTargetTransforms[T renderGlobalTransform2D
 		transform := access.Get()
 		matrix := transform.renderMatrix2D()
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-		key := inputPickTarget2D{entity: entity, ui: ui, group: info.group, sortIndex: info.sortIndex, depth: matrix[14]}
+		key := inputPickTarget2D{entity: entity, ui: ui, scene: info.scene, group: info.group, sortIndex: info.sortIndex, depth: matrix[14]}
 		if !cache.updateTargetTransform(&key, matrix, transform.renderClip2D()) {
 			return false
 		}

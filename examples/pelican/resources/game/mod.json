@@ -42,12 +42,12 @@
         "sprite": {
           "texture": {
             "image": "art/sky.svg"
-          },
-          "size": [
-            1280,
-            610
-          ]
-        }
+          }
+        },
+        "size": [
+          1280,
+          610
+        ]
       }
     },
     {
@@ -62,12 +62,12 @@
         "sprite": {
           "texture": {
             "image": "art/coast.svg"
-          },
-          "size": [
-            1280,
-            330
-          ]
-        }
+          }
+        },
+        "size": [
+          1280,
+          330
+        ]
       }
     },
     {
@@ -82,12 +82,12 @@
         "sprite": {
           "texture": {
             "image": "art/coast.svg"
-          },
-          "size": [
-            1280,
-            330
-          ]
-        }
+          }
+        },
+        "size": [
+          1280,
+          330
+        ]
       }
     },
     {
@@ -111,12 +111,12 @@
         "sprite": {
           "texture": {
             "image": "art/village.svg"
-          },
-          "size": [
-            360,
-            140
-          ]
-        }
+          }
+        },
+        "size": [
+          360,
+          140
+        ]
       },
       "parent": "landmarks"
     },
@@ -132,12 +132,12 @@
         "sprite": {
           "texture": {
             "image": "art/windmill.svg"
-          },
-          "size": [
-            360,
-            140
-          ]
-        }
+          }
+        },
+        "size": [
+          360,
+          140
+        ]
       },
       "parent": "landmarks"
     },
@@ -153,12 +153,12 @@
         "sprite": {
           "texture": {
             "image": "art/beacon.svg"
-          },
-          "size": [
-            360,
-            140
-          ]
-        }
+          }
+        },
+        "size": [
+          360,
+          140
+        ]
       },
       "parent": "landmarks"
     },
@@ -174,12 +174,12 @@
         "sprite": {
           "texture": {
             "image": "art/road.svg"
-          },
-          "size": [
-            1280,
-            200
-          ]
-        }
+          }
+        },
+        "size": [
+          1280,
+          200
+        ]
       }
     },
     {
@@ -194,12 +194,12 @@
         "sprite": {
           "texture": {
             "image": "art/road.svg"
-          },
-          "size": [
-            1280,
-            200
-          ]
-        }
+          }
+        },
+        "size": [
+          1280,
+          200
+        ]
       }
     },
     {
@@ -214,12 +214,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -235,12 +235,12 @@
         "sprite": {
           "texture": {
             "image": "art/crab.svg"
-          },
-          "size": [
-            90,
-            62
-          ]
-        }
+          }
+        },
+        "size": [
+          90,
+          62
+        ]
       },
       "visible": false
     },
@@ -256,12 +256,12 @@
         "sprite": {
           "texture": {
             "image": "art/crate.svg"
-          },
-          "size": [
-            78,
-            83
-          ]
-        }
+          }
+        },
+        "size": [
+          78,
+          83
+        ]
       },
       "visible": false
     },
@@ -277,12 +277,12 @@
         "sprite": {
           "texture": {
             "image": "art/station.svg"
-          },
-          "size": [
-            150,
-            255
-          ]
-        }
+          }
+        },
+        "size": [
+          150,
+          255
+        ]
       },
       "visible": false
     },
@@ -298,12 +298,12 @@
         "sprite": {
           "texture": {
             "image": "art/finish.svg"
-          },
-          "size": [
-            170,
-            220
-          ]
-        }
+          }
+        },
+        "size": [
+          170,
+          220
+        ]
       },
       "visible": false
     },
@@ -319,12 +319,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -340,12 +340,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -361,12 +361,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -382,12 +382,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -403,12 +403,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -424,12 +424,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -445,12 +445,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -466,12 +466,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -487,12 +487,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -508,12 +508,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -529,12 +529,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -550,12 +550,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -571,12 +571,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -592,12 +592,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -613,12 +613,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -634,12 +634,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -655,12 +655,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -676,12 +676,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -697,12 +697,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -718,12 +718,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       },
       "visible": false
     },
@@ -739,12 +739,12 @@
         "sprite": {
           "texture": {
             "image": "art/shadow.svg"
-          },
-          "size": [
-            180,
-            28
-          ]
-        }
+          }
+        },
+        "size": [
+          180,
+          28
+        ]
       }
     },
     {
@@ -768,12 +768,12 @@
         "sprite": {
           "texture": {
             "image": "art/wheel.svg"
-          },
-          "size": [
-            70,
-            70
-          ]
-        }
+          }
+        },
+        "size": [
+          70,
+          70
+        ]
       },
       "parent": "rider"
     },
@@ -789,12 +789,12 @@
         "sprite": {
           "texture": {
             "image": "art/wheel.svg"
-          },
-          "size": [
-            70,
-            70
-          ]
-        }
+          }
+        },
+        "size": [
+          70,
+          70
+        ]
       },
       "parent": "rider"
     },
@@ -810,12 +810,12 @@
         "sprite": {
           "texture": {
             "image": "art/rider.svg"
-          },
-          "size": [
-            230,
-            236
-          ]
-        }
+          }
+        },
+        "size": [
+          230,
+          236
+        ]
       },
       "parent": "rider"
     },
@@ -831,12 +831,12 @@
         "sprite": {
           "texture": {
             "image": "art/pouch.svg"
-          },
-          "size": [
-            74,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          74,
+          42
+        ]
       },
       "parent": "rider"
     },
@@ -852,12 +852,12 @@
         "sprite": {
           "texture": {
             "image": "art/crank.svg"
-          },
-          "size": [
-            36,
-            36
-          ]
-        }
+          }
+        },
+        "size": [
+          36,
+          36
+        ]
       },
       "parent": "rider"
     },
@@ -873,12 +873,12 @@
         "sprite": {
           "texture": {
             "image": "art/wing.svg"
-          },
-          "size": [
-            130,
-            94
-          ]
-        }
+          }
+        },
+        "size": [
+          130,
+          94
+        ]
       },
       "parent": "rider",
       "visible": false
@@ -890,12 +890,12 @@
         "sprite": {
           "texture": {
             "image": "art/fish.svg"
-          },
-          "size": [
-            58,
-            42
-          ]
-        }
+          }
+        },
+        "size": [
+          58,
+          42
+        ]
       }
     },
     {
@@ -910,12 +910,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -931,12 +931,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -952,12 +952,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -973,12 +973,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -994,12 +994,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1015,12 +1015,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1036,12 +1036,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1057,12 +1057,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1078,12 +1078,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1099,12 +1099,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1120,12 +1120,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1141,12 +1141,12 @@
         "sprite": {
           "texture": {
             "image": "art/spark.svg"
-          },
-          "size": [
-            20,
-            20
-          ]
-        }
+          }
+        },
+        "size": [
+          20,
+          20
+        ]
       },
       "visible": false
     },
@@ -1162,12 +1162,12 @@
         "sprite": {
           "texture": {
             "image": "art/wind.svg"
-          },
-          "size": [
-            160,
-            65
-          ]
-        }
+          }
+        },
+        "size": [
+          160,
+          65
+        ]
       },
       "visible": false
     },
@@ -1183,12 +1183,12 @@
         "sprite": {
           "texture": {
             "image": "art/wind.svg"
-          },
-          "size": [
-            160,
-            65
-          ]
-        }
+          }
+        },
+        "size": [
+          160,
+          65
+        ]
       },
       "visible": false
     },
@@ -1204,12 +1204,12 @@
         "sprite": {
           "texture": {
             "image": "art/wind.svg"
-          },
-          "size": [
-            160,
-            65
-          ]
-        }
+          }
+        },
+        "size": [
+          160,
+          65
+        ]
       },
       "visible": false
     },

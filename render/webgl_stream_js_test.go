@@ -1,4 +1,4 @@
-//go:build js && wasm && (wechat || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
+//go:build js && wasm && (wechat || harmonyos || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
 
 package render
 
@@ -130,7 +130,7 @@ func TestBrowserWebGLStreamPixels(t *testing.T) {
 		if err := driver.Present(); err != nil {
 			t.Fatal(err)
 		}
-		if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, RenderTargetRegion{Width: 64, Height: 32}, pixels); err != nil {
+		if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, TextureRegion{Width: 64, Height: 32}, pixels); err != nil {
 			t.Fatal(err)
 		}
 		for batch := range 2048 {
@@ -172,7 +172,7 @@ func TestBrowserWebGLStreamPixels(t *testing.T) {
 		}
 	}
 	var pixel [4]byte
-	if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, RenderTargetRegion{X: 16, Y: 16, Width: 1, Height: 1}, pixel[:]); err != nil {
+	if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, TextureRegion{X: 16, Y: 16, Width: 1, Height: 1}, pixel[:]); err != nil {
 		t.Fatal(err)
 	}
 	if pixel != [4]byte{0, 255, 0, 255} {

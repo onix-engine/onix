@@ -121,7 +121,7 @@ func TestWorkspaceDetailsTransformsAndComponentsLivePreview(t *testing.T) {
 	if a.Preview.Items[0].Content[12] != 135 {
 		t.Fatal("corrected input did not resume live preview")
 	}
-	color := workspaceFieldID(modDocumentID("button"), "/components/sprite/color", "")
+	color := workspaceFieldID(modDocumentID("button"), "/components/sprite/texture/color", "")
 	a.handleEvent(htmlui.Event{ID: color, Kind: htmlui.EventChange, Value: "#ff0000"})
 	sync()
 	for _, index := range []int{0, 1} {
@@ -130,7 +130,7 @@ func TestWorkspaceDetailsTransformsAndComponentsLivePreview(t *testing.T) {
 			t.Fatal("shared component draft did not update every module instance")
 		}
 	}
-	if a.Document.Mods["button"].Spec.Components.Sprite.Color != "#3264d9" {
+	if a.Document.Mods["button"].Spec.Components.Sprite.Texture.Color != "#3264d9" {
 		t.Fatal("component preview changed the authored document")
 	}
 	if err := a.removeField(string(modDocumentID("button")) + "|/components/sprite"); err != nil {

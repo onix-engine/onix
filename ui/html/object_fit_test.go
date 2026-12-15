@@ -12,7 +12,7 @@ import (
 )
 
 func TestHTMLObjectFitUpdatesRetainedImage(t *testing.T) {
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 100, 50)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 100, 50)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	world, owner := incrementalHTMLFixture(t, `<img id="image" src="test.png" style="display:block;width:200px;height:200px">`)
 	t.Cleanup(func() { Dispose(world) })

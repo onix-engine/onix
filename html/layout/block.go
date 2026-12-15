@@ -50,7 +50,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		intrinsicHeight = controlHeight
 	}
 
-	contentWidth := resolveLength(width, layoutContaining.Width)
+	contentWidth := style.ResolveLength(width, layoutContaining.Width)
 	if style.IsLength(width) && isBorderBox(box.Style) {
 		contentWidth -= horizontalBoxExtras(box.Padding, box.Border)
 	}
@@ -68,7 +68,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		}
 	}
 	if width.Kind == style.ValueAuto && style.IsLength(height) && hasIntrinsicRatio {
-		contentHeight := resolveLength(height, layoutContaining.Height)
+		contentHeight := style.ResolveLength(height, layoutContaining.Height)
 		if isBorderBox(box.Style) {
 			contentHeight -= verticalBoxExtras(box.Padding, box.Border)
 		}
@@ -76,11 +76,11 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 	}
 	contentHeight := 0.0
 	if isAbsolutePositioned(box) && height.Kind == style.ValueAuto && style.IsLength(box.Style.Top) && style.IsLength(box.Style.Bottom) {
-		contentHeight = layoutContaining.Height - resolveLength(box.Style.Top, layoutContaining.Height) - resolveLength(box.Style.Bottom, layoutContaining.Height) - verticalBoxExtras(box.Padding, box.Border) - box.Margin.Top - box.Margin.Bottom
+		contentHeight = layoutContaining.Height - style.ResolveLength(box.Style.Top, layoutContaining.Height) - style.ResolveLength(box.Style.Bottom, layoutContaining.Height) - verticalBoxExtras(box.Padding, box.Border) - box.Margin.Top - box.Margin.Bottom
 		contentHeight = maxFloat(contentHeight, 0)
 	}
 	if isAbsolutePositioned(box) && width.Kind == style.ValueAuto && style.IsLength(box.Style.Left) && style.IsLength(box.Style.Right) {
-		contentWidth = layoutContaining.Width - resolveLength(box.Style.Left, layoutContaining.Width) - resolveLength(box.Style.Right, layoutContaining.Width) - horizontalBoxExtras(box.Padding, box.Border) - box.Margin.Left - box.Margin.Right
+		contentWidth = layoutContaining.Width - style.ResolveLength(box.Style.Left, layoutContaining.Width) - style.ResolveLength(box.Style.Right, layoutContaining.Width) - horizontalBoxExtras(box.Padding, box.Border) - box.Margin.Left - box.Margin.Right
 		contentWidth = maxFloat(contentWidth, 0)
 	} else if (isAbsolutePositioned(box) || box.Style.Display.Keyword == "inline-block") && width.Kind == style.ValueAuto && intrinsicWidth == 0 {
 		// CSS 2.1 10.3.7/10.3.9: absolute and inline-block auto widths use
@@ -88,9 +88,9 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		extras := horizontalBoxExtras(box.Padding, box.Border)
 		available := layoutContaining.Width - box.Margin.Left - box.Margin.Right - extras
 		if isAbsolutePositioned(box) && style.IsLength(box.Style.Left) {
-			available -= resolveLength(box.Style.Left, layoutContaining.Width)
+			available -= style.ResolveLength(box.Style.Left, layoutContaining.Width)
 		} else if isAbsolutePositioned(box) && style.IsLength(box.Style.Right) {
-			available -= resolveLength(box.Style.Right, layoutContaining.Width)
+			available -= style.ResolveLength(box.Style.Right, layoutContaining.Width)
 		}
 		minimum, preferred := tableCellIntrinsicWidths(box, face, styles, ctx)
 		contentWidth = maxFloat(0, min(max(minimum-extras, available), preferred-extras))
@@ -235,7 +235,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 	}
 
 	if style.IsLength(height) {
-		box.Content.Height = resolveLength(height, layoutContaining.Height)
+		box.Content.Height = style.ResolveLength(height, layoutContaining.Height)
 		if isBorderBox(box.Style) {
 			box.Content.Height -= verticalBoxExtras(box.Padding, box.Border)
 		}
@@ -480,7 +480,7 @@ func layoutInlineChildren(box *Box, layoutContaining Rect, absoluteContaining Re
 		if child.Style.Display.Keyword != "inline-block" {
 			contentWidth := intrinsicFlexContentWidth(child, face, ctx, styles)
 			if style.IsLength(child.Style.Width) {
-				contentWidth = resolveLength(child.Style.Width, box.Content.Width)
+				contentWidth = style.ResolveLength(child.Style.Width, box.Content.Width)
 				if isBorderBox(child.Style) {
 					contentWidth -= horizontalBoxExtras(resolveEdges(child.Style.Padding, box.Content.Width), resolveBorderEdges(child.Style.BorderWidth, child.Style.BorderStyle, box.Content.Width))
 				}
@@ -552,20 +552,20 @@ func establishesAbsoluteContainingBlock(box *Box) bool {
 
 func resolveRelativeOffsetX(computed *style.ComputedStyle, base float64) float64 {
 	if style.IsLength(computed.Left) {
-		return resolveLength(computed.Left, base)
+		return style.ResolveLength(computed.Left, base)
 	}
 	if style.IsLength(computed.Right) {
-		return -resolveLength(computed.Right, base)
+		return -style.ResolveLength(computed.Right, base)
 	}
 	return 0
 }
 
 func resolveRelativeOffsetY(computed *style.ComputedStyle, base float64) float64 {
 	if style.IsLength(computed.Top) {
-		return resolveLength(computed.Top, base)
+		return style.ResolveLength(computed.Top, base)
 	}
 	if style.IsLength(computed.Bottom) {
-		return -resolveLength(computed.Bottom, base)
+		return -style.ResolveLength(computed.Bottom, base)
 	}
 	return 0
 }
@@ -573,10 +573,10 @@ func resolveRelativeOffsetY(computed *style.ComputedStyle, base float64) float64
 func resolveAbsoluteX(box *Box, containing Rect, contentWidth float64) float64 {
 	baseLeft := containing.X + box.Margin.Left + box.Border.Left + box.Padding.Left
 	if style.IsLength(box.Style.Left) {
-		return containing.X + resolveLength(box.Style.Left, containing.Width) + box.Margin.Left + box.Border.Left + box.Padding.Left
+		return containing.X + style.ResolveLength(box.Style.Left, containing.Width) + box.Margin.Left + box.Border.Left + box.Padding.Left
 	}
 	if style.IsLength(box.Style.Right) {
-		return containing.X + containing.Width - resolveLength(box.Style.Right, containing.Width) - box.Margin.Right - box.Border.Right - box.Padding.Right - contentWidth
+		return containing.X + containing.Width - style.ResolveLength(box.Style.Right, containing.Width) - box.Margin.Right - box.Border.Right - box.Padding.Right - contentWidth
 	}
 	return baseLeft
 }
@@ -584,7 +584,7 @@ func resolveAbsoluteX(box *Box, containing Rect, contentWidth float64) float64 {
 func resolveAbsoluteY(box *Box, containing Rect, usedHeight style.Value) float64 {
 	baseTop := containing.Y + box.Margin.Top + box.Border.Top + box.Padding.Top
 	if style.IsLength(box.Style.Top) {
-		return containing.Y + resolveLength(box.Style.Top, containing.Height) + box.Margin.Top + box.Border.Top + box.Padding.Top
+		return containing.Y + style.ResolveLength(box.Style.Top, containing.Height) + box.Margin.Top + box.Border.Top + box.Padding.Top
 	}
 	if style.IsLength(box.Style.Bottom) {
 		height := box.Content.Height
@@ -592,7 +592,7 @@ func resolveAbsoluteY(box *Box, containing Rect, usedHeight style.Value) float64
 			height = clampContentDimension(contentDimension(usedHeight, containing.Height, verticalBoxExtras(box.Padding, box.Border), isBorderBox(box.Style)), box.Style.MinHeight, box.Style.MaxHeight, containing.Height, verticalBoxExtras(box.Padding, box.Border), isBorderBox(box.Style))
 		}
 		if height > 0 || style.IsLength(usedHeight) {
-			return containing.Y + containing.Height - resolveLength(box.Style.Bottom, containing.Height) - box.Margin.Bottom - box.Border.Bottom - box.Padding.Bottom - height
+			return containing.Y + containing.Height - style.ResolveLength(box.Style.Bottom, containing.Height) - box.Margin.Bottom - box.Border.Bottom - box.Padding.Bottom - height
 		}
 	}
 	return baseTop
@@ -667,10 +667,10 @@ func translateLayoutBox(box *Box, dx, dy float64, flow bool, ctx *layoutContext)
 
 func resolveEdges(edges style.Edges, base float64) Edges {
 	return Edges{
-		Top:    resolveLength(edges.Top, base),
-		Right:  resolveLength(edges.Right, base),
-		Bottom: resolveLength(edges.Bottom, base),
-		Left:   resolveLength(edges.Left, base),
+		Top:    style.ResolveLength(edges.Top, base),
+		Right:  style.ResolveLength(edges.Right, base),
+		Bottom: style.ResolveLength(edges.Bottom, base),
+		Left:   style.ResolveLength(edges.Left, base),
 	}
 }
 
@@ -691,20 +691,16 @@ func resolveBorderEdges(widths, borderStyle style.Edges, base float64) Edges {
 	return edges
 }
 
-func resolveLength(value style.Value, base float64) float64 {
-	return style.ResolveLength(value, base)
-}
-
 func clampContentDimension(value float64, minimum, maximum style.Value, base, extras float64, borderBox bool) float64 {
 	if style.IsLength(minimum) {
-		minimumValue := resolveLength(minimum, base)
+		minimumValue := style.ResolveLength(minimum, base)
 		if borderBox {
 			minimumValue -= extras
 		}
 		value = maxFloat(value, minimumValue)
 	}
 	if style.IsLength(maximum) {
-		maximumValue := resolveLength(maximum, base)
+		maximumValue := style.ResolveLength(maximum, base)
 		if borderBox {
 			maximumValue -= extras
 		}
@@ -714,7 +710,7 @@ func clampContentDimension(value float64, minimum, maximum style.Value, base, ex
 }
 
 func contentDimension(value style.Value, base, extras float64, borderBox bool) float64 {
-	resolved := resolveLength(value, base)
+	resolved := style.ResolveLength(value, base)
 	if borderBox {
 		resolved -= extras
 	}
@@ -722,7 +718,7 @@ func contentDimension(value style.Value, base, extras float64, borderBox bool) f
 }
 
 func borderBoxDimension(value style.Value, base, extras float64, borderBox bool) float64 {
-	resolved := resolveLength(value, base)
+	resolved := style.ResolveLength(value, base)
 	if !borderBox {
 		resolved += extras
 	}
@@ -805,7 +801,7 @@ func intrinsicControlSize(box *Box, face *font.Face, ctx *layoutContext, styles 
 		if imageCount > 0 {
 			textWidth += imageWidth
 			if textWidth > imageWidth {
-				textWidth += resolveLength(box.Style.ColumnGap, 0)
+				textWidth += style.ResolveLength(box.Style.ColumnGap, 0)
 			}
 		}
 		if imageHeight > lineHeight {
@@ -813,14 +809,14 @@ func intrinsicControlSize(box *Box, face *font.Face, ctx *layoutContext, styles 
 		}
 		return textWidth + paddingWidth + borderWidth, lineHeight + paddingHeight + borderHeight
 	case "input":
-		if isHiddenInputNode(box.Node) {
+		if element.HasInputType(box.Node, "hidden") {
 			return 0, 0
 		}
-		if isChoiceInputNode(box.Node) {
+		if element.IsChoiceInput(box.Node) {
 			return 13, 13
 		}
-		text, _ := syntheticControlText(box.Node)
-		if isButtonInputNode(box.Node) {
+		if element.IsButtonInput(box.Node) {
+			text, _ := syntheticControlText(box.Node)
 			textWidth := measureTextWidth(face, text.Text, fontSize, box.Style.LetterSpacing.LengthPx, ctx)
 			return textWidth + paddingWidth + borderWidth, lineHeight + paddingHeight + borderHeight
 		}
@@ -864,7 +860,7 @@ func buttonLabelWidth(box *Box, face *font.Face, fontSize float64, ctx *layoutCo
 			return measurement.width
 		}
 	}
-	width := measureTextWidth(face, strings.TrimSpace(descendantText(box.Node)), fontSize, spacing, ctx)
+	width := measureTextWidth(face, strings.TrimSpace(box.Node.TextContent()), fontSize, spacing, ctx)
 	if measurement != nil {
 		*measurement = buttonMeasurement{face, fontSize, spacing, box.reflow.generation, box.reflow.dirtyPass, width}
 	}
@@ -876,16 +872,10 @@ func intrinsicSelectTextWidth(node *uinode.Node, face *font.Face, fontSize, lett
 		return 0
 	}
 	width := 0.0
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			width = max(width, measureTextWidth(face, strings.TrimSpace(descendantText(child)), fontSize, letterSpacing, ctx))
-		} else {
-			width = max(width, intrinsicSelectTextWidth(child, face, fontSize, letterSpacing, ctx))
-		}
-	}
+	element.WalkSelectOptions(node, func(option *uinode.Node, _ bool) bool {
+		width = max(width, measureTextWidth(face, strings.TrimSpace(option.TextContent()), fontSize, letterSpacing, ctx))
+		return true
+	})
 	return width
 }
 
@@ -953,10 +943,14 @@ func scrollTextInputFragmentsIntoView(box *Box) {
 }
 
 func scrollTextInputTextFragmentsIntoView(node *uinode.Node, content Rect, fragments []TextFragment) []TextFragment {
-	if !isTextInputNode(node) || len(fragments) == 0 || content.Width <= 0 || !inputHasValue(node) {
+	if node == nil || node.Data != "input" || !element.IsTextControl(node.Data, node.AttrValue("type")) || len(fragments) == 0 || content.Width <= 0 || node.AttrValue("value") == "" {
 		return fragments
 	}
-	caret := inputCaretIndex(node, textFragmentRuneCount(fragments))
+	// Static layout has no selection. The editable UI owns the live caret.
+	return scrollCaretIntoView(content, fragments, textFragmentRuneCount(fragments))
+}
+
+func scrollCaretIntoView(content Rect, fragments []TextFragment, caret int) []TextFragment {
 	caretX, ok := CaretXForTextFragments(fragments, caret)
 	if !ok {
 		return fragments
@@ -984,35 +978,6 @@ func scrollTextInputTextFragmentsIntoView(node *uinode.Node, content Rect, fragm
 		}
 	}
 	return fragments
-}
-
-func inputHasValue(node *uinode.Node) bool {
-	if node == nil {
-		return false
-	}
-	value, ok := node.Attr("value")
-	return ok && value != ""
-}
-
-func inputCaretIndex(node *uinode.Node, fallback int) int {
-	if node == nil {
-		return fallback
-	}
-	raw, ok := node.Attr("data-caret")
-	if !ok {
-		return fallback
-	}
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil {
-		return fallback
-	}
-	if value < 0 {
-		return 0
-	}
-	if value > fallback {
-		return fallback
-	}
-	return value
 }
 
 func textFragmentRuneCount(fragments []TextFragment) int {

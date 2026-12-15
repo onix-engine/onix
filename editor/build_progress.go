@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +101,7 @@ func runCommand(root string, env []string, name string, args ...string) error {
 
 func runCommandWithProgress(progress func(BuildProgress), root string, env []string, name string, args ...string) error {
 	stage, value := "Packaging", float32(.9)
-	if name == "go" && len(args) > 0 && args[0] == "build" {
+	if len(args) > 0 && args[0] == "build" && (filepath.Base(name) == "go" || filepath.Base(name) == "go.exe") {
 		args = append([]string{"build", "-mod=mod", "-v"}, args[1:]...)
 		stage, value = "Compiling", .65
 	}

@@ -64,7 +64,7 @@ func TestGLTFSubmeshesAndNodeBindingsSurviveResourceCompilation(t *testing.T) {
 	if got := asset.Vertices[0].Position; got != [3]float32{2, 3, 0} {
 		t.Fatalf("initial rigid position = %v", got)
 	}
-	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "model", Path: "resources/model.gltf"}}, nil)
+	files, err := preprocessModelResources(source, []ModelSpec{{ID: "model", Path: "resources/model.gltf"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

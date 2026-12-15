@@ -1,4 +1,4 @@
-//go:build js || (cgo && (windows || darwin || android || ios))
+//go:build js || (cgo && (windows || darwin || android || ios || openharmony))
 
 package window
 

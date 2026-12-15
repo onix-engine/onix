@@ -8,7 +8,7 @@ import (
 )
 
 func TestBackendBuildIsolation(t *testing.T) {
-	for platform, want := range map[string]Backend{"linux": BackendOpenGL, "android": BackendVulkan} {
+	for platform, want := range map[string]Backend{"linux": BackendOpenGL, "android": BackendVulkan, "harmonyos": BackendVulkan} {
 		if got, err := ResolveBackend(platform, ""); err != nil || got != want {
 			t.Fatalf("%s default = %s, %v; want %s", platform, got, err, want)
 		}
@@ -18,7 +18,7 @@ func TestBackendBuildIsolation(t *testing.T) {
 		BackendVulkan: "vulkan_native.c", BackendOpenGL: "opengles.go",
 		BackendWebGPU: "webgpu_js.go", BackendWebGL: "webgl2_js.go",
 	}
-	for _, platform := range []string{"windows", "macos", "linux", "web", "wechat", "android", "ios"} {
+	for _, platform := range []string{"windows", "macos", "linux", "web", "wechat", "harmonyos", "android", "ios"} {
 		for index, backend := range Backends(platform) {
 			for _, explicit := range []bool{false, true} {
 				if !explicit && index != 0 {
@@ -31,10 +31,18 @@ func TestBackendBuildIsolation(t *testing.T) {
 					switch platform {
 					case "macos":
 						context.GOOS = "darwin"
+					case "harmonyos":
+						if backend == BackendVulkan {
+							// OpenHarmony Go also enables the linux build constraint.
+							context.GOOS, context.GOARCH = "linux", "arm64"
+							context.BuildTags = []string{"openharmony", "harmonyos"}
+							break
+						}
+						fallthrough
 					case "web", "wechat":
 						context.GOOS, context.GOARCH, context.CgoEnabled = "js", "wasm", false
-						if platform == "wechat" {
-							context.BuildTags = append(context.BuildTags, "wechat")
+						if platform != "web" {
+							context.BuildTags = append(context.BuildTags, platform)
 						}
 					case "android", "ios":
 						context.GOARCH = "arm64"
@@ -92,6 +100,11 @@ func TestBackendBuildIsolation(t *testing.T) {
 }
 
 func TestBackendRejectsInvalidSelections(t *testing.T) {
+	for _, platform := range []string{"darwin", "js", "openharmony"} {
+		if _, err := ResolveBackend(platform, ""); err == nil {
+			t.Errorf("accepted build constraint %q as a platform name", platform)
+		}
+	}
 	for _, selection := range []struct {
 		platform string
 		tags     []string
@@ -99,6 +112,7 @@ func TestBackendRejectsInvalidSelections(t *testing.T) {
 		{"windows", []string{"onix_vulkan", "onix_directx"}},
 		{"linux", []string{"onix_metal"}},
 		{"js", []string{"wechat", "onix_webgpu"}},
+		{"js", []string{"harmonyos", "onix_webgpu"}},
 	} {
 		context := build.Default
 		context.GOOS, context.GOARCH = selection.platform, "amd64"

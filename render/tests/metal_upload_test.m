@@ -135,8 +135,8 @@ ONIX_NATIVE_SLOTS(onix_metal_meshes, OnixMetalMesh, 16, UINT32_MAX)
 #include "metal_mesh_draws.inc"
 
 static const OnixNativeMeshUniforms *expected_uniform;
-static const OnixMetalVertex3D *expected_vertices;
-static const OnixMetalInstance3D *expected_instances;
+static const OnixNativeVertex3D *expected_vertices;
+static const OnixNativeInstance3D *expected_instances;
 static const uint32_t *expected_indices;
 static int expected_picking, expected_compact;
 static size_t draw_calls;
@@ -213,9 +213,9 @@ __attribute__((objc_root_class))
 @end
 
 static void test_mesh_bindings(OnixMetalDriver *driver, const void *large) {
-	OnixMetalVertex3D vertices[3] = {{.position = {1, 2, 3}}, {.position = {4, 5, 6}}, {.position = {7, 8, 9}}};
+	OnixNativeVertex3D vertices[3] = {{.position = {1, 2, 3}}, {.position = {4, 5, 6}}, {.position = {7, 8, 9}}};
 	uint32_t indices[3] = {2, 1, 0}, deformation[16] = {0};
-	OnixMetalInstance3D instance = {.model = {1, 2, 3}};
+	OnixNativeInstance3D instance = {.model = {1, 2, 3}};
 	OnixNativeMeshUniforms uniforms = {.view_projection = {3, 2, 1}, .occlusion_inverse = {9, 8, 7}};
 	driver->encoder = class_createInstance(objc_getClass("OnixTestEncoder"), 0);
 	base_texture = (id<MTLTexture>)driver->device;

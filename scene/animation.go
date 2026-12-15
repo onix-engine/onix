@@ -125,7 +125,7 @@ type AnimationKeyframe[T any] struct {
 	QuaternionSpline AnimationQuaternionSpline
 	Curve            AnimationCurve
 	Time             float32
-	InverseSpan      float32
+	inverseSpan      float32
 }
 
 type AnimationTrack[T any] struct {
@@ -143,43 +143,43 @@ func NewAnimationTrack[T any](binding AnimationBinding, keyframes []AnimationKey
 	return AnimationTrack[T]{Binding: binding, Keyframes: slices.Clone(keyframes)}
 }
 
-func (track AnimationTrack[T]) Sample(time float32, interpolate func(T, T, float32) T) (T, bool) {
-	var zero T
-	keys := track.Keyframes
-	if len(keys) == 0 || !isFiniteAnimationValue(time) {
-		return zero, false
+// SampleDiscrete returns the latest keyframe at time, clamped to the track.
+func (track *AnimationTrack[T]) SampleDiscrete(time float32) (T, bool) {
+	return track.sampleDiscreteAt(time, nil)
+}
+
+// SampleAnimationFloat interpolates a float track at time, including cubic splines.
+func SampleAnimationFloat(track *AnimationTrack[float32], time float32) (float32, bool) {
+	return sampleAnimationFloatTrackAt(track, time, nil)
+}
+
+// Random access uses binary search. Playback advances a cursor and seeks
+// backwards when a clip loops or the time curve reverses direction.
+func (track *AnimationTrack[T]) keyframeAt(time float32, cursor *int) (int, float32) {
+	if track == nil || len(track.Keyframes) == 0 || !isFiniteAnimationValue(time) {
+		return -1, 0
 	}
 	time = track.sampleTime(time)
-	if time <= keys[0].Time || len(keys) == 1 {
-		return keys[0].Value, true
-	}
-	if time >= keys[len(keys)-1].Time {
-		return keys[len(keys)-1].Value, true
-	}
-
-	next := nextAnimationKeyframe(keys, time)
-	previous := &keys[next-1]
-	tween := previous.Tween
-	if tween == AnimationStep || interpolate == nil {
-		return previous.Value, true
-	}
-	span := keys[next].Time - previous.Time
-	if span <= 0 {
-		return keys[next].Value, true
-	}
-	progress := min(max((time-previous.Time)/span, float32(0)), float32(1))
-	if tween == AnimationCubicSpline {
-		if left, ok := any(previous.Value).(float32); ok {
-			right := &keys[next]
-			value, sampled := previous.QuaternionSpline.sample(right.QuaternionSpline, left, span, progress)
-			if !sampled {
-				value = cubicHermiteFloat32(left, any(right.Value).(float32), any(previous.OutTangent).(float32)*span, any(right.InTangent).(float32)*span, progress)
-			}
-			return any(value).(T), true
+	keys := track.Keyframes
+	last := len(keys) - 1
+	var i int
+	switch {
+	case time <= keys[0].Time || last == 0:
+		i = 0
+	case time >= keys[last].Time:
+		i = last
+	case cursor == nil || *cursor < 0 || *cursor > last || time < keys[*cursor].Time:
+		i = nextAnimationKeyframe(keys, time) - 1
+	default:
+		i = *cursor
+		for i < last && keys[i+1].Time <= time {
+			i++
 		}
 	}
-	progress = sampleAnimationProgress(tween, previous.Curve, progress)
-	return interpolate(previous.Value, keys[next].Value, progress), true
+	if cursor != nil {
+		*cursor = i
+	}
+	return i, time
 }
 
 func nextAnimationKeyframe[T any](keys []AnimationKeyframe[T], time float32) int {
@@ -196,34 +196,20 @@ func nextAnimationKeyframe[T any](keys []AnimationKeyframe[T], time float32) int
 }
 
 func sampleAnimationFloatTrackAt(track *AnimationTrack[float32], time float32, cursor *int) (float32, bool) {
-	if track == nil || len(track.Keyframes) == 0 {
+	index, time := track.keyframeAt(time, cursor)
+	if index < 0 {
 		return 0, false
 	}
-	time = track.sampleTime(time)
 	keys := track.Keyframes
-	if time <= keys[0].Time || len(keys) == 1 {
-		*cursor = 0
-		return keys[0].Value, true
-	}
-	if time >= keys[len(keys)-1].Time {
-		*cursor = len(keys) - 1
-		return keys[len(keys)-1].Value, true
-	}
-	index := *cursor
-	if index < 0 || index >= len(keys) || time < keys[index].Time {
-		index = nextAnimationKeyframe(keys, time) - 1
-	} else {
-		for index+1 < len(keys) && time >= keys[index+1].Time {
-			index++
-		}
-	}
-	*cursor = index
 	previous := &keys[index]
+	if time <= previous.Time || index+1 == len(keys) {
+		return previous.Value, true
+	}
 	if previous.Tween == AnimationStep {
 		return previous.Value, true
 	}
-	inverseSpan := previous.InverseSpan
-	if inverseSpan <= 0 {
+	inverseSpan := previous.inverseSpan
+	if cursor == nil || inverseSpan <= 0 {
 		span := keys[index+1].Time - previous.Time
 		if span <= 0 {
 			return keys[index+1].Value, true
@@ -232,7 +218,7 @@ func sampleAnimationFloatTrackAt(track *AnimationTrack[float32], time float32, c
 	}
 	progress := min(max((time-previous.Time)*inverseSpan, float32(0)), float32(1))
 	if previous.Tween == AnimationCubicSpline {
-		span := float32(1) / inverseSpan
+		span := keys[index+1].Time - previous.Time
 		if value, ok := previous.QuaternionSpline.sample(keys[index+1].QuaternionSpline, previous.Value, span, progress); ok {
 			return value, true
 		}
@@ -299,30 +285,12 @@ func cubicHermiteFloat32(left, right, outTangent, inTangent, progress float32) f
 }
 
 func (track *AnimationTrack[T]) sampleDiscreteAt(time float32, cursor *int) (T, bool) {
-	var zero T
-	if track == nil || len(track.Keyframes) == 0 {
+	index, _ := track.keyframeAt(time, cursor)
+	if index < 0 {
+		var zero T
 		return zero, false
 	}
-	time = track.sampleTime(time)
-	keys := track.Keyframes
-	if time <= keys[0].Time || len(keys) == 1 {
-		*cursor = 0
-		return keys[0].Value, true
-	}
-	if time >= keys[len(keys)-1].Time {
-		*cursor = len(keys) - 1
-		return keys[len(keys)-1].Value, true
-	}
-	index := *cursor
-	if index < 0 || index >= len(keys) || time < keys[index].Time {
-		index = nextAnimationKeyframe(keys, time) - 1
-	} else {
-		for index+1 < len(keys) && time >= keys[index+1].Time {
-			index++
-		}
-	}
-	*cursor = index
-	return keys[index].Value, true
+	return track.Keyframes[index].Value, true
 }
 
 // SampleAnimationProgress applies a keyframe tween to normalized progress.
@@ -368,24 +336,20 @@ type AnimationClip struct {
 	hasRootRotationTracks bool
 }
 
-// Prepare validates and freezes the clip's compiled track metadata.  Project
-// loaders call it once before instances share the clip, keeping playback free
-// of setup allocations.
-func (c *AnimationClip) Prepare() error {
-	return c.prepare()
-}
-
 const (
 	animationNeedsSprite uint8 = 1 << iota
 	animationNeedsTransform
 	animationNeedsVisibility
 )
 
-func (c *AnimationClip) prepare() error {
-	if c == nil || c.prepared {
-		if c == nil {
-			return nil
-		}
+// Prepare validates and freezes the clip's compiled track metadata. Project
+// loaders call it once before instances share the clip, keeping playback free
+// of setup allocations.
+func (c *AnimationClip) Prepare() error {
+	if c == nil {
+		return nil
+	}
+	if c.prepared {
 		return c.prepareErr
 	}
 	c.prepared = true
@@ -403,6 +367,12 @@ func (c *AnimationClip) prepare() error {
 		}
 		for keyIndex := range track.Keyframes {
 			key := &track.Keyframes[keyIndex]
+			key.inverseSpan = 0
+			if keyIndex+1 < len(track.Keyframes) {
+				if span := track.Keyframes[keyIndex+1].Time - key.Time; span > 0 {
+					key.inverseSpan = 1 / span
+				}
+			}
 			if key.Tween == AnimationCubicSpline && (!isFiniteAnimationValue(key.InTangent) || !isFiniteAnimationValue(key.OutTangent)) {
 				c.prepareErr = errors.New("ecs: float animation track " + strconv.Itoa(trackIndex) + " keyframe " + strconv.Itoa(keyIndex) + " has non-finite cubic tangents")
 				return c.prepareErr
@@ -444,9 +414,14 @@ func prepareAnimationTracks[T AnimationClipValue](tracks []AnimationTrack[T], al
 	var requirements uint8
 	for index := range tracks {
 		track := &tracks[index]
-		if err := track.prepare(allowed); err != nil {
+		track.target = compileAnimationTarget(track.Binding.Target)
+		if !allowed(track.target) {
+			return nil, 0, errutil.Quoted("ecs: unsupported animation target ", string(track.Binding.Target))
+		}
+		if err := ValidateAnimationTimeCurve(track.TimeTween, track.TimeCurve); err != nil {
 			return nil, 0, err
 		}
+		track.root = track.Binding.Path == ""
 		if track.root {
 			rootCount++
 			requirements |= animationRequirement(track.target)
@@ -470,25 +445,6 @@ func textureAnimationTargetCode(target animationTargetCode) bool {
 
 func boolAnimationTargetCode(target animationTargetCode) bool {
 	return target == animationTargetVisible
-}
-
-func (track *AnimationTrack[T]) prepare(allowed func(animationTargetCode) bool) error {
-	target := compileAnimationTarget(track.Binding.Target)
-	if !allowed(target) {
-		return errutil.Quoted("ecs: unsupported animation target ", string(track.Binding.Target))
-	}
-	if err := ValidateAnimationTimeCurve(track.TimeTween, track.TimeCurve); err != nil {
-		return err
-	}
-	track.target = target
-	track.root = track.Binding.Path == ""
-	for index := 0; index+1 < len(track.Keyframes); index++ {
-		span := track.Keyframes[index+1].Time - track.Keyframes[index].Time
-		if span > 0 && track.Keyframes[index].InverseSpan <= 0 {
-			track.Keyframes[index].InverseSpan = 1 / span
-		}
-	}
-	return nil
 }
 
 func floatAnimationTargetCode(target animationTargetCode) bool {
@@ -521,6 +477,7 @@ type AnimationEventMessage struct {
 }
 
 type Animator struct {
+	rotationTails      map[ecs.Entity]int
 	cursorClip         *AnimationClip
 	Clip               *AnimationClip
 	rotationGroupNext  []int
@@ -541,15 +498,15 @@ type Animator struct {
 	// Bound target entities are resolved when content is instantiated. They are
 	// indexed by the corresponding typed track and let playback touch real
 	// nodes without resolving a path or consulting a map each frame.
-	owner                 ecs.Entity
-	time                  float64
-	Speed                 float32
-	emitStart             bool
-	advanced              bool
-	dirty                 bool
-	Playing               bool
-	Loop                  bool
-	rotationBindingsReady bool
+	owner          ecs.Entity
+	time           float64
+	Speed          float32
+	emitStart      bool
+	advanced       bool
+	dirty          bool
+	Playing        bool
+	Loop           bool
+	baselinesReady bool
 }
 
 func NewAnimator(clip *AnimationClip, loop bool) Animator {
@@ -577,21 +534,8 @@ func (a *Animator) BindTargets(owner ecs.Entity, floatTargets, textureTargets, b
 	}
 	a.owner = owner
 	a.setBoundTargets(floatTargets, textureTargets, boolTargets)
-	a.resetRotationBaselines()
-	if a.IsBound() {
-		a.prepareRotationStorage()
-	}
+	a.bindRotationGroups()
 	a.dirty = true
-}
-
-func (a *Animator) prepareRotationStorage() {
-	if a == nil || a.Clip == nil || !a.Clip.prepared || a.Clip.prepareErr != nil || !a.Clip.hasRotationTracks {
-		return
-	}
-	trackCount := len(a.Clip.FloatTracks)
-	a.rotationBaselines = reuseAnimationSlice(a.rotationBaselines, trackCount)
-	a.rotationGroupFirst = reuseAnimationSlice(a.rotationGroupFirst, trackCount)
-	a.rotationGroupNext = reuseAnimationSlice(a.rotationGroupNext, trackCount)
 }
 
 func (a *Animator) setBoundTargets(floatTargets, textureTargets, boolTargets []ecs.Entity) {
@@ -671,7 +615,7 @@ func (a *Animator) Restart() {
 	a.emitStart = true
 	a.Playing = true
 	a.dirty = true
-	a.resetRotationBaselines()
+	a.baselinesReady = false
 }
 
 func (a *Animator) Seek(time float32) {
@@ -684,17 +628,7 @@ func (a *Animator) Seek(time float32) {
 	a.advanced = false
 	a.emitStart = false
 	a.dirty = true
-	a.resetRotationBaselines()
-}
-
-func (a *Animator) resetRotationBaselines() {
-	if a == nil {
-		return
-	}
-	clear(a.rotationBaselines)
-	clear(a.rotationGroupFirst)
-	clear(a.rotationGroupNext)
-	a.rotationBindingsReady = false
+	a.baselinesReady = false
 }
 
 func (a *Animator) Advance(delta float32) {
@@ -712,12 +646,16 @@ func (a *Animator) resetAdvanceState() {
 	}
 }
 
+func (a *Animator) canAdvance() bool {
+	return a.Playing && a.Clip != nil && a.Speed > 0 && isFiniteAnimationValue(a.Speed) && a.Clip.Duration > 0
+}
+
 // advanceValid updates playback after the caller has validated the frame
 // delta. The update systems use this form so the same delta is not checked for
 // every animator in the world.
 func (a *Animator) advanceValid(delta float32) {
 	a.resetAdvanceState()
-	if a == nil || a.Clip == nil || !a.Playing || a.Speed <= 0 || !isFiniteAnimationValue(a.Speed) || a.Clip.Duration <= 0 {
+	if a == nil || !a.canAdvance() {
 		return
 	}
 	duration := float64(a.Clip.Duration)
@@ -753,18 +691,12 @@ func (a *Animator) prepareCursors() error {
 	if a.cursorClip == a.Clip {
 		return nil
 	}
-	if err := a.Clip.prepare(); err != nil {
+	if err := a.Clip.Prepare(); err != nil {
 		return err
 	}
 	a.cursorClip = a.Clip
 	a.cursors = reuseAnimationSlice(a.cursors, animationClipTrackCount(a.Clip))
-	a.rotationBaselines = reuseAnimationSlice(a.rotationBaselines, 0)
-	a.rotationGroupFirst = reuseAnimationSlice(a.rotationGroupFirst, 0)
-	a.rotationGroupNext = reuseAnimationSlice(a.rotationGroupNext, 0)
-	if a.IsBound() {
-		a.prepareRotationStorage()
-	}
-	a.rotationBindingsReady = false
+	a.bindRotationGroups()
 	a.dirty = true
 	return nil
 }
@@ -773,15 +705,14 @@ func (a *Animator) CurrentTexture() *graphics.Texture {
 	if a == nil || a.Clip == nil {
 		return nil
 	}
-	if err := a.Clip.prepare(); err != nil {
+	if err := a.Clip.Prepare(); err != nil {
 		return nil
 	}
-	for _, trackIndex := range a.Clip.rootTextureTracks {
-		track := a.Clip.TextureTracks[trackIndex]
-		texture, _ := track.Sample(a.Time(), nil)
-		return texture
+	if len(a.Clip.rootTextureTracks) == 0 {
+		return nil
 	}
-	return nil
+	texture, _ := a.Clip.TextureTracks[a.Clip.rootTextureTracks[0]].SampleDiscrete(a.Time())
+	return texture
 }
 
 // UpdateWorldAnimatorSystem updates animators that own world-space nodes. It
@@ -818,24 +749,20 @@ func updateAnimatorsFiltered(context *ecs.SystemContext, space uint8) error {
 	if world == nil {
 		return nil
 	}
-	delta := float32(0)
-	if clock, ok := world.GetResource[*Time](); ok && clock != nil {
-		delta = clock.DeltaSeconds()
-	}
-	validDelta := delta > 0 && isFiniteAnimationValue(delta)
+	delta := frameDeltaSeconds(world)
+	hierarchy := HierarchyFor(world)
 	var applyErr error
 	var bindings *animationComponentBindings
 	for entity, access := range world.Query[Animator]().All {
-		if !IsActive(world, entity) {
+		animator := access.Ref()
+		if !animator.dirty && animator.cursorClip == animator.Clip && (delta == 0 || !animator.canAdvance()) {
 			continue
 		}
-		animator := access.Ref()
-
-		if animatorSpace(world, entity, animator) != space {
+		if !hierarchy.IsActive(entity) || animatorSpace(world, entity, animator) != space {
 			continue
 		}
 		animator = access.Mut()
-		if validDelta {
+		if delta > 0 {
 			animator.advanceValid(delta)
 		} else {
 			animator.resetAdvanceState()
@@ -880,70 +807,6 @@ func animatorSpace(world *ecs.World, entity ecs.Entity, animator *Animator) uint
 	return 1
 }
 
-func applyAnimator(world *ecs.World, entity ecs.Entity, animator *Animator, bindings *animationComponentBindings) error {
-	if animator == nil || animator.Clip == nil {
-		return nil
-	}
-	// updateAnimatorsFiltered prepares the clip and cursor slices once before
-	// entering this sampling path.
-	time := animator.Time()
-	if !isFiniteAnimationValue(time) {
-		return nil
-	}
-	if animator.IsBound() {
-		return applyBoundAnimator(world, animator, bindings)
-	}
-	floatCursors, textureCursors, boolCursors := animator.cursorSlices()
-	targets, err := animationComponents(world, entity, animator.Clip.rootRequirements, bindings)
-	if err != nil {
-		return err
-	}
-	for _, trackIndex := range animator.Clip.rootTextureTracks {
-		track := &animator.Clip.TextureTracks[trackIndex]
-		value, ok := track.sampleDiscreteAt(time, &textureCursors[trackIndex])
-		if !ok {
-			continue
-		}
-		// Frame animation replaces any NineSlice belonging to the static texture.
-		if sprite := targets.sprite.Ref(); sprite.Texture != value || sprite.Slice != nil {
-			sprite = targets.sprite.Mut()
-			sprite.Texture, sprite.Slice = value, nil
-		}
-	}
-	rotation := animationRotationValues{}
-	if animator.Clip.hasRootRotationTracks {
-		rotation = animationRotationValuesForEntity(world, entity)
-		rotation.hasX, rotation.hasY, rotation.hasZ = false, false, false
-	}
-	for _, trackIndex := range animator.Clip.rootFloatTracks {
-		track := &animator.Clip.FloatTracks[trackIndex]
-		value, ok := sampleAnimationFloatTrackAt(track, time, &floatCursors[trackIndex])
-		if !ok {
-			continue
-		}
-		if rotation.set(track.target, value) {
-			continue
-		}
-		if err := applyFloatAnimationTarget(&targets, track.target, value); err != nil {
-			return err
-		}
-	}
-	if rotation.any() {
-		if err := applyRotationAnimationTarget(&targets, rotation); err != nil {
-			return err
-		}
-	}
-	for _, trackIndex := range animator.Clip.rootBoolTracks {
-		track := &animator.Clip.BoolTracks[trackIndex]
-		value, ok := track.sampleDiscreteAt(time, &boolCursors[trackIndex])
-		if !ok {
-			continue
-		}
-		ecs.CommitComponent(targets.visibility, Visibility{Visible: value})
-	}
-	return nil
-}
-
 type animationTargetComponents struct {
 	sprite     ecs.ComponentAccess[Sprite2D]
 	transform  ecs.ComponentAccess[Transform]
@@ -977,7 +840,7 @@ func animationComponents(world *ecs.World, entity ecs.Entity, requirements uint8
 	if requirements&animationNeedsSprite != 0 {
 		result.sprite = bindings.sprite.Access(row)
 		if result.sprite.Ref() == nil {
-			return result, errors.New("ecs: animation requires Sprite2D")
+			return result, animationEntityComponentError(entity, "Sprite2D")
 		}
 	}
 	if requirements&animationNeedsTransform != 0 {
@@ -986,13 +849,13 @@ func animationComponents(world *ecs.World, entity ecs.Entity, requirements uint8
 			result.ui = bindings.ui.Access(row)
 		}
 		if result.transform.Ref() == nil && result.ui.Ref() == nil {
-			return result, errors.New("ecs: animation requires Transform or UITransform")
+			return result, animationEntityComponentError(entity, "Transform or UITransform")
 		}
 	}
 	if requirements&animationNeedsVisibility != 0 {
 		result.visibility = bindings.visibility.Access(row)
 		if result.visibility.Ref() == nil {
-			return result, errors.New("ecs: animation requires Visibility")
+			return result, animationEntityComponentError(entity, "Visibility")
 		}
 	}
 	return result, nil

@@ -411,7 +411,7 @@ func iconTextValue(world *ecs.World, owner ecs.Entity) string {
 		text := access.B.Ref()
 
 		if visual.Owner == owner && world.Has[Part[IconPart]](entity) {
-			value = text.Value
+			value = text.Value.String()
 			break
 		}
 	}

@@ -234,3 +234,48 @@ func TestCookedHullStepDoesNotAllocateAfterReserve(t *testing.T) {
 		t.Fatalf("cooked hull step allocated %f times", allocations)
 	}
 }
+
+func TestTriangleMeshNodeCountMatchesBalancedSplits(t *testing.T) {
+	// Compute the recursive count bottom up, including uneven splits
+	// immediately before and after each complete tree.
+	counts := make([]int, 65538)
+	for n := 1; n < len(counts); n++ {
+		counts[n] = 1
+		if n > triangleMeshLeafSize {
+			counts[n] += counts[n/2] + counts[n-n/2]
+		}
+		if got := triangleMeshNodeCount(n); got != counts[n] {
+			t.Fatalf("%d triangles need %d nodes, got %d", n, counts[n], got)
+		}
+	}
+}
+
+func TestSameBoundsMeshReplacementRefreshesContacts(t *testing.T) {
+	vertices := []Vector3D{V3(0, 0, 0), V3(2, 0, 0), V3(0, 0, 2), V3(2, 0, 2)}
+	first, err := NewTriangleMesh(vertices, []uint32{0, 2, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewTriangleMesh(vertices, []uint32{1, 2, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := NewWorld3D()
+	w.Gravity = Vector3D{}
+	floor := w.AddCollider(w.CreateBody(NewBodyDef3D(BodyStatic)), NewColliderDef(first))
+	sphere := NewColliderDef(Sphere{Center: V3(.25, .1, .25), Radius: .2})
+	sphere.Sensor = true
+	w.AddCollider(w.CreateBody(NewBodyDef3D(BodyDynamic)), sphere)
+	for _, phase := range []CollisionPhase{CollisionBegin, CollisionStay, CollisionEnd, CollisionBegin} {
+		w.Step(1.0 / 60)
+		if events := w.Events(); len(events) != 1 || events[0].Phase != phase {
+			t.Fatalf("want phase %d, got %+v", phase, events)
+		}
+		switch phase {
+		case CollisionStay:
+			floor.SetShape(second)
+		case CollisionEnd:
+			floor.SetShape(first)
+		}
+	}
+}

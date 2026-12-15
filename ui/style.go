@@ -73,10 +73,10 @@ func (style *StateStyle[T]) resolveOr(state ControlState, normal *T) T {
 	case state.Focused:
 		override = style.Focused
 	}
-	if override != nil {
-		return *override
+	if override == nil {
+		override = normal
 	}
-	return *normal
+	return *override
 }
 
 // ToggleStyle contains input styles for off/on or unselected/selected states.
@@ -86,10 +86,11 @@ type ToggleStyle[T any] struct {
 }
 
 func (style ToggleStyle[T]) Resolve(on bool, state ControlState) T {
+	active := &style.Off
 	if on {
-		return style.On.Resolve(state)
+		active = &style.On
 	}
-	return style.Off.Resolve(state)
+	return active.resolveOr(state, &active.Normal)
 }
 
 // StyleOverride stores a strongly typed per-entity style override.
@@ -195,6 +196,9 @@ func fitIconSize(icon IconStyle, maxWidth, maxHeight float32) (float32, float32)
 	return width * scale, height * scale
 }
 
+// Keep the large SurfaceStyle initialization shared across skin defaults.
+//
+//go:noinline
 func ColorSurface(color graphics.ColorRGBA) SurfaceStyle {
 	return SurfaceStyle{Background: scene.RoundedRectShape2D(color, 0)}
 }
@@ -310,7 +314,10 @@ type ImageGridStyle struct {
 }
 
 // Skin contains the visual styles used by all built-in widgets.
+// Compare individual styles or the source theme instead of the entire skin.
 type Skin struct {
+	// Avoid generating a field-by-field equality function for every widget at once.
+	_               [0]func()
 	Button          ButtonStyles
 	NumberInput     NumberInputStyle
 	Checkbox        CheckboxStyle
@@ -329,8 +336,6 @@ type Skin struct {
 }
 
 type defaultSkinCache struct {
-	// The cache is shared by pointer. Only Theme participates in cache lookup.
-	_       [0]func()
 	Skin    Skin
 	Theme   Theme
 	widgets bool
@@ -360,7 +365,10 @@ func (skin *Skin) setFormDefaults(theme Theme) {
 	}
 	skin.Scroll = ScrollStyle{
 		Track: ColorSurface(alphaColor(theme.SurfaceHover, 0.9)),
-		Thumb: NewStateStyle(ColorSurface(alphaColor(theme.Muted, 0.48))).WithHovered(ColorSurface(alphaColor(theme.Muted, 0.62))),
+		Thumb: StateStyle[SurfaceStyle]{
+			Normal:  ColorSurface(alphaColor(theme.Muted, 0.48)),
+			Hovered: new(ColorSurface(alphaColor(theme.Muted, 0.62))),
+		},
 	}
 }
 
@@ -369,7 +377,8 @@ func (skin *Skin) setWidgetDefaults(theme Theme) {
 	primary := interactiveSurface(theme.Primary, theme.PrimaryHover, theme.PrimaryActive, theme.SurfaceDisabled)
 	danger := interactiveSurface(alphaColor(theme.Danger, 0.78), alphaColor(theme.Danger, 0.9), alphaColor(theme.Danger, 0.72), theme.SurfaceDisabled)
 	buttonPrimary := ButtonStyle{Body: primary, JoinedEdge: primary}
-	skin.Panel = PanelStyle{Body: ColorSurface(theme.Background)}
+	background := ColorSurface(theme.Background)
+	skin.Panel = PanelStyle{Body: background}
 	skin.Button = ButtonStyles{
 		Primary: buttonPrimary,
 		Surface: ButtonStyle{Body: surface, JoinedEdge: surface},
@@ -381,8 +390,9 @@ func (skin *Skin) setWidgetDefaults(theme Theme) {
 		Divider: ColorSurface(alphaColor(theme.Muted, 0.48)),
 	}
 	skin.NumberInput = NumberInputStyle{Field: skin.TextField, Step: surface}
-	skin.Menu = MenuStyle{Trigger: buttonPrimary, Popup: ColorSurface(theme.Surface), Item: surface, Indicator: TextIcon("v")}
-	skin.ContextMenu = MenuStyle{Trigger: buttonPrimary, Popup: ColorSurface(theme.Surface), Item: surface}
+	skin.ContextMenu = MenuStyle{Trigger: buttonPrimary, Popup: surface.Normal, Item: surface}
+	skin.Menu = skin.ContextMenu
+	skin.Menu.Indicator = TextIcon("v")
 
 	checkboxMark := interactiveSurface(theme.Primary, theme.PrimaryHover, theme.PrimaryActive, alphaColor(theme.Text, 0.55))
 	checkboxMark.Normal.Background = scene.CheckmarkShape2D(theme.Primary)
@@ -394,7 +404,7 @@ func (skin *Skin) setWidgetDefaults(theme Theme) {
 		Frame: ColorSurface(alphaColor(theme.Background, 0.98)),
 		Item: ToggleStyle[SurfaceStyle]{
 			Off: interactiveSurface(alphaColor(theme.Surface, 0.92), theme.SurfaceHover, theme.SurfaceActive, theme.SurfaceDisabled),
-			On:  NewStateStyle(ColorSurface(theme.Accent)).WithDisabled(ColorSurface(theme.SurfaceDisabled)),
+			On:  StateStyle[SurfaceStyle]{Normal: ColorSurface(theme.Accent), Disabled: new(ColorSurface(theme.SurfaceDisabled))},
 		},
 		Panel: ColorSurface(alphaColor(theme.Surface, 0.32)),
 	}
@@ -404,17 +414,17 @@ func (skin *Skin) setWidgetDefaults(theme Theme) {
 		Knob:  interactiveSurface(alphaColor(theme.Primary, 0.9), theme.PrimaryHover, theme.PrimaryActive, alphaColor(theme.Muted, 0.55)),
 	}
 	skin.Tree = TreeStyle{
-		Background: ColorSurface(theme.Background),
+		Background: background,
 		Row: ToggleStyle[SurfaceStyle]{
 			Off: interactiveSurface(graphics.ColorRGBA{}, alphaColor(theme.SurfaceHover, 0.7), alphaColor(theme.SurfaceActive, 0.85), alphaColor(theme.SurfaceDisabled, 0.85)),
-			On:  NewStateStyle(ColorSurface(alphaColor(theme.PrimaryHover, 0.75))).WithDisabled(ColorSurface(alphaColor(theme.SurfaceDisabled, 0.85))),
+			On:  StateStyle[SurfaceStyle]{Normal: ColorSurface(alphaColor(theme.PrimaryHover, 0.75)), Disabled: new(ColorSurface(alphaColor(theme.SurfaceDisabled, 0.85)))},
 		},
 		Collapsed: TextIcon(">"),
 		Expanded:  TextIcon("v"),
 		Leaf:      TextIcon("-"),
 	}
 	skin.ImageGrid = ImageGridStyle{
-		Cell:   ColorSurface(theme.Surface),
+		Cell:   surface.Normal,
 		Remove: interactiveSurface(graphics.ColorRGBA{}, theme.SurfaceHover, theme.SurfaceActive, theme.SurfaceDisabled),
 	}
 }
@@ -507,10 +517,6 @@ func controlState(control *controlView, focused bool) ControlState {
 	return ControlState{Hovered: control.Hovered, Pressed: control.Pressed, Selected: control.Selected, Focused: focused, Disabled: control.Disabled}
 }
 
-func controlStateForValues(hovered, pressed, focused, disabled bool) ControlState {
-	return ControlState{Hovered: hovered, Pressed: pressed, Focused: focused, Disabled: disabled}
-}
-
 func buttonStyleFor(skin *Skin, variant ButtonVariant, danger bool) *ButtonStyle {
 	if danger {
 		return &skin.Button.Danger
@@ -531,12 +537,12 @@ func textFieldStyleFor(world *ecs.World, entity ecs.Entity, skin *Skin) *TextFie
 func applySurface(world *ecs.World, entity ecs.Entity, width, height float32, surface SurfaceStyle) {
 	world.SetIfChanged(entity, scene.Size2D{Width: width, Height: height})
 	radius := cornerRadiusPixels(world, entity, width, height)
-	if background, ok := world.Get[scene.UIBackground2D](entity); ok {
+	if background, ok := world.Get[scene.UIShape2D[scene.UIBackground]](entity); ok {
 		background.Shape, background.Alpha = withSurfaceRadius(surface.Background, radius), 1
 		world.SetIfChanged(entity, background)
 	}
 	world.SetIfChanged(entity, surface.Image)
-	if border, ok := world.Get[scene.UIBorder2D](entity); ok {
+	if border, ok := world.Get[scene.UIShape2D[scene.UIBorder]](entity); ok {
 		border.Shape, border.Alpha = withSurfaceRadius(surface.Border, radius), 1
 		world.SetIfChanged(entity, border)
 	}

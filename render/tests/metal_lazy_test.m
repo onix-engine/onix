@@ -68,12 +68,12 @@ static OnixMetalSpriteUniforms sprite_uniforms;
 static OnixNativeMeshUniforms mesh_uniforms;
 
 static void shapes(OnixMetalDriver *driver) {
-	OnixMetalShapeInstance shape = {.model = {2, 0, -1, 0, 2, -1}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {0, 1, 0, 1}, .params = {32, 32, 0, 0}};
+	OnixNativeShapeInstance shape = {.model = {2, 0, -1, 0, 2, -1}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {0, 1, 0, 1}, .params = {32, 32, 0, 0}};
 	require(onix_metal_draw_shapes(driver, &sprite_uniforms, &shape, 1), "draw shapes");
 }
 
 static void sprites(OnixMetalDriver *driver, uint32_t shader) {
-	OnixMetalInstance instance = {.model = {2, 0, -1, 0, 2, -1}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+	OnixNativeInstance instance = {.model = {2, 0, -1, 0, 2, -1}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 	OnixNativeSpriteDraw draw = {.shader = shader, .texture = white_texture, .instance_count = 1};
 	for (int blend = 0; blend < 2; blend++) {
 		onix_metal_set_sprite_blend(driver, blend, .25f, .5f, 1, 0);
@@ -83,13 +83,13 @@ static void sprites(OnixMetalDriver *driver, uint32_t shader) {
 }
 
 static int mesh(OnixMetalDriver *driver, int picking, uint32_t id, float z, int transparent, uint32_t blend) {
-	OnixMetalVertex3D vertices[3] = {{.position = {-0.6, -0.6, z}, .normal = {0, 0, 1}}, {.position = {0.6, -0.6, z}, .normal = {0, 0, 1}}, {.position = {0, 0.6, z}, .normal = {0, 0, 1}}};
+	OnixNativeVertex3D vertices[3] = {{.position = {-0.6, -0.6, z}, .normal = {0, 0, 1}}, {.position = {0.6, -0.6, z}, .normal = {0, 0, 1}}, {.position = {0, 0.6, z}, .normal = {0, 0, 1}}};
 	uint32_t indices[] = {0, 1, 2}, deformation[] = {0};
-	OnixMetalInstance3D instance = {.base_color = {1, 0, 0, 1}, .material = {-1, 0, 0, 0}, .uv_transform = {1, 1, 0, 0}};
+	OnixNativeInstance3D instance = {.base_color = {1, 0, 0, 1}, .material = {-1, 0, 0, 0}, .uv_transform = {1, 1, 0, 0}};
 	if (transparent) { instance.base_color[0] = 0; instance.base_color[1] = 1; }
 	memcpy(instance.model, identity, sizeof(identity));
 	memcpy(&instance.custom[3][3], &id, sizeof(id));
-	OnixNativeMeshDraw3D draw = {.texture = white_texture, .index_count = 3, .instance_count = 1, .alpha_mode = transparent ? 2 : 0, .blend_mode = blend};
+	OnixNativeMeshDraw3D draw = {.texture = white_texture, .index_count = 3, .instance_count = 1, .alpha_mode = transparent ? 2 : 0, .blend_mode = blend, .variant = ONIX_MESH_UNLIT};
 	return picking ? onix_metal_draw_mesh_picking(driver, &mesh_uniforms, vertices, 3, indices, 3, &instance, 1, &draw, 1)
 		: onix_metal_draw_meshes(driver, &mesh_uniforms, vertices, 3, indices, 3, &instance, 1, deformation, 1, &draw, 1);
 }
@@ -108,9 +108,9 @@ static void sprite_argument_buffer_pixels(OnixMetalDriver *driver, uint32_t mate
 	uint32_t g = onix_metal_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_RGBA8, 0, green, sizeof(green), 1, 1);
 	uint32_t a = onix_metal_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_R8, 0, &mask, 1, 0, 0);
 	require(r && g && a, "create sprite argument textures");
-	OnixMetalInstance instances[6];
+	OnixNativeInstance instances[6];
 	for (uint32_t i = 0; i < 6; i++) {
-		instances[i] = (OnixMetalInstance){
+		instances[i] = (OnixNativeInstance){
 			.model = {.5f, 0, -1 + .5f * (i % 4), 0, 1, i < 4 ? 0 : -1},
 			.texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}, .texture_slot = i % 4,
 		};

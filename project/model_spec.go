@@ -77,7 +77,7 @@ func equalMeshSpec(left, right *MeshSpec) bool {
 		slices.Equal(left.Indices, right.Indices)
 }
 
-func (s ModelSpec) validate() error {
+func (s ModelSpec) Validate() error {
 	id := strings.TrimSpace(s.ID)
 	if id == "" {
 		return errors.New("model id is required")
@@ -105,7 +105,7 @@ func (s ModelSpec) validate() error {
 	}
 	for name, value := range map[string]string{"baseColor": s.Material.BaseColor, "emissive": s.Material.Emissive} {
 		if value != "" {
-			if _, err := parseColorValue(value, 1); err != nil {
+			if _, err := ParseColor(value, 1); err != nil {
 				return errutil.Wrap("model "+strconv.Quote(id)+" "+name+": ", err)
 			}
 		}
@@ -139,10 +139,6 @@ func (s ModelSpec) validate() error {
 		}
 	}
 	return nil
-}
-
-func (s ModelSpec) Validate() error {
-	return s.validate()
 }
 
 func (s MeshSpec) validate() error {
@@ -221,7 +217,7 @@ func (s MeshSpec) build() (*graphics.Mesh, error) {
 		for i, vertex := range s.Vertices {
 			vertices[i] = render.Vertex3D{Position: vertex.Position, Normal: vertex.Normal, UV: vertex.UV}
 		}
-		return graphics.NewMesh(vertices, s.Indices)
+		return graphics.NewMeshOwned(vertices, slices.Clone(s.Indices))
 	default:
 		return nil, errutil.Quoted("unsupported primitive ", s.Primitive)
 	}

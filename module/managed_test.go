@@ -15,7 +15,7 @@ func (p *managedProbe) Activate(active bool) error { p.active = active; p.transi
 func (p *managedProbe) Close() error               { p.closes++; return nil }
 
 func TestSceneManagedResourcesAndHooksFollowForegroundLifetime(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
+	compiled, registry, _ := managerFixture(t)
 	probe := &managedProbe{}
 	var hooks []string
 	delete(registry.scenes, "main.json")
@@ -27,7 +27,7 @@ func TestSceneManagedResourcesAndHooksFollowForegroundLifetime(t *testing.T) {
 		Resume:  func(*Context, *Signal, SceneStartup) error { hooks = append(hooks, "resume"); return nil },
 		Destroy: func(*Context, *Signal) error { hooks = append(hooks, "destroy"); return nil },
 	}))
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	if !probe.active || probe.transitions != 1 {
@@ -54,9 +54,9 @@ func TestSceneManagedResourcesAndHooksFollowForegroundLifetime(t *testing.T) {
 }
 
 func TestModuleManagedResourcesFollowCommittedSceneLifetime(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":       `{"entry":"main.json","scenes":["main.json","game.json","broken.json"]}`,
-		"resources/scenes/main.json":   `{"modules":[{"id":"a","mod":"speaker"},{"id":"b","mod":"speaker"}]}`,
+		"resources/scenes/main.json":   `{"exitPolicy":"retain","modules":[{"id":"a","mod":"speaker"},{"id":"b","mod":"speaker"}]}`,
 		"resources/scenes/game.json":   `{"modules":[]}`,
 		"resources/scenes/broken.json": `{"modules":[],"behavior":"Broken"}`,
 		"broken.go":                    "package main\ntype Broken struct{}\n",
@@ -66,18 +66,18 @@ func TestModuleManagedResourcesFollowCommittedSceneLifetime(t *testing.T) {
 	registry := Registry{}
 	must(t, registry.RegisterMod("speaker", func() Signal { return Signal{} }, Lifecycle[Signal]{Install: func(c *Context, _ *Signal) error { p := &managedProbe{}; probes = append(probes, p); return c.Own(p) }}))
 	must(t, registry.RegisterScene("broken.json", func() Signal { return Signal{} }, Lifecycle[Signal]{Install: func(*Context, *Signal) error { return errors.New("failed startup") }}))
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	if !probes[0].active || !probes[1].active {
 		t.Fatal("entry resources were not activated")
 	}
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "broken.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "broken.json"}))
 	must(t, r.Dispatch())
 	if !probes[0].active || probes[0].transitions != 1 {
 		t.Fatal("failed preparation changed the active scene")
 	}
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json"}))
 	must(t, r.Dispatch())
 	if probes[0].active || probes[0].closes != 0 {
 		t.Fatal("retained resource was not suspended")

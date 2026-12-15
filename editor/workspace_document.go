@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -22,7 +22,7 @@ import (
 type DocumentID string
 
 type SceneDocument struct {
-	Plan     *project.ScenePlan
+	Compiled *project.CompiledScene
 	ID       project.SceneID
 	Spec     project.SceneSpec
 	Revision uint64
@@ -30,7 +30,7 @@ type SceneDocument struct {
 }
 
 type ModDocument struct {
-	Plan            *project.ModPlan
+	Compiled        *project.CompiledMod
 	ID              project.ModID
 	file            DocumentID
 	Spec            project.ModSpec
@@ -76,8 +76,8 @@ type workspaceCommand struct {
 	Edits []documentEdit
 }
 
-// WorkspaceDocument loads the new format exclusively. Files and plans are
-// retained; idle frames never read or rediscover the project.
+// WorkspaceDocument retains files and compiled data so idle frames never
+// read or rediscover the project.
 type WorkspaceDocument struct {
 	compiler   project.CompileCache
 	assets     map[string]string // private file snapshots in staging or editor trash
@@ -85,7 +85,7 @@ type WorkspaceDocument struct {
 	Scenes     map[project.SceneID]*SceneDocument
 	Mods       map[project.ModID]*ModDocument
 	assetDirs  map[string]bool
-	Plan       *project.ProjectPlan
+	Compiled   *project.CompiledProject
 	Active     project.SceneID
 	stagingDir string
 	ProjectDir string
@@ -101,12 +101,13 @@ func LoadWorkspaceDocument(directory string) (*WorkspaceDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan, err := project.CompileProjectDirectory(absolute)
+	var compiler project.CompileCache
+	compiled, err := compiler.Compile(os.DirFS(absolute), ".", nil)
 	if err != nil {
 		return nil, err
 	}
 	w := &WorkspaceDocument{
-		ProjectDir: absolute, Spec: plan.Spec, Plan: plan, Active: plan.Spec.Entry,
+		compiler: compiler, ProjectDir: absolute, Spec: compiled.Spec, Compiled: compiled, Active: compiled.Spec.Entry,
 		Scenes: make(map[project.SceneID]*SceneDocument), Mods: make(map[project.ModID]*ModDocument),
 		states: make(map[DocumentID]*documentState), assets: make(map[string]string), assetDirs: make(map[string]bool),
 	}
@@ -122,11 +123,11 @@ func LoadWorkspaceDocument(directory string) (*WorkspaceDocument, error) {
 		w.states[id] = &documentState{data: data, saved: data, disk: documentDisk(disk), revision: 1}
 		return nil
 	}
-	if err := load("resources/project.json", plan.Spec); err != nil {
+	if err := load("resources/project.json", compiled.Spec); err != nil {
 		return nil, err
 	}
 	if data, err := os.ReadFile(w.Absolute("resources/packages.json")); err == nil {
-		config, err := decodeDocument[resourcePackageConfig](data)
+		config, err := strictjson.Read[resourcePackageConfig](data)
 		if err != nil {
 			return nil, err
 		}
@@ -136,26 +137,26 @@ func LoadWorkspaceDocument(directory string) (*WorkspaceDocument, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	for _, scene := range plan.Scenes {
-		if err := load(sceneDocumentID(scene.ID), scene.Spec); err != nil {
+	for _, scene := range compiled.Scenes {
+		if err := load(sceneDocumentID(scene.ID), w.compiler.SceneSpec(scene.ID)); err != nil {
 			return nil, err
 		}
 	}
-	for _, mod := range plan.Mods {
-		if err := load(modDocumentID(mod.ID), mod.Spec); err != nil {
+	for _, mod := range compiled.Mods {
+		if err := load(modDocumentID(mod.ID), w.compiler.ModSpec(mod.ID)); err != nil {
 			return nil, err
 		}
 	}
 	if err := w.RefreshFiles(); err != nil {
 		return nil, err
 	}
-	// Seed the cache from canonical documents and share its plans immediately.
+	// Seed the cache from canonical documents and share the compiled modules immediately.
 	// The first draft must not retain another copy of every unchanged module.
-	plan, err = w.compile(nil)
+	compiled, err = w.compile(nil)
 	if err != nil {
 		return nil, err
 	}
-	w.installPlan(plan)
+	w.installCompiledProject(compiled)
 	return w, nil
 }
 
@@ -175,19 +176,6 @@ func documentJSON(value any) ([]byte, error) {
 	return append(data, '\n'), err
 }
 
-func decodeDocument[T any](data []byte) (T, error) {
-	var result T
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return result, err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return result, fmt.Errorf("expected one JSON value")
-	}
-	return result, nil
-}
-
 func (w *WorkspaceDocument) Scene() *SceneDocument { return w.Scenes[w.Active] }
 
 func (w *WorkspaceDocument) SelectScene(id project.SceneID) error {
@@ -203,7 +191,7 @@ func (w *WorkspaceDocument) EditScene(id project.SceneID, label string, edit fun
 	if state == nil || state.data == nil {
 		return fmt.Errorf("unknown scene %q", id)
 	}
-	spec, err := decodeDocument[project.SceneSpec](state.data)
+	spec, err := strictjson.Read[project.SceneSpec](state.data)
 	if err != nil {
 		return err
 	}
@@ -218,7 +206,7 @@ func (w *WorkspaceDocument) EditMod(id project.ModID, label string, edit func(*p
 	if state == nil || state.data == nil {
 		return fmt.Errorf("unknown module %q", id)
 	}
-	spec, err := decodeDocument[project.ModSpec](state.data)
+	spec, err := strictjson.Read[project.ModSpec](state.data)
 	if err != nil {
 		return err
 	}
@@ -273,17 +261,17 @@ func (w *WorkspaceDocument) apply(command workspaceCommand, backwards bool) erro
 		}
 		overrides[edit.Target] = data
 	}
-	plan, err := w.compile(overrides)
+	compiled, err := w.compile(overrides)
 	if err != nil {
 		return err
 	}
-	for _, mod := range plan.Mods {
+	for _, mod := range compiled.Mods {
 		id := modDocumentID(mod.ID)
 		if w.states[id] == nil && overrides[id] == nil {
 			return fmt.Errorf("%s: new definition discovered; refresh files before editing", id)
 		}
 	}
-	for _, scene := range plan.Scenes {
+	for _, scene := range compiled.Scenes {
 		id := sceneDocumentID(scene.ID)
 		if w.states[id] == nil && overrides[id] == nil {
 			return fmt.Errorf("%s: new scene discovered; refresh files before editing", id)
@@ -302,7 +290,7 @@ func (w *WorkspaceDocument) apply(command workspaceCommand, backwards bool) erro
 		}
 	}
 	w.Revision++
-	w.installPlan(plan)
+	w.installCompiledProject(compiled)
 	return nil
 }
 
@@ -319,43 +307,44 @@ func (w *WorkspaceDocument) markDirty(state *documentState, dirty bool) {
 	}
 }
 
-func (w *WorkspaceDocument) installPlan(plan *project.ProjectPlan) {
-	w.Plan, w.Spec = plan, plan.Spec
+func (w *WorkspaceDocument) installCompiledProject(compiled *project.CompiledProject) {
+	w.Compiled, w.Spec = compiled, compiled.Spec
 	for id := range w.Scenes {
 		if state := w.states[sceneDocumentID(id)]; state == nil || state.data == nil {
 			delete(w.Scenes, id)
 		}
 	}
-	for index, scene := range plan.Scenes {
+	for index, scene := range compiled.Scenes {
 		state := w.states[sceneDocumentID(scene.ID)]
 		doc := w.Scenes[scene.ID]
 		if doc == nil {
 			doc = &SceneDocument{ID: scene.ID}
 			w.Scenes[scene.ID] = doc
 		}
-		doc.Spec, doc.Dirty, doc.Revision = scene.Spec, state.dirty, state.revision
-		doc.Plan = &plan.Scenes[index]
+		doc.Spec, doc.Dirty, doc.Revision = w.compiler.SceneSpec(scene.ID), state.dirty, state.revision
+		doc.Compiled = &compiled.Scenes[index]
 	}
 	for _, mod := range w.Mods {
 		mod.Deleted = true
 		state := w.states[mod.file]
 		if state.data == nil {
 			mod.Dirty, mod.Revision = state.dirty, state.revision
-			mod.Spec, mod.Plan = project.ModSpec{}, nil
+			mod.Spec, mod.Compiled = project.ModSpec{}, nil
 		}
 	}
-	for index, mod := range plan.Mods {
+	for index, mod := range compiled.Mods {
 		doc := w.Mods[mod.ID]
 		if doc == nil {
 			doc = &ModDocument{ID: mod.ID, file: modDocumentID(mod.ID)}
 			w.Mods[mod.ID] = doc
 		}
 		state := w.states[doc.file]
-		if doc.Plan == nil || doc.Revision != state.revision && !workspaceModContentEqual(doc.Spec, mod.Spec) {
+		spec := w.compiler.ModSpec(mod.ID)
+		if doc.Compiled == nil || doc.Revision != state.revision && !workspaceModContentEqual(doc.Spec, spec) {
 			doc.contentRevision = state.revision
 		}
-		doc.Spec, doc.Dirty, doc.Revision, doc.Deleted = mod.Spec, state.dirty, state.revision, false
-		doc.Plan = &plan.Mods[index]
+		doc.Spec, doc.Dirty, doc.Revision, doc.Deleted = spec, state.dirty, state.revision, false
+		doc.Compiled = &compiled.Mods[index]
 	}
 	if w.Scenes[w.Active] == nil {
 		w.Active = w.Spec.Entry
@@ -498,7 +487,7 @@ func (w *WorkspaceDocument) Save() error {
 			delete(w.assetDirs, name)
 		}
 	}
-	w.installPlan(w.Plan)
+	w.installCompiledProject(w.Compiled)
 	return w.RefreshFiles()
 }
 
@@ -529,17 +518,17 @@ func (w *WorkspaceDocument) Refresh() error {
 	if err := w.RefreshFiles(); err != nil {
 		return err
 	}
-	plan, err := w.compile(nil)
+	compiled, err := w.compile(nil)
 	if err != nil {
 		return err
 	}
 	newStates := make(map[DocumentID]*documentState)
-	for _, mod := range plan.Mods {
+	for _, mod := range compiled.Mods {
 		id := modDocumentID(mod.ID)
 		if w.states[id] != nil {
 			continue
 		}
-		data, err := documentJSON(mod.Spec)
+		data, err := documentJSON(w.compiler.ModSpec(mod.ID))
 		if err != nil {
 			return err
 		}
@@ -549,12 +538,12 @@ func (w *WorkspaceDocument) Refresh() error {
 		}
 		newStates[id] = &documentState{data: data, saved: data, disk: documentDisk(disk), revision: 1}
 	}
-	for _, scene := range plan.Scenes {
+	for _, scene := range compiled.Scenes {
 		id := sceneDocumentID(scene.ID)
 		if w.states[id] != nil {
 			continue
 		}
-		data, err := documentJSON(scene.Spec)
+		data, err := documentJSON(w.compiler.SceneSpec(scene.ID))
 		if err != nil {
 			return err
 		}
@@ -568,7 +557,7 @@ func (w *WorkspaceDocument) Refresh() error {
 		w.states[id] = state
 	}
 	w.Revision++
-	w.installPlan(plan)
+	w.installCompiledProject(compiled)
 	return nil
 }
 
@@ -581,7 +570,7 @@ func (w *WorkspaceDocument) assetOwner(file string) *documentState {
 	return nil
 }
 
-func (w *WorkspaceDocument) compile(overrides map[DocumentID][]byte) (*project.ProjectPlan, error) {
+func (w *WorkspaceDocument) compile(overrides map[DocumentID][]byte) (*project.CompiledProject, error) {
 	definitions := make(map[project.ModID]bool, len(w.Mods))
 	for id, state := range w.states {
 		if strings.HasSuffix(string(id), "/mod.json") && state.data != nil {
@@ -604,7 +593,7 @@ func (w *WorkspaceDocument) compile(overrides map[DocumentID][]byte) (*project.P
 
 func canonicalWorkspaceJSON(id DocumentID, data []byte) ([]byte, error) {
 	if id == "resources/packages.json" {
-		value, err := decodeDocument[resourcePackageConfig](data)
+		value, err := strictjson.Read[resourcePackageConfig](data)
 		if err != nil {
 			return nil, err
 		}
@@ -614,20 +603,20 @@ func canonicalWorkspaceJSON(id DocumentID, data []byte) ([]byte, error) {
 		return documentJSON(value)
 	}
 	if id == "resources/project.json" {
-		value, err := decodeDocument[project.ProjectSpec](data)
+		value, err := strictjson.Read[project.ProjectSpec](data)
 		if err != nil {
 			return nil, err
 		}
 		return documentJSON(value)
 	}
 	if strings.HasSuffix(string(id), "/mod.json") {
-		value, err := decodeDocument[project.ModSpec](data)
+		value, err := strictjson.Read[project.ModSpec](data)
 		if err != nil {
 			return nil, err
 		}
 		return documentJSON(value)
 	}
-	value, err := decodeDocument[project.SceneSpec](data)
+	value, err := strictjson.Read[project.SceneSpec](data)
 	if err != nil {
 		return nil, err
 	}
@@ -741,7 +730,7 @@ func (s workspaceFS) Open(name string) (fs.File, error) {
 		if data == nil {
 			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 		}
-		return &workspaceMemoryFile{Reader: *bytes.NewReader(data), name: path.Base(name), size: int64(len(data))}, nil
+		return &workspaceMemoryFile{Reader: *bytes.NewReader(data), name: path.Base(name), data: data}, nil
 	}
 	if file, ok := s.w.assets[name]; ok {
 		return os.Open(file)
@@ -813,13 +802,14 @@ func (s workspaceFS) ReadDir(name string) ([]fs.DirEntry, error) {
 
 type workspaceMemoryFile struct {
 	name string
+	data []byte
 	bytes.Reader
-	size int64
 }
 
-func (f *workspaceMemoryFile) Close() error { return nil }
+func (f *workspaceMemoryFile) ReadOnlyBytes() []byte { return f.data }
+func (f *workspaceMemoryFile) Close() error          { return nil }
 func (f *workspaceMemoryFile) Stat() (fs.FileInfo, error) {
-	return workspaceFileInfo{name: f.name, size: f.size}, nil
+	return workspaceFileInfo{name: f.name, size: int64(len(f.data))}, nil
 }
 
 type workspaceFileInfo struct {

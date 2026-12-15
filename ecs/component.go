@@ -135,9 +135,14 @@ func (bounds tickRange) matches(window tickWindow) bool {
 	return bounds.max >= first || ^bounds.invertedMin <= window.thisRun
 }
 
-func (c *columnState) touch() {
-	c.world.componentInfos[c.id].version++
-	c.world.mutationVersion++
+// A migration changes two rows of the same component in the same world.
+// Account for both together without changing its value or membership.
+func (c *columnState) recordRows(count uint64) *componentInfo {
+	info := &c.world.componentInfos[c.id]
+	info.version += count
+	info.structure += count
+	c.world.mutationVersion += count
+	return info
 }
 
 func isMarker[T any]() bool {
@@ -174,7 +179,7 @@ func (c *typedColumn[T]) appendValue(value T) {
 
 func (c *columnState) appendNewTicks(tick Tick) {
 	c.appendTicks(tick, tick)
-	info := &c.world.componentInfos[c.id]
+	info := c.recordRows(1)
 	info.values++
 	info.members++
 }
@@ -193,8 +198,6 @@ func (c *columnState) appendTicks(added, changed Tick) {
 	}
 	includeTick(c.addedRanges, row, added)
 	includeTick(c.changedRanges, row, changed)
-	c.touch()
-	c.world.componentInfos[c.id].structure++
 }
 
 // moveTo transfers one row into target and drops it from the source. Change
@@ -203,12 +206,14 @@ func (c *columnState) moveTo(target *columnState, row int) {
 	c.storage.removeValue(row, target)
 	target.appendTicks(c.added[row], c.changed[row])
 	c.removeTicks(row)
+	c.recordRows(2)
 }
 
 func (c *columnState) swapRemove(row int) {
 	c.removeRow(row)
-	c.world.componentInfos[c.id].values++
-	c.world.componentInfos[c.id].members++
+	info := c.recordRows(1)
+	info.values++
+	info.members++
 }
 
 func (c *columnState) removeRow(row int) {
@@ -245,8 +250,6 @@ func (c *columnState) removeTicks(row int) {
 	}
 	c.added = c.added[:last]
 	c.changed = c.changed[:last]
-	c.touch()
-	c.world.componentInfos[c.id].structure++
 }
 
 func (c *columnState) ticks(kind filterKind) []Tick {
@@ -263,8 +266,10 @@ func (c *columnState) markChanged(row int, tick Tick) {
 	}
 	c.changed[row] = tick
 	includeTick(c.changedRanges, row, tick)
-	c.touch()
-	c.world.componentInfos[c.id].values++
+	info := &c.world.componentInfos[c.id]
+	info.version++
+	info.values++
+	c.world.mutationVersion++
 }
 
 func (c *columnState) ranges(kind filterKind) []tickRange {
@@ -275,28 +280,11 @@ func (c *columnState) ranges(kind filterKind) []tickRange {
 }
 
 func (world *World) registerComponent[T any]() componentID {
-	id, info := world.columnRegistration(reflect.TypeFor[T]())
-	if info != nil {
+	id := world.identifyComponent(reflect.TypeFor[T]())
+	if info := &world.componentInfos[id]; info.newColumn == nil {
 		info.newColumn = newTypedColumn[T]
 	}
 	return id
-}
-
-// Keep the registered fast path shared across component types. Only the
-// first writer needs the slot where it installs its typed column factory.
-//
-//go:noinline
-func (world *World) columnRegistration(typ reflect.Type) (componentID, *componentInfo) {
-	requireWorld(world)
-	id, ok := world.componentTypes[typ]
-	if !ok {
-		id = world.addComponent(typ)
-	}
-	info := &world.componentInfos[id]
-	if info.newColumn != nil {
-		return id, nil
-	}
-	return id, info
 }
 
 func newTypedColumn[T any]() (*columnState, columnValues) {
@@ -321,10 +309,6 @@ func (world *World) identifyComponent(typ reflect.Type) componentID {
 	if id, ok := world.componentTypes[typ]; ok {
 		return id
 	}
-	return world.addComponent(typ)
-}
-
-func (world *World) addComponent(typ reflect.Type) componentID {
 	id := componentID(len(world.componentInfos))
 	world.componentTypes[typ] = id
 	world.componentInfos = append(world.componentInfos, componentInfo{typ: typ})
@@ -374,12 +358,6 @@ func (world *World) ComponentDetachRevision[T any]() uint64 {
 		return info.detached
 	}
 	return 0
-}
-
-// ComponentStructureVersion changes when rows are inserted or removed.
-func (world *World) ComponentStructureVersion[T any]() uint64 {
-	_, structure := world.ComponentRevision[T]()
-	return structure
 }
 
 func (archetype *archetype) componentColumn[T any](id componentID) *typedColumn[T] {

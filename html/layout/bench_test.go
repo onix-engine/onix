@@ -30,7 +30,7 @@ func buildBenchDocument(b *testing.B, html, cssSource string, width, height floa
 	if err != nil {
 		b.Fatalf("parse css: %v", err)
 	}
-	styles, err := style.ComputeWithViewport(doc, stylesheet, style.Viewport{Width: width, Height: height})
+	styles, err := style.ComputeFresh(doc, stylesheet, style.Viewport{Width: width, Height: height}, nil, nil)
 	if err != nil {
 		b.Fatalf("compute styles: %v", err)
 	}
@@ -68,7 +68,7 @@ func benchStyle(b *testing.B, html, cssSource string, width, height float64) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := style.ComputeWithViewportAndState(doc, stylesheet, viewport, input); err != nil {
+		if _, err := style.ComputeFresh(doc, stylesheet, viewport, input, nil); err != nil {
 			b.Fatalf("compute styles: %v", err)
 		}
 	}

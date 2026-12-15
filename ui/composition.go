@@ -92,54 +92,94 @@ type controlBinding interface {
 	bindControl(*ecs.World, ecs.Entity, ControlOptions) error
 }
 
+// Both native and authored fields use the same editing state. Password
+// masking belongs to single-line inputs only.
+func newTextMode[T TextControlMode](field *TextField, wrap bool, padding float32) T {
+	var mode T
+	if area, ok := any(&mode).(*Textarea); ok {
+		area.Wrap, area.Padding = wrap, padding
+		field.Password = false
+	}
+	return mode
+}
+
+func (opts ControlOptions) textField(value, placeholder string, password bool, maxRunes int, fontSize, dpi float64) (TextField, scene.ClipRect2D) {
+	field := TextField{
+		Value: value, Placeholder: placeholder, Password: password, Caret: runeCount(value),
+		MaxRunes: maxRunes, FontSize: fontSize, DPI: dpi,
+	}
+	return field, scene.ClipRect2D{Width: opts.Width, Height: opts.Height}
+}
+
 func (control TextControl[T]) bindControl(world *ecs.World, entity ecs.Entity, opts ControlOptions) error {
-	_, multiline := any(*new(T)).(Textarea)
-	password := control.Password && !multiline
-	field := newTextField(control.Value, control.Placeholder, password, control.MaxRunes, control.FontSize, control.DPI)
+	field, clip := opts.textField(control.Value, control.Placeholder, control.Password, control.MaxRunes, control.FontSize, control.DPI)
+	mode := newTextMode[T](&field, control.Wrap, control.Padding)
+	enableWidget[TextField](world)
 	if err := world.Insert(entity, field); err != nil {
 		return err
 	}
-	switch any(*new(T)).(type) {
-	case Input:
-		world.Discard(entity, ecs.Type[Textarea]())
-		if err := world.Insert(entity, Input{}); err != nil {
-			return err
-		}
-		if err := world.Insert(entity, scene.ClipRect2D{Width: opts.Width, Height: opts.Height}); err != nil {
-			return err
-		}
-		if password {
-			return world.Insert(entity, textFieldMaskCache{})
-		}
-		world.Discard(entity, ecs.Type[textFieldMaskCache]())
-	case Textarea:
+	if _, multiline := any(mode).(Textarea); multiline {
 		world.Discard(entity, ecs.Type[Input]())
-		world.Discard(entity, ecs.Type[textFieldMaskCache]())
-		if err := world.Insert(entity, Textarea{Wrap: control.Wrap, Padding: control.Padding}); err != nil {
-			return err
-		}
-		return world.Insert(entity, scene.ClipRect2D{Width: opts.Width, Height: opts.Height})
+	} else {
+		world.Discard(entity, ecs.Type[Textarea]())
 	}
+	if err := world.Insert(entity, mode); err != nil {
+		return err
+	}
+	if err := world.Insert(entity, clip); err != nil {
+		return err
+	}
+	if field.Password {
+		return world.Insert(entity, textFieldMaskCache{})
+	}
+	world.Discard(entity, ecs.Type[textFieldMaskCache]())
 	return nil
+}
+
+// Fresh controls can assemble the whole entity before spawning. Existing
+// entities keep their authored transform, visuals and interaction state.
+func (opts ControlOptions) components() (scene.Size2D, scene.InputTarget2D) {
+	size := scene.Size2D{Width: opts.Width, Height: opts.Height}
+	target := scene.InputTarget2D{
+		Width: opts.Width, Height: opts.Height,
+		Disabled: opts.Disabled, PassThrough: opts.PassThrough,
+	}
+	return size, target
 }
 
 func insertControlBinding[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions, component T) error {
 	if binding, ok := any(component).(controlBinding); ok {
 		return binding.bindControl(world, entity, opts)
 	}
-	return world.Insert(entity, component)
+	if err := world.Insert(entity, component); err != nil {
+		return err
+	}
+	enableWidget[T](world)
+	return nil
 }
 
 // SpawnControl creates a behavior-only control root. Parts are ordinary
 // child entities linked by the behavior that owns them.
 func SpawnControl[T any](world *ecs.World, opts ControlOptions, component T) ecs.Entity {
-	entity := spawnInteractiveAnchor(world, opts.X, opts.Y, opts.Width, opts.Height, opts.StackIndex, opts.Disabled, opts.PassThrough)
+	entity := world.Spawn(newInteractiveBundle(opts, 0))
 	_ = insertControlBinding(world, entity, opts, component)
 	return entity
 }
 
 // BindControl installs reusable control behavior on an existing static entity.
 func BindControl[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions, component T) error {
+	if err := bindControlRoot(world, entity, opts); err != nil {
+		return err
+	}
+	if err := insertControlBinding(world, entity, opts, component); err != nil {
+		return err
+	}
+	setUIStackIndex(world, entity, opts.StackIndex)
+	return nil
+}
+
+// Keep the common ECS writes independent of the behavior's type.
+func bindControlRoot(world *ecs.World, entity ecs.Entity, opts ControlOptions) error {
 	if world == nil || entity == 0 {
 		return errors.New("UI control target is invalid")
 	}
@@ -148,10 +188,7 @@ func BindControl[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions
 			return err
 		}
 	}
-	target := scene.InputTarget2D{
-		Width: opts.Width, Height: opts.Height,
-		Disabled: opts.Disabled, PassThrough: opts.PassThrough,
-	}
+	size, target := opts.components()
 	if err := world.Insert(entity, target); err != nil {
 		return err
 	}
@@ -160,14 +197,7 @@ func BindControl[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions
 			return err
 		}
 	}
-	if err := world.Insert(entity, scene.Size2D{Width: opts.Width, Height: opts.Height}); err != nil {
-		return err
-	}
-	if err := insertControlBinding(world, entity, opts, component); err != nil {
-		return err
-	}
-	setUIStackIndex(world, entity, opts.StackIndex)
-	return nil
+	return world.Insert(entity, size)
 }
 
 func BindVariant[T comparable](world *ecs.World, owner ecs.Entity, variant Variant[T]) error {
@@ -205,7 +235,11 @@ func UnbindVariant[T comparable](world *ecs.World, owner, entity ecs.Entity) {
 }
 
 func BindRelation[T any](world *ecs.World, entity, owner ecs.Entity) error {
-	return world.Insert(entity, Relation[T]{Owner: owner})
+	if err := world.Insert(entity, Relation[T]{Owner: owner}); err != nil {
+		return err
+	}
+	enableWidget[Relation[T]](world)
+	return nil
 }
 
 func BindPart[T any](world *ecs.World, entity ecs.Entity) error {
@@ -272,59 +306,60 @@ func partEntities[P, T any](world *ecs.World) map[ecs.Entity]ecs.Entity {
 	return index.entities
 }
 
-func syncVariants[T comparable](world *ecs.World, matches func(*ecs.World, ecs.Entity, T) bool) {
-	for entity, access := range world.Query[Variants[T]]().All {
-		variants := access.Get()
-
-		ownerVisible := hierarchyVisible(world, entity)
-		for _, variant := range variants.Items {
-			setVisible(world, variant.Entity, ownerVisible && variant.Enabled && matches(world, entity, variant.State))
+func syncControlVariants(world *ecs.World) {
+	for entity, access := range world.Query[Variants[ControlVariant]]().All {
+		visible := hierarchyVisible(world, entity)
+		state := readVariantState(world, entity)
+		for _, variant := range access.Ref().Items {
+			setVisible(world, variant.Entity, visible && variant.Enabled && state.matches(variant.State))
 		}
 	}
 }
 
-func syncControlVariants(world *ecs.World) {
-	syncVariants(world, controlVariantMatches)
+type variantState struct {
+	hovered, pressed, disabled, focused, checked, open bool
 }
 
-func controlVariantMatches(world *ecs.World, entity ecs.Entity, variant ControlVariant) bool {
+func readVariantState(world *ecs.World, entity ecs.Entity) variantState {
 	pointer := world.GetRef[scene.InputState2D](entity)
 	target := world.GetRef[scene.InputTarget2D](entity)
 	field := world.GetRef[TextField](entity)
 	toggle := world.GetRef[Toggle[bool]](entity)
 	menu := world.GetRef[Menu](entity)
 	selector := world.GetRef[Selector](entity)
-	hovered := pointer != nil && pointer.Hovered
-	pressed := pointer != nil && pointer.Pressed
-	disabled := target != nil && target.Disabled
-	focused := field != nil && field.Focused
-	checked := toggle != nil && toggle.Value
-	open := menu != nil && menu.Open || selectorIsOpen(world, entity, selector)
+	return variantState{
+		hovered: pointer != nil && pointer.Hovered, pressed: pointer != nil && pointer.Pressed,
+		disabled: target != nil && target.Disabled, focused: field != nil && field.Focused,
+		checked: toggle != nil && toggle.Value, open: menu != nil && menu.Open || selectorIsOpen(world, entity, selector),
+	}
+}
+
+func (s variantState) matches(variant ControlVariant) bool {
 	switch variant {
 	case VariantAlways:
 		return true
 	case VariantInputNormal:
-		return !hovered && !pressed
+		return !s.hovered && !s.pressed
 	case VariantUnfocusedNormal:
-		return !hovered && !pressed && !focused
+		return !s.hovered && !s.pressed && !s.focused
 	case VariantClosedNormal:
-		return !hovered && !pressed && !open
+		return !s.hovered && !s.pressed && !s.open
 	case VariantHovered:
-		return hovered && !pressed && !disabled
+		return s.hovered && !s.pressed && !s.disabled
 	case VariantUnfocusedHovered:
-		return hovered && !pressed && !focused && !disabled
+		return s.hovered && !s.pressed && !s.focused && !s.disabled
 	case VariantClosedHovered:
-		return hovered && !pressed && !open && !disabled
+		return s.hovered && !s.pressed && !s.open && !s.disabled
 	case VariantPressed:
-		return pressed && !disabled
+		return s.pressed && !s.disabled
 	case VariantFocused:
-		return focused && !disabled
+		return s.focused && !s.disabled
 	case VariantChecked:
-		return checked
+		return s.checked
 	case VariantOpen:
-		return open
+		return s.open
 	case VariantOpenEnabled:
-		return open && !disabled
+		return s.open && !s.disabled
 	default:
 		return false
 	}

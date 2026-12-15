@@ -8,8 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 	"github.com/onix-engine/onix/project"
 	sceneapi "github.com/onix-engine/onix/scene"
 )
@@ -22,15 +21,8 @@ func TestImageFeatureInstantiatesPNGSprite(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := fstest.MapFS{"background/image.png": {Data: encoded.Bytes()}}
-	type decoders = graphics.ImageDecoderSet[
-		graphics.NoImageDecoder,
-		graphics.NoImageDecoder,
-		graphicspng.Decoder,
-		graphics.NoImageDecoder,
-		graphics.NoImageDecoder,
-	]
-	type feature = project.ImageFeature[decoders]
-	resources, err := project.OpenModResources(source, &project.ModPlan{ID: "background"}, feature{})
+	type feature = project.ImageFeature[imagecodec.RasterDecoder]
+	resources, err := project.OpenModResources(source, &project.CompiledMod{ID: "background"}, feature{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,14 +1,16 @@
 # Onix
 
+[![Watch the Onix engine trailer (26 seconds, MP4)](docs/media/onix-banner.webp)](docs/media/onix.mp4?raw=true)
+
 [简体中文](README.zh-CN.md) · [Supported platforms](#supported-platforms) · [Quick start](#quick-start) · [Examples](#examples) · [Docs](docs/README.md) · [☆ Star on GitHub](https://github.com/onix-engine/onix)
 
 Onix is a Go engine for 2D and 3D games and interactive applications. Write gameplay in Go, build menus and HUDs with HTML/CSS, and use the project editor or CLI to package the same project for desktop, mobile, the web and WeChat Mini Games.
 
 ## Supported platforms
 
-| Windows | macOS | Linux | Android | iOS | Web | WeChat Mini Games |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| <img src="editor/resources/images/icons/windows.svg" width="32" alt=""> | <img src="editor/resources/images/icons/macOS.svg" width="32" alt=""> | <img src="editor/resources/images/icons/linux.svg" width="32" alt=""> | <img src="editor/resources/images/icons/android.svg" width="32" alt=""> | <img src="editor/resources/images/icons/ios.svg" width="32" alt=""> | <img src="editor/resources/images/icons/web.svg" width="32" alt=""> | <img src="editor/resources/images/icons/wechat.svg" width="32" alt=""> |
+| Windows | macOS | Linux | Android | iOS | HarmonyOS | Web | WeChat Mini Games |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| <img src="editor/resources/images/icons/windows.svg" width="32" alt=""> | <img src="editor/resources/images/icons/macOS.svg" width="32" alt=""> | <img src="editor/resources/images/icons/linux.svg" width="32" alt=""> | <img src="editor/resources/images/icons/android.svg" width="32" alt=""> | <img src="editor/resources/images/icons/ios.svg" width="32" alt=""> | <img src="editor/resources/images/icons/harmonyos.svg" width="32" alt=""> | <img src="editor/resources/images/icons/web.svg" width="32" alt=""> | <img src="editor/resources/images/icons/wechat.svg" width="32" alt=""> |
 
 ## Engine features
 
@@ -29,10 +31,11 @@ Choose a target in **Build Project** or pass its ID to the CLI with `-platform`.
 | Linux (`linux`) | `.tar.gz` containing the executable and resources | **OpenGL**, Vulkan | Build on Linux for the host architecture. |
 | Android (`android`) | ARM64 APK | **Vulkan**, OpenGL ES | Requires the Android SDK, NDK, CMake and JDK 17+. Sign the release APK with your publishing key. |
 | iOS (`ios`) | ARM64 static library (`libonix.a`) and Swift host files | **Metal** | Build on macOS, add the generated files to an Xcode target, then archive and sign the app in Xcode. |
+| HarmonyOS (`harmonyos`) | HAP or DevEco Studio project | **Vulkan**, WebGL 2 | Native ARM64 builds require HarmonyOS Command Line Tools and an OpenHarmony Go 1.27 toolchain. WebGL 2 uses ArkWeb. Sign before installing. |
 | Web (`web`) | Static site with HTML, JavaScript and WebAssembly | **WebGPU**, WebGL 2 | Deploy the generated directory to a web server. WebGPU requires HTTPS or localhost. |
 | WeChat Mini Games (`wechat`) | Mini Game project with a WebAssembly runtime | **WebGL 2** | Set your Mini Game AppID and open the generated directory in WeChat DevTools to upload it. |
 
-[Desktop packaging and cross-compilation](docs/platform/desktop-builds.md) · [Android toolchain](docs/platform/android-builds.md) · [iOS host integration](editor/templates/ios/host/README.md)
+[Desktop packaging and cross-compilation](docs/platform/desktop-builds.md) · [Android toolchain](docs/platform/android-builds.md) · [HarmonyOS builds](docs/platform/harmonyos-builds.md) · [iOS host integration](editor/templates/ios/host/README.md)
 
 ## Quick start
 
@@ -49,6 +52,10 @@ go run ./editor/cmd/onix ../my-game
 The last command opens the editor for the new project. Use **Play** to build and
 run it, or **Build Project** to package it. Running `go run ./editor/cmd/onix`
 without arguments opens the editor's New/Open workflow.
+
+For HarmonyOS, open **Debug → Build → HarmonyOS** and keep **Vulkan · Native ARM64**
+selected. Choose **HAP → Build HAP** or **DevEco Project → Export Project**.
+The editor detects [configured or cached HarmonyOS tools](docs/platform/harmonyos-builds.md).
 
 ## Examples
 
@@ -67,7 +74,7 @@ without arguments opens the editor's New/Open workflow.
 
 - **Go 1.27 or newer** and Git.
 - **A C/C++ toolchain** with CGO enabled for native builds. Linux requires the X11, Xext, Xrender, Xi, Wayland, wayland-cursor and xkbcommon development libraries, plus OpenGL for the default renderer. On macOS, install Xcode Command Line Tools.
-- Packaging and cross-compilation require the target platform’s tools. [Desktop builds](docs/platform/desktop-builds.md) · [Android builds](docs/platform/android-builds.md)
+- Packaging and cross-compilation require the target platform’s tools. [Desktop builds](docs/platform/desktop-builds.md) · [Android builds](docs/platform/android-builds.md) · [HarmonyOS builds](docs/platform/harmonyos-builds.md)
 
 ## Command reference
 
@@ -81,6 +88,8 @@ directory.
 | Regenerate registration | `go run ./editor/cmd/onix generate ../my-game` |
 | Open a project in the editor | `go run ./editor/cmd/onix ../my-game` |
 | Build a desktop release for the host platform | `go run ./editor/cmd/onix build -mode release ../my-game` |
+| Build a native HarmonyOS HAP | `go run ./editor/cmd/onix build -platform harmonyos -mode release ../my-game` |
+| Export a native HarmonyOS project | `go run ./editor/cmd/onix build -platform harmonyos -package project ../my-game` |
 | Build a Web release | `go run ./editor/cmd/onix build -platform web -mode release ../my-game` |
 
 `generate` preserves the application's `main.go`. Builds collect and preprocess

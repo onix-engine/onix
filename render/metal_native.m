@@ -332,7 +332,7 @@ static MTLVertexDescriptor *onix_metal_sprite_vertex_descriptor(void) {
         descriptor.attributes[index + 2].offset = offsets[index];
         descriptor.attributes[index + 2].bufferIndex = 1;
     }
-    descriptor.layouts[1].stride = sizeof(OnixMetalInstance);
+    descriptor.layouts[1].stride = sizeof(OnixNativeInstance);
     descriptor.layouts[1].stepFunction = MTLVertexStepFunctionPerInstance;
     descriptor.layouts[1].stepRate = 1;
     return descriptor;
@@ -361,7 +361,7 @@ static MTLVertexDescriptor *onix_metal_shape_vertex_descriptor(void) {
 	}
 	descriptor.attributes[10].format = MTLVertexFormatInvalid;
 	descriptor.attributes[11].format = MTLVertexFormatInvalid;
-	descriptor.layouts[1].stride = sizeof(OnixMetalShapeInstance);
+	descriptor.layouts[1].stride = sizeof(OnixNativeShapeInstance);
 	return descriptor;
 }
 
@@ -377,7 +377,7 @@ static MTLVertexDescriptor *onix_metal_mesh_vertex_descriptor(void) {
 	descriptor.attributes[15].format = MTLVertexFormatFloat4;
 	descriptor.attributes[15].offset = 32;
 	descriptor.attributes[15].bufferIndex = 0;
-	descriptor.layouts[0].stride = sizeof(OnixMetalVertex3D);
+	descriptor.layouts[0].stride = sizeof(OnixNativeVertex3D);
 	descriptor.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
 	const NSUInteger instance_offsets[] = {0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176};
 	for (NSUInteger index = 0; index < 12; index++) {
@@ -385,7 +385,7 @@ static MTLVertexDescriptor *onix_metal_mesh_vertex_descriptor(void) {
 		descriptor.attributes[index + 3].offset = instance_offsets[index];
 		descriptor.attributes[index + 3].bufferIndex = 1;
 	}
-	descriptor.layouts[1].stride = sizeof(OnixMetalInstance3D);
+	descriptor.layouts[1].stride = sizeof(OnixNativeInstance3D);
 	descriptor.layouts[1].stepFunction = MTLVertexStepFunctionPerInstance;
 	descriptor.layouts[1].stepRate = 1;
 	return descriptor;
@@ -1298,13 +1298,13 @@ int onix_metal_refresh_external_texture(OnixMetalDriver *driver, uint32_t handle
 	return 1;
 }
 
-int onix_metal_update_textures(OnixMetalDriver *driver, const OnixMetalTextureUpdate *updates, uint32_t update_count, const uint8_t *pixels, size_t length) {
+int onix_metal_update_textures(OnixMetalDriver *driver, const OnixNativeTextureUpdate *updates, uint32_t update_count, const uint8_t *pixels, size_t length) {
 	if (driver == NULL || updates == NULL || update_count == 0 || pixels == NULL) {
 		onix_metal_set_error("invalid Metal texture updates");
 		return 0;
 	}
 	for (uint32_t index = 0; index < update_count; index++) {
-		const OnixMetalTextureUpdate *update = &updates[index];
+		const OnixNativeTextureUpdate *update = &updates[index];
 		if (update->texture == 0 || update->texture > driver->texture_slots.count || update->x < 0 || update->y < 0 || update->width == 0 || update->height == 0 ||
 			update->data_offset > length || update->data_length > length - update->data_offset) {
 			onix_metal_set_error("invalid Metal texture update");
@@ -1321,7 +1321,7 @@ int onix_metal_update_textures(OnixMetalDriver *driver, const OnixMetalTextureUp
 		driver->textures[update->texture - 1].last_update = index;
 	}
 	for (uint32_t index = 0; index < update_count; index++) {
-		const OnixMetalTextureUpdate *update = &updates[index];
+		const OnixNativeTextureUpdate *update = &updates[index];
 		id<MTLTexture> texture = driver->textures[update->texture - 1].texture;
 		size_t bytes_per_pixel = driver->textures[update->texture - 1].format == ONIX_TEXTURE_FORMAT_R8 ? 1 : 4;
 		[texture replaceRegion:MTLRegionMake2D(update->x, update->y, update->width, update->height)
@@ -1613,7 +1613,7 @@ int onix_metal_read_render_target(
 
 uint32_t onix_metal_create_mesh(
 	OnixMetalDriver *driver,
-	const OnixMetalVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count) {
@@ -1629,7 +1629,7 @@ uint32_t onix_metal_create_mesh(
 	// Metal reserves the largest index for primitive restart.
 	unsigned stride = onix_index_stride(indices, index_count, UINT16_MAX - 1);
 	OnixMetalMesh mesh = {
-		.vertices = [driver->device newBufferWithBytes:vertices length:(NSUInteger)vertex_count * sizeof(OnixMetalVertex3D) options:MTLResourceStorageModeShared],
+		.vertices = [driver->device newBufferWithBytes:vertices length:(NSUInteger)vertex_count * sizeof(OnixNativeVertex3D) options:MTLResourceStorageModeShared],
 		.indices = [driver->device newBufferWithLength:(NSUInteger)index_count * stride options:MTLResourceStorageModeShared],
 		.vertex_count = vertex_count,
 		.index_count = index_count,
@@ -1737,7 +1737,7 @@ static void onix_metal_bind_sprite_textures(OnixMetalDriver *driver, const OnixN
 	[driver->encoder setFragmentBytes:&bindings length:sizeof(bindings) atIndex:2];
 }
 
-int onix_metal_draw_sprites(OnixMetalDriver *driver, const OnixMetalSpriteUniforms *uniforms, const OnixMetalInstance *instances, uint32_t instance_count, const OnixNativeSpriteDraw *draws, uint32_t draw_count) {
+int onix_metal_draw_sprites(OnixMetalDriver *driver, const OnixMetalSpriteUniforms *uniforms, const OnixNativeInstance *instances, uint32_t instance_count, const OnixNativeSpriteDraw *draws, uint32_t draw_count) {
 	if (driver == NULL || (driver->command_buffer == nil && driver->encoder == nil) || uniforms == NULL || instances == NULL || instance_count == 0 || draws == NULL || draw_count == 0) {
 		onix_metal_set_error("invalid Metal sprite draw");
 		return 0;
@@ -1822,7 +1822,7 @@ int onix_metal_draw_sprites(OnixMetalDriver *driver, const OnixMetalSpriteUnifor
 	return 1;
 }
 
-int onix_metal_draw_shapes(OnixMetalDriver *driver, const OnixMetalSpriteUniforms *uniforms, const OnixMetalShapeInstance *instances, uint32_t instance_count) {
+int onix_metal_draw_shapes(OnixMetalDriver *driver, const OnixMetalSpriteUniforms *uniforms, const OnixNativeShapeInstance *instances, uint32_t instance_count) {
 	if (driver == NULL || (driver->command_buffer == nil && driver->encoder == nil) || uniforms == NULL || instances == NULL || instance_count == 0) {
 		onix_metal_set_error("invalid Metal shape draw");
 		return 0;
@@ -1832,7 +1832,7 @@ int onix_metal_draw_shapes(OnixMetalDriver *driver, const OnixMetalSpriteUniform
 		return 0;
 	}
 	if (!onix_metal_require_encoder(driver)) return 0;
-	NSUInteger byte_length = (NSUInteger)instance_count * sizeof(OnixMetalShapeInstance);
+	NSUInteger byte_length = (NSUInteger)instance_count * sizeof(OnixNativeShapeInstance);
 	OnixNativeUpload instance_upload;
 	if (!onix_metal_upload(driver, instances, byte_length, 16, 0, &instance_upload)) return 0;
 	id<MTLBuffer> instance_buffer = (id<MTLBuffer>)(uintptr_t)instance_upload.resource;
@@ -1876,11 +1876,11 @@ static int onix_metal_bind_mesh_textures(OnixMetalDriver *driver, const OnixNati
 int onix_metal_draw_meshes(
 	OnixMetalDriver *driver,
 	const OnixNativeMeshUniforms *uniforms,
-	const OnixMetalVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count,
-	const OnixMetalInstance3D *instances,
+	const OnixNativeInstance3D *instances,
 	uint32_t instance_count,
 	const uint32_t *deformation_words,
 	uint32_t deformation_word_count,
@@ -1902,7 +1902,7 @@ int onix_metal_draw_meshes(
 			(draw->metallic_roughness_texture != 0 && driver->textures[draw->metallic_roughness_texture - 1].texture == nil) ||
 			draw->index_count == 0 || draw->instance_count == 0 || (uint64_t)draw->first_instance + draw->instance_count > instance_count ||
 			(draw->deformation_index != 0 && (draw->mesh == 0 || draw->mesh > driver->mesh_slots.count || driver->meshes[draw->mesh-1].deformation == nil)) ||
-			draw->base_vertex != 0 || draw->alpha_mode > 2 || draw->blend_mode >= ONIX_MESH_BLEND_MODE_COUNT ||
+			draw->base_vertex != 0 || draw->variant >= ONIX_MESH_VARIANT_COUNT || draw->alpha_mode > 2 || draw->blend_mode >= ONIX_MESH_BLEND_MODE_COUNT ||
 			(draw->shader > 0 && (draw->shader > driver->mesh_shader_slots.count || driver->mesh_pipelines[draw->shader - 1].vertex_library == nil))) {
 			onix_metal_set_error("invalid Metal mesh draw range");
 			return 0;
@@ -1943,7 +1943,7 @@ int onix_metal_draw_meshes(
 		// for a single instance; mixed instance orientations stay shader-driven.
 		MTLCullMode cull = MTLCullModeNone;
 		if (draw->shader == 0 && draw->instance_count == 1 && (int)uniforms->lighting[5] != 7) {
-			const OnixMetalInstance3D *instance = &instances[draw->first_instance];
+			const OnixNativeInstance3D *instance = &instances[draw->first_instance];
 			uint32_t flags = (uint32_t)(instance->material[3] + 0.5f);
 			if (instance->material[0] >= 0 && !(flags & (512u | 2048u | 8192u))) {
 				int flipped = (uniforms->lighting[7] > 0.5f) != ((flags & 1024u) != 0);
@@ -1970,7 +1970,7 @@ int onix_metal_draw_meshes(
             }
             next_pipeline = *state;
         } else if (draw->shader == 0) {
-            next_pipeline = onix_metal_mesh_pipeline(driver, transparent, draw->blend_mode, 0, onix_mesh_builtin_variant(instances, draw->first_instance, draw->instance_count, (int)uniforms->lighting[5]));
+            next_pipeline = onix_metal_mesh_pipeline(driver, transparent, draw->blend_mode, 0, draw->variant);
 		} else {
 			OnixMetalMeshPipeline *custom = &driver->mesh_pipelines[draw->shader - 1];
 			id<MTLRenderPipelineState> *variant = transparent ? &custom->transparent[draw->blend_mode] : &custom->opaque;
@@ -1984,7 +1984,7 @@ int onix_metal_draw_meshes(
 			[driver->encoder setRenderPipelineState:pipeline];
 			[driver->encoder setDepthStencilState:transparent ? driver->mesh_transparent_depth : driver->mesh_opaque_depth];
 		}
-		[driver->encoder setVertexBuffer:buffer offset:instance_offset + (NSUInteger)draw->first_instance * sizeof(OnixMetalInstance3D) atIndex:1];
+		[driver->encoder setVertexBuffer:buffer offset:instance_offset + (NSUInteger)draw->first_instance * sizeof(OnixNativeInstance3D) atIndex:1];
 		[driver->encoder setVertexBytes:&draw->deformation_index length:sizeof(draw->deformation_index) atIndex:4];
 		id<MTLBuffer> static_buffer = draw->deformation_index == 0 ? buffer : driver->meshes[draw->mesh-1].deformation;
 		if (static_buffer == nil) { onix_metal_set_error("missing static mesh deformation"); return 0; }
@@ -2012,11 +2012,11 @@ int onix_metal_draw_meshes(
 int onix_metal_draw_mesh_picking(
 	OnixMetalDriver *driver,
 	const OnixNativeMeshUniforms *uniforms,
-	const OnixMetalVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count,
-	const OnixMetalInstance3D *instances,
+	const OnixNativeInstance3D *instances,
 	uint32_t instance_count,
 	const OnixNativeMeshDraw3D *draws,
 	uint32_t draw_count) {
@@ -2078,7 +2078,7 @@ int onix_metal_draw_mesh_picking(
 			[driver->encoder setVertexBuffer:vertex_buffer offset:offset atIndex:0];
 			bound_mesh = draw->mesh;
 		}
-		[driver->encoder setVertexBuffer:buffer offset:instance_offset + (NSUInteger)draw->first_instance * sizeof(OnixMetalInstance3D) atIndex:1];
+		[driver->encoder setVertexBuffer:buffer offset:instance_offset + (NSUInteger)draw->first_instance * sizeof(OnixNativeInstance3D) atIndex:1];
 		id<MTLBuffer> index_buffer = draw->mesh == 0 ? (id<MTLBuffer>)(uintptr_t)index_upload.resource : driver->meshes[draw->mesh - 1].indices;
 		unsigned stride = draw->mesh ? driver->meshes[draw->mesh - 1].index_stride : 4;
 		NSUInteger draw_index_offset = draw->mesh == 0 ? index_offset : 0;
@@ -2090,10 +2090,10 @@ int onix_metal_draw_mesh_picking(
 	return 1;
 }
 
-_Static_assert(sizeof(OnixMetalInstance) == 132, "OnixMetalInstance ABI must be 132 bytes");
-_Static_assert(sizeof(OnixMetalShapeInstance) == 100, "OnixMetalShapeInstance ABI must be 100 bytes");
+_Static_assert(sizeof(OnixNativeInstance) == 132, "OnixNativeInstance ABI must be 132 bytes");
+_Static_assert(sizeof(OnixNativeShapeInstance) == 100, "OnixNativeShapeInstance ABI must be 100 bytes");
 _Static_assert(sizeof(OnixMetalSpriteUniforms) == 80, "OnixMetalSpriteUniforms ABI must be 80 bytes");
-_Static_assert(sizeof(OnixMetalVertex3D) == 48, "OnixMetalVertex3D ABI must be 48 bytes");
-_Static_assert(sizeof(OnixMetalInstance3D) == 192, "OnixMetalInstance3D ABI must be 192 bytes");
+_Static_assert(sizeof(OnixNativeVertex3D) == 48, "OnixNativeVertex3D ABI must be 48 bytes");
+_Static_assert(sizeof(OnixNativeInstance3D) == 192, "OnixNativeInstance3D ABI must be 192 bytes");
 _Static_assert(sizeof(OnixNativeMeshUniforms) == 3584, "OnixNativeMeshUniforms ABI must be 3584 bytes");
-_Static_assert(sizeof(OnixNativeMeshDraw3D) == 104, "OnixNativeMeshDraw3D ABI must be 104 bytes");
+_Static_assert(sizeof(OnixNativeMeshDraw3D) == 100, "OnixNativeMeshDraw3D ABI must be 100 bytes");

@@ -52,7 +52,7 @@ func (p *DataPreview) Sync(w *WorkspaceDocument, local project.ModID) {
 	p.Scene, p.Local, p.sourceRevision = w.Active, local, w.Revision
 	p.source = w
 	if local != "" {
-		for _, mod := range w.Plan.Mods {
+		for _, mod := range w.Compiled.Mods {
 			if mod.ID != local {
 				continue
 			}
@@ -60,7 +60,7 @@ func (p *DataPreview) Sync(w *WorkspaceDocument, local project.ModID) {
 				p.Items = make([]PreviewItem, 1)
 				p.structure++
 			}
-			p.update(0, PreviewItem{ID: "local", Mod: local, Parent: -1, Placement: mgl32.Ident4(), Content: previewTransformMatrix(mod.Transform, mod.Spec.Space), Visible: true, Enabled: true, ContentRevision: w.Mods[local].contentRevision})
+			p.update(0, PreviewItem{ID: "local", Mod: local, Parent: -1, Placement: mgl32.Ident4(), Content: previewTransformMatrix(mod.Transform, mod.Space), Visible: true, Enabled: true, ContentRevision: w.Mods[local].contentRevision})
 			p.Revision++
 			return
 		}
@@ -69,7 +69,7 @@ func (p *DataPreview) Sync(w *WorkspaceDocument, local project.ModID) {
 		p.Revision++
 		return
 	}
-	for _, scene := range w.Plan.Scenes {
+	for _, scene := range w.Compiled.Scenes {
 		if scene.ID != w.Active {
 			continue
 		}
@@ -87,14 +87,14 @@ func (p *DataPreview) Sync(w *WorkspaceDocument, local project.ModID) {
 			p.structure++
 		}
 		for i, instance := range scene.Instances {
-			mod := &w.Plan.Mods[instance.Mod]
-			placement, visible := previewTransformMatrix(scene.Transform, mod.Spec.Space), instance.Visible
+			mod := &w.Compiled.Mods[instance.Mod]
+			placement, visible := previewTransformMatrix(scene.Transform, mod.Space), instance.Visible
 			if instance.Parent >= 0 {
 				placement = p.Items[instance.Parent].Placement
 				visible = visible && p.Items[instance.Parent].Visible
 			}
-			placement = placement.Mul4(previewTransformMatrix(instance.Placement, mod.Spec.Space))
-			p.update(i, PreviewItem{ID: instance.ID, Mod: mod.ID, Parent: instance.Parent, Placement: placement, Content: placement.Mul4(previewTransformMatrix(mod.Transform, mod.Spec.Space)), Visible: visible, Enabled: instance.Enabled, ContentRevision: w.Mods[mod.ID].contentRevision})
+			placement = placement.Mul4(previewTransformMatrix(instance.Placement, mod.Space))
+			p.update(i, PreviewItem{ID: instance.ID, Mod: mod.ID, Parent: instance.Parent, Placement: placement, Content: placement.Mul4(previewTransformMatrix(mod.Transform, mod.Space)), Visible: visible, Enabled: instance.Enabled, ContentRevision: w.Mods[mod.ID].contentRevision})
 		}
 		p.Revision++
 		return

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene/render3d"
 )
@@ -14,12 +15,12 @@ import (
 func TestModuleImportedModelSharesRigAndIsolatesPoseAndMaterials(t *testing.T) {
 	data, err := os.ReadFile("../project/resources/fixtures/gltf/embedded_cubic.gltf")
 	must(t, err)
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"model"},{"id":"b","mod":"model"}]}`,
 		"model/mod.json":             `{"space":"world","components":{"model":{"id":"model","path":"model.gltf"}}}`,
 		"model/model.gltf":           string(data),
 	})
-	r := newFixture(t, plan, Registry{}, Options{Source: source, Resources: project.ImageFeature[contentPNGDecoder]{}})
+	r := newFixture(t, compiled, Registry{}, Options{Source: source, Resources: project.ImageFeature[imagecodec.RasterDecoder]{}})
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	a, b := &s.modules[0], &s.modules[1]

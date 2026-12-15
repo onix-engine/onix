@@ -25,7 +25,7 @@ div { animation: fade 1s linear forwards; color: red !important; }
 	}
 	for _, test := range []struct{ width, opacity float64 }{{100, .2}, {300, .8}, {500, .9}, {100, .2}} {
 		viewport := Viewport{Width: test.width, Height: 100}
-		styles, err := ComputeWithViewport(root, sheet, viewport)
+		styles, err := ComputeFresh(root, sheet, viewport, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func BenchmarkAnimationCascadeTraversal(b *testing.B) {
 			roots := []*uinode.Node{node}
 			run := func() {
 				changes = changes[:0]
-				if _, _, err := RecomputeSubtreesWithChanges(root, sheet, Viewport{}, nil, styles, roots, &changes, &cache); err != nil {
+				if _, _, err := cache.RecomputeSubtrees(root, sheet, Viewport{}, nil, styles, roots, &changes); err != nil {
 					b.Fatal(err)
 				}
 			}

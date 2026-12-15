@@ -291,16 +291,15 @@ type resourceHandle3D interface {
 
 type renderResource3D[H resourceHandle3D] interface {
 	comparable
-	RenderHandleFor(*render.Device) H
-	UploadError() error
+	RenderHandleFor(*render.Device) (H, error)
 }
 
 func prepareRenderResource3D[A renderResource3D[H], H resourceHandle3D](cache map[A]H, resource A, device *render.Device) (H, error) {
 	if handle, ok := cache[resource]; ok {
 		return handle, nil
 	}
-	handle := resource.RenderHandleFor(device)
-	if err := resource.UploadError(); err != nil {
+	handle, err := resource.RenderHandleFor(device)
+	if err != nil {
 		return handle, err
 	}
 	cache[resource] = handle
@@ -358,25 +357,30 @@ func (state *World) RegisterMaterial[T graphics.Material3D]() {
 		return
 	}
 	state.registered[typ] = struct{}{}
-	state.materials = append(state.materials, func(world *ecs.World, entity ecs.Entity, slot int) (graphics.Material3DData, bool) {
-		component, ok := world.Get[Material[T]](entity)
-		if !ok {
-			return graphics.Material3DData{}, false
-		}
+	state.materials = append(state.materials, readMaterial3D[T])
+}
+
+func readMaterial3D[T graphics.Material3D](world *ecs.World, entity ecs.Entity, slot int) (graphics.Material3DData, bool) {
+	component := world.GetRef[Material[T]](entity)
+	if component != nil {
 		if slot >= 0 && slot < len(component.Materials) {
 			return component.Materials[slot].Material3D(), true
 		}
-		if component.Material == nil {
-			return graphics.Material3DData{}, false
+		if component.Material != nil {
+			return (*component.Material).Material3D(), true
 		}
-		return (*component.Material).Material3D(), true
-	})
+	}
+	return graphics.Material3DData{}, false
 }
 
 func (state *World) materialFor(world *ecs.World, entity ecs.Entity, slot int) graphics.Material3DData {
+	readers := []material3DReader{readMaterial3D[graphics.StandardMaterial]}
+	if state != nil {
+		readers = state.materials
+	}
 	result := graphics.NewStandardMaterial(graphics.White).Material3D()
-	for index := len(state.materials) - 1; index >= 0; index-- {
-		if value, ok := state.materials[index](world, entity, slot); ok {
+	for index := len(readers) - 1; index >= 0; index-- {
+		if value, ok := readers[index](world, entity, slot); ok {
 			result = value
 			break
 		}
@@ -398,6 +402,7 @@ func (state *World) viewFor(entity ecs.Entity) *renderView3D {
 	return view
 }
 
+// ExtractSystem consumes the current camera snapshot. Schedule it after scene.ExtractCamerasSystem.
 func ExtractSystem(name string) ecs.SystemConfig {
 	if name == "" {
 		name = "extract_render_3d"
@@ -455,10 +460,14 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 	if renderState == nil {
 		return errors.New("render3d: camera renderer has not been registered")
 	}
-	if len(renderState.Cameras) == 0 {
-		if err := scene.ExtractCameras(context); err != nil {
-			return err
-		}
+
+	cameras := renderState.Cameras
+	for len(cameras) > 0 && cameras[0].Pipeline != scene.CameraPipeline3D {
+		cameras = cameras[1:]
+	}
+	state.lights = state.lights[:0]
+	if len(cameras) == 0 {
+		return state.releaseUnusedViews()
 	}
 
 	ambient := NewAmbientLight()
@@ -466,7 +475,6 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		ambient = value
 	}
 	state.ambient = [4]float32{ambient.Color.R * ambient.Brightness, ambient.Color.G * ambient.Brightness, ambient.Color.B * ambient.Brightness, 1}
-	state.lights = state.lights[:0]
 	state.lights = append(state.lights, extractedLight3D{Light3D: render.Light3D{Kind: render.Light3DAmbient, Color: state.ambient}})
 	for entity, access := range world.Query2[AmbientLight, scene.GlobalTransform]().All {
 		light := access.A.Get()
@@ -541,7 +549,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		})
 	}
 	meshScratch.ReleaseUnused()
-	for _, camera := range renderState.Cameras {
+	for _, camera := range cameras {
 		if camera.Pipeline != scene.CameraPipeline3D {
 			continue
 		}
@@ -549,17 +557,16 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		view.extraction = state.extraction
 		view.resetExtracted()
 		viewport := camera.Camera.ResolvedViewport()
-		view.frame = render.NewRenderView(extractedView3D{
-			viewProjection:   camera.ClipFromWorld(),
-			screenProjection: camera.Camera.ClipFromWorld(camera.Transform, camera.Projection),
-			position:         camera.Transform.Matrix.Col(3).Vec3(),
-			viewport:         viewport,
-		})
-		// Swapchain draws use the full surface plus a clip rect. Offscreen
-		// draws set a GPU viewport, so their projection must remain local.
-		if camera.Target != nil {
-			view.frame.Camera.viewProjection = view.frame.Camera.screenProjection
+		local := camera.Camera.ClipFromWorld(camera.Transform, camera.Projection)
+		projection := local
+		// Offscreen draws use a GPU viewport. Swapchain draws use a clip rect.
+		if camera.Target == nil {
+			projection = camera.PlaceInOutput(local)
 		}
+		view.frame = render.NewRenderView(extractedView3D{
+			viewProjection: projection, screenProjection: local,
+			position: camera.Transform.Matrix.Col(3).Vec3(), viewport: viewport,
+		})
 		if camera.Projection.Kind == scene.ProjectionOrthographic {
 			p := camera.Projection.Orthographic
 			p.Update(viewport.Width, viewport.Height)
@@ -645,6 +652,10 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		}
 		state.viewOrder = append(state.viewOrder, camera.Entity)
 	}
+	return state.releaseUnusedViews()
+}
+
+func (state *World) releaseUnusedViews() error {
 	for entity, view := range state.views {
 		view.releaseUnusedExtracted()
 		if view.extraction != state.extraction {
@@ -882,8 +893,9 @@ func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error 
 	clear(view.geometry)
 	picking := view.frame.Mode == render.RenderViewPicking
 	if !picking && view.environment.Atlas != nil {
-		view.lighting.EnvironmentTexture = view.environment.Atlas.RenderHandleFor(c.Device())
-		if err := view.environment.Atlas.UploadError(); err != nil {
+		var err error
+		view.lighting.EnvironmentTexture, err = view.environment.Atlas.RenderHandleFor(c.Device())
+		if err != nil {
 			return err
 		}
 	}

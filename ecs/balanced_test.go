@@ -17,7 +17,7 @@ func TestMigrationReserveOnlyGrowsUsedTargets(t *testing.T) {
 			removal := world.PrepareRemoval(Type[testVelocity]())
 			removal.Reserve(1024)
 		}
-		if cap(world.entities) != entityCapacity || cap(source.plan.archetype.entities) != 4 || cap(unused.plan.archetype.entities) != 0 {
+		if cap(world.entities) != entityCapacity || cap(source.target.archetype.entities) != 4 || cap(unused.target.archetype.entities) != 0 {
 			t.Fatal("migration reservation grew entity slots, its source or an unused table")
 		}
 		if len(world.archetypes) != archetypes+1 || cap(world.archetypes[archetypes].entities) < 1024 {
@@ -29,12 +29,12 @@ func TestMigrationReserveOnlyGrowsUsedTargets(t *testing.T) {
 	source.Reserve(4)
 	patch := world.NewPatch1[testPosition]()
 	patch.Reserve(1024)
-	if cap(source.plan.archetype.entities) != 4 || cap(world.entities) != 4 || len(world.archetypes) != 2 {
+	if cap(source.target.archetype.entities) != 4 || cap(world.entities) != 4 || len(world.archetypes) != 2 {
 		t.Fatal("replacement-only patch reserved migration storage")
 	}
 }
 
-func TestCommandDiscardPreservesRemovalPlansAndSpawnRanges(t *testing.T) {
+func TestCommandDiscardPreservesRemovalBindingsAndSpawnRanges(t *testing.T) {
 	world := NewWorld()
 	spawner := world.NewSpawner2[testPosition, testVelocity]()
 	first := spawner.Spawn(testPosition{}, testVelocity{})
@@ -44,18 +44,19 @@ func TestCommandDiscardPreservesRemovalPlansAndSpawnRanges(t *testing.T) {
 	removePosition := world.PrepareRemoval(Type[testPosition]())
 	bundle := NewBundle(1)
 	bundle.Put(testName{Value: "kept"})
-	commands.RemovePrepared(first, removeVelocity)
+	removeVelocity.Queue(commands, first)
 	spawned := commands.Spawn(bundle)
 	checkpoint := commands.checkpoint()
-	commands.RemovePrepared(second, removePosition)
+	removePosition.Queue(commands, second)
 	discarded := commands.Spawn(NewBundle(0))
 	commands.discardFrom(checkpoint)
-	if len(commands.removals) != 1 || commands.removals[0] != removeVelocity.plan {
-		t.Fatal("discard lost the preceding removal plan")
+	removals := commands.commandStreamFor[PreparedRemoval]()
+	if len(removals.values) != 1 || removals.values[0] != removeVelocity {
+		t.Fatal("discard lost the preceding removal binding")
 	}
-	for _, plan := range commands.removals[1:cap(commands.removals)] {
-		if plan != nil {
-			t.Fatal("discard retained an abandoned removal plan")
+	for _, removal := range removals.values[1:cap(removals.values)] {
+		if removal.binding != nil {
+			t.Fatal("discard retained an abandoned removal binding")
 		}
 	}
 	if world.cancelReserved(discarded) {
@@ -73,9 +74,9 @@ func TestCommandDiscardPreservesRemovalPlansAndSpawnRanges(t *testing.T) {
 	if !world.IsAlive(empty) || world.Has[testName](empty) || world.GetRef[testName](spawned).Value != "kept" || world.GetRef[testName](another).Value != "kept" {
 		t.Fatal("spawn component ranges were corrupted")
 	}
-	for _, plan := range commands.removals[:cap(commands.removals)] {
-		if plan != nil {
-			t.Fatal("flush retained a removal plan")
+	for _, removal := range removals.values[:cap(removals.values)] {
+		if removal.binding != nil {
+			t.Fatal("flush retained a removal binding")
 		}
 	}
 }
@@ -91,7 +92,7 @@ func TestRemovalCommandReferencesClearAfterFailure(t *testing.T) {
 		} else {
 			commands.Insert(Entity(0), testPosition{})
 		}
-		commands.RemovePrepared(entity, world.PrepareRemoval(Type[testVelocity]()))
+		world.PrepareRemoval(Type[testVelocity]()).Queue(commands, entity)
 		bundle := NewBundle(1)
 		bundle.Put(testName{})
 		reserved := commands.Spawn(bundle)
@@ -200,8 +201,8 @@ func TestChangeSummariesSurviveEmptyAndRegrowth(t *testing.T) {
 		}
 		window := world.ChangesSince(last)
 		assertChangedRowsMatchTicks(t, world, &window)
-		for len(spawner.plan.archetype.entities) != 0 {
-			world.Despawn(spawner.plan.archetype.entities[0])
+		for len(spawner.target.archetype.entities) != 0 {
+			world.Despawn(spawner.target.archetype.entities[0])
 		}
 		assertChangedRowsMatchTicks(t, world, &window)
 	}

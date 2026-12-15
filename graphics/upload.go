@@ -10,6 +10,27 @@ import (
 
 var ErrUploadUnavailable = errors.New("graphics: resource is not resident after upload")
 
+// residentHandle caches only successful creations. A headless call leaves CPU
+// geometry available for layout and does not create a residency.
+func residentHandle[R render.TextureResource | render.MeshResource | render.ShaderResource](device *render.Device, values *render.DeviceValues[render.Handle[R]], create func(render.Driver) (render.Handle[R], error)) (render.Handle[R], error) {
+	if handle, ok := values.Get(device); ok {
+		return handle, nil
+	}
+	driver := device.Driver()
+	if driver == nil {
+		return render.Handle[R]{}, nil
+	}
+	handle, err := create(driver)
+	if err != nil {
+		return render.Handle[R]{}, err
+	}
+	if !handle.Valid() {
+		return render.Handle[R]{}, ErrUploadUnavailable
+	}
+	values.Set(device, handle)
+	return handle, nil
+}
+
 // UploadBudget limits work started in one Advance call. Time is checked between
 // resources: a single driver call cannot be interrupted. An oversized resource
 // is allowed as the first unit to guarantee progress. Non-positive Time performs
@@ -22,7 +43,29 @@ type UploadBudget struct {
 
 type uploadResource interface {
 	uploadFor(*render.Device) error
+}
+
+type uploadHandle interface{ Valid() bool }
+
+type uploadSource[H uploadHandle] interface {
+	comparable
+	RenderHandleFor(*render.Device) (H, error)
 	uploadBytes() int64
+}
+
+// Keep the concrete pointer as the only field, so an interface value in the
+// heterogeneous queue needs no additional allocation.
+type queuedUpload[H uploadHandle, S uploadSource[H]] struct{ source S }
+
+func (u queuedUpload[H, S]) uploadFor(device *render.Device) error {
+	handle, err := u.source.RenderHandleFor(device)
+	if err != nil {
+		return errors.Join(ErrUploadUnavailable, err)
+	}
+	if !handle.Valid() {
+		return ErrUploadUnavailable
+	}
+	return nil
 }
 
 type uploadTask struct {
@@ -39,15 +82,16 @@ type UploadQueue struct {
 	index  int
 }
 
-func (q *UploadQueue) add(value uploadResource) {
+func (q *UploadQueue) add[H uploadHandle, S uploadSource[H]](value S) {
+	task := queuedUpload[H, S]{source: value}
 	if q.seen == nil {
 		q.seen = make(map[uploadResource]struct{})
 	}
-	if _, ok := q.seen[value]; ok {
+	if _, ok := q.seen[task]; ok {
 		return
 	}
-	q.seen[value] = struct{}{}
-	q.tasks = append(q.tasks, uploadTask{value, value.uploadBytes()})
+	q.seen[task] = struct{}{}
+	q.tasks = append(q.tasks, uploadTask{task, value.uploadBytes()})
 }
 
 func (q *UploadQueue) AddTexture(texture *Texture) {
@@ -128,29 +172,11 @@ func (q *UploadQueue) Reset() {
 }
 
 func (t *Texture) uploadBytes() int64 { return int64(t.payloadBytes()) }
-func (t *Texture) uploadFor(device *render.Device) error {
-	if t.RenderHandleFor(device).Valid() && t.UploadError() == nil {
-		return nil
-	}
-	return errors.Join(ErrUploadUnavailable, t.UploadError())
-}
 
 func (m *Mesh) uploadBytes() int64 {
 	return int64(len(m.Vertices))*int64(unsafe.Sizeof(render.Vertex3D{})) + int64(len(m.Indices))*4 +
 		int64(len(m.Skin))*int64(unsafe.Sizeof(render.MeshSkinVertex{})) +
 		int64(len(m.Vertices))*int64(len(m.MorphTargets))*int64(unsafe.Sizeof(render.MeshMorphVertex{}))
 }
-func (m *Mesh) uploadFor(device *render.Device) error {
-	if m.RenderHandleFor(device).Valid() && m.UploadError() == nil {
-		return nil
-	}
-	return errors.Join(ErrUploadUnavailable, m.UploadError())
-}
 
-func (s *shaderResource[R]) uploadBytes() int64 { return 0 }
-func (s *shaderResource[R]) uploadFor(device *render.Device) error {
-	if s.RenderHandleFor(device).Valid() && s.UploadError() == nil {
-		return nil
-	}
-	return errors.Join(ErrUploadUnavailable, s.UploadError())
-}
+func (s *shaderResource[R, D]) uploadBytes() int64 { return 0 }

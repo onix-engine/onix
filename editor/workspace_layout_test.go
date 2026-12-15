@@ -9,7 +9,6 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
-	"github.com/onix-engine/onix/render"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
@@ -18,7 +17,7 @@ func TestWorkspaceLayoutMatchesRenderedPanels(t *testing.T) {
 	world := ecs.NewWorld()
 	for _, size := range [][2]int{{1600, 960}, {960, 540}, {720, 300}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			canvas := graphics.NewCanvas2D(render.ActiveDevice(), size[0], size[1])
+			canvas := graphics.NewCanvas2D(nil, size[0], size[1])
 			a.changed()
 			graphics.BindFrame(world, canvas)
 			if err := a.sync(&ecs.SystemContext{World: world}); err != nil {

@@ -41,7 +41,7 @@ func TestSnapshotFieldIMESelectionAndGeometry(t *testing.T) {
 		t.Fatal("missing text visual")
 	}
 	text := world.GetRef[scene.Text2D](entity)
-	visual := text.Text()
+	visual := text.Value
 	start, end := before.ByteOffset(middle), before.ByteOffset(middle+1)
 	if visual.Len() != before.Len()-(end-start)+len("拼音") || visual.Slice(start, start+len("拼音")) != "拼音" {
 		t.Fatal("composition did not replace the selected range visually")

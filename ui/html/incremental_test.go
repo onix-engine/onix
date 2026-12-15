@@ -152,8 +152,8 @@ func TestHTMLMutationReusesControlsTextAndScroll(t *testing.T) {
 		t.Fatalf("lost live state: control=%+v input=%+v scroll=%+v", live, input, scroll)
 	}
 	value, _ := world.Get[scene.Text2D](text)
-	if value.Value != "Other" {
-		t.Fatalf("retained text = %q", value.Value)
+	if value.Value.String() != "Other" {
+		t.Fatalf("retained text = %q", value.Value.String())
 	}
 }
 
@@ -304,7 +304,7 @@ func htmlPrimitiveSnapshot(world *ecs.World, state htmlRenderState) map[htmlPrim
 		sprite, ok := world.Get[scene.Sprite2D](entity)
 		value.Shape, value.HasSprite = sprite.Shape, ok
 		text, ok := world.Get[scene.Text2D](entity)
-		value.Text, value.Color, value.HasText = text.Value, text.Color, ok
+		value.Text, value.Color, value.HasText = text.Value.String(), text.Color, ok
 		value.Clip, value.HasClip = world.Get[scene.ClipRect2D](entity)
 		value.Target, value.HasTarget = world.Get[scene.InputTarget2D](entity)
 		value.TargetReceiver = keys[value.Target.Receiver]

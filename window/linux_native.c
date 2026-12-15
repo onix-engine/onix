@@ -1,4 +1,4 @@
-//go:build linux && cgo && !android && !ios && !js && !wasm && !onix_drm
+//go:build linux && cgo && !android && !openharmony && !ios && !js && !wasm && !onix_drm
 
 #include "linux_native.h"
 

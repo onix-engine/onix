@@ -289,10 +289,11 @@ func (r *Resources) loadImportedTexture(path string, data []byte, mime string, o
 		if path == "" {
 			return nil, nil
 		}
-		if _, err := NormalizeResourcePath(path); err != nil {
+		resolved, err := NormalizeLocalResourcePath(path)
+		if err != nil {
 			return nil, errutil.Wrap("resolve imported image "+strconv.Quote(path)+": ", err)
 		}
-		texture, _, err := r.textureFromPath(path, options)
+		texture, _, err := r.textureFromPath(resolved, options)
 		if err != nil {
 			return nil, errutil.Wrap("load imported image "+strconv.Quote(path)+": ", err)
 		}
@@ -321,11 +322,7 @@ func (r *Resources) loadModelAsset(value string) (compiledModelResource, *graphi
 	if r == nil || r.source == nil {
 		return compiledModelResource{}, nil, errors.New("project resources are nil")
 	}
-	normalized, err := NormalizeResourcePath(value)
-	if err != nil {
-		return compiledModelResource{}, nil, err
-	}
-	resolved, err := ResolveResourcePath(r.baseDir, normalized)
+	resolved, err := NormalizeLocalResourcePath(value)
 	if err != nil {
 		return compiledModelResource{}, nil, err
 	}

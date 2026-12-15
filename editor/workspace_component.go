@@ -179,10 +179,11 @@ func renderWorkspaceShell(context html.RenderContext[workspaceComponentProps, wo
 	view.Keyed("animation-curve-popup", state.AnimationCurve.nodes())
 	view.Keyed("component-picker", state.Picker.nodes())
 	componentHidden(view, "menu", !open || !a.contextOpen)
-	moduleActions := a.contextParent != "" && a.contextElement == "" && a.contextResource == "" && a.contextSlot == ""
-	editDefinition := a.contextMod != "" && a.editingModule.Scene != ""
-	menuHeight := float32(38) // Create Module plus the menu border and padding.
-	for _, visible := range [...]bool{a.editingModule.Scene == "", moduleActions, moduleActions, a.contextMod != "", a.contextElement != "", editDefinition, a.contextSlot != "", editDefinition, a.contextResource != ""} {
+	isolated := a.editingElement != ""
+	moduleActions := !isolated && a.contextParent != "" && a.contextElement == "" && a.contextResource == "" && a.contextSlot == ""
+	editDefinition := !isolated && a.contextMod != "" && a.editingModule.Scene != ""
+	menuHeight := float32(10)
+	for _, visible := range [...]bool{a.editingModule.Scene == "", !isolated, moduleActions, moduleActions, a.contextMod != "", a.contextElement != "", editDefinition, a.contextSlot != "", editDefinition, a.contextResource != ""} {
 		if visible {
 			menuHeight += 28
 		}
@@ -226,13 +227,26 @@ func renderWorkspaceShell(context html.RenderContext[workspaceComponentProps, wo
 		label = "Create Child Module"
 	}
 	view.Text("new-module-label", label)
-	if a.contextElement != "" {
+	if isolated && (a.contextElement == "" || a.contextElement == a.editingElement) {
+		view.Text("new-element-label", "Add Child Element")
+	} else if a.contextElement != "" {
 		view.Text("new-element-label", "Add Sibling Element")
 	} else {
 		view.Text("new-element-label", "Add Element")
 	}
 	componentHidden(view, "new-scene", a.editingModule.Scene != "")
+	componentHidden(view, "new-module", isolated)
 	componentHidden(view, "exit-module", a.editingModule.Scene == "")
+	back := "Back to scenes"
+	if n := len(a.editParents); n > 0 {
+		parent := a.editParents[n-1]
+		back = "Back to module " + parent.ID
+		if parent.Element != "" {
+			back = "Back to element " + parent.Element
+		}
+	}
+	view.Attr("exit-module", "aria-label", back)
+	view.Attr("exit-module", "title", back+" (Esc)")
 	componentHidden(view, "duplicate-module", !moduleActions)
 	componentHidden(view, "delete-module", !moduleActions)
 	componentHidden(view, "new-element", a.contextMod == "")
@@ -248,7 +262,12 @@ func renderWorkspaceScenes(context html.RenderContext[workspaceComponentProps, w
 	b.reset()
 	a.rows = a.rows[:0]
 	clear(a.rowByID)
-	// The edited module owns the tree: render only its subtree, no scene headers.
+	if a.editingElement != "" {
+		elements := a.modElements(a.Local)
+		a.elementTree(b, a.editingModule.Scene, a.editingModule.ID, a.Local, "", elements, 0)
+		view.Keyed("rows", b.nodes())
+		return
+	}
 	if a.editingModule.Scene != "" {
 		if instance := a.Document.Instance(a.editingModule.ID); instance != nil {
 			a.sceneTree(b, a.editingModule.Scene, []project.ModInstanceSpec{*instance}, "", 0, true)
@@ -369,7 +388,7 @@ func (a *ModuleEditor) moduleDeclarationTree[V any](b *editorVNodeView, row work
 }
 
 func workspaceResourceTreeInfo(resource project.ModResourceSpec) (label, icon, title string) {
-	return resource.Kind, "onix-file-icons/" + editorresources.FileIconName(resource.Path, false), resource.Path
+	return string(resource.Kind), "onix-file-icons/" + editorresources.FileIconName(resource.Path, false), resource.Path
 }
 
 func workspaceSlotTreeInfo(slot project.SlotSpec) (label, icon, title string) {
@@ -388,12 +407,15 @@ func (a *ModuleEditor) modElements(mod project.ModID) []project.ModElementSpec {
 // exclusive editing space; add/remove edits land on the shared mod.json.
 func (a *ModuleEditor) elementTree(b *editorVNodeView, sceneID project.SceneID, owner string, mod project.ModID, parent string, elements []project.ModElementSpec, depth int) {
 	siblings := a.elementTreeIndex.branches[parent]
-	for index, position := siblings.First, 1; index != 0; index, position = a.elementTreeIndex.next[index-1], position+1 {
+	if depth == 0 && a.editingElement != "" {
+		siblings.First, siblings.Count = a.editingIndex, 1
+	}
+	for index, position := siblings.First, 1; index != 0 && position <= siblings.Count; index, position = a.elementTreeIndex.next[index-1], position+1 {
 		i := index - 1
 		element := elements[i]
 		branch := a.elementTreeIndex.branches[element.ID]
 		expanded := a.expandedElements[workspaceElementKey{workspaceModuleKey: workspaceModuleKey{Scene: sceneID, ID: owner}, Element: element.ID}]
-		row := workspaceTreeRow{Scene: sceneID, ID: owner, Parent: parent, Index: i, Depth: depth, Mod: mod, Element: element.ID}
+		row := workspaceTreeRow{Scene: sceneID, ID: owner, Parent: element.Parent, Index: i, Depth: depth, Mod: mod, Element: element.ID}
 		a.rows = append(a.rows, row)
 		control := a.treeRowControlID(row)
 		b.open("li", string(sceneID)+"/"+owner+"/"+element.ID, "role", "none")
@@ -460,6 +482,9 @@ func (a *ModuleEditor) syncWorkspaceComponent(world *ecs.World) error {
 	// One frame's staged decodes are enough; dropping them keeps the cache bounded.
 	clear(a.viewMods)
 	clear(a.viewScenes)
+	if a.Document != nil && a.editingElement != "" {
+		a.syncElementEdit()
+	}
 	a.controlValues["project-path"] = a.pathDraft
 	if a.Document == nil {
 		a.rows = a.rows[:0]

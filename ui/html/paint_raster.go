@@ -38,6 +38,12 @@ func htmlNeedsRasterPaint(computed *style.ComputedStyle) bool {
 	return radii.TopLeft != radii.TopRight || radii.TopLeft != radii.BottomRight || radii.TopLeft != radii.BottomLeft
 }
 
+func updateHTMLRaster(texture *graphics.Texture, pixels []byte) error {
+	return texture.UpdateRegions([]graphics.TextureRegionUpdate{{
+		Width: texture.Width, Height: texture.Height, Pixels: pixels,
+	}})
+}
+
 func htmlPaintTextureFor(state *htmlRenderState, node *uinode.Node, computed *style.ComputedStyle, width, height float32) *graphics.Texture {
 	if state == nil || node == nil || computed == nil || width <= 0 || height <= 0 {
 		return nil
@@ -59,14 +65,15 @@ func htmlPaintTextureFor(state *htmlRenderState, node *uinode.Node, computed *st
 		raster.style, raster.width, raster.height, raster.colors = computed, w, h, colors
 		raster.logicalWidth, raster.logicalHeight = width, height
 		if raster.texture == nil || !raster.texture.ValidFor(nil) || raster.texture.Width != w || raster.texture.Height != h {
-			raster.texture = graphics.CreateTextureBySharedImage(&raster.image, false, graphics.ResourceUsageDefault)
+			raster.texture = graphics.TextureFromSharedImage(&raster.image, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 			if raster.texture == nil {
 				return nil
 			}
 			raster.texture.SetLogicalSize(int(math.Ceil(float64(width))), int(math.Ceil(float64(height))))
 			state.Textures.add(key, raster.texture).paint = raster
-		} else {
-			raster.texture.UpdateRegions([]graphics.TextureRegionUpdate{{Width: w, Height: h, Pixels: raster.image.Pix}})
+		} else if err := updateHTMLRaster(raster.texture, raster.image.Pix); err != nil {
+			raster.style = nil
+			return nil
 		}
 	}
 	return raster.texture
@@ -132,8 +139,7 @@ func rasterHTMLBoxPaintPrepared(dst *image.RGBA, computed *style.ComputedStyle, 
 				if len(layer.stops) < 2 {
 					continue
 				}
-				progress := gradientProgress(px, py, layer.direction.X, layer.direction.Y, width, height)
-				value = htmlRGBAOver(htmlGradientColorAt(layer.stops, progress), value)
+				value = htmlRGBAOver(layer.direction.sample(layer.stops, px, py, width, height), value)
 			}
 			value = border.paint(px, py, width, height, pixelWidth, pixelHeight, coverage, value)
 			value.A = uint8(math.Round(float64(value.A) * coverage))
@@ -204,17 +210,25 @@ func htmlRoundedRasterCoverage(radii htmlRasterCorners, x, y, width, height, pix
 }
 
 func htmlGradientColorAt(stops []htmlGradientStop, progress float64) color.RGBA {
-	progress = max(0, min(1, progress))
-	segment := len(stops) - 2
-	for index := 0; index+1 < len(stops); index++ {
-		if progress <= stops[index+1].Position {
-			segment = index
-			break
-		}
+	if progress < stops[0].Position {
+		return stops[0].Color
 	}
-	left, right := stops[segment], stops[segment+1]
-	local := (progress - left.Position) / max(right.Position-left.Position, 1e-9)
-	return imageRGBAInterpolate(left.Color, right.Color, max(0, min(1, local)))
+	for i := 1; i < len(stops); i++ {
+		left, right := stops[i-1], stops[i]
+		if progress >= right.Position {
+			continue
+		}
+		t := (progress - left.Position) / (right.Position - left.Position)
+		// Interpolate premultiplied colors and return straight alpha to the raster.
+		a, b := (1-t)*float64(left.Color.A), t*float64(right.Color.A)
+		alpha := a + b
+		if alpha == 0 {
+			return color.RGBA{}
+		}
+		mix := func(x, y uint8) uint8 { return uint8(math.Round((a*float64(x) + b*float64(y)) / alpha)) }
+		return color.RGBA{R: mix(left.Color.R, right.Color.R), G: mix(left.Color.G, right.Color.G), B: mix(left.Color.B, right.Color.B), A: uint8(math.Round(alpha))}
+	}
+	return stops[len(stops)-1].Color
 }
 
 func htmlRGBAOver(source, destination color.RGBA) color.RGBA {
@@ -367,13 +381,14 @@ func htmlBoxShadowTextureForMode(state *htmlRenderState, node *uinode.Node, comp
 		raster.width, raster.height = w, h
 		raster.logicalWidth, raster.logicalHeight = boxWidth, boxHeight
 		raster.key, raster.padding = coverage, padding
-		raster.version++
 		if raster.texture == nil || !raster.texture.ValidFor(nil) || raster.texture.Width != w || raster.texture.Height != h {
-			raster.texture = graphics.CreateTextureR8(w, h, raster.image.Pix, false, graphics.ResourceUsageDefault)
+			raster.texture = graphics.CreateTextureR8(w, h, raster.image.Pix, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 			state.Textures.add(key, raster.texture).shadow = raster
-		} else {
-			raster.texture.UpdateRegions([]graphics.TextureRegionUpdate{{Width: w, Height: h, Pixels: raster.image.Pix}})
+		} else if err := updateHTMLRaster(raster.texture, raster.image.Pix); err != nil {
+			raster.logicalWidth = 0
+			return nil, 0
 		}
+		raster.version++
 	}
 	return raster.texture, raster.version
 }

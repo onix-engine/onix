@@ -8,8 +8,8 @@ import (
 )
 
 func TestScopeListsShareAndReleaseOverlayStorage(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, _ := managerFixture(t)
+	r := newFixture(t, compiled, registry, Options{})
 	_, err := r.Manager().StartEntry()
 	must(t, err)
 	shared := func() {
@@ -34,14 +34,14 @@ func TestScopeListsShareAndReleaseOverlayStorage(t *testing.T) {
 		shared()
 	}
 	must(t, r.Close())
-	if r.world.QueryScope() != nil || r.runningEntities != nil || r.renderEntities != nil || r.scopeNodes != nil || r.despawnEntities != nil {
+	if scope, _ := r.world.QueryScopeKey(); scope != nil || r.runningEntities != nil || r.renderEntities != nil || r.scopeNodes != nil || r.despawnEntities != nil {
 		t.Fatal("runtime close retained scope storage")
 	}
 }
 
 func TestScopeListsReclaimPeaksAndRebindMembership(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
-	r := newFixture(t, plan, Registry{}, Options{})
+	compiled, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
+	r := newFixture(t, compiled, Registry{}, Options{})
 	_, err := r.Manager().StartEntry()
 	must(t, err)
 	spawn := r.world.NewSpawner1[int]()

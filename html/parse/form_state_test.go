@@ -1,6 +1,8 @@
 package parse
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/onix-engine/onix/html/element"
@@ -12,11 +14,11 @@ func TestElementStatesMatchHTMLFormSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain := findNodeByID(doc, "plain")
-	legend := findNodeByID(doc, "legend")
-	field := findNodeByID(doc, "field")
-	option := findNodeByID(doc, "option")
-	selectOption := findNodeByID(doc, "select-option")
+	plain := doc.FindByID("plain")
+	legend := doc.FindByID("legend")
+	field := doc.FindByID("field")
+	option := doc.FindByID("option")
+	selectOption := doc.FindByID("select-option")
 	if element.IsDisabled(plain) {
 		t.Fatal("a div with a disabled attribute matched :disabled")
 	}
@@ -39,7 +41,7 @@ func TestElementStatesSeparateLiveAndAuthoredCheckedness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := findNodeByID(doc, "check")
+	check := doc.FindByID("check")
 	check.States.Set(element.StateChecked, false)
 	if element.IsChecked(check) {
 		t.Fatal("live uncheckedness did not override the checked attribute")
@@ -59,8 +61,8 @@ func TestElementStatesUseLastSelectedOptionAndCheckedPseudoState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := findNodeByID(doc, "first")
-	last := findNodeByID(doc, "last")
+	first := doc.FindByID("first")
+	last := doc.FindByID("last")
 	if element.IsChecked(first) || !element.IsChecked(last) {
 		t.Fatalf("option checkedness = first:%v last:%v", element.IsChecked(first), element.IsChecked(last))
 	}
@@ -74,7 +76,7 @@ func TestEmptyPlaceholderStillProducesPlaceholderShownState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !element.IsPlaceholderShown(findNodeByID(doc, "empty")) || !element.IsPlaceholderShown(findNodeByID(doc, "spaces")) {
+	if !element.IsPlaceholderShown(doc.FindByID("empty")) || !element.IsPlaceholderShown(doc.FindByID("spaces")) {
 		t.Fatal("empty or whitespace placeholder did not match :placeholder-shown")
 	}
 }
@@ -95,7 +97,7 @@ func TestSelectInitializationMatchesChromium(t *testing.T) {
 		{id: "authored", want: 1},
 	}
 	for _, test := range tests {
-		if got := element.SelectedIndex(findNodeByID(doc, test.id)); got != test.want {
+		if got := selectedIndex(doc.FindByID(test.id)); got != test.want {
 			t.Errorf("%s selected index = %d, want %d", test.id, got, test.want)
 		}
 	}
@@ -106,23 +108,23 @@ func TestSelectedAttributeUsesPerOptionDirtyness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selectNode := findNodeByID(doc, "mode")
-	first := findNodeByID(doc, "first")
-	second := findNodeByID(doc, "second")
+	selectNode := doc.FindByID("mode")
+	first := doc.FindByID("first")
+	second := doc.FindByID("second")
 	element.SetSelectedIndex(selectNode, 1)
 
 	first.SetAttr("selected", "")
 	element.SynchronizeSelectedAttribute(first, true)
-	if got := element.SelectedIndex(selectNode); got != 0 {
+	if got := selectedIndex(selectNode); got != 0 {
 		t.Fatalf("non-dirty option selected attribute produced index %d, want 0", got)
 	}
 
 	second.SetAttr("selected", "")
 	element.SynchronizeSelectedAttribute(second, true)
-	if got := element.SelectedIndex(selectNode); got != 0 {
+	if got := selectedIndex(selectNode); got != 0 {
 		t.Fatalf("dirty option selected attribute changed live index to %d", got)
 	}
-	if got := element.DefaultSelectedIndex(selectNode); got != 1 {
+	if got := element.WalkSelectDefaults(selectNode, nil); got != 1 {
 		t.Fatalf("authored default selected index = %d, want 1", got)
 	}
 }
@@ -132,37 +134,18 @@ func TestMultipleSelectTracksIndependentSelectedOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mode := findNodeByID(doc, "mode")
-	first := findNodeByID(doc, "first")
-	second := findNodeByID(doc, "second")
-	third := findNodeByID(doc, "third")
-	if !element.IsChecked(first) || element.IsChecked(second) || !element.IsChecked(third) || element.SelectedIndex(mode) != 0 {
-		t.Fatalf("initial multiple selection = first:%v second:%v third:%v index:%d", element.IsChecked(first), element.IsChecked(second), element.IsChecked(third), element.SelectedIndex(mode))
+	mode := doc.FindByID("mode")
+	first := doc.FindByID("first")
+	second := doc.FindByID("second")
+	third := doc.FindByID("third")
+	if !element.IsChecked(first) || element.IsChecked(second) || !element.IsChecked(third) || selectedIndex(mode) != 0 {
+		t.Fatalf("initial multiple selection = first:%v second:%v third:%v index:%d", element.IsChecked(first), element.IsChecked(second), element.IsChecked(third), selectedIndex(mode))
 	}
-	if !element.SetOptionSelectedAt(mode, 1, true) || !element.SetOptionSelectedAt(mode, 2, false) {
+	if !element.SetOptionSelected(second, true) || !element.SetOptionSelected(third, false) {
 		t.Fatal("failed to update multiple selectedness")
 	}
-	if !element.IsChecked(first) || !element.IsChecked(second) || element.IsChecked(third) || element.SelectedIndex(mode) != 0 {
-		t.Fatalf("live multiple selection = first:%v second:%v third:%v index:%d", element.IsChecked(first), element.IsChecked(second), element.IsChecked(third), element.SelectedIndex(mode))
-	}
-}
-
-func TestSetSelectedRangeSkipsDisabledOptionsInBatch(t *testing.T) {
-	doc, err := Parse(`<select id="mode" multiple><option selected>A</option><option>B</option><option disabled selected>C</option><optgroup disabled><option selected>D</option></optgroup><option>E</option></select>`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mode := findNodeByID(doc, "mode")
-	if !element.SetSelectedRange(mode, 1, 4) {
-		t.Fatal("set selected range failed")
-	}
-	wants := [...]bool{false, true, true, true, true}
-	options := []*uinode.Node{mode.Children[0], mode.Children[1], mode.Children[2], mode.Children[3].Children[0], mode.Children[4]}
-	for index, want := range wants {
-		option := options[index]
-		if got := element.IsChecked(option); got != want {
-			t.Fatalf("option %d selected = %v, want %v", index, got, want)
-		}
+	if !element.IsChecked(first) || !element.IsChecked(second) || element.IsChecked(third) || selectedIndex(mode) != 0 {
+		t.Fatalf("live multiple selection = first:%v second:%v third:%v index:%d", element.IsChecked(first), element.IsChecked(second), element.IsChecked(third), selectedIndex(mode))
 	}
 }
 
@@ -171,20 +154,20 @@ func TestSelectMultipleAndSizeAttributeNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	multiple := findNodeByID(doc, "multiple")
+	multiple := doc.FindByID("multiple")
 	multiple.RemoveAttr("multiple")
 	element.SynchronizeSelectAttribute(multiple, "multiple")
-	if !element.IsChecked(findNodeByID(doc, "a")) || element.IsChecked(findNodeByID(doc, "b")) || element.IsChecked(findNodeByID(doc, "c")) {
+	if !element.IsChecked(doc.FindByID("a")) || element.IsChecked(doc.FindByID("b")) || element.IsChecked(doc.FindByID("c")) {
 		t.Fatal("removing multiple did not retain only the first selection")
 	}
-	list := findNodeByID(doc, "list")
-	if element.SelectedIndex(list) != -1 {
-		t.Fatalf("initial list selection = %d, want -1", element.SelectedIndex(list))
+	list := doc.FindByID("list")
+	if selectedIndex(list) != -1 {
+		t.Fatalf("initial list selection = %d, want -1", selectedIndex(list))
 	}
 	list.RemoveAttr("size")
 	element.SynchronizeSelectAttribute(list, "size")
-	if element.SelectedIndex(list) != 0 {
-		t.Fatalf("default-size selection = %d, want 0", element.SelectedIndex(list))
+	if selectedIndex(list) != 0 {
+		t.Fatalf("default-size selection = %d, want 0", selectedIndex(list))
 	}
 }
 
@@ -203,7 +186,7 @@ func TestSelectChildChangesNormalizeLiveSelection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mode := findNodeByID(doc, "mode")
+			mode := doc.FindByID("mode")
 			element.SetSelectedIndex(mode, 1)
 			previous := mode.Children[1]
 			group := uinode.NewElement("optgroup")
@@ -224,7 +207,7 @@ func TestSelectChildChangesNormalizeLiveSelection(t *testing.T) {
 			mode.Children = mode.Children[:2]
 			group.Parent = nil
 			element.SynchronizeSelectChildren(mode)
-			if got := element.SelectedIndex(mode); got != test.fallback {
+			if got := selectedIndex(mode); got != test.fallback {
 				t.Fatalf("selection after removal = %d, want %d", got, test.fallback)
 			}
 			if allocations := testing.AllocsPerRun(100, func() { element.SynchronizeSelectChildren(mode) }); allocations != 0 {
@@ -239,23 +222,23 @@ func TestResetFormRestoresDefaultsAndClearsDirtyState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	form := findNodeByID(doc, "settings")
-	field := findNodeByID(doc, "field")
-	check := findNodeByID(doc, "check")
-	notes := findNodeByID(doc, "notes")
-	mode := findNodeByID(doc, "mode")
-	first := findNodeByID(doc, "first")
-	second := findNodeByID(doc, "second")
-	external := findNodeByID(doc, "external")
+	form := doc.FindByID("settings")
+	field := doc.FindByID("field")
+	check := doc.FindByID("check")
+	notes := doc.FindByID("notes")
+	mode := doc.FindByID("mode")
+	first := doc.FindByID("first")
+	second := doc.FindByID("second")
+	external := doc.FindByID("external")
 	element.SetLiveValue(field, "", true)
 	element.SetLiveValue(notes, "edited", true)
 	element.SetLiveValue(external, "changed", true)
 	check.States.Set(element.StateChecked, false)
 	check.States.Set(element.StateDirtyChecked, true)
-	element.SetOptionSelectedAt(mode, 0, false)
-	element.SetOptionSelectedAt(mode, 1, true)
+	element.SetOptionSelected(first, false)
+	element.SetOptionSelected(second, true)
 
-	if !element.ResetForm(form) {
+	if !element.ResetForm(form, nil) {
 		t.Fatal("form reset failed")
 	}
 	if element.IsPlaceholderShown(field) || !element.IsChecked(check) || !element.IsChecked(first) || element.IsChecked(second) {
@@ -269,12 +252,12 @@ func TestResetFormRestoresDefaultsAndClearsDirtyState(t *testing.T) {
 	if dirty, _ := check.States.Get(element.StateDirtyChecked); dirty {
 		t.Fatal("dirty checkedness remained after reset")
 	}
-	if element.HasDirtySelectedOption(mode) {
+	if hasDirtySelectedOption(mode) {
 		t.Fatal("dirty selectedness remained after reset")
 	}
 
 	allocations := testing.AllocsPerRun(100, func() {
-		if !element.ResetForm(form) {
+		if !element.ResetForm(form, nil) {
 			panic("form reset failed")
 		}
 	})
@@ -288,7 +271,7 @@ func TestDirtyValueKeepsLivePlaceholderState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	field := findNodeByID(doc, "field")
+	field := doc.FindByID("field")
 	element.SetLiveValue(field, "", true)
 	field.SetAttr("value", "new default")
 	element.SynchronizeValueAttribute(field)
@@ -307,9 +290,9 @@ func TestRadioGroupUsesExplicitFormOwnerAndDirtyCheckedness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := findNodeByID(doc, "first")
-	second := findNodeByID(doc, "second")
-	other := findNodeByID(doc, "other")
+	first := doc.FindByID("first")
+	second := doc.FindByID("second")
+	other := doc.FindByID("other")
 	if element.IsChecked(first) || !element.IsChecked(second) || !element.IsChecked(other) {
 		t.Fatalf("radio states = first:%v second:%v other:%v", element.IsChecked(first), element.IsChecked(second), element.IsChecked(other))
 	}
@@ -337,34 +320,87 @@ func TestTabIndexAndContentEditableFocusability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := element.TabIndex(findNodeByID(doc, "plain")); ok {
+	if _, ok := element.TabIndex(doc.FindByID("plain")); ok {
 		t.Fatal("missing tabindex parsed as explicit")
 	}
-	if index, ok := element.TabIndex(findNodeByID(doc, "negative")); !ok || index != -1 {
+	if index, ok := element.TabIndex(doc.FindByID("negative")); !ok || index != -1 {
 		t.Fatalf("negative tabindex = %d, %v", index, ok)
 	}
-	if _, ok := element.TabIndex(findNodeByID(doc, "invalid")); ok {
+	if _, ok := element.TabIndex(doc.FindByID("invalid")); ok {
 		t.Fatal("invalid tabindex became focusable")
 	}
-	editable := findNodeByID(doc, "editable")
-	nested := findNodeByID(doc, "nested")
-	blocked := findNodeByID(doc, "blocked")
+	editable := doc.FindByID("editable")
+	nested := doc.FindByID("nested")
+	blocked := doc.FindByID("blocked")
 	if !element.IsEditingHost(editable) || element.IsEditingHost(nested) || element.IsContentEditable(blocked) {
 		t.Fatalf("editable states = host:%v nested-host:%v blocked:%v", element.IsEditingHost(editable), element.IsEditingHost(nested), element.IsContentEditable(blocked))
 	}
 }
 
-func findNodeByID(node *uinode.Node, id string) *uinode.Node {
-	if node == nil {
-		return nil
+func TestResetRadioGroupsByOwnerInTreeOrder(t *testing.T) {
+	doc, err := Parse(`<input type=radio form=a id=early name=g checked><form id=a><input type=radio name=g checked id=inside><input type=radio id=anonymous checked><input type=radio id=other form=b name=g checked></form><form id=b></form><input type=radio id=last form=a name=g checked>`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if value, ok := node.Attr("id"); ok && value == id {
-		return node
+	form := doc.FindByID("a")
+	for _, id := range []string{"early", "inside", "anonymous", "other", "last"} {
+		n := doc.FindByID(id)
+		n.States.Set(element.StateChecked, id == "inside")
+		n.States.Set(element.StateDirtyChecked, true)
 	}
-	for _, child := range node.Children {
-		if found := findNodeByID(child, id); found != nil {
-			return found
+	if allocs := testing.AllocsPerRun(50, func() { element.ResetForm(form, nil) }); allocs != 0 {
+		t.Fatalf("warm reset allocated %g", allocs)
+	}
+	for _, id := range []string{"early", "inside", "anonymous", "other", "last"} {
+		n := doc.FindByID(id)
+		dirty, _ := n.States.Get(element.StateDirtyChecked)
+		if element.IsChecked(n) != (id == "anonymous" || id == "last") || dirty != (id == "other") {
+			t.Errorf("%s checked=%v dirty=%v", id, element.IsChecked(n), dirty)
 		}
 	}
-	return nil
+}
+
+func BenchmarkResetFormRadioGroups(b *testing.B) {
+	for _, count := range []int{128, 256, 512, 1024} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			var source strings.Builder
+			source.WriteString("<form>")
+			for i := range count {
+				source.WriteString("<input type=radio checked name=g")
+				source.WriteString(strconv.Itoa(i))
+				source.WriteByte('>')
+			}
+			source.WriteString("</form>")
+			doc, err := Parse(source.String())
+			if err != nil {
+				b.Fatal(err)
+			}
+			form := doc.Children[0]
+			b.ReportAllocs()
+			for b.Loop() {
+				element.ResetForm(form, nil)
+			}
+		})
+	}
+}
+
+func hasDirtySelectedOption(node *uinode.Node) bool {
+	return !element.WalkSelectOptions(node, func(option *uinode.Node, _ bool) bool {
+		dirty, _ := option.States.Get(element.StateDirtySelected)
+		return !dirty
+	})
+}
+
+func selectedIndex(selectNode *uinode.Node) int {
+	index := 0
+	if element.WalkSelectOptions(selectNode, func(option *uinode.Node, disabled bool) bool {
+		if element.IsChecked(option) {
+			return false
+		}
+		index++
+		return true
+	}) {
+		return -1
+	}
+	return index
 }

@@ -26,7 +26,8 @@ var colorTextures struct {
 }
 
 func CreateTextureByColor(clr ColorRGBA) *Texture {
-	key := clr.Int32()
+	pixel := clr.GoColor()
+	key := packRGBA(pixel)
 	colorTextures.Lock()
 	defer colorTextures.Unlock()
 	if entry := colorTextures.entries[key]; entry != nil {
@@ -36,9 +37,7 @@ func CreateTextureByColor(clr ColorRGBA) *Texture {
 	}
 	// CPU-only callers can retire dead CPU records without issuing GPU calls.
 	_ = sweepColorTextures(nil, 16)
-	texture := newTexture(1, 1, true, ResourceUsageDefault, []byte{
-		uint8(clr.R * 255), uint8(clr.G * 255), uint8(clr.B * 255), uint8(clr.A * 255),
-	})
+	texture := newTexture(1, 1, render.TextureFormatRGBA8, []byte{pixel.R, pixel.G, pixel.B, pixel.A}, TextureOptions{Mipmap: true, Usage: ResourceUsageDefault})
 	entry := &colorTextureEntry{texture: weak.Make(texture), key: key}
 	texture.colorOwner = entry
 	if colorTextures.entries == nil {
@@ -88,9 +87,7 @@ func sweepColorTextures(device *render.Device, budget int) error {
 				return err
 			}
 		}
-		resident := false
-		_ = entry.residencies.Each(func(*render.Device, render.TextureHandle) error { resident = true; return nil })
-		if resident {
+		if entry.residencies.Resident() {
 			colorTextures.sweep++
 			continue
 		}

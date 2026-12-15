@@ -178,10 +178,10 @@ func TestNativeComposite2DMatchesFullRender(t *testing.T) {
 		if err := device.Present(); err != nil {
 			t.Fatal(err)
 		}
-		if err := read.ReadRenderTarget(captureHandle, render.RenderTargetRegion{Width: 768, Height: 512}, pixels); err != nil {
+		if err := read.ReadRenderTarget(captureHandle, render.TextureRegion{Width: 768, Height: 512}, pixels); err != nil {
 			t.Fatal(err)
 		}
-		if err := read.ReadRenderTarget(referenceHandle, render.RenderTargetRegion{Width: 768, Height: 512}, expected); err != nil {
+		if err := read.ReadRenderTarget(referenceHandle, render.TextureRegion{Width: 768, Height: 512}, expected); err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(pixels, expected) {
@@ -227,7 +227,7 @@ func TestNativeComposite2DMatchesFullRender(t *testing.T) {
 	check("alpha color")
 	world.GetMut[scene.UIGlobalTransform](foreground).Matrix = mgl32.Translate3D(205.25, 30.5, 0).Mul4(mgl32.HomogRotate3DZ(.17))
 	check("rotated move")
-	world.GetMut[scene.Text2D](label).Value = "Updated text 界\nOverlap"
+	world.GetMut[scene.Text2D](label).SetValue("Updated text 界\nOverlap")
 	check("text")
 	world.GetMut[scene.Visibility](foreground).Visible = false
 	check("hide")

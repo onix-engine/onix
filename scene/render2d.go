@@ -91,8 +91,8 @@ type TextIndex interface {
 type Text2D struct {
 	lastValue   piecetree.Snapshot
 	layoutValue piecetree.Snapshot
-	// Source supplies immutable document text; Value is used when Source is empty.
-	Source piecetree.Snapshot
+	// Value holds an immutable label or document snapshot.
+	Value piecetree.Snapshot
 	// Index optionally shares a document's indexed text buffer for caret lookup.
 	Index          TextIndex
 	lastLineLayout *TextLineLayout2D
@@ -103,7 +103,6 @@ type Text2D struct {
 	lastFont   *onixtext.Font
 
 	cache  *onixtext.GlyphCache
-	Value  string
 	glyphs []textGlyph2D
 	// Spans are sorted, non-overlapping UTF-8 byte ranges.
 	Spans             []TextSpan2D
@@ -163,6 +162,8 @@ type Text2D struct {
 	changed         bool
 	WrapMode        TextWrapMode
 	prelayoutActive bool
+	prelayoutSeen   bool
+	prelayoutStale  bool
 }
 
 type TextPrelayout2D struct {
@@ -309,10 +310,10 @@ func Sprite2DFromTexture(texture *graphics.Texture) Sprite2D {
 	return sprite
 }
 
-func NewText2D(value string) Text2D {
+func NewText2D[V piecetree.Value](value V) Text2D {
 	return Text2D{
 		Font:         onixtext.DefaultFont(),
-		Value:        value,
+		Value:        piecetree.Text(value),
 		FontSize:     18,
 		DPI:          72,
 		Color:        graphics.White,
@@ -320,15 +321,6 @@ func NewText2D(value string) Text2D {
 		Alpha:        1,
 		changed:      true,
 	}
-}
-
-func NewColorSprite2D(clr graphics.ColorRGBA, width, height int) Sprite2D {
-	sprite := NewSprite2D()
-	sprite.Texture = graphics.CreateTextureByColor(graphics.White)
-	sprite.Tint = clr
-	sprite.Width = float32(width)
-	sprite.Height = float32(height)
-	return sprite
 }
 
 func RoundedRectShape2D(fill graphics.ColorRGBA, radius float32) Shape2D {
@@ -349,16 +341,11 @@ func CheckmarkShape2D(fill graphics.ColorRGBA) Shape2D {
 	return Shape2D{Kind: render.ShapeCheckmark, Fill: fill}
 }
 
-func TriangleShape2D(fill graphics.ColorRGBA, direction uint8) Shape2D {
-	return Shape2D{Kind: render.ShapeTriangle, Fill: fill, BorderWidth: float32(direction)}
-}
-
 func drawSpriteRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport renderViewport2D) {
 	base := item.quadTransform()
 	if !viewport.visible(base, item.width, item.height) {
 		return
 	}
-	c.SetMaterial2DParameters(item.materialData().Custom)
 	item.drawSprite(c, base)
 }
 
@@ -383,7 +370,7 @@ func drawShapeRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport re
 			// global texture (and device residency) for each animated color.
 			fill := shape.Fill.GoColor()
 			tint := graphics.ColorFromRGBA(fill.R, fill.G, fill.B, fill.A)
-			c.DrawTintedMatricesCustom(model, local, tint, sprite.Alpha, roundedClipMaterial2D([4][4]float32{}, item.clip.rounded))
+			c.DrawTintedMatrices(model, local, tint, sprite.Alpha, roundedClipMaterial2D([4][4]float32{}, item.clip.rounded))
 			return
 		}
 	}
@@ -422,7 +409,7 @@ func drawParticleRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport
 			if item.clip.hasRounded {
 				custom = roundedClipMaterial2D(custom, item.clip.rounded)
 			}
-			c.DrawTintedMatricesCustom(model, clippedTexture, particle.clr, alpha, custom)
+			c.DrawTintedMatrices(model, clippedTexture, particle.clr, alpha, custom)
 		}
 	}
 	// The render phase may reuse this material for the following sprite.
@@ -457,7 +444,7 @@ func (item *renderItem2D) drawSprite(c *graphics.Canvas2D, base mgl32.Mat4) {
 		}
 		model, texture, ok := clippedQuad2D(base, textureMatrix(item.texture), width, height, item.clip)
 		if ok {
-			c.DrawTintedMatricesCustom(model, texture, sprite.Tint, sprite.Alpha, custom)
+			c.DrawTintedMatrices(model, texture, sprite.Tint, sprite.Alpha, custom)
 		}
 		return
 	}
@@ -481,7 +468,7 @@ func (item *renderItem2D) drawSprite(c *graphics.Canvas2D, base mgl32.Mat4) {
 				Mul3(mgl32.Scale2D(xSpan.textureSize, ySpan.textureSize))
 			model, texture, ok := clippedQuad2D(model, texture, xSpan.targetSize, ySpan.targetSize, item.clip)
 			if ok {
-				c.DrawTintedMatricesCustom(model, texture, sprite.Tint, sprite.Alpha, custom)
+				c.DrawTintedMatrices(model, texture, sprite.Tint, sprite.Alpha, custom)
 			}
 		}
 	}
@@ -775,7 +762,7 @@ func (pass *textRenderPass2D) appendText(items []renderItem2D, entity ecs.Entity
 	// Window before the paint gate as well: an invisible input layer still has
 	// its caret and selection measured, and must not shape the whole document.
 	text.setGlyphBand(text.visibleGlyphWindow(matrix, anchor, pass.ui, clip, canvasHeight))
-	if !visible || text.Text().TrimSpaceEmpty() || text.Font == nil || !text.paintsVisibleGlyphs() {
+	if !visible || text.Value.TrimSpaceEmpty() || text.Font == nil || !text.paintsVisibleGlyphs() {
 		return items
 	}
 	text.rasterScale = textRasterScale(c)
@@ -811,7 +798,7 @@ func (pass *textRenderPass2D) appendTextLayers(items []renderItem2D, entity ecs.
 }
 
 func DrawScreenText2D(c *graphics.Canvas2D, text *Text2D, transform mgl32.Mat4, anchor Anchor) bool {
-	if c == nil || text == nil || text.Text().TrimSpaceEmpty() || text.Font == nil {
+	if c == nil || text == nil || text.Value.TrimSpaceEmpty() || text.Font == nil {
 		return false
 	}
 	text.rasterScale = textRasterScale(c)
@@ -832,7 +819,7 @@ func DrawScreenText2D(c *graphics.Canvas2D, text *Text2D, transform mgl32.Mat4, 
 }
 
 func MeasureText2D(text *Text2D) (float32, float32, bool) {
-	if text == nil || text.Text().Len() == 0 && text.LineLayout == nil || text.Font == nil {
+	if text == nil || text.Value.Len() == 0 && text.LineLayout == nil || text.Font == nil {
 		return 0, 0, false
 	}
 	if !text.ensureMeasuredLayout() || text.face == nil {
@@ -847,7 +834,7 @@ func MeasureTextValue2D[V piecetree.Value](text *Text2D, inputValue V) (float32,
 	if text == nil || !text.ensureMeasuredLayout() || text.face == nil {
 		return 0, 0, false
 	}
-	if value.Equal(text.Text()) && text.measurementValid {
+	if value.Equal(text.Value) && text.measurementValid {
 		return text.measuredWidth, text.measuredLineHeight, true
 	}
 	measuredWidth := float32(0)
@@ -866,7 +853,7 @@ func MeasureTextValue2D[V piecetree.Value](text *Text2D, inputValue V) (float32,
 	if text.LineHeight > 0 {
 		measuredLineHeight = text.LineHeight
 	}
-	if value.Equal(text.Text()) {
+	if value.Equal(text.Value) {
 		text.measuredWidth = measuredWidth
 		text.measuredLineHeight = measuredLineHeight
 		text.measurementValid = true
@@ -883,7 +870,7 @@ func TextCaretRect2D[V piecetree.Value](text *Text2D, inputValue V, caret int) (
 		return 0, 0, 0, 0, false
 	}
 	caret = max(0, caret)
-	if value.Equal(text.Text()) && len(text.lines) > 0 {
+	if value.Equal(text.Value) && len(text.lines) > 0 {
 		byteIndex := text.caretByteIndex(value, caret)
 		lineIndex := min(sort.Search(len(text.lines), func(index int) bool { return byteIndex <= text.lines[index].end }), len(text.lines)-1)
 		line := text.lines[lineIndex]
@@ -940,7 +927,7 @@ func TextCaretIndex2D[V piecetree.Value](text *Text2D, inputValue V, x, y float3
 		lineHeight = 1
 	}
 	targetLine := max(0, int(y/float32(lineHeight)))
-	layoutMatches := value.Equal(text.Text())
+	layoutMatches := value.Equal(text.Value)
 	if layoutMatches && len(text.lines) > 0 {
 		targetLine = min(sort.Search(len(text.lines), func(index int) bool { return y < text.lines[index].y+text.lines[index].height }), len(text.lines)-1)
 	}
@@ -1026,7 +1013,7 @@ func SpriteBounds2D(sprite *Sprite2D, anchor Anchor, transform mgl32.Mat4, ui bo
 		return 0, 0, 0, 0, false
 	}
 	width, height := sprite.Size()
-	return boundsForSpace2D(transform, anchor, width, height, ui)
+	return BoundsInSpace2D(transform, anchor, width, height, ui)
 }
 
 func TextBounds2D(text *Text2D, anchor Anchor, transform mgl32.Mat4, ui bool) (float32, float32, float32, float32, bool) {
@@ -1034,18 +1021,10 @@ func TextBounds2D(text *Text2D, anchor Anchor, transform mgl32.Mat4, ui bool) (f
 	if !ok {
 		return 0, 0, 0, 0, false
 	}
-	return boundsForSpace2D(transform, anchor, width, height, ui)
-}
-
-func Bounds2D(transform mgl32.Mat4, anchor Anchor, width, height float32) (float32, float32, float32, float32, bool) {
-	return boundsFromBase2D(quadBaseTransform(transform, anchor, width, height, false), width, height)
+	return BoundsInSpace2D(transform, anchor, width, height, ui)
 }
 
 func BoundsInSpace2D(transform mgl32.Mat4, anchor Anchor, width, height float32, ui bool) (float32, float32, float32, float32, bool) {
-	return boundsForSpace2D(transform, anchor, width, height, ui)
-}
-
-func boundsForSpace2D(transform mgl32.Mat4, anchor Anchor, width, height float32, ui bool) (float32, float32, float32, float32, bool) {
 	return boundsFromBase2D(quadBaseTransform(transform, anchor, width, height, ui), width, height)
 }
 
@@ -1393,7 +1372,6 @@ func (t *Text2D) rebuildGlyphWindow() {
 	}
 	t.glyphlessLayout = false
 	t.lastGlyphBand = t.glyphBand
-	t.cache.FlushUploads()
 }
 
 func (t *Text2D) invalidateFace() {
@@ -1466,42 +1444,61 @@ func (t *Text2D) ensureMeasuredLayout() bool {
 	return t.buildLayout(t.glyphBand.valid && t.paintsVisibleGlyphs())
 }
 
+func (t *Text2D) faceChanged() bool {
+	return t.Font != t.lastFont || t.FontSize != t.lastFontSize || t.DPI != t.lastDPI || normalizeTextRasterScale(t.rasterScale) != t.lastRasterScale
+}
+
+func (t *Text2D) lineRevision() uint64 {
+	if t.LineLayout == nil {
+		return 0
+	}
+	return t.LineLayout.Revision
+}
+
+func (t *Text2D) layoutCurrent() bool {
+	if t.changed || t.cache == nil || t.faceChanged() || t.Value != t.lastValue || t.OutlineWidth != t.lastOutlineWidth {
+		return false
+	}
+	if t.canUsePrelayout() {
+		return t.prelayoutActive && t.lastPrelayoutRevision == t.Prelayout.Revision
+	}
+	return !t.prelayoutActive && t.LineLayout == t.lastLineLayout && t.lineRevision() == t.lastLineLayoutRevision &&
+		t.WrapMode == t.lastWrapMode && t.WrapWidth == t.lastWrapWidth && t.LetterSpacing == t.lastLetterSpacing &&
+		t.LineHeight == t.lastLineHeight && t.TabWidth == t.lastTabWidth && t.TextAlignment == t.lastTextAlignment &&
+		t.MaxWidth == t.lastMaxWidth && slices.Equal(t.InlineObjects, t.lastInlineObjects)
+}
+
+func (t *Text2D) glyphsCurrent() bool {
+	return !t.glyphlessLayout && (t.prelayoutActive || t.glyphBand == t.lastGlyphBand)
+}
+
 func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	if t == nil {
 		return false
 	}
+	if t.layoutCurrent() {
+		if !withGlyphs || t.glyphsCurrent() {
+			return true
+		}
+		if textLayoutEnabled && !t.prelayoutActive {
+			t.rebuildGlyphWindow()
+			return true
+		}
+	}
+	if t.faceChanged() {
+		t.invalidateFace()
+	}
 	if t.canUsePrelayout() {
 		return t.buildPrelayout(withGlyphs)
 	}
-	if t.prelayoutActive {
-		t.changed = true
-		t.prelayoutActive = false
+	if !textLayoutEnabled {
+		return false
 	}
-	lineRevision := uint64(0)
-	if t.LineLayout != nil {
-		lineRevision = t.LineLayout.Revision
-	}
-	if t.LineLayout != t.lastLineLayout || lineRevision != t.lastLineLayoutRevision {
-		t.changed = true
-	}
+	t.prelayoutActive = false
+	lineRevision := t.lineRevision()
 	rasterScale := normalizeTextRasterScale(t.rasterScale)
-	if t.Font != t.lastFont || t.FontSize != t.lastFontSize || t.DPI != t.lastDPI || rasterScale != t.lastRasterScale {
-		t.invalidateFace()
-	}
-	if t.Text() != t.lastValue || t.WrapMode != t.lastWrapMode || t.WrapWidth != t.lastWrapWidth ||
-		t.LetterSpacing != t.lastLetterSpacing || t.LineHeight != t.lastLineHeight || t.TabWidth != t.lastTabWidth || t.TextAlignment != t.lastTextAlignment ||
-		t.MaxWidth != t.lastMaxWidth || t.OutlineWidth != t.lastOutlineWidth ||
-		!slices.Equal(t.InlineObjects, t.lastInlineObjects) {
-		t.changed = true
-	}
-	if t.Text() != t.lastValue || t.LetterSpacing != t.lastLetterSpacing || t.LineHeight != t.lastLineHeight || t.TabWidth != t.lastTabWidth {
+	if t.Value != t.lastValue || t.LetterSpacing != t.lastLetterSpacing || t.LineHeight != t.lastLineHeight || t.TabWidth != t.lastTabWidth {
 		t.measurementValid = false
-	}
-	if !t.changed && t.cache != nil {
-		if withGlyphs && (t.glyphlessLayout || t.glyphBand != t.lastGlyphBand) {
-			t.rebuildGlyphWindow()
-		}
-		return true
 	}
 	if !t.ensureFace() {
 		return false
@@ -1621,7 +1618,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 			for objectIndex < len(objects) && objects[objectIndex].Start < byteIndex {
 				objectIndex++
 			}
-			if objectIndex < len(objects) && objects[objectIndex].Start == byteIndex && objects[objectIndex].End <= layoutValue.Len() && layoutValue.EqualRange(objects[objectIndex].Start, objects[objectIndex].End, t.Text(), objects[objectIndex].Start, objects[objectIndex].End) {
+			if objectIndex < len(objects) && objects[objectIndex].Start == byteIndex && objects[objectIndex].End <= layoutValue.Len() && layoutValue.EqualRange(objects[objectIndex].Start, objects[objectIndex].End, t.Value, objects[objectIndex].Start, objects[objectIndex].End) {
 				object := objects[objectIndex]
 				if lineHasItem {
 					pen += t.LetterSpacing
@@ -1816,11 +1813,13 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	t.layoutValue = layoutValue
 	if edited != nil && withGlyphs {
 		t.rebuildGlyphWindow()
-	} else {
-		t.cache.FlushUploads()
 	}
 	t.changed = false
-	t.lastValue = t.Text()
+	// Updating lastValue must not validate rejected glyphs on the next frame.
+	t.prelayoutStale = t.stalePrelayout()
+	t.prelayoutSeen = len(t.Prelayout.Glyphs) != 0
+	t.lastPrelayoutRevision = t.Prelayout.Revision
+	t.lastValue = t.Value
 	t.lastFont = t.Font
 	t.lastFontSize = t.FontSize
 	t.lastDPI = t.DPI
@@ -1873,21 +1872,19 @@ func (t *Text2D) editedLineRanges(value piecetree.Snapshot, ranges []textWrapRan
 	return first, suffix, ranges
 }
 
+func (t *Text2D) stalePrelayout() bool {
+	return t.prelayoutSeen && t.lastPrelayoutRevision == t.Prelayout.Revision && (t.prelayoutStale || t.lastValue != t.Value)
+}
+
 func (t *Text2D) canUsePrelayout() bool {
-	if len(t.Prelayout.Glyphs) == 0 || t.Source != (piecetree.Snapshot{}) || t.WrapMode != TextWrapNone || t.WrapWidth != 0 || t.MaxWidth != 0 || t.LetterSpacing != 0 || t.TextAlignment != TextAlignLeft || len(t.InlineObjects) != 0 || t.LineLayout != nil {
+	if len(t.Prelayout.Glyphs) == 0 || t.WrapMode != TextWrapNone || t.WrapWidth != 0 || t.MaxWidth != 0 || t.LetterSpacing != 0 || t.TextAlignment != TextAlignLeft || len(t.InlineObjects) != 0 || t.LineLayout != nil {
 		return false
 	}
-	return !t.prelayoutActive || t.lastValue == t.Text() || t.lastPrelayoutRevision != t.Prelayout.Revision
+	return !t.stalePrelayout()
 }
 
 func (t *Text2D) buildPrelayout(withGlyphs bool) bool {
 	rasterScale := normalizeTextRasterScale(t.rasterScale)
-	if t.Font != t.lastFont || t.FontSize != t.lastFontSize || t.DPI != t.lastDPI || rasterScale != t.lastRasterScale {
-		t.invalidateFace()
-	}
-	if t.prelayoutActive && !t.changed && t.cache != nil && t.lastPrelayoutRevision == t.Prelayout.Revision && t.lastValue == t.Text() && t.lastOutlineWidth == t.OutlineWidth && (!withGlyphs || !t.glyphlessLayout) {
-		return true
-	}
 	if !t.ensureFace() {
 		return false
 	}
@@ -1899,7 +1896,7 @@ func (t *Text2D) buildPrelayout(withGlyphs bool) bool {
 	t.layoutObjects = t.layoutObjects[:0]
 	baseline := float32(t.Prelayout.Glyphs[0].Y - t.Prelayout.OriginY)
 	t.lines = append(resetLayoutBuffer(t.lines, 1), textLineLayout2D{
-		baseline: baseline, width: t.layoutWidth, height: t.layoutHeight, advance: t.layoutWidth, end: t.Text().Len(),
+		baseline: baseline, width: t.layoutWidth, height: t.layoutHeight, advance: t.layoutWidth, end: t.Value.Len(),
 	})
 	t.glyphLineHeight = t.layoutHeight
 	t.glyphs = resetLayoutBuffer(t.glyphs, len(t.Prelayout.Glyphs))
@@ -1910,26 +1907,25 @@ func (t *Text2D) buildPrelayout(withGlyphs bool) bool {
 	}
 	if withGlyphs {
 		t.glyphs, t.outlineGlyphs = appendPrelayoutGlyphs(t.glyphs, t.outlineGlyphs, t.Prelayout, t.cache, rasterScale, t.Value, t.OutlineWidth)
-		t.cache.FlushUploads()
 	}
 	t.glyphlessLayout = !withGlyphs
-	t.prelayoutActive = true
-	t.changed = false
-	t.layoutValue, t.lastValue = t.Text(), t.Text()
-	t.lastFont, t.lastFontSize, t.lastDPI, t.lastRasterScale = t.Font, t.FontSize, t.DPI, rasterScale
+	t.prelayoutActive, t.prelayoutSeen, t.prelayoutStale = true, true, false
 	t.lastPrelayoutRevision = t.Prelayout.Revision
+	t.changed = false
+	t.layoutValue, t.lastValue = t.Value, t.Value
+	t.lastFont, t.lastFontSize, t.lastDPI, t.lastRasterScale = t.Font, t.FontSize, t.DPI, rasterScale
 	t.lastOutlineWidth = t.OutlineWidth
 	return true
 }
 
-func appendPrelayoutGlyphs(glyphs []textGlyph2D, outlines []onixtext.GlyphRef, layout TextPrelayout2D, cache *onixtext.GlyphCache, rasterScale float64, value string, outlineWidth float32) ([]textGlyph2D, []onixtext.GlyphRef) {
+func appendPrelayoutGlyphs(glyphs []textGlyph2D, outlines []onixtext.GlyphRef, layout TextPrelayout2D, cache *onixtext.GlyphCache, rasterScale float64, value piecetree.Snapshot, outlineWidth float32) ([]textGlyph2D, []onixtext.GlyphRef) {
 	logicalScale := float32(rasterScale)
-	byteIndex := 0
+	cursor := value.Cursor(0, value.Len())
 	for _, positioned := range layout.Glyphs {
-		currentByte := byteIndex
-		if byteIndex < len(value) {
-			_, size := utf8.DecodeRuneInString(value[byteIndex:])
-			byteIndex += size
+		currentByte := cursor.Offset()
+		if currentByte < value.Len() {
+			_, size := cursor.DecodeRune()
+			cursor.Advance(size)
 		}
 		raster, reference := cache.GlyphWithReference(positioned.Rune)
 		logical := logicalTextGlyph(raster, rasterScale)
@@ -2204,7 +2200,7 @@ func (t *Text2D) validInlineObjects() []TextInlineObject2D {
 	result := make([]TextInlineObject2D, 0, len(t.InlineObjects))
 	previousEnd := 0
 	for _, object := range t.InlineObjects {
-		if object.Start < previousEnd || object.Start < 0 || object.Start >= object.End || object.End > t.Text().Len() || object.Width <= 0 || object.Height <= 0 || object.Baseline < 0 || object.Baseline > object.Height || !utf8.RuneStart(t.Text().ByteAt(object.Start)) || !(object.End == t.Text().Len() || utf8.RuneStart(t.Text().ByteAt(object.End))) || strings.ContainsAny(t.Text().Slice(object.Start, object.End), "\r\n") {
+		if object.Start < previousEnd || object.Start < 0 || object.Start >= object.End || object.End > t.Value.Len() || object.Width <= 0 || object.Height <= 0 || object.Baseline < 0 || object.Baseline > object.Height || !utf8.RuneStart(t.Value.ByteAt(object.Start)) || !(object.End == t.Value.Len() || utf8.RuneStart(t.Value.ByteAt(object.End))) || strings.ContainsAny(t.Value.Slice(object.Start, object.End), "\r\n") {
 			continue
 		}
 		result = append(result, object)
@@ -2218,27 +2214,27 @@ func (t *Text2D) ellipsizedText() piecetree.Snapshot {
 		return piecetree.Snapshot{}
 	}
 	if t.MaxWidth <= 0 || t.Font == nil || t.face == nil {
-		return t.Text()
+		return t.Value
 	}
 	objects := t.validInlineObjects()
 	needsEllipsis := false
-	for start := 0; start <= t.Text().Len(); {
-		end := t.Text().Len()
-		if offset := t.Text().IndexByte(start, '\n'); offset >= 0 {
+	for start := 0; start <= t.Value.Len(); {
+		end := t.Value.Len()
+		if offset := t.Value.IndexByte(start, '\n'); offset >= 0 {
 			end = offset
 		}
-		line := t.Text().Slice(start, end)
+		line := t.Value.Slice(start, end)
 		if strings.HasSuffix(line, "\r") || textWidthWithInlineObjects(t.face, line, start, objects, t.LetterSpacing, t.TabWidth) > t.MaxWidth {
 			needsEllipsis = true
 			break
 		}
-		if end == t.Text().Len() {
+		if end == t.Value.Len() {
 			break
 		}
 		start = end + 1
 	}
 	if !needsEllipsis {
-		return t.Text()
+		return t.Value
 	}
 	ellipsis := "..."
 	for len(ellipsis) > 0 && textWidthWithInlineObjects(t.face, ellipsis, 0, nil, t.LetterSpacing, t.TabWidth) > t.MaxWidth {
@@ -2246,15 +2242,15 @@ func (t *Text2D) ellipsizedText() piecetree.Snapshot {
 	}
 
 	var result strings.Builder
-	result.Grow(t.Text().Len())
-	for start := 0; start <= t.Text().Len(); {
-		end := t.Text().Len()
+	result.Grow(t.Value.Len())
+	for start := 0; start <= t.Value.Len(); {
+		end := t.Value.Len()
 		hasNewline := false
-		if offset := t.Text().IndexByte(start, '\n'); offset >= 0 {
+		if offset := t.Value.IndexByte(start, '\n'); offset >= 0 {
 			end = offset
 			hasNewline = true
 		}
-		line := t.Text().Slice(start, end)
+		line := t.Value.Slice(start, end)
 		line = strings.TrimSuffix(line, "\r")
 		if textWidthWithInlineObjects(t.face, line, start, objects, t.LetterSpacing, t.TabWidth) > t.MaxWidth {
 			prefixEnd := fittingTextPrefixWithInlineObjects(t.face, line, start, objects, ellipsis, t.MaxWidth, t.LetterSpacing, t.TabWidth)
@@ -2387,7 +2383,7 @@ func (t *textPaint2D) drawGlyph(c *graphics.Canvas2D, glyph onixtext.Glyph, base
 		if clip.hasRounded {
 			custom = roundedClipMaterial2D(custom, clip.rounded)
 		}
-		c.DrawTintedMatricesCustom(model, textureM, clr, t.Alpha, custom)
+		c.DrawTintedMatrices(model, textureM, clr, t.Alpha, custom)
 		glyph.KeepAlive(c)
 	}
 }
@@ -2487,7 +2483,7 @@ func (item renderItem2D) drawTilemap(c *graphics.Canvas2D, viewport renderViewpo
 				if item.clip.hasRounded {
 					custom = roundedClipMaterial2D(custom, item.clip.rounded)
 				}
-				c.DrawTintedMatricesCustom(model, texture, graphics.White, tilemap.Alpha, custom)
+				c.DrawTintedMatrices(model, texture, graphics.White, tilemap.Alpha, custom)
 			}
 		}
 	}
@@ -2812,10 +2808,7 @@ func fixed26_6ToFloat32(v font.Int26_6) float32 {
 	return float32(v) / 64
 }
 
-// Text returns the authoritative immutable text used for geometry and paint.
-func (t Text2D) Text() piecetree.Snapshot {
-	if t.Source != (piecetree.Snapshot{}) {
-		return t.Source
-	}
-	return piecetree.FromString(t.Value)
+// SetValue replaces the immutable text while retaining the layout buffers.
+func (t *Text2D) SetValue[V piecetree.Value](value V) {
+	t.Value = piecetree.Text(value)
 }

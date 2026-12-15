@@ -92,9 +92,7 @@ var (
 	featureCheckboxes [len(projectRuntimeFeatureDescriptors)]settingsCheckbox
 	decoderCheckboxes [len(projectImageDecoderDescriptors)]settingsCheckbox
 	resourceIDs       = [...]project.ResourceID{
-		project.ResourceImages, project.ResourceFonts, project.ResourceAudio, project.ResourceVideos,
-		project.ResourceHTML, project.ResourceModels, project.ResourceShaders, project.ResourceParticles,
-		project.ResourceTilemaps, project.ResourceSpine,
+		project.ResourceFont, project.ResourceAudio, project.ResourceVideo, project.ResourceHTML,
 	}
 	resourceCheckboxes  [len(resourceIDs)]settingsCheckbox
 	compressionCheckbox = newSettingsCheckbox("project.engine.textureCompression")
@@ -463,22 +461,32 @@ func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 	a.dialogLabel(dialog, "build-title", "Build Project", 24, 22, p.W-70, 28)
 	a.dialogLabel(dialog, "build-platform-label", "Platform", 24, 70, p.W-48, 24)
 	platforms := buildPlatforms()
-	w := (p.W - 48) / float32(len(platforms))
+	const columns = 4
+	w := (p.W - 48) / columns
 	for i, platform := range platforms {
-		e := a.dialogButton(dialog, "build-platform-"+string(platform), buildPlatformLabel(platform), 24+float32(i)*w, 100, w, 32, a.buildOptions.Platform == platform)
+		e := a.dialogButton(dialog, "build-platform-"+string(platform), buildPlatformLabel(platform), 24+float32(i%columns)*w, 100+float32(i/columns)*36, w, 32, a.buildOptions.Platform == platform)
 		e.IconSource = "onix-titlebar/" + string(buildPlatformIcon(platform)) + ".svg"
 	}
-	a.dialogLabel(dialog, "build-mode-label", "Configuration", 24, 146, p.W-48, 24)
+	y := 146 + float32((len(platforms)-1)/columns)*36
+	a.dialogLabel(dialog, "build-mode-label", "Configuration", 24, y, p.W-48, 24)
 	for i, mode := range []BuildMode{BuildModeDebug, BuildModeRelease} {
-		a.dialogButton(dialog, "build-mode-"+string(mode), buildModeLabel(mode), 24+float32(i)*(p.W-48)/2, 176, (p.W-48)/2, 32, a.buildOptions.Mode == mode)
+		a.dialogButton(dialog, "build-mode-"+string(mode), buildModeLabel(mode), 24+float32(i)*(p.W-48)/2, y+30, (p.W-48)/2, 32, a.buildOptions.Mode == mode)
 	}
-	y := float32(228)
+	y += 82
 	backends := render.Backends(string(a.buildOptions.Platform))
 	backend, _ := render.ResolveBackend(string(a.buildOptions.Platform), a.buildOptions.Backend)
 	a.dialogLabel(dialog, "build-backend-label", "Renderer", 24, y-6, p.W-48, 24)
 	for i, value := range backends {
 		w := (p.W - 48) / float32(len(backends))
 		label := value.String()
+		if a.buildOptions.Platform == BuildPlatformHarmonyOS {
+			switch value {
+			case render.BackendVulkan:
+				label = "Vulkan · Native ARM64"
+			case render.BackendWebGL:
+				label = "WebGL 2 · ArkWeb"
+			}
+		}
 		if i == 0 {
 			label += " (default)"
 		}
@@ -505,10 +513,26 @@ func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 	}
 	fields := []workspaceDialogField{{Name: buildAppNameField, Kind: "string", Value: a.buildOptions.AppName}}
 	labels := []string{"App Name"}
+	submit := "Build Project"
 	switch a.buildOptions.Platform {
 	case BuildPlatformAndroid:
 		fields = append(fields, workspaceDialogField{Name: buildJavaPackageField, Kind: "string", Value: a.buildOptions.JavaPackage}, workspaceDialogField{Name: buildAndroidMinSDKField, Kind: "number", Value: strconv.Itoa(a.buildOptions.AndroidMinSDK)}, workspaceDialogField{Name: buildAndroidSDKField, Kind: "string", Value: a.buildOptions.AndroidSDK}, workspaceDialogField{Name: buildAndroidNDKField, Kind: "string", Value: a.buildOptions.AndroidNDK})
 		labels = append(labels, "Java Package", "Minimum SDK", "Android SDK", "Android NDK")
+	case BuildPlatformHarmonyOS:
+		submit = "Build HAP"
+		if a.buildOptions.PackageFormat == BuildPackageProject {
+			submit = "Export Project"
+		}
+		fields = append(fields, workspaceDialogField{Name: buildHarmonyBundleField, Kind: "string", Value: a.buildOptions.HarmonyBundleName})
+		labels = append(labels, "Bundle Name")
+		if backend == render.BackendVulkan || a.buildOptions.PackageFormat != BuildPackageProject {
+			fields = append(fields, workspaceDialogField{Name: buildHarmonyToolsField, Kind: "string", Value: a.buildOptions.HarmonyTools})
+			labels = append(labels, "HarmonyOS Command Line Tools")
+		}
+		if backend == render.BackendVulkan {
+			fields = append(fields, workspaceDialogField{Name: buildHarmonyGoField, Kind: "string", Value: a.buildOptions.HarmonyGoRoot})
+			labels = append(labels, "OpenHarmony Go Root")
+		}
 	case BuildPlatformWeb:
 		fields = append(fields, workspaceDialogField{Name: buildWebTitleField, Kind: "string", Value: a.buildOptions.WebTitle})
 		labels = append(labels, "Page Title")
@@ -530,8 +554,8 @@ func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 		a.dialogField(dialog, field.Name, field.Kind, field.Value, x, rowY+24, w, 30)
 	}
 	a.dialogLabel(dialog, "build-output-label", "Output", 24, p.H-88, p.W-48, 20)
-	a.dialogLabel(dialog, "build-output", buildPlatformOutputDir(a.Document.ProjectDir, a.buildOptions.Platform), 24, p.H-64, p.W-230, 40)
-	a.dialogButton(dialog, "build-submit", "Build Project", p.W-190, p.H-54, 166, 32, false)
+	a.dialogLabel(dialog, "build-output", a.buildOptions.outputDir(), 24, p.H-64, p.W-230, 40)
+	a.dialogButton(dialog, "build-submit", submit, p.W-190, p.H-54, 166, 32, false)
 	a.dialogClose(dialog)
 }
 
@@ -545,6 +569,14 @@ func (a *ModuleEditor) handleWorkspaceBuildAction(id string) {
 				a.buildOptions.Backend = ""
 				a.buildOptions.PackageFormat, _ = normalizedBuildPackageFormat(platform, "")
 				a.buildOptions.Architecture = defaultBuildArchitecture()
+				if platform == BuildPlatformHarmonyOS {
+					if a.buildOptions.HarmonyTools == "" {
+						a.buildOptions.HarmonyTools = defaultHarmonyToolsDir()
+					}
+					if a.buildOptions.HarmonyGoRoot == "" {
+						a.buildOptions.HarmonyGoRoot = defaultHarmonyGoRoot()
+					}
+				}
 				a.changed()
 				break
 			}
@@ -565,7 +597,7 @@ func (a *ModuleEditor) handleWorkspaceBuildAction(id string) {
 		a.buildOptions.PackageFormat = BuildPackageFormat(strings.TrimPrefix(id, "build-package-format-"))
 		a.changed()
 	case id == "build-submit":
-		if a.buildOptions.AndroidMinSDK < 1 {
+		if a.buildOptions.Platform == BuildPlatformAndroid && a.buildOptions.AndroidMinSDK < 1 {
 			a.report(fmt.Errorf("Minimum SDK must be positive"))
 			return
 		}
@@ -589,6 +621,12 @@ func (a *ModuleEditor) setWorkspaceBuildValue(name, value string) {
 		a.buildOptions.AndroidSDK = value
 	case buildAndroidNDKField:
 		a.buildOptions.AndroidNDK = value
+	case buildHarmonyBundleField:
+		a.buildOptions.HarmonyBundleName = value
+	case buildHarmonyToolsField:
+		a.buildOptions.HarmonyTools = value
+	case buildHarmonyGoField:
+		a.buildOptions.HarmonyGoRoot = value
 	case buildWebTitleField:
 		a.buildOptions.WebTitle = value
 	case buildWeChatAppIDField:
@@ -602,7 +640,7 @@ func (a *ModuleEditor) setWorkspaceEngineValue(name, value string) {
 	case strings.HasPrefix(name, "project.engine.features."):
 		config, _ = setProjectRuntimeFeature(config, project.RuntimeFeatureID(strings.TrimPrefix(name, "project.engine.features.")), value == "true")
 	case strings.HasPrefix(name, "project.engine.resources."):
-		config, _ = setProjectResource(config, project.ResourceID(strings.TrimPrefix(name, "project.engine.resources.")), value == "true")
+		config = setProjectResource(config, project.ResourceID(strings.TrimPrefix(name, "project.engine.resources.")), value == "true")
 	case strings.HasPrefix(name, "project.engine.imageDecoders."):
 		config.ImageDecoders = setProjectImageDecoder(config.ImageDecoders, project.ImageDecoderID(strings.TrimPrefix(name, "project.engine.imageDecoders.")), value == "true")
 	case name == "project.engine.textureCompression":

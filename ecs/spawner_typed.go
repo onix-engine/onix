@@ -4,44 +4,44 @@ package ecs
 
 // Spawner1 binds component columns once for repeated allocation-free creation.
 type Spawner1[A any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
+	target spawnTarget
+	a      *typedColumn[A]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner1[A]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
 func (world *World) NewSpawner1[A any]() Spawner1[A] {
 	aID := world.registerComponent[A]()
 	ids := [1]componentID{aID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner1[A]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner1[A]{target: target,
+		a: target.archetype.componentColumn[A](aID),
 	}
 }
 
 func (s *Spawner1[A]) Spawn(a A) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner2 binds component columns once for repeated allocation-free creation.
 type Spawner2[A, B any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner2[A, B]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -49,33 +49,33 @@ func (world *World) NewSpawner2[A, B any]() Spawner2[A, B] {
 	aID := world.registerComponent[A]()
 	bID := world.registerComponent[B]()
 	ids := [2]componentID{aID, bID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner2[A, B]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner2[A, B]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
 	}
 }
 
 func (s *Spawner2[A, B]) Spawn(a A, b B) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner3 binds component columns once for repeated allocation-free creation.
 type Spawner3[A, B, C any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner3[A, B, C]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -84,36 +84,36 @@ func (world *World) NewSpawner3[A, B, C any]() Spawner3[A, B, C] {
 	bID := world.registerComponent[B]()
 	cID := world.registerComponent[C]()
 	ids := [3]componentID{aID, bID, cID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner3[A, B, C]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner3[A, B, C]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
 	}
 }
 
 func (s *Spawner3[A, B, C]) Spawn(a A, b B, c C) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner4 binds component columns once for repeated allocation-free creation.
 type Spawner4[A, B, C, D any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner4[A, B, C, D]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -123,39 +123,39 @@ func (world *World) NewSpawner4[A, B, C, D any]() Spawner4[A, B, C, D] {
 	cID := world.registerComponent[C]()
 	dID := world.registerComponent[D]()
 	ids := [4]componentID{aID, bID, cID, dID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner4[A, B, C, D]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner4[A, B, C, D]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
 	}
 }
 
 func (s *Spawner4[A, B, C, D]) Spawn(a A, b B, c C, d D) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
 	s.d.append(d, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner5 binds component columns once for repeated allocation-free creation.
 type Spawner5[A, B, C, D, E any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner5[A, B, C, D, E]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -166,42 +166,42 @@ func (world *World) NewSpawner5[A, B, C, D, E any]() Spawner5[A, B, C, D, E] {
 	dID := world.registerComponent[D]()
 	eID := world.registerComponent[E]()
 	ids := [5]componentID{aID, bID, cID, dID, eID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner5[A, B, C, D, E]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner5[A, B, C, D, E]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
 	}
 }
 
 func (s *Spawner5[A, B, C, D, E]) Spawn(a A, b B, c C, d D, e E) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
 	s.d.append(d, tick)
 	s.e.append(e, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner6 binds component columns once for repeated allocation-free creation.
 type Spawner6[A, B, C, D, E, F any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner6[A, B, C, D, E, F]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -213,45 +213,45 @@ func (world *World) NewSpawner6[A, B, C, D, E, F any]() Spawner6[A, B, C, D, E, 
 	eID := world.registerComponent[E]()
 	fID := world.registerComponent[F]()
 	ids := [6]componentID{aID, bID, cID, dID, eID, fID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner6[A, B, C, D, E, F]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner6[A, B, C, D, E, F]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
 	}
 }
 
 func (s *Spawner6[A, B, C, D, E, F]) Spawn(a A, b B, c C, d D, e E, f F) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
 	s.d.append(d, tick)
 	s.e.append(e, tick)
 	s.f.append(f, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner7 binds component columns once for repeated allocation-free creation.
 type Spawner7[A, B, C, D, E, F, G any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
-	g    *typedColumn[G]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
+	g      *typedColumn[G]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner7[A, B, C, D, E, F, G]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -264,20 +264,20 @@ func (world *World) NewSpawner7[A, B, C, D, E, F, G any]() Spawner7[A, B, C, D, 
 	fID := world.registerComponent[F]()
 	gID := world.registerComponent[G]()
 	ids := [7]componentID{aID, bID, cID, dID, eID, fID, gID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner7[A, B, C, D, E, F, G]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
-		g: plan.archetype.componentColumn[G](gID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner7[A, B, C, D, E, F, G]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
+		g: target.archetype.componentColumn[G](gID),
 	}
 }
 
 func (s *Spawner7[A, B, C, D, E, F, G]) Spawn(a A, b B, c C, d D, e E, f F, g G) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
@@ -285,27 +285,27 @@ func (s *Spawner7[A, B, C, D, E, F, G]) Spawn(a A, b B, c C, d D, e E, f F, g G)
 	s.e.append(e, tick)
 	s.f.append(f, tick)
 	s.g.append(g, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner8 binds component columns once for repeated allocation-free creation.
 type Spawner8[A, B, C, D, E, F, G, H any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
-	g    *typedColumn[G]
-	h    *typedColumn[H]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
+	g      *typedColumn[G]
+	h      *typedColumn[H]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner8[A, B, C, D, E, F, G, H]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -319,21 +319,21 @@ func (world *World) NewSpawner8[A, B, C, D, E, F, G, H any]() Spawner8[A, B, C, 
 	gID := world.registerComponent[G]()
 	hID := world.registerComponent[H]()
 	ids := [8]componentID{aID, bID, cID, dID, eID, fID, gID, hID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner8[A, B, C, D, E, F, G, H]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
-		g: plan.archetype.componentColumn[G](gID),
-		h: plan.archetype.componentColumn[H](hID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner8[A, B, C, D, E, F, G, H]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
+		g: target.archetype.componentColumn[G](gID),
+		h: target.archetype.componentColumn[H](hID),
 	}
 }
 
 func (s *Spawner8[A, B, C, D, E, F, G, H]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
@@ -342,28 +342,28 @@ func (s *Spawner8[A, B, C, D, E, F, G, H]) Spawn(a A, b B, c C, d D, e E, f F, g
 	s.f.append(f, tick)
 	s.g.append(g, tick)
 	s.h.append(h, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner9 binds component columns once for repeated allocation-free creation.
 type Spawner9[A, B, C, D, E, F, G, H, I any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
-	g    *typedColumn[G]
-	h    *typedColumn[H]
-	i    *typedColumn[I]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
+	g      *typedColumn[G]
+	h      *typedColumn[H]
+	i      *typedColumn[I]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner9[A, B, C, D, E, F, G, H, I]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -378,22 +378,22 @@ func (world *World) NewSpawner9[A, B, C, D, E, F, G, H, I any]() Spawner9[A, B, 
 	hID := world.registerComponent[H]()
 	iID := world.registerComponent[I]()
 	ids := [9]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner9[A, B, C, D, E, F, G, H, I]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
-		g: plan.archetype.componentColumn[G](gID),
-		h: plan.archetype.componentColumn[H](hID),
-		i: plan.archetype.componentColumn[I](iID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner9[A, B, C, D, E, F, G, H, I]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
+		g: target.archetype.componentColumn[G](gID),
+		h: target.archetype.componentColumn[H](hID),
+		i: target.archetype.componentColumn[I](iID),
 	}
 }
 
 func (s *Spawner9[A, B, C, D, E, F, G, H, I]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
@@ -403,29 +403,29 @@ func (s *Spawner9[A, B, C, D, E, F, G, H, I]) Spawn(a A, b B, c C, d D, e E, f F
 	s.g.append(g, tick)
 	s.h.append(h, tick)
 	s.i.append(i, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner10 binds component columns once for repeated allocation-free creation.
 type Spawner10[A, B, C, D, E, F, G, H, I, J any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
-	g    *typedColumn[G]
-	h    *typedColumn[H]
-	i    *typedColumn[I]
-	j    *typedColumn[J]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
+	g      *typedColumn[G]
+	h      *typedColumn[H]
+	i      *typedColumn[I]
+	j      *typedColumn[J]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner10[A, B, C, D, E, F, G, H, I, J]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -441,23 +441,23 @@ func (world *World) NewSpawner10[A, B, C, D, E, F, G, H, I, J any]() Spawner10[A
 	iID := world.registerComponent[I]()
 	jID := world.registerComponent[J]()
 	ids := [10]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID, jID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner10[A, B, C, D, E, F, G, H, I, J]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
-		g: plan.archetype.componentColumn[G](gID),
-		h: plan.archetype.componentColumn[H](hID),
-		i: plan.archetype.componentColumn[I](iID),
-		j: plan.archetype.componentColumn[J](jID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner10[A, B, C, D, E, F, G, H, I, J]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
+		g: target.archetype.componentColumn[G](gID),
+		h: target.archetype.componentColumn[H](hID),
+		i: target.archetype.componentColumn[I](iID),
+		j: target.archetype.componentColumn[J](jID),
 	}
 }
 
 func (s *Spawner10[A, B, C, D, E, F, G, H, I, J]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I, j J) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
@@ -468,30 +468,30 @@ func (s *Spawner10[A, B, C, D, E, F, G, H, I, J]) Spawn(a A, b B, c C, d D, e E,
 	s.h.append(h, tick)
 	s.i.append(i, tick)
 	s.j.append(j, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner11 binds component columns once for repeated allocation-free creation.
 type Spawner11[A, B, C, D, E, F, G, H, I, J, K any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
-	g    *typedColumn[G]
-	h    *typedColumn[H]
-	i    *typedColumn[I]
-	j    *typedColumn[J]
-	k    *typedColumn[K]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
+	g      *typedColumn[G]
+	h      *typedColumn[H]
+	i      *typedColumn[I]
+	j      *typedColumn[J]
+	k      *typedColumn[K]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner11[A, B, C, D, E, F, G, H, I, J, K]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -508,24 +508,24 @@ func (world *World) NewSpawner11[A, B, C, D, E, F, G, H, I, J, K any]() Spawner1
 	jID := world.registerComponent[J]()
 	kID := world.registerComponent[K]()
 	ids := [11]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID, jID, kID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner11[A, B, C, D, E, F, G, H, I, J, K]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
-		g: plan.archetype.componentColumn[G](gID),
-		h: plan.archetype.componentColumn[H](hID),
-		i: plan.archetype.componentColumn[I](iID),
-		j: plan.archetype.componentColumn[J](jID),
-		k: plan.archetype.componentColumn[K](kID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner11[A, B, C, D, E, F, G, H, I, J, K]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
+		g: target.archetype.componentColumn[G](gID),
+		h: target.archetype.componentColumn[H](hID),
+		i: target.archetype.componentColumn[I](iID),
+		j: target.archetype.componentColumn[J](jID),
+		k: target.archetype.componentColumn[K](kID),
 	}
 }
 
 func (s *Spawner11[A, B, C, D, E, F, G, H, I, J, K]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I, j J, k K) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
@@ -537,31 +537,31 @@ func (s *Spawner11[A, B, C, D, E, F, G, H, I, J, K]) Spawn(a A, b B, c C, d D, e
 	s.i.append(i, tick)
 	s.j.append(j, tick)
 	s.k.append(k, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }
 
 // Spawner12 binds component columns once for repeated allocation-free creation.
 type Spawner12[A, B, C, D, E, F, G, H, I, J, K, L any] struct {
-	plan spawnPlan
-	a    *typedColumn[A]
-	b    *typedColumn[B]
-	c    *typedColumn[C]
-	d    *typedColumn[D]
-	e    *typedColumn[E]
-	f    *typedColumn[F]
-	g    *typedColumn[G]
-	h    *typedColumn[H]
-	i    *typedColumn[I]
-	j    *typedColumn[J]
-	k    *typedColumn[K]
-	l    *typedColumn[L]
+	target spawnTarget
+	a      *typedColumn[A]
+	b      *typedColumn[B]
+	c      *typedColumn[C]
+	d      *typedColumn[D]
+	e      *typedColumn[E]
+	f      *typedColumn[F]
+	g      *typedColumn[G]
+	h      *typedColumn[H]
+	i      *typedColumn[I]
+	j      *typedColumn[J]
+	k      *typedColumn[K]
+	l      *typedColumn[L]
 }
 
 // Reserve preallocates the archetype and world metadata for capacity entities.
 func (s *Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]) Reserve(capacity int) {
 	if s != nil {
-		s.plan.reserve(capacity)
+		s.target.reserve(capacity)
 	}
 }
 
@@ -579,25 +579,25 @@ func (world *World) NewSpawner12[A, B, C, D, E, F, G, H, I, J, K, L any]() Spawn
 	kID := world.registerComponent[K]()
 	lID := world.registerComponent[L]()
 	ids := [12]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID, jID, kID, lID}
-	plan := newSpawnPlan(world, ids[:])
-	return Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]{plan: plan,
-		a: plan.archetype.componentColumn[A](aID),
-		b: plan.archetype.componentColumn[B](bID),
-		c: plan.archetype.componentColumn[C](cID),
-		d: plan.archetype.componentColumn[D](dID),
-		e: plan.archetype.componentColumn[E](eID),
-		f: plan.archetype.componentColumn[F](fID),
-		g: plan.archetype.componentColumn[G](gID),
-		h: plan.archetype.componentColumn[H](hID),
-		i: plan.archetype.componentColumn[I](iID),
-		j: plan.archetype.componentColumn[J](jID),
-		k: plan.archetype.componentColumn[K](kID),
-		l: plan.archetype.componentColumn[L](lID),
+	target := newSpawnTarget(world, ids[:])
+	return Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]{target: target,
+		a: target.archetype.componentColumn[A](aID),
+		b: target.archetype.componentColumn[B](bID),
+		c: target.archetype.componentColumn[C](cID),
+		d: target.archetype.componentColumn[D](dID),
+		e: target.archetype.componentColumn[E](eID),
+		f: target.archetype.componentColumn[F](fID),
+		g: target.archetype.componentColumn[G](gID),
+		h: target.archetype.componentColumn[H](hID),
+		i: target.archetype.componentColumn[I](iID),
+		j: target.archetype.componentColumn[J](jID),
+		k: target.archetype.componentColumn[K](kID),
+		l: target.archetype.componentColumn[L](lID),
 	}
 }
 
 func (s *Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I, j J, k K, l L) Entity {
-	entity, row, tick := s.plan.begin()
+	entity, row, tick := s.target.begin()
 	s.a.append(a, tick)
 	s.b.append(b, tick)
 	s.c.append(c, tick)
@@ -610,6 +610,6 @@ func (s *Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]) Spawn(a A, b B, c C, d D
 	s.j.append(j, tick)
 	s.k.append(k, tick)
 	s.l.append(l, tick)
-	s.plan.finish(entity, row)
+	s.target.finish(entity, row)
 	return entity
 }

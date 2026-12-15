@@ -2,9 +2,9 @@ package graphics
 
 import (
 	"errors"
-	"image"
 	"sync/atomic"
 
+	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -14,7 +14,6 @@ var (
 )
 
 type Texture struct {
-	err                error
 	pages              *texturePages
 	externalDevice     *render.Device
 	renderTarget       *render.RenderTarget
@@ -33,7 +32,6 @@ type Texture struct {
 	batchKey           uint64
 	OffsetY            int
 	mipLevels          int
-	handle             render.TextureHandle
 	MaxV               float32
 	rasterScaleY       float32
 	U, V               float32
@@ -41,7 +39,6 @@ type Texture struct {
 	MaxU               float32
 	rasterScaleX       float32
 	mipmap             bool
-	external           bool
 	usage              ResourceUsage
 	format             render.TextureFormat
 	wrapU              render.TextureAddressMode
@@ -78,24 +75,19 @@ func (t *Texture) GeometryRevision() uint64 {
 // lifecycle. Their consumers must be redrawn even without component writes.
 func (t *Texture) DynamicContent() bool {
 	base := t.baseTexture()
-	return base != nil && (base.external || base.renderTarget != nil)
-}
-
-func CreateTextureByImageNoMipmap(im *image.RGBA) *Texture {
-	return CreateTextureByImageWithUsage(im, false, ResourceUsageDefault)
+	return base != nil && (base.externalDevice != nil || base.renderTarget != nil)
 }
 
 // CreateTextureFromExternal imports a platform-owned surface without copying
-// pixels through Go memory. The active render driver must implement
+// pixels through Go memory. The device driver must implement
 // render.ExternalTextureDriver.
-func CreateTextureFromExternal(descriptor render.ExternalTextureDescriptor) (*Texture, error) {
+func CreateTextureFromExternal(device *render.Device, descriptor render.ExternalTextureDescriptor) (*Texture, error) {
 	if err := descriptor.Validate(); err != nil {
 		return nil, err
 	}
-	device := render.ActiveDevice()
 	driver, ok := device.Driver().(render.ExternalTextureDriver)
 	if !ok {
-		return nil, errors.New("graphics: active render driver cannot import external textures")
+		return nil, errors.New("graphics: render driver cannot import external textures")
 	}
 	handle, err := driver.CreateExternalTexture(descriptor)
 	if err != nil {
@@ -104,12 +96,8 @@ func CreateTextureFromExternal(descriptor render.ExternalTextureDescriptor) (*Te
 	if !handle.Valid() {
 		return nil, errors.New("graphics: render driver returned an invalid external texture")
 	}
-	texture := &Texture{
-		Width: descriptor.Width, Height: descriptor.Height,
-		SourceWidth: descriptor.Width, SourceHeight: descriptor.Height,
-		MaxU: 1, MaxV: 1, batchKey: nextTextureBatchKey(),
-		usage: ResourceUsageGPU, handle: handle, external: true, externalDevice: device,
-	}
+	texture := newTexture(descriptor.Width, descriptor.Height, render.TextureFormatRGBA8, nil, TextureOptions{Usage: ResourceUsageGPU})
+	texture.externalDevice = device
 	texture.deviceValues().Set(texture.externalDevice, handle)
 	return texture, nil
 }
@@ -128,12 +116,8 @@ func CreateTextureFromRenderTarget(target *render.RenderTarget) (*Texture, error
 	if descriptor.ColorFormat == render.RenderTargetUint32 {
 		return nil, errors.New("graphics: integer render targets cannot be sampled as canvas textures")
 	}
-	texture := &Texture{
-		Width: descriptor.Width, Height: descriptor.Height,
-		SourceWidth: descriptor.Width, SourceHeight: descriptor.Height,
-		MaxU: 1, MaxV: 1, batchKey: nextTextureBatchKey(), usage: ResourceUsageGPU,
-		renderTarget: target,
-	}
+	texture := newTexture(descriptor.Width, descriptor.Height, render.TextureFormatRGBA8, nil, TextureOptions{Usage: ResourceUsageGPU})
+	texture.renderTarget = target
 	if descriptor.ColorFormat == render.RenderTargetR8 {
 		texture.format = render.TextureFormatR8
 	}
@@ -143,7 +127,7 @@ func CreateTextureFromRenderTarget(target *render.RenderTarget) (*Texture, error
 // RefreshExternal marks a newly produced version of an imported surface ready
 // for rendering. The native texture handle and graphics.Texture remain stable.
 func (t *Texture) RefreshExternal() error {
-	if t == nil || !t.external || t.externalDevice.Driver() == nil {
+	if t == nil || t.externalDevice == nil || t.externalDevice.Driver() == nil {
 		return errors.New("graphics: invalid external texture refresh")
 	}
 	t.contentRevision = textureRevision.Add(1)
@@ -151,99 +135,42 @@ func (t *Texture) RefreshExternal() error {
 	if !valid {
 		return errors.New("graphics: invalid external texture refresh")
 	}
-	driver, ok := t.externalDevice.Driver().(render.ExternalTextureRefreshDriver)
+	driver, ok := t.externalDevice.Driver().(render.ExternalTextureDriver)
 	if !ok {
-		return errors.New("graphics: active render driver cannot refresh external textures")
+		return errors.New("graphics: render driver cannot refresh external textures")
 	}
 	return driver.RefreshExternalTexture(handle)
 }
 
-func CreateTextureByImageWithUsage(im *image.RGBA, mipmap bool, usage ResourceUsage) *Texture {
-	if im == nil {
-		return &Texture{batchKey: nextTextureBatchKey(), usage: usage}
+// CreateTextureR8 adopts a single channel of unorm pixels.
+func CreateTextureR8(width, height int, pixels []byte, options TextureOptions) *Texture {
+	if len(pixels) == 0 || len(pixels) != render.TextureFormatR8.LevelSize(width, height) {
+		width, height, pixels = 0, 0, nil
 	}
-	width, height := im.Bounds().Dx(), im.Bounds().Dy()
-	pixels := make([]byte, width*height*4)
-	for y := range height {
-		sourceOffset := im.PixOffset(im.Bounds().Min.X, im.Bounds().Min.Y+y)
-		source := im.Pix[sourceOffset : sourceOffset+width*4]
-		copy(pixels[y*width*4:], source)
-	}
-	return newTexture(width, height, mipmap, usage, pixels)
+	return newTexture(width, height, render.TextureFormatR8, pixels, options)
 }
 
-// CreateTextureBySharedImage shares a tightly packed image's pixels with the
-// texture's CPU shadow. Other image layouts are copied. The caller must
-// synchronize image writes with texture use and call UpdateRegions after edits.
-// Resizing requires a new texture and a separate pixel buffer for the old one.
-func CreateTextureBySharedImage(im *image.RGBA, mipmap bool, usage ResourceUsage) *Texture {
-	return createTextureByOwnedImageWithUsage(im, mipmap, usage)
+// CreateEmptyTexture retains only the updated regions of its zero-filled CPU
+// shadow. The first upload expands it into a temporary full-size payload.
+func CreateEmptyTexture(width, height int, format render.TextureFormat, options TextureOptions) *Texture {
+	if format.TexelBytes() == 0 || format.LevelSize(width, height) == 0 {
+		width, height = 0, 0
+	}
+	t := newTexture(width, height, format, nil, options)
+	t.zeroInitialized = width > 0
+	return t
 }
 
-// CreateTextureR8 creates a single-channel unorm texture. The pixel slice is
-// retained for device recreation when usage includes ResourceUsageCPU.
-func CreateTextureR8(width, height int, pixels []byte, mipmap bool, usage ResourceUsage) *Texture {
-	if width <= 0 || height <= 0 || len(pixels) != width*height {
-		return &Texture{batchKey: nextTextureBatchKey(), usage: usage, format: render.TextureFormatR8}
+func newTexture(width, height int, format render.TextureFormat, pixels []byte, options TextureOptions) *Texture {
+	if options.SRGB {
+		format = format.SRGBVariant(true)
 	}
-	return newTextureWithFormat(width, height, mipmap, usage, pixels, render.TextureFormatR8)
-}
-
-// CreateEmptyTexture creates a zero-filled, single-level texture. Its CPU shadow
-// allocates storage for updated regions; untouched texels remain zero.
-// Device recreation expands this compact shadow into a temporary upload payload.
-// GPU storage is created on first use, including any pending region updates.
-func CreateEmptyTexture(width, height int, format render.TextureFormat, usage ResourceUsage) *Texture {
-	texture := &Texture{batchKey: nextTextureBatchKey(), usage: usage, format: format}
-	if width <= 0 || height <= 0 || format.TexelBytes() == 0 {
-		return texture
+	return &Texture{
+		Width: width, Height: height, SourceWidth: width, SourceHeight: height,
+		MaxU: 1, MaxV: 1, batchKey: nextTextureBatchKey(),
+		mipmap: options.Mipmap, usage: options.Usage, wrapU: options.WrapU, wrapV: options.WrapV,
+		premultipliedAlpha: options.PremultiplyAlpha, format: format, pix: pixels,
 	}
-	texture.Width, texture.SourceWidth = width, width
-	texture.Height, texture.SourceHeight = height, height
-	texture.MaxU, texture.MaxV = 1, 1
-	texture.zeroInitialized = true
-	return texture
-}
-
-func createTextureByOwnedImageWithUsage(im *image.RGBA, mipmap bool, usage ResourceUsage) *Texture {
-	if im == nil {
-		return &Texture{batchKey: nextTextureBatchKey(), usage: usage}
-	}
-	return createTextureByOwnedPixels(im.Bounds(), im.Stride, im.Pix, mipmap, usage)
-}
-
-func createTextureByOwnedPixels(bounds image.Rectangle, stride int, source []byte, mipmap bool, usage ResourceUsage) *Texture {
-	width, height := bounds.Dx(), bounds.Dy()
-	if bounds.Min == (image.Point{}) && stride == width*4 && len(source) == width*height*4 {
-		return newTexture(width, height, mipmap, usage, source)
-	}
-	pixels := make([]byte, width*height*4)
-	for y := range height {
-		sourceOffset := y * stride
-		copy(pixels[y*width*4:], source[sourceOffset:sourceOffset+width*4])
-	}
-	return newTexture(width, height, mipmap, usage, pixels)
-}
-
-func newTexture(width, height int, mipmap bool, usage ResourceUsage, pixels []byte) *Texture {
-	return newTextureWithFormat(width, height, mipmap, usage, pixels, render.TextureFormatRGBA8)
-}
-
-func newTextureWithFormat(width, height int, mipmap bool, usage ResourceUsage, pixels []byte, format render.TextureFormat) *Texture {
-	texture := &Texture{
-		Width:        width,
-		Height:       height,
-		SourceWidth:  width,
-		SourceHeight: height,
-		MaxU:         1,
-		MaxV:         1,
-		batchKey:     nextTextureBatchKey(),
-		mipmap:       mipmap,
-		usage:        usage,
-		format:       format,
-		pix:          pixels,
-	}
-	return texture
 }
 
 // Format reports the texture's texel layout.
@@ -268,7 +195,6 @@ func (t *Texture) Dispose() error {
 	}
 	if t.renderTarget != nil {
 		t.renderTarget = nil
-		t.handle = render.TextureHandle{}
 		t.Width = 0
 		t.Height = 0
 		return nil
@@ -281,7 +207,6 @@ func (t *Texture) Dispose() error {
 	t.pix, t.pages = nil, nil
 	t.hasASTCVariant = false
 	t.zeroInitialized = false
-	t.err = nil
 	t.updates = nil
 	t.externalDevice = nil
 	return nil
@@ -295,30 +220,34 @@ type TextureRegionUpdate struct {
 	Height int
 }
 
-func (t *Texture) UpdateRegions(updates []TextureRegionUpdate) {
+// UpdateRegions validates the entire batch before modifying the CPU shadow.
+// A driver error leaves any retained CPU shadow ready for retry.
+func (t *Texture) UpdateRegions(updates []TextureRegionUpdate) error {
 	base := t.baseTexture()
-	if base == nil || len(updates) == 0 {
-		return
+	if len(updates) == 0 {
+		return nil
+	}
+	if base == nil || base.externalDevice != nil || base.renderTarget != nil {
+		return errors.New("graphics: texture cannot be updated")
 	}
 	// Packaged mip chains are immutable, including their decoded RGBA fallback.
 	texelBytes := base.format.TexelBytes()
 	if texelBytes == 0 || base.mipLevels != 0 {
-		return
+		return errors.New("graphics: immutable texture payload")
 	}
 	pixelCount := len(base.pix)
 	for _, update := range updates {
 		if update.X < 0 || update.Y < 0 || update.Width <= 0 || update.Height <= 0 ||
-			update.X+update.Width > base.Width || update.Y+update.Height > base.Height ||
+			update.X > base.Width-update.Width || update.Y > base.Height-update.Height ||
 			len(update.Pixels) != update.Width*update.Height*texelBytes {
-			return
+			return errors.New("graphics: invalid texture region")
 		}
 		pixelCount = max(pixelCount, ((update.Y+update.Height-1)*base.Width+update.X+update.Width)*texelBytes)
 	}
 
-	wasResident := false
-	_ = base.deviceValues().Each(func(_ *render.Device, _ render.TextureHandle) error { wasResident = true; return nil })
+	wasResident := base.deviceValues().Resident()
 	if !base.usage.Has(ResourceUsageCPU) && len(base.pix) == 0 && !base.zeroInitialized && !wasResident {
-		return
+		return errTextureDevice
 	}
 	base.contentRevision = textureRevision.Add(1)
 	retainPixels := base.usage.Has(ResourceUsageCPU) || !wasResident
@@ -353,31 +282,48 @@ func (t *Texture) UpdateRegions(updates []TextureRegionUpdate) {
 		}
 	}
 
-	base.err = nil
-	base.err = base.deviceValues().Each(func(device *render.Device, handle render.TextureHandle) error {
-		if cap(base.updates) < len(updates) {
-			base.updates = make([]render.TextureUpdate, len(updates))
+	if !wasResident {
+		return nil
+	}
+	var firstErr error
+	base.deviceValues().Each(func(device *render.Device, handle render.TextureHandle) error {
+		if len(base.updates) == 0 {
+			base.updates = reuse.Resize(base.updates, len(updates))
+			for i, u := range updates {
+				base.updates[i] = render.TextureUpdate{
+					Texture: handle, Pixels: u.Pixels,
+					Region: render.TextureRegion{X: u.X, Y: u.Y, Width: u.Width, Height: u.Height},
+				}
+			}
 		} else {
-			base.updates = base.updates[:len(updates)]
+			// Regions and pixels are shared across all live devices.
+			for i := range base.updates {
+				base.updates[i].Texture = handle
+			}
 		}
-		for index, update := range updates {
-			base.updates[index] = render.TextureUpdate{Texture: handle,
-				Region: render.TextureRegion{X: update.X, Y: update.Y, Width: update.Width, Height: update.Height}, Pixels: update.Pixels}
+		if err := device.Driver().UpdateTextures(base.updates); err != nil && firstErr == nil {
+			firstErr = err
 		}
-		return device.Driver().UpdateTextures(base.updates)
+		return nil
 	})
 	clear(base.updates)
 	base.updates = base.updates[:0]
-	if wasResident && base.err == nil && !base.usage.Has(ResourceUsageCPU) {
+	if firstErr == nil && !base.usage.Has(ResourceUsageCPU) {
 		base.pix, base.pages = nil, nil
 	}
+	return firstErr
 }
 
+// Valid reports whether the texture has source data or a live device residency.
 func (t *Texture) Valid() bool {
-	return t.ValidFor(render.ActiveDevice())
+	return t.valid(nil, true)
 }
 
 func (t *Texture) ValidFor(device *render.Device) bool {
+	return t.valid(device, false)
+}
+
+func (t *Texture) valid(device *render.Device, anyDevice bool) bool {
 	base := t.baseTexture()
 	if base == nil {
 		return false
@@ -394,6 +340,9 @@ func (t *Texture) ValidFor(device *render.Device) bool {
 	}
 	if base.hasPixelPayload() {
 		return true
+	}
+	if anyDevice {
+		return base.deviceValues().Resident()
 	}
 	handle, ok := base.deviceValues().Get(device)
 	return ok && handle.Valid()
@@ -415,11 +364,7 @@ func (t *Texture) payloadLevels() int {
 
 // payloadBytes reports the encoded size of the texture's CPU pixel payload.
 func (t *Texture) payloadBytes() int {
-	n := t.format.ChainSize(t.Width, t.Height, t.payloadLevels())
-	if t.hasASTCVariant {
-		n += render.TextureFormatASTC4x4.ChainSize(t.Width, t.Height, t.payloadLevels())
-	}
-	return n
+	return t.format.PayloadSize(t.Width, t.Height, t.payloadLevels(), t.hasASTCVariant)
 }
 
 // MipLevels reports the depth the uploaded texture will have. It differs from
@@ -438,23 +383,6 @@ func (t *Texture) MipLevels() int {
 	return 1
 }
 
-func (t *Texture) RenderHandleFor(device *render.Device) render.TextureHandle {
-	base := t.baseTexture()
-	if base == nil {
-		return render.TextureHandle{}
-	}
-	base.ensureUploadedFor(device)
-	return base.handle
-}
-
-func (t *Texture) UploadError() error {
-	base := t.baseTexture()
-	if base == nil {
-		return nil
-	}
-	return base.err
-}
-
 func (t *Texture) BatchKey() uint64 {
 	if t == nil {
 		return 0
@@ -463,11 +391,13 @@ func (t *Texture) BatchKey() uint64 {
 }
 
 func (t *Texture) PremultipliedAlpha() bool {
-	return t != nil && t.premultipliedAlpha
+	base := t.baseTexture()
+	return base != nil && base.premultipliedAlpha
 }
 
 func (t *Texture) Mipmapped() bool {
-	return t != nil && t.mipmap
+	base := t.baseTexture()
+	return base != nil && base.mipmap
 }
 
 func NewSubTexture(parent *Texture, width, height int, u, v, maxU, maxV, angle float32) *Texture {
@@ -481,9 +411,10 @@ func NewSubTexture(parent *Texture, width, height int, u, v, maxU, maxV, angle f
 		MaxU:         maxU,
 		MaxV:         maxV,
 		Angle:        angle,
-		batchKey:     nextTextureBatchKey(),
 	}
-	if parent != nil {
+	if parent == nil {
+		texture.batchKey = nextTextureBatchKey()
+	} else {
 		texture.batchKey = parent.batchKey
 		texture.source = parent
 	}
@@ -604,29 +535,25 @@ func (t *Texture) syncTargetSize() {
 	}
 }
 
-func (t *Texture) ensureUploadedFor(device *render.Device) {
+func (t *Texture) RenderHandleFor(device *render.Device) (render.TextureHandle, error) {
+	t = t.baseTexture()
 	if t == nil {
-		return
+		return render.TextureHandle{}, ErrUploadUnavailable
 	}
 	if t.renderTarget != nil {
 		t.syncTargetSize()
-		t.handle, t.err = t.renderTarget.ColorTextureFor(device)
-		return
+		return t.renderTarget.ColorTextureFor(device)
 	}
-	if handle, ok := t.deviceValues().Get(device); ok {
-		t.handle, t.err = handle, nil
-		return
+	return residentHandle(device, t.deviceValues(), t.upload)
+}
+
+func (t *Texture) upload(driver render.Driver) (render.TextureHandle, error) {
+	size := t.payloadBytes()
+	if !t.usage.Has(ResourceUsageGPU) || size == 0 {
+		return render.TextureHandle{}, ErrUploadUnavailable
 	}
-	t.handle = render.TextureHandle{}
-	if !t.usage.Has(ResourceUsageGPU) || t.Width <= 0 || t.Height <= 0 || !t.hasPixelPayload() {
-		if t.Width > 0 && t.usage.Has(ResourceUsageGPU) && len(t.pix) == 0 && device.Driver() != nil {
-			t.err = errTextureDevice
-		}
-		return
-	}
-	driver := device.Driver()
-	if driver == nil {
-		return
+	if !t.zeroInitialized && len(t.pix) != size {
+		return render.TextureHandle{}, errTextureDevice
 	}
 	// A mipmap sampler filter is only valid when the texture actually has a
 	// chain; asking for one on a single-level texture samples undefined data.
@@ -635,8 +562,8 @@ func (t *Texture) ensureUploadedFor(device *render.Device) {
 		filter = render.TextureFilterLinearMipmapLinear
 	}
 	pixels := t.pix
-	if t.zeroInitialized && len(pixels) < t.payloadBytes() {
-		scratch := acquireTextureUploadScratch(t.payloadBytes())
+	if t.zeroInitialized && len(pixels) < size {
+		scratch := acquireTextureUploadScratch(size)
 		defer releaseTextureUploadScratch(scratch)
 		pixels = scratch.pixels
 		if t.pages != nil {
@@ -657,33 +584,26 @@ func (t *Texture) ensureUploadedFor(device *render.Device) {
 	if t.hasASTCVariant {
 		pixels = t.selectTextureVariant(driver, &descriptor)
 	}
-	t.handle, t.err = driver.CreateTexture(descriptor, pixels)
-	if t.err == nil {
-		t.format = descriptor.Format
-		t.deviceValues().Set(device, t.handle)
-		if !t.usage.Has(ResourceUsageCPU) {
-			t.pix, t.pages = nil, nil
-			t.hasASTCVariant = false
-			t.zeroInitialized = false
-		}
+	handle, err := driver.CreateTexture(descriptor, pixels)
+	if err != nil {
+		return render.TextureHandle{}, err
 	}
+	if !handle.Valid() {
+		return render.TextureHandle{}, ErrUploadUnavailable
+	}
+	t.format = descriptor.Format
+	if !t.usage.Has(ResourceUsageCPU) {
+		t.pix, t.pages = nil, nil
+		t.hasASTCVariant = false
+		t.zeroInitialized = false
+	}
+	return handle, nil
 }
 
 func (t *Texture) destroyHandle() error {
-	if t != nil && t.renderTarget != nil {
-		t.handle = render.TextureHandle{}
-		return nil
-	}
-	if t == nil {
-		return nil
-	}
-	if err := t.deviceValues().Release(func(device *render.Device, handle render.TextureHandle) error {
+	return t.deviceValues().Release(func(device *render.Device, handle render.TextureHandle) error {
 		return device.Driver().DestroyTexture(handle)
-	}); err != nil {
-		return err
-	}
-	t.handle = render.TextureHandle{}
-	return nil
+	})
 }
 
 func (t *Texture) baseTexture() *Texture {
@@ -695,13 +615,4 @@ func (t *Texture) baseTexture() *Texture {
 
 func nextTextureBatchKey() uint64 {
 	return textureBatchCounter.Add(1)
-}
-
-// AddressModes reports the sampler addressing shared by all views of a texture.
-func (t *Texture) AddressModes() (render.TextureAddressMode, render.TextureAddressMode) {
-	if t == nil {
-		return render.TextureAddressClamp, render.TextureAddressClamp
-	}
-	base := t.baseTexture()
-	return base.wrapU, base.wrapV
 }

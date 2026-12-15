@@ -52,9 +52,7 @@ func BenchmarkCandidateCascade(b *testing.B) {
 			scratch.compiled = compileStylesheet(sheet)
 			run := func() {
 				scratch.matcher.Reset()
-				if _, err := collectSpecifiedValuesInto(node, sheet, nil, nil, scratch); err != nil {
-					b.Fatal(err)
-				}
+				collectSpecifiedValuesInto(node, sheet, nil, nil, scratch)
 			}
 			run()
 			b.ReportAllocs()

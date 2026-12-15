@@ -1,6 +1,7 @@
 package css
 
 import (
+	"iter"
 	"strconv"
 	"strings"
 
@@ -43,15 +44,7 @@ func (c *MatchContext) Reset() {
 	clear(c.typeCounts)
 }
 
-func Match(selector Selector, node *uinode.Node) bool {
-	return MatchWithState(selector, node, nil)
-}
-
-func MatchWithState(selector Selector, node *uinode.Node, state *State) bool {
-	return MatchWithStateAndContext(selector, node, state, nil)
-}
-
-func MatchWithStateAndContext(selector Selector, node *uinode.Node, state *State, ctx *MatchContext) bool {
+func Match(selector Selector, node *uinode.Node, state *State, ctx *MatchContext) bool {
 	if node == nil || node.Type != uinode.ElementNode || len(selector.Parts) == 0 {
 		return false
 	}
@@ -111,7 +104,7 @@ func matchesCompound(part CompoundSelector, node *uinode.Node, state *State, ctx
 			return false
 		}
 		for _, name := range part.Classes {
-			if !hasClassToken(classValue, name) {
+			if !HasClassToken(classValue, name) {
 				return false
 			}
 		}
@@ -145,7 +138,7 @@ func matchesAttribute(attribute AttributeSelector, actual string) bool {
 	case "=":
 		return actual == value
 	case "~=":
-		return hasClassToken(actual, value)
+		return HasClassToken(actual, value)
 	case "|=":
 		return actual == value || (len(actual) > len(value) && actual[:len(value)] == value && actual[len(value)] == '-')
 	case "^=":
@@ -164,18 +157,10 @@ func matchAttributeFold(operator, actual, value string) bool {
 	case "=":
 		return strings.EqualFold(actual, value)
 	case "~=":
-		for start := 0; start < len(actual); {
-			for start < len(actual) && isClassWhitespace(actual[start]) {
-				start++
-			}
-			end := start
-			for end < len(actual) && !isClassWhitespace(actual[end]) {
-				end++
-			}
-			if start < end && strings.EqualFold(actual[start:end], value) {
+		for token := range ClassTokens(actual) {
+			if strings.EqualFold(token, value) {
 				return true
 			}
-			start = end
 		}
 		return false
 	case "|=":
@@ -255,34 +240,41 @@ func matchesPseudoClass(pseudoClass PseudoClass, node *uinode.Node, state *State
 
 func matchesAnySelector(selectors []Selector, node *uinode.Node, state *State, ctx *MatchContext) bool {
 	for _, selector := range selectors {
-		if MatchWithStateAndContext(selector, node, state, ctx) {
+		if Match(selector, node, state, ctx) {
 			return true
 		}
 	}
 	return false
 }
 
-func hasClassToken(classValue, wanted string) bool {
-	for start := 0; start < len(classValue); {
-		for start < len(classValue) && isClassWhitespace(classValue[start]) {
-			start++
+// ClassTokens yields tokens separated by HTML ASCII whitespace.
+func ClassTokens(value string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for i := 0; i < len(value); {
+			for i < len(value) && asciiWhitespace(value[i]) {
+				i++
+			}
+			start := i
+			for i < len(value) && !asciiWhitespace(value[i]) {
+				i++
+			}
+			if start < i && !yield(value[start:i]) {
+				return
+			}
 		}
-		if start == len(classValue) {
-			return false
-		}
-		end := start
-		for end < len(classValue) && !isClassWhitespace(classValue[end]) {
-			end++
-		}
-		if classValue[start:end] == wanted {
+	}
+}
+
+func HasClassToken(value, wanted string) bool {
+	for token := range ClassTokens(value) {
+		if token == wanted {
 			return true
 		}
-		start = end
 	}
 	return false
 }
 
-func isClassWhitespace(value byte) bool {
+func asciiWhitespace(value byte) bool {
 	switch value {
 	case ' ', '\t', '\n', '\r', '\f':
 		return true

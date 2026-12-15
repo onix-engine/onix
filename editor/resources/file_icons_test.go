@@ -64,12 +64,9 @@ func (driver *fileIconUploadDriver) CreateTexture(descriptor render.TextureDescr
 func (*fileIconUploadDriver) Destroy() {}
 
 func TestFileIconsUploadAfterDeviceInitializationAndRecreation(t *testing.T) {
-	previous := render.ActiveDevice()
-	t.Cleanup(previous.Activate)
 	var noDevice *render.Device
-	noDevice.Activate()
 	icon := FileIconTexture("json")
-	if icon.RenderHandleFor(noDevice).Valid() {
+	if gotHandle, uploadErr := icon.RenderHandleFor(noDevice); uploadErr != nil || gotHandle.Valid() {
 		t.Fatal("icon has a GPU handle before device initialization")
 	}
 	for range 2 {
@@ -80,12 +77,12 @@ func TestFileIconsUploadAfterDeviceInitializationAndRecreation(t *testing.T) {
 		}
 		t.Cleanup(device.Destroy)
 		device.Activate()
-		handle := icon.RenderHandleFor(device)
-		if !handle.Valid() || icon.UploadError() != nil {
-			t.Fatalf("file icon was not uploaded: handle=%s error=%v", handle, icon.UploadError())
+		handle, uploadErr := icon.RenderHandleFor(device)
+		if !handle.Valid() || uploadErr != nil {
+			t.Fatalf("file icon was not uploaded: handle=%s error=%v", handle, uploadErr)
 		}
 		for _, name := range []string{"json", "image", "folder", "script"} {
-			if texture := FileIconTexture(name); texture.RenderHandleFor(device) != handle {
+			if h, err := FileIconTexture(name).RenderHandleFor(device); err != nil || h != handle {
 				t.Fatalf("icon %s did not share the uploaded atlas", name)
 			}
 		}

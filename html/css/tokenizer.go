@@ -66,74 +66,67 @@ func (t *Tokenizer) Peek() (Token, error) {
 	return token, nil
 }
 
-func (t *Tokenizer) ReadDeclarationValue() string {
+// readDeclaration consumes one complete declaration, including its terminator.
+// A closing brace terminates a stylesheet block but not a style attribute.
+func (t *Tokenizer) readDeclaration(block bool) (string, bool) {
 	start := t.pos
 	var quote byte
-	escaped := false
-	comment := false
-	parenDepth := 0
-	bracketDepth := 0
+	paren, bracket, brace := 0, 0, 0
 	for t.pos < len(t.input) {
 		ch := t.input[t.pos]
-		if comment {
-			if ch == '*' && t.pos+1 < len(t.input) && t.input[t.pos+1] == '/' {
-				t.pos += 2
-				comment = false
-				continue
+		t.pos++
+		if ch == '\\' {
+			if t.pos < len(t.input) {
+				t.pos++
 			}
-			t.pos++
 			continue
 		}
 		if quote != 0 {
-			if escaped {
-				escaped = false
-				t.pos++
-				continue
-			}
-			switch ch {
-			case '\\':
-				escaped = true
-			case quote:
+			if ch == quote {
 				quote = 0
 			}
-			t.pos++
-			continue
-		}
-		if ch == '/' && t.pos+1 < len(t.input) && t.input[t.pos+1] == '*' {
-			comment = true
-			t.pos += 2
-			continue
-		}
-		if escaped {
-			escaped = false
-			t.pos++
 			continue
 		}
 		switch ch {
-		case '\\':
-			escaped = true
+		case '/':
+			if t.pos < len(t.input) && t.input[t.pos] == '*' {
+				t.pos--
+				if t.skipComment() != nil {
+					t.pos = len(t.input)
+					return "", true
+				}
+			}
 		case '\'', '"':
 			quote = ch
 		case '(':
-			parenDepth++
+			paren++
 		case ')':
-			if parenDepth > 0 {
-				parenDepth--
+			if paren > 0 {
+				paren--
 			}
 		case '[':
-			bracketDepth++
+			bracket++
 		case ']':
-			if bracketDepth > 0 {
-				bracketDepth--
+			if bracket > 0 {
+				bracket--
 			}
-		case ';', '}':
-			if parenDepth == 0 && bracketDepth == 0 {
-				return strings.TrimSpace(t.input[start:t.pos])
+		case '{':
+			brace++
+		case '}':
+			if brace > 0 {
+				brace--
+				continue
+			}
+			if block && paren == 0 && bracket == 0 {
+				return t.input[start : t.pos-1], true
+			}
+		case ';':
+			if paren == 0 && bracket == 0 && brace == 0 {
+				return t.input[start : t.pos-1], false
 			}
 		}
-		t.pos++
 	}
-	return strings.TrimSpace(t.input[start:t.pos])
+	return t.input[start:], true
 }
 
 func (t *Tokenizer) scan() (Token, error) {

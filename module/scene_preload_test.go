@@ -16,7 +16,7 @@ type scopeProbe struct{}
 func TestPreparedSceneCanBeFirstForeground(t *testing.T) {
 	for _, entry := range []bool{false, true} {
 		t.Run(map[bool]string{false: "activate", true: "start-entry"}[entry], func(t *testing.T) {
-			plan, registry, p := managerPlan(t)
+			compiled, registry, p := managerFixture(t)
 			enters := 0
 			install := registry.scenes["main.json"]
 			registry.scenes["main.json"] = func(c *Context) error {
@@ -32,7 +32,7 @@ func TestPreparedSceneCanBeFirstForeground(t *testing.T) {
 				}
 				return nil
 			}
-			r := newFixture(t, plan, registry, Options{})
+			r := newFixture(t, compiled, registry, Options{})
 			ready, err := r.Manager().Preload(ScenePreloadRequest{Scene: "main.json", Startup: project.SlotValue{Type: project.StringValue, String: "initial"}})
 			must(t, err)
 			if r.NeedsTick() || r.Manager().Active() != nil {
@@ -53,7 +53,7 @@ func TestPreparedSceneCanBeFirstForeground(t *testing.T) {
 }
 
 func TestEntryEnterFailureDisposesNewInstanceBeforeRetry(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
+	compiled, registry, _ := managerFixture(t)
 	enters, destroys := 0, 0
 	delete(registry.scenes, "main.json")
 	must(t, registry.RegisterScene("main.json", func() Signal { return Signal{} }, Lifecycle[Signal]{
@@ -66,7 +66,7 @@ func TestEntryEnterFailureDisposesNewInstanceBeforeRetry(t *testing.T) {
 		},
 		Destroy: func(*Context, *Signal) error { destroys++; return nil },
 	}))
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	_, err := r.Manager().StartEntry()
 	if !errors.Is(err, ErrInvalid) || len(r.scenes) != 0 || r.world.EntityCount() != 0 || destroys != 1 {
 		t.Fatal("failed initial activation leaked its instance", err)
@@ -79,7 +79,10 @@ func TestEntryEnterFailureDisposesNewInstanceBeforeRetry(t *testing.T) {
 }
 
 func TestScenePreloadIsHeadlessAndActivationReusesPreparedInstance(t *testing.T) {
-	plan, registry, p := managerPlan(t)
+	compiled, registry, p := managerFixture(t)
+	for i := range compiled.Scenes {
+		compiled.Scenes[i].ExitPolicy = project.SceneExitRetain
+	}
 	starts, enters, resumes := 0, 0, 0
 	install := registry.scenes["game.json"]
 	registry.scenes["game.json"] = func(c *Context) error {
@@ -96,7 +99,7 @@ func TestScenePreloadIsHeadlessAndActivationReusesPreparedInstance(t *testing.T)
 		c.resume = func(SceneStartup) error { resumes++; return nil }
 		return handleValue(c, "scene.startup", func(*Context, SceneStartup) error { starts++; return nil })
 	}
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	tick := r.tick
@@ -124,12 +127,12 @@ func TestScenePreloadIsHeadlessAndActivationReusesPreparedInstance(t *testing.T)
 		t.Fatal("ready scene accepted a runtime event")
 	}
 	generation := ready.Generation()
-	must(t, r.Manager().Activate(ready, SceneActivationOptions{Retain: true}))
+	must(t, r.Manager().Activate(ready, SceneActivationOptions{}))
 	must(t, r.Dispatch())
 	if r.Manager().Active() != ready || ready.Generation() != generation || p.installs != 2 || enters != 1 || starts != 1 {
 		t.Fatal("activation rebuilt the scene or repeated startup")
 	}
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "main.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "main.json"}))
 	must(t, r.Dispatch())
 	must(t, r.Manager().Activate(ready, SceneActivationOptions{}))
 	must(t, r.Dispatch())
@@ -139,8 +142,9 @@ func TestScenePreloadIsHeadlessAndActivationReusesPreparedInstance(t *testing.T)
 }
 
 func TestSceneScopesExcludeHiddenProceduralDescendantsAndPausePhysics(t *testing.T) {
-	plan, registry, p := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, p := managerFixture(t)
+	compiled.Scenes[compiled.Entry].ExitPolicy = project.SceneExitRetain
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	w := r.world
@@ -156,7 +160,7 @@ func TestSceneScopesExcludeHiddenProceduralDescendantsAndPausePhysics(t *testing
 	r.SyncScopes()
 	must(t, physics.StepSystem2D("").Run(w))
 	pose, _ := w.Get[scene.Transform](child)
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json"}))
 	must(t, r.Dispatch())
 	for range w.Query[scopeProbe]().All {
 		t.Fatal("hidden descendant remained in simulation")
@@ -185,8 +189,8 @@ func TestSceneScopesExcludeHiddenProceduralDescendantsAndPausePhysics(t *testing
 }
 
 func TestSceneOverlayKeepsBackgroundRenderingAndOnlyUpdatesForeground(t *testing.T) {
-	plan, registry, p := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, p := managerFixture(t)
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Overlay: true}))
@@ -223,8 +227,8 @@ func TestSceneOverlayKeepsBackgroundRenderingAndOnlyUpdatesForeground(t *testing
 }
 
 func TestPreparedSceneDisposedBeforeActivationIsNotReloaded(t *testing.T) {
-	plan, registry, p := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, p := managerFixture(t)
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	ready, err := r.Manager().Preload(ScenePreloadRequest{Scene: "game.json"})
@@ -242,8 +246,11 @@ func TestPreparedSceneDisposedBeforeActivationIsNotReloaded(t *testing.T) {
 }
 
 func TestRetainedSceneSwitchAndScopedTicksAllocateNothingWarm(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, _ := managerFixture(t)
+	for i := range compiled.Scenes {
+		compiled.Scenes[i].ExitPolicy = project.SceneExitRetain
+	}
+	r := newFixture(t, compiled, registry, Options{})
 	_, err := r.Manager().StartEntry()
 	must(t, err)
 	step := func() {
@@ -251,7 +258,7 @@ func TestRetainedSceneSwitchAndScopedTicksAllocateNothingWarm(t *testing.T) {
 		if r.Manager().Active().ID() == id {
 			id = "main.json"
 		}
-		must(t, r.Manager().Switch(SceneSwitchRequest{Scene: id, Retain: true}))
+		must(t, r.Manager().Switch(SceneSwitchRequest{Scene: id}))
 		must(t, r.Dispatch())
 		must(t, r.Dispatch())
 		must(t, r.Update(1.0/60))
@@ -264,5 +271,30 @@ func TestRetainedSceneSwitchAndScopedTicksAllocateNothingWarm(t *testing.T) {
 	}
 	if allocations := testing.AllocsPerRun(100, step); allocations != 0 {
 		t.Fatalf("warm scene switches/ticks allocated %g times", allocations)
+	}
+}
+
+func TestDirectActivationFinalizesContentOnce(t *testing.T) {
+	compiled, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
+	var registry Registry
+	var startup, enter, layout int
+	must(t, registry.RegisterScene("main.json", func() Signal { return Signal{} }, Lifecycle[Signal]{
+		Install: func(c *Context, _ *Signal) error {
+			return handleValue(c, "scene.startup", func(*Context, SceneStartup) error { startup++; return nil })
+		},
+		Enter: func(*Context, *Signal, SceneStartup) error {
+			if startup != 1 {
+				t.Fatal("Enter ran before startup settled")
+			}
+			enter++
+			return nil
+		},
+	}))
+	r := newFixture(t, compiled, registry, Options{})
+	r.content.layout = func(*ecs.World) error { layout++; return nil }
+	_, err := r.Manager().StartEntry()
+	must(t, err)
+	if startup != 1 || enter != 1 || layout != 1 {
+		t.Fatal("expected one startup, enter and layout", startup, enter, layout)
 	}
 }

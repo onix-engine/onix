@@ -31,20 +31,8 @@ type StandardMaterial struct {
 // Material3DData is the fixed GPU-facing material contract shared by built-in
 // and user-defined materials. Custom values map to shader inputs 11 through 14.
 type Material3DData struct {
-	Shader                   *MeshShader
-	BaseColorTexture         *Texture
-	NormalTexture            *Texture
-	MetallicRoughnessTexture *Texture
-	Surface                  MaterialSurface
-	Custom                   [4][4]float32
-	Emissive                 ColorRGBA
-	BaseColor                ColorRGBA
-	EmissiveStrength         float32
-	Metallic                 float32
-	PerceptualRoughness      float32
-	IOR                      float32
-	AlphaCutoff              float32
-	AlphaMode                AlphaMode
+	StandardMaterial
+	Custom [4][4]float32
 }
 
 type Material3D interface {
@@ -74,22 +62,10 @@ func NewStandardMaterial(color ColorRGBA) *StandardMaterial {
 }
 
 func (m StandardMaterial) Material3D() Material3DData {
-	return Material3DData{
-		Surface:                  m.Surface,
-		Shader:                   m.Shader,
-		BaseColor:                m.BaseColor,
-		BaseColorTexture:         m.BaseColorTexture,
-		NormalTexture:            m.NormalTexture,
-		MetallicRoughnessTexture: m.MetallicRoughnessTexture,
-		Emissive:                 m.Emissive,
-		EmissiveStrength:         m.EmissiveStrength,
-		Metallic:                 m.Metallic,
-		PerceptualRoughness:      m.PerceptualRoughness,
-		IOR:                      m.IOR,
-		AlphaMode:                m.AlphaMode,
-		AlphaCutoff:              m.AlphaCutoff,
-	}
+	return Material3DData{StandardMaterial: m}
 }
+
+func (m Material3DData) Material3D() Material3DData { return m }
 
 var _ Material3D = StandardMaterial{}
 

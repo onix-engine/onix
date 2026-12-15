@@ -352,23 +352,58 @@ func syncHTMLNodeTransform(world *ecs.World, state *htmlRenderState, entity ecs.
 
 func applyHTMLAnimatedVisual(world *ecs.World, state *htmlRenderState, entity ecs.Entity, node *uinode.Node) {
 	child := world.GetRef[htmlChild](entity)
-	ok := child != nil
-	if !ok {
+	if child == nil {
 		return
 	}
-	transform, ok := world.Get[scene.UITransform](entity)
-	if !ok {
+	transform := world.GetRef[scene.UITransform](entity)
+	if transform == nil {
 		return
 	}
 	if !state.AnimationComposition.Batch {
 		defer state.AnimationComposition.clear()
 	}
+	ownNode := node
+	if ownNode.Type == uinode.TextNode {
+		ownNode = ownNode.Parent
+	}
+	visual := state.animationVisualValue(node)
+	opacity, foreground := visual.Opacity, visual.Foreground
+	if htmlfeatures.Transform || htmlfeatures.Motion {
+		applyHTMLVisualTransform(world, state, entity, node, ownNode, child, transform, &visual)
+	}
+	if sprite := world.GetRef[scene.Sprite2D](entity); sprite != nil && sprite.Alpha != float32(opacity) {
+		updated := world.GetMut[scene.Sprite2D](entity)
+		updated.Alpha = float32(opacity)
+	}
+	if text := world.GetRef[scene.Text2D](entity); text != nil {
+		lcd := false
+		if computed := state.Styles[ownNode]; computed != nil {
+			lcd = computed.TextOpaqueBackdrop && !computed.TextInOpacityGroup && opacity == 1
+		}
+		if text.Alpha != float32(opacity) || text.LCD != lcd {
+			updated := world.GetMut[scene.Text2D](entity)
+			updated.Alpha, updated.LCD = float32(opacity), lcd
+		}
+	}
+	if !htmlfeatures.Motion {
+		return
+	}
+	if baseline, ok := state.AnimationBaselines[ownNode]; ok && baseline.Foreground != foreground {
+		baseline.Foreground = foreground
+		state.AnimationBaselines[ownNode] = baseline
+	}
+	applyHTMLAnimatedPaint(world, state, entity, ownNode, child, foreground)
+}
+
+// A build without transforms or animations still applies inherited opacity
+// and text antialiasing, but needs no CSS coordinate composition.
+func applyHTMLVisualTransform(world *ecs.World, state *htmlRenderState, entity ecs.Entity, node, ownNode *uinode.Node, child *htmlChild, transform *scene.UITransform, visual *htmlAnimationVisualValue) {
 	// A generated control/clip container already carries the DOM transforms
 	// above its node; only compose the portion below that ECS parent.
 	var stop *uinode.Node
 	originOffset := child.scrollOrigin
 	if parent, ok := world.Get[scene.Parent](entity); ok {
-		if ancestor, ok := world.Get[htmlChild](parent.Entity); ok && ancestor.Owner == child.Owner {
+		if ancestor := world.GetRef[htmlChild](parent.Entity); ancestor != nil && ancestor.Owner == child.Owner {
 			stop = ancestor.Node
 			// Reparented visuals use coordinates relative to their generated
 			// container, while CSS transform origins remain in page coordinates.
@@ -393,12 +428,6 @@ func applyHTMLAnimatedVisual(world *ecs.World, state *htmlRenderState, entity ec
 	}
 	translation = translation.Sub(child.transformOffset)
 	matrix := mgl32.Ident4()
-	ownNode := node
-	if ownNode.Type == uinode.TextNode {
-		ownNode = ownNode.Parent
-	}
-	visual := state.animationVisualValue(node)
-	opacity, foreground := visual.Opacity, visual.Foreground
 	composed := state.animationTransformValue(node, stop, visual.Transform)
 	if composed.Count != 0 {
 		matrix = composed.Matrix.shifted(child.offset.Sub(originOffset).Sub(translation))
@@ -416,22 +445,17 @@ func applyHTMLAnimatedVisual(world *ecs.World, state *htmlRenderState, entity ec
 	offset := mgl32.Vec2{matrix[12], matrix[13]}
 	linear := mgl32.Mat4{}
 	if node != stop {
-		current := node
-		if current.Type == uinode.TextNode {
-			current = current.Parent
-		}
-		if box := state.boxForNode(current); ownOnly && current != stop && box != nil {
+		if box := state.boxForNode(ownNode); ownOnly && ownNode != stop && box != nil {
 			value := style.AnimationValue{ScaleX: 1, ScaleY: 1}
-			if animation := state.Animations[current]; animation != nil {
+			animation, computed := state.Animations[ownNode], state.Styles[ownNode]
+			if animation != nil {
 				value = animation.Current
-			} else if computed := state.Styles[current]; computed != nil {
+			} else if composed.Count != 0 && computed != nil {
 				value = style.BaseAnimationValue(computed)
 			}
 			rect := box.BorderBox()
-			computed := state.Styles[current]
 			rotation, scale = float32(value.Rotation*math.Pi/180), mgl32.Vec2{float32(value.ScaleX), float32(value.ScaleY)}
 			skew[0] = float32(value.SkewX * math.Pi / 180)
-			animation := state.Animations[current]
 			if rotation != 0 || skew[0] != 0 || scale != (mgl32.Vec2{1, 1}) || animation != nil && animation.Active&style.AnimatedTransform != 0 {
 				pivot = mgl32.Vec2{float32(rect.X+style.ResolveLength(computed.TransformOriginX, rect.Width)) - originOffset.X() + child.offset.X() - translation.X(), float32(rect.Y+style.ResolveLength(computed.TransformOriginY, rect.Height)) - originOffset.Y() + child.offset.Y() - translation.Y()}
 			}
@@ -457,28 +481,6 @@ func applyHTMLAnimatedVisual(world *ecs.World, state *htmlRenderState, entity ec
 			}
 		}
 	}
-	if sprite := world.GetRef[scene.Sprite2D](entity); (sprite != nil) && sprite.Alpha != float32(opacity) {
-		updated := world.GetMut[scene.Sprite2D](entity)
-		updated.Alpha = float32(opacity)
-	}
-	if text := world.GetRef[scene.Text2D](entity); text != nil {
-		lcd := false
-		if computed := state.Styles[ownNode]; computed != nil {
-			lcd = computed.TextOpaqueBackdrop && !computed.TextInOpacityGroup && opacity == 1
-		}
-		if text.Alpha != float32(opacity) || text.LCD != lcd {
-			updated := world.GetMut[scene.Text2D](entity)
-			updated.Alpha, updated.LCD = float32(opacity), lcd
-		}
-	}
-	if !htmlfeatures.Motion {
-		return
-	}
-	if baseline, ok := state.AnimationBaselines[ownNode]; ok && baseline.Foreground != foreground {
-		baseline.Foreground = foreground
-		state.AnimationBaselines[ownNode] = baseline
-	}
-	applyHTMLAnimatedPaint(world, state, entity, ownNode, child, foreground)
 }
 
 func htmlAnimationActiveDuration(definition style.CSSAnimation) float64 {

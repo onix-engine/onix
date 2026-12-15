@@ -17,15 +17,15 @@ func TestModuleIndependentTrailAndMaterialCompileAndInstantiate(t *testing.T) {
 		"resources/scenes/main.json": {Data: []byte(`{"modules":[{"id":"effect","mod":"effect"}]}`)},
 		"effect/mod.json":            {Data: []byte(`{"components":{"trail":{"lifetime":0.8,"maxSamples":12},"material":{"custom":[[0.5,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]]}}}`)},
 	}
-	plan, err := CompileProject(source, ".")
+	compiled, err := CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	features := plan.RuntimeFeatures()
+	features := compiled.Systems
 	if !slices.Contains(features, FeatureSpriteTrails2D) || !slices.Contains(features, FeatureRender2D) {
 		t.Fatalf("independent components did not select required systems: %v", features)
 	}
-	components := plan.Mods[plan.Scenes[0].Instances[0].Mod].Spec.Components
+	components := compiled.Mods[compiled.Scenes[0].Instances[0].Mod].Components
 	resources := newResources()
 	first, err := resources.ModContent(components)
 	if err != nil {
@@ -52,12 +52,12 @@ func TestModuleIndependentTrailAndMaterialCompileAndInstantiate(t *testing.T) {
 
 func TestModuleShaderComponentAppliesToSprite(t *testing.T) {
 	resources := newResources()
-	resources.source = fstest.MapFS{"effect.glsl": {Data: []byte("fragment")}}
+	resources.source = fstest.MapFS{"effect.frag": {Data: []byte("fragment")}}
 	t.Cleanup(func() { _ = resources.Dispose() })
 	components := ModComponents{
-		Sprite: &ModSpriteSpec{Color: "#123456", Size: []float32{80, 40}},
+		Size: []float32{80, 40}, Sprite: &ModSpriteSpec{Texture: &TextureSpec{Color: "#123456"}},
 		Trail:  &SpriteTrailSpec{MaxSamples: 16},
-		Shader: &ShaderComponentSpec{Compiled: ShaderSources{WebGL2Fragment: "effect.glsl"}, Custom: [4][4]float32{{.5}}},
+		Shader: &ShaderComponentSpec{Compiled: testCompiledFragment("effect.frag"), Custom: [4][4]float32{{.5}}},
 	}
 	bundle, err := resources.ModContent(components)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestModuleShaderComponentAppliesToSprite(t *testing.T) {
 
 func TestModuleIndependentComponentValidation(t *testing.T) {
 	compiler := modCompiler{}
-	plan := ModPlan{}
+	compiled := CompiledMod{ID: "effect", Space: CoordinateSpaceUI}
 	for _, test := range []struct {
 		name       string
 		want       string
@@ -86,11 +86,11 @@ func TestModuleIndependentComponentValidation(t *testing.T) {
 	}{
 		{name: "negative trail lifetime", components: ModComponents{Trail: &SpriteTrailSpec{Lifetime: -1}}, want: "lifetime must be non-negative"},
 		{name: "invalid trail alpha", components: ModComponents{Trail: &SpriteTrailSpec{AlphaStart: 2}}, want: "alphaStart must be between"},
-		{name: "empty shader source", components: ModComponents{Shader: &ShaderComponentSpec{WGSLFragment: " "}}, want: "requires at least one platform source"},
+		{name: "empty shader source", components: ModComponents{Shader: &ShaderComponentSpec{WGSLFragment: " "}}, want: "WGSL source path cannot be blank"},
 		{name: "non-finite uniforms", components: ModComponents{Material: &ModMaterial2DSpec{Custom: [4][4]float32{{float32(math.NaN())}}}}, want: "material.custom must be finite"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := compiler.validateContent("effect", test.components, &plan, modIndices{})
+			err := compiler.validateContent(&compiled, &modValidation{}, "", compiled.Space, test.components)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("want %q, got %v", test.want, err)
 			}

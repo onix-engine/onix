@@ -222,6 +222,9 @@ func TestRigidNodeMotionKeepsStaticGeometry(t *testing.T) {
 	if err := world.Insert(entity, Deformation{NodeMatrices: []mgl32.Mat4{mgl32.Translate3D(.5, 0, 0)}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := scene.ExtractCamerasSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
 	if err := ExtractSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}

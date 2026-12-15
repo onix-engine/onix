@@ -155,9 +155,9 @@ func (body Body) Type() BodyType {
 func (body Body) SetType(value BodyType) {
 	if state := body.state(); state != nil {
 		if state.bodyType != value {
-			body.Wake()
+			body.wake(state)
 		}
-		body.world.setBodyType(state, value)
+		body.setBodyType(state, value)
 		state.updateInverseMass()
 	}
 }
@@ -172,7 +172,7 @@ func (body Body) Position() Vector {
 func (body Body) SetPosition(value Vector) {
 	if state := body.state(); state != nil {
 		if state.position != value {
-			body.Wake()
+			body.wake(state)
 		}
 		body.world.setPose(state, value, state.rotation)
 	}
@@ -188,7 +188,7 @@ func (body Body) Rotation() float64 {
 func (body Body) SetRotation(value float64) {
 	if state := body.state(); state != nil {
 		if state.rotation != value {
-			body.Wake()
+			body.wake(state)
 		}
 		body.world.setPose(state, state.position, value)
 	}
@@ -204,7 +204,7 @@ func (body Body) Velocity() Vector {
 func (body Body) SetVelocity(value Vector) {
 	if state := body.state(); state != nil {
 		if state.velocity != value {
-			body.Wake()
+			body.wake(state)
 		}
 		body.world.setMotion(state, value, state.angularVelocity)
 	}
@@ -221,7 +221,7 @@ func (body Body) SetAngularVelocity(value float64) {
 	if state := body.state(); state != nil {
 		if !state.fixedRotation {
 			if state.angularVelocity != value {
-				body.Wake()
+				body.wake(state)
 			}
 			body.world.setMotion(state, state.velocity, value)
 		}
@@ -231,7 +231,7 @@ func (body Body) SetAngularVelocity(value float64) {
 func (body Body) ApplyForce(force Vector) {
 	if state := body.state(); state != nil && state.bodyType == BodyDynamic {
 		if force != (Vector{}) {
-			body.Wake()
+			body.wake(state)
 		}
 		state.force = state.force.Add(force)
 	}
@@ -240,7 +240,7 @@ func (body Body) ApplyForce(force Vector) {
 func (body Body) ApplyTorque(torque float64) {
 	if state := body.state(); state != nil && state.bodyType == BodyDynamic {
 		if torque != 0 {
-			body.Wake()
+			body.wake(state)
 		}
 		state.torque += torque
 	}
@@ -264,7 +264,7 @@ func (body Body) ApplyImpulse(impulse, worldPoint Vector) {
 		return
 	}
 	if impulse != (Vector{}) {
-		body.Wake()
+		body.wake(state)
 	}
 	angular := state.angularVelocity
 	if state.inverseInertia != 0 {
@@ -276,7 +276,7 @@ func (body Body) ApplyImpulse(impulse, worldPoint Vector) {
 func (body Body) SetGravityScale(value float64) {
 	if state := body.state(); state != nil {
 		if state.gravityScale != value {
-			body.Wake()
+			body.wake(state)
 		}
 		state.gravityScale = value
 	}

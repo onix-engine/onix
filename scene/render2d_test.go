@@ -68,11 +68,21 @@ func TestTextPrelayoutUsesAuthoredGlyphPositions(t *testing.T) {
 	if !text.ensureLayout() || text.glyphs[1].x-text.glyphs[1].raster.Glyph().OffsetX != 94 {
 		t.Fatal("updated authored position was not used")
 	}
-	text.Value = "AB"
-	if !text.ensureLayout() || text.prelayoutActive {
-		t.Fatal("changed text reused stale authored glyphs")
+	text.SetValue("ABC")
+	for range 3 {
+		if !text.ensureLayout() || text.prelayoutActive || len(text.glyphs) != 3 {
+			t.Fatal("changed text reused stale authored glyphs")
+		}
 	}
-	text.Value = "AV"
+	output, err := NewRenderOutputPool(1).TextBox(text, Size2D{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Release()
+	if output.output().text.prelayoutActive || len(output.output().text.glyphs) != 3 {
+		t.Fatal("frozen output restored stale authored glyphs")
+	}
+	text.SetValue("AV")
 	text.Prelayout.Revision++
 	if !text.ensureLayout() || !text.prelayoutActive {
 		t.Fatal("fresh authored glyphs were not restored")
@@ -135,7 +145,7 @@ func TestText2DMaxWidthEllipsizesLongLines(t *testing.T) {
 		t.Fatal("expected constrained text to be measurable")
 	}
 	value := text.ellipsizedText().String()
-	if value == text.Value || !strings.HasSuffix(value, "...") {
+	if value == text.Value.String() || !strings.HasSuffix(value, "...") {
 		t.Fatalf("expected ellipsized text, got %q", value)
 	}
 	if width > text.MaxWidth+1 {
@@ -143,7 +153,7 @@ func TestText2DMaxWidthEllipsizesLongLines(t *testing.T) {
 	}
 
 	text.MaxWidth = 0
-	if got := text.ellipsizedText().String(); got != text.Value {
+	if got := text.ellipsizedText().String(); got != text.Value.String() {
 		t.Fatalf("zero max width should preserve text, got %q", got)
 	}
 }
@@ -206,7 +216,7 @@ func TestText2DClayWrappingPreservesLongWordsAndNewlines(t *testing.T) {
 		t.Fatalf("long word width=%v wrap=%v lines=%d ok=%v", width, text.WrapWidth, text.lineCount, ok)
 	}
 
-	text.Value = "alpha beta\ngamma delta"
+	text.SetValue("alpha beta\ngamma delta")
 	text.WrapMode = TextWrapNewlines
 	text.WrapWidth = 1
 	if _, _, ok := MeasureText2D(&text); !ok || text.lineCount != 2 {
@@ -232,7 +242,7 @@ func TestText2DClayLetterSpacingAndLineHeight(t *testing.T) {
 		t.Fatalf("letter-spaced width=%v plain=%v ok=%v", spacedWidth, plainWidth, ok)
 	}
 
-	text.Value = "AB\nCD"
+	text.SetValue("AB\nCD")
 	text.LineHeight = 40
 	_, height, ok := MeasureText2D(&text)
 	lines := text.lines
@@ -299,8 +309,8 @@ func TestText2DEllipsizedValueDoesNotAllocateWhenTextFits(t *testing.T) {
 	text.MaxWidth = 200
 	text.ensureFace()
 	if allocations := testing.AllocsPerRun(100, func() {
-		if got := text.ellipsizedText().String(); got != text.Value {
-			t.Fatalf("ellipsized value = %q, want %q", got, text.Value)
+		if got := text.ellipsizedText().String(); got != text.Value.String() {
+			t.Fatalf("ellipsized value = %q, want %q", got, text.Value.String())
 		}
 	}); allocations != 0 {
 		t.Fatalf("fitting text allocated %.0f objects, want 0", allocations)
@@ -370,9 +380,9 @@ func TestTextCaretIndex2DHandlesUnicodeAndMultipleLines(t *testing.T) {
 func TestTextSelectionSpansUTF8AcrossLines(t *testing.T) {
 	text := NewText2D("prefix 你好\nworld link")
 	text.Font = notosanssc.NotoSansSCRegular
-	start := strings.Index(text.Value, "你好")
-	end := strings.Index(text.Value, "link") + len("link")
-	value := text.Text()
+	start := strings.Index(text.Value.String(), "你好")
+	end := strings.Index(text.Value.String(), "link") + len("link")
+	value := text.Value
 	rects := slices.Collect(TextSelectionRects2D(&text, value, value.RuneOffset(start), value.RuneOffset(end), 0, 0))
 	if len(rects) != 2 {
 		t.Fatalf("selection rectangles = %#v", rects)
@@ -410,7 +420,7 @@ func TestText2DInlineObjectsReserveWidthAndExpandLines(t *testing.T) {
 	if len(lines) != 2 || lines[0].height < 30 || lines[1].y != lines[0].height || lines[1].height < 24 {
 		t.Fatalf("inline line geometry = %+v", lines)
 	}
-	source := text.Text()
+	source := text.Value
 	for _, object := range text.InlineObjects {
 		start, end := source.RuneOffset(object.Start), source.RuneOffset(object.End)
 		rects := slices.Collect(TextSelectionRects2D(&text, source, start, end, 0, 0))
@@ -499,8 +509,9 @@ func TestSprite2DFromTextureCopiesTextureSize(t *testing.T) {
 }
 
 func TestColorSpritesShareWhiteTextureAndUseInstanceTint(t *testing.T) {
-	red := NewColorSprite2D(graphics.ColorFromRGBA(255, 0, 0, 255), 20, 10)
-	blue := NewColorSprite2D(graphics.ColorFromRGBA(0, 0, 255, 255), 20, 10)
+	red := Sprite2DFromTexture(graphics.CreateTextureByColor(graphics.White))
+	blue := Sprite2DFromTexture(graphics.CreateTextureByColor(graphics.White))
+	red.Tint, blue.Tint = graphics.ColorFromRGBA(255, 0, 0, 255), graphics.ColorFromRGBA(0, 0, 255, 255)
 	if red.Texture != blue.Texture || red.Texture.BatchKey() != blue.Texture.BatchKey() {
 		t.Fatal("color sprites did not share the white batch texture")
 	}
@@ -558,7 +569,7 @@ func TestNineSliceAxisSpansScaleTrimmedCenter(t *testing.T) {
 }
 
 func TestNineSliceAxisSpansUseLogicalDimensionsForHighResolutionTextures(t *testing.T) {
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 40, 20)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 40, 20)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	texture.SetLogicalSize(20, 10)
 	if texture.Trimmed() {
 		t.Fatal("high-resolution texture was treated as trimmed")
@@ -713,9 +724,9 @@ func TestCollectRenderItems2DSkipsZeroAlphaVisuals(t *testing.T) {
 			value.Put(UIGlobalTransform{Matrix: mgl32.Ident4()})
 			value.Put(Visibility{Visible: true})
 			value.Put(Size2D{Width: 20, Height: 20})
-			value.Put(UIBackground2D{Shape: RoundedRectShape2D(graphics.White, 4)})
+			value.Put(UIShape2D[UIBackground]{Shape: RoundedRectShape2D(graphics.White, 4)})
 			value.Put(UIImage2D{Texture: texture, Tint: graphics.White})
-			value.Put(UIBorder2D{Shape: OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, graphics.White, 4, 1)})
+			value.Put(UIShape2D[UIBorder]{Shape: OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, graphics.White, 4, 1)})
 			return value
 		}(),
 	} {
@@ -785,9 +796,9 @@ func TestUIVisualLayersExtractBackgroundImageAndBorder(t *testing.T) {
 	bundle.Put(Visibility{Visible: true})
 	bundle.Put(AnchorTopLeft)
 	bundle.Put(Size2D{Width: 40, Height: 20})
-	bundle.Put(NewUIBackground2D(RoundedRectShape2D(graphics.Black, 4)))
+	bundle.Put(NewUIShape2D[UIBackground](RoundedRectShape2D(graphics.Black, 4)))
 	bundle.Put(UIImage2D{Texture: texture, Slice: &slice, Mode: UIImageSliced, Tint: tint, Alpha: 0.35})
-	bundle.Put(NewUIBorder2D(OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, graphics.White, 4, 2)))
+	bundle.Put(NewUIShape2D[UIBorder](OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, graphics.White, 4, 2)))
 	entity := world.Spawn(bundle)
 
 	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
@@ -853,7 +864,7 @@ func (m customMaterial2DTest) Material2D() graphics.Material2DData {
 }
 
 func TestRegisteredMaterial2DIsExtractedWithSprite(t *testing.T) {
-	shader, err := graphics.NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	shader, err := graphics.NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatalf("create deferred Material2D shader: %v", err)
 	}
@@ -970,13 +981,13 @@ func TestVisibleRenderItems2DRespectsLayersPipelineAndUITarget(t *testing.T) {
 		{entity: 3, layers: RenderLayer(2), ui: true},
 		{entity: 4, layers: RenderLayer(2), ui: true, target: otherCamera},
 	}
-	camera2D := ExtractedCamera{Entity: defaultUI, Pipeline: CameraPipeline2D, RenderLayers: RenderLayer(2)}
-	visible := visibleRenderItems2D(world, items, camera2D, defaultUI)
+	camera2D := ExtractedCamera{Entity: defaultUI, defaultUI: defaultUI, Pipeline: CameraPipeline2D, RenderLayers: RenderLayer(2)}
+	visible := visibleRenderItems2D(world, items, camera2D)
 	if len(visible) != 2 || items[visible[0]].entity != 1 || items[visible[1]].entity != 3 {
 		t.Fatalf("default 2D camera items = %+v", visible)
 	}
 	camera3D := ExtractedCamera{Entity: otherCamera, Pipeline: CameraPipeline3D, RenderLayers: RenderLayer(2)}
-	visible = visibleRenderItems2D(world, items, camera3D, defaultUI)
+	visible = visibleRenderItems2D(world, items, camera3D)
 	if len(visible) != 1 || items[visible[0]].entity != 4 {
 		t.Fatalf("targeted 3D camera UI items = %+v", visible)
 	}
@@ -1325,11 +1336,11 @@ func TestDrawRenderPhase2DBatchesUsesWorldAndCameraViews(t *testing.T) {
 }
 
 func TestBounds2DUsesBevyCenterAndTopLeftAnchors(t *testing.T) {
-	x0, y0, x1, y1, ok := Bounds2D(mgl32.Translate3D(10, 20, 0), AnchorCenter, 100, 40)
+	x0, y0, x1, y1, ok := BoundsInSpace2D(mgl32.Translate3D(10, 20, 0), AnchorCenter, 100, 40, false)
 	if !ok || x0 != -40 || y0 != 0 || x1 != 60 || y1 != 40 {
 		t.Fatalf("unexpected center bounds: (%v,%v)-(%v,%v) ok=%v", x0, y0, x1, y1, ok)
 	}
-	x0, y0, x1, y1, ok = Bounds2D(mgl32.Translate3D(10, 20, 0), AnchorTopLeft, 100, 40)
+	x0, y0, x1, y1, ok = BoundsInSpace2D(mgl32.Translate3D(10, 20, 0), AnchorTopLeft, 100, 40, false)
 	if !ok || x0 != 10 || y0 != -20 || x1 != 110 || y1 != 20 {
 		t.Fatalf("unexpected top-left bounds: (%v,%v)-(%v,%v) ok=%v", x0, y0, x1, y1, ok)
 	}

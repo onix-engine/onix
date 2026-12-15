@@ -21,9 +21,9 @@ func workspaceElementDragFixture(t *testing.T, canvas *graphics.Canvas2D) (*Modu
 	if err := a.Document.EditMod("button", "Nested elements", func(mod *project.ModSpec) error {
 		mod.Elements = []project.ModElementSpec{
 			{ID: "group", Transform: project.ModTransformSpec{Position: []float32{100, 100}, Rotation: []float32{0, 0, math.Pi / 2}, Scale: []float32{2, 3}}},
-			{ID: "child", Parent: "group", Transform: project.ModTransformSpec{Position: []float32{10, 20}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ff0000", Size: []float32{20, 10}}}},
-			{ID: "other", Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#00ff00", Size: []float32{5, 5}}}},
-			{ID: "leaf", Parent: "child", Transform: project.ModTransformSpec{Position: []float32{20, 10}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{5, 5}}}},
+			{ID: "child", Parent: "group", Transform: project.ModTransformSpec{Position: []float32{10, 20}}, Components: project.ModComponents{Size: []float32{20, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
+			{ID: "other", Components: project.ModComponents{Size: []float32{5, 5}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#00ff00"}}}},
+			{ID: "leaf", Parent: "child", Transform: project.ModTransformSpec{Position: []float32{20, 10}}, Components: project.ModComponents{Size: []float32{5, 5}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 		}
 		return nil
 	}); err != nil {
@@ -41,8 +41,7 @@ func workspaceElementDragFixture(t *testing.T, canvas *graphics.Canvas2D) (*Modu
 func TestWorkspaceCanvasTreeSelectionHighlightsModulesAndElements(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
+	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 900)
 	a, context := workspaceElementDragFixture(t, canvas)
 	for _, action := range []string{"select:start", "element:main.json/start/group", "element:main.json/start/child"} {
 		a.handleEvent(htmlui.Event{ID: action, Kind: htmlui.EventClick})
@@ -174,7 +173,7 @@ func TestWorkspaceCanvasElementDragPreviewCommitUndoAndCancel(t *testing.T) {
 func TestWorkspaceCanvasModuleDefinitionDragAndClick(t *testing.T) {
 	a, context := workspaceElementDragFixture(t, nil)
 	revision, history := a.Document.Scene().Revision, len(a.Document.undo)
-	original := a.Document.Mods["button"].Plan.Transform.Position
+	original := a.Document.Mods["button"].Compiled.Transform.Position
 	a.beginCanvasDrag("start", "", 100, 100)
 	a.updatePlacementDrag(input.Pointer{X: 130, Y: 120, Down: true})
 	if err := a.sync(context); err != nil {

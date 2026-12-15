@@ -22,9 +22,9 @@ func TestWorkspace2DModuleOpeningCentersVisibleContent(t *testing.T) {
 	if err := a.Document.EditMod("button", "Offset module content", func(mod *project.ModSpec) error {
 		mod.Transform.Position = []float32{25, 35}
 		mod.Elements = []project.ModElementSpec{
-			{ID: "panel", Transform: project.ModTransformSpec{Position: []float32{150, 70}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{80, 60}}}},
+			{ID: "panel", Transform: project.ModTransformSpec{Position: []float32{150, 70}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Size: []float32{80, 60}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 			{ID: "caption", Parent: "panel", Transform: project.ModTransformSpec{Position: []float32{60, 30}}, Components: project.ModComponents{Text: &project.TextComponentSpec{Value: "Score", FontSize: 24}}},
-			{ID: "hidden", Visible: new(false), Transform: project.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{100, 100}}}},
+			{ID: "hidden", Visible: new(false), Transform: project.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Size: []float32{100, 100}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 		}
 		return nil
 	}); err != nil {
@@ -97,8 +97,8 @@ func TestWorkspace2DFocusFitsOversizedModuleContent(t *testing.T) {
 			if err := a.Document.EditMod("button", "Oversized module", func(mod *project.ModSpec) error {
 				mod.Space, mod.Components = space, project.ModComponents{}
 				mod.Elements = []project.ModElementSpec{
-					{ID: "content", Transform: project.ModTransformSpec{Position: []float32{1100, 800}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{1680, 1900}}}},
-					{ID: "hidden", Visible: new(false), Transform: project.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{100, 100}}}},
+					{ID: "content", Transform: project.ModTransformSpec{Position: []float32{1100, 800}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Size: []float32{1680, 1900}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+					{ID: "hidden", Visible: new(false), Transform: project.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Size: []float32{100, 100}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 				}
 				return nil
 			}); err != nil {
@@ -151,8 +151,7 @@ func TestWorkspace2DModuleContentOutsideNominalViewportRendersAndPicks(t *testin
 		t.Run(string(space), func(t *testing.T) {
 			driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
 
-			rendertest.Activate(t, driver)
-			canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
+			canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 900)
 			a := workspaceEditorFixture(t)
 			if err := a.Document.EditMod("button", "Content on every side of the origin", func(mod *project.ModSpec) error {
 				mod.Space, mod.Components = space, project.ModComponents{}
@@ -163,7 +162,8 @@ func TestWorkspace2DModuleContentOutsideNominalViewportRendersAndPicks(t *testin
 					{ID: "bottom-right", Transform: project.ModTransformSpec{Position: []float32{800, 600}}},
 				}
 				for i := range mod.Elements {
-					mod.Elements[i].Components.Sprite = &project.ModSpriteSpec{Color: "#ff0000", Size: []float32{40, 40}}
+					mod.Elements[i].Components.Size = []float32{40, 40}
+					mod.Elements[i].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}
 				}
 				return nil
 			}); err != nil {
@@ -193,14 +193,14 @@ func TestWorkspace2DModuleContentOutsideNominalViewportRendersAndPicks(t *testin
 				if x < 0 || x > bounds.W || y < 0 || y > bounds.H {
 					t.Fatalf("module content was rendered outside the canvas: %g,%g", x, y)
 				}
-				if id, element := a.pickViewport2DTarget(bounds.X+x, bounds.Y+y); id != "start" || element == "" {
+				if id, element, _ := a.pickViewport2DTarget(bounds.X+x, bounds.Y+y); id != "start" || element == "" {
 					t.Fatalf("rendered content outside nominal viewport was not pickable: %q/%q", id, element)
 				}
 			}
 			if count != 4 {
 				t.Fatalf("module rendered %d quadrants, want 4", count)
 			}
-			if id, _ := a.pickViewport2DTarget(bounds.X-1, bounds.Y+bounds.H/2); id != "" {
+			if id, _, _ := a.pickViewport2DTarget(bounds.X-1, bounds.Y+bounds.H/2); id != "" {
 				t.Fatal("module picking escaped the canvas")
 			}
 		})
@@ -210,8 +210,7 @@ func TestWorkspace2DModuleContentOutsideNominalViewportRendersAndPicks(t *testin
 func TestWorkspace2DRenderSceneHTMLGridAndAxes(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 960}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 960)
+	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 960)
 	a := workspaceEditorFixture(t)
 	if err := a.Document.CreateMod("panel", project.ModSpec{Space: project.CoordinateSpaceUI}); err != nil {
 		t.Fatal(err)
@@ -315,7 +314,7 @@ func TestWorkspace2DRenderSceneHTMLGridAndAxes(t *testing.T) {
 		t.Fatalf("CSS animation tick rendered %d offscreen passes, want scene and composite", got)
 	}
 	v := &a.viewport2D
-	if id, _ := a.pickViewport2DTarget(a.canvasBounds().X+v.frame.X+60*a.canvasScale, a.canvasBounds().Y+v.frame.Y+80*a.canvasScale); id != "start" {
+	if id, _, _ := a.pickViewport2DTarget(a.canvasBounds().X+v.frame.X+60*a.canvasScale, a.canvasBounds().Y+v.frame.Y+80*a.canvasScale); id != "start" {
 		t.Fatal("sprite picking did not match rendered placement", id)
 	}
 	oldWorld, oldSource := v.world, v.imageName
@@ -378,7 +377,7 @@ func TestWorkspace2DMiddleDragPansViewAndPreservesPicking(t *testing.T) {
 	if a.Document.Revision != revision || a.Selected != selected || a.canvasDrag.ID != "" || a.viewport2D.rows[0].root != root || a.canvasScale != scale {
 		t.Fatal("pan changed authored content, selection, or zoom")
 	}
-	if id, _ := a.pickViewport2DTarget(float32(x+30), float32(y+10)); id != "start" {
+	if id, _, _ := a.pickViewport2DTarget(float32(x+30), float32(y+10)); id != "start" {
 		t.Fatal("pan broke picking", id)
 	}
 	in.EndFrame()
@@ -444,8 +443,7 @@ func TestWorkspace2DMiddleDragPansViewAndPreservesPicking(t *testing.T) {
 func TestWorkspace2DGridGeometryRemainsVisibleAcrossZoom(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 960}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 960)
+	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 960)
 	a := workspaceEditorFixture(t)
 	context := &ecs.SystemContext{World: ecs.NewWorld()}
 	graphics.BindFrame(context.World, canvas)
@@ -518,7 +516,7 @@ func TestWorkspace2DWheelZoomAnchorsPickingAndDrag(t *testing.T) {
 		if abs(bounds.X+frame.X+60*a.canvasScale-x) > .001 || abs(bounds.Y+frame.Y+80*a.canvasScale-y) > .001 {
 			t.Fatal("zoom moved the scene point under the cursor", frame)
 		}
-		if id, _ := a.pickViewport2DTarget(x, y); id != "start" {
+		if id, _, _ := a.pickViewport2DTarget(x, y); id != "start" {
 			t.Fatal("zoom broke instance picking", id)
 		}
 	}
@@ -599,7 +597,7 @@ func TestWorkspace2DAnimationPrivateBindingAndHiddenHierarchy(t *testing.T) {
 	if err := a.Document.EditMod("button", "Animate child", func(mod *project.ModSpec) error {
 		mod.Elements = []project.ModElementSpec{
 			{ID: "hidden", Visible: &hidden},
-			{ID: "child", Parent: "hidden", Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ff0000", Size: []float32{20, 20}}}},
+			{ID: "child", Parent: "hidden", Components: project.ModComponents{Size: []float32{20, 20}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
 		}
 		mod.Components.Animation = &project.AnimationComponentSpec{Clip: project.AnimationClipSpec{Duration: 1, Loop: true, FloatTracks: []project.AnimationTrackSpec[float32]{{Binding: scene.AnimationBinding{Path: "child", Target: scene.AnimationTargetTransformPositionX}, Keyframes: []project.AnimationKeyframeSpec[float32]{{Time: 0, Value: 0}, {Time: 1, Value: 100}}}}}}
 		return nil
@@ -622,7 +620,7 @@ func TestWorkspace2DAnimationPrivateBindingAndHiddenHierarchy(t *testing.T) {
 	if abs(global.Matrix[12]-95) > .01 {
 		t.Fatal("private animation did not update live hierarchy", global.Matrix[12])
 	}
-	if v.hitContent(child, global.Matrix[12]+5, global.Matrix[13]+5) {
+	if hit, _ := v.hitContent(child, 0, global.Matrix[12]+5, global.Matrix[13]+5); hit {
 		t.Fatal("hidden ancestor remained pickable")
 	}
 	root := v.rows[0].root
@@ -662,7 +660,7 @@ func TestWorkspace2DAnimationPrivateBindingAndHiddenHierarchy(t *testing.T) {
 
 func TestWorkspace2DCameraPickingAndPlacementDrag(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.CreateMod("world", project.ModSpec{Space: project.CoordinateSpaceWorld, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#00ff00", Size: []float32{80, 80}}}}); err != nil {
+	if err := a.Document.CreateMod("world", project.ModSpec{Space: project.CoordinateSpaceWorld, Components: project.ModComponents{Size: []float32{80, 80}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#00ff00"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Document.AddInstance("world", "world", ""); err != nil {
@@ -690,7 +688,7 @@ func TestWorkspace2DCameraPickingAndPlacementDrag(t *testing.T) {
 		t.Fatal("could not project sprite")
 	}
 	x, y := a.canvasBounds().X+v.frame.X+point[0]*a.canvasScale, a.canvasBounds().Y+v.frame.Y+point[1]*a.canvasScale
-	if id, _ := a.pickViewport2DTarget(x, y); id != "world" {
+	if id, _, _ := a.pickViewport2DTarget(x, y); id != "world" {
 		t.Fatal("authored camera was not used for picking", id)
 	}
 	in := input.NewState()
@@ -705,7 +703,7 @@ func TestWorkspace2DCameraPickingAndPlacementDrag(t *testing.T) {
 	if abs(x-bounds.X-projected[0]) > .001 || abs(y-bounds.Y-projected[1]) > .001 {
 		t.Fatal("wheel zoom did not anchor the authored camera projection", projected)
 	}
-	if id, _ := a.pickViewport2DTarget(x, y); id != "world" {
+	if id, _, _ := a.pickViewport2DTarget(x, y); id != "world" {
 		t.Fatal("zoom broke picking through the authored camera", id)
 	}
 	a.beginCanvasDrag("world", "", x, y)
@@ -718,8 +716,7 @@ func TestWorkspace2DCameraPickingAndPlacementDrag(t *testing.T) {
 func TestWorkspace2DStaticRenderAllocations(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 960}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 960)
+	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 960)
 	a := workspaceEditorFixture(t)
 	context := &ecs.SystemContext{World: ecs.NewWorld()}
 	graphics.BindFrame(context.World, canvas)
@@ -760,8 +757,8 @@ func TestWorkspace2DStaticRenderAllocations(t *testing.T) {
 	nameField := workspaceFieldID(modDocumentID("button"), "/name", "")
 	a.handleEvent(htmlui.Event{ID: nameField, Kind: htmlui.EventInput, Value: "Play"})
 	checkPasses(1)
-	if got := a.previewDocument().Mods["button"].Plan.Spec.Name; got != "Play" || a.Document.Mods["button"].Plan.Spec.Name != "Button" {
-		t.Fatal("name draft did not isolate the preview plan from the committed plan")
+	if got := a.previewDocument().Mods["button"].Spec.Name; got != "Play" || a.Document.Mods["button"].Spec.Name != "Button" {
+		t.Fatal("name draft did not isolate the preview from the committed project")
 	}
 	a.handleEvent(htmlui.Event{ID: nameField, Kind: htmlui.EventInput, Value: "Button"})
 	checkPasses(1)

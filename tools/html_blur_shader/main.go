@@ -29,7 +29,7 @@ func main() {
 		}
 		data := compiled.Fragment
 		if output.target == project.ShaderTargetMetal {
-			data = compiled.Metal
+			data = compiled.Vertex
 		}
 		if err := os.WriteFile(output.path, data, 0644); err != nil {
 			panic(err)

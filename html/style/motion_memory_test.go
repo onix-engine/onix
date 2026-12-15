@@ -20,7 +20,7 @@ func TestMotionExtensionsShareAndDetach(t *testing.T) {
 	parent := root.Children[0]
 	first, second, static := parent.Children[0], parent.Children[1], parent.Children[2]
 	var cache MutationCache
-	styles, err := ComputeWithCache(root, nil, Viewport{}, nil, nil, &cache)
+	styles, err := cache.Compute(root, nil, Viewport{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestMotionExtensionsShareAndDetach(t *testing.T) {
 		t.Fatal("different layout styles did not share motion, or static child inherited it implicitly")
 	}
 	first.SetAttr("style", "width:10px;transition:inherit;transition-duration:3s;animation:inherit;animation-delay:4s")
-	if _, _, err := RecomputeSubtreesWithChanges(root, nil, Viewport{}, nil, styles, []*uinode.Node{first}, nil, &cache); err != nil {
+	if _, _, err := cache.RecomputeSubtrees(root, nil, Viewport{}, nil, styles, []*uinode.Node{first}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if styles[first].TransitionFor(0).Duration != 3 || styles[first].Animations()[0].Delay != 4 || styles[first].motion == shared {
@@ -41,7 +41,7 @@ func TestMotionExtensionsShareAndDetach(t *testing.T) {
 		}
 	}
 	first.SetAttr("style", "width:10px")
-	if _, _, err := RecomputeSubtreesWithChanges(root, nil, Viewport{}, nil, styles, []*uinode.Node{first}, nil, &cache); err != nil {
+	if _, _, err := cache.RecomputeSubtrees(root, nil, Viewport{}, nil, styles, []*uinode.Node{first}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if styles[first].motion != nil || styles[first].HasMotion() {
@@ -49,7 +49,7 @@ func TestMotionExtensionsShareAndDetach(t *testing.T) {
 	}
 	// Explicit mutable copies must also detach from the immutable shared block.
 	copy := *styles[second]
-	if err := applyTransitionProperty(&copy, propertyTransitionDuration, "7s"); err != nil {
+	if err := applyMotionProperty(&copy, propertyTransitionDuration, "7s"); err != nil {
 		t.Fatal(err)
 	}
 	resolveMotion(copy.mutableMotion())
@@ -77,7 +77,7 @@ func TestMotionCascadeWarmAllocations(t *testing.T) {
 			var cache MutationCache
 			var styles Map
 			if allocs := testing.AllocsPerRun(50, func() {
-				styles, err = ComputeWithCache(root, sheet, Viewport{}, nil, styles, &cache)
+				styles, err = cache.Compute(root, sheet, Viewport{}, nil, styles)
 				if err != nil {
 					panic(err)
 				}
@@ -218,7 +218,7 @@ func BenchmarkComputeMotionStyles(b *testing.B) {
 				var cache MutationCache
 				var styles Map
 				compute := func() {
-					styles, err = ComputeWithCache(root, sheet, Viewport{}, nil, styles, &cache)
+					styles, err = cache.Compute(root, sheet, Viewport{}, nil, styles)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -233,5 +233,54 @@ func BenchmarkComputeMotionStyles(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestMotionListParsingAndValidation(t *testing.T) {
+	var computed ComputedStyle
+	if err := applyMotionProperty(&computed, propertyAnimation, `"a,b" 1s ease -250ms, slide 2s steps(3, start), fade 3s, fourth 4s, fifth 5s`); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMotionProperty(&computed, propertyAnimationDuration, "1s, 250ms"); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyMotionProperty(&computed, propertyTransition, "opacity 2s ease -100ms, color 1s linear"); err != nil {
+		t.Fatal(err)
+	}
+	before := computed.motion.motionInputs
+	for _, bad := range []struct {
+		value string
+		id    propertyID
+	}{
+		{"opacity 1s,", propertyTransition},
+		{"none, opacity 2s", propertyTransition},
+		{"opacity, NONE", propertyTransitionProperty},
+		{"fade 1s, , spin 2s", propertyAnimation},
+		{"fade -1s", propertyAnimation},
+		{"1s, -2ms", propertyAnimationDuration},
+		{"1s 2s 3s", propertyTransition},
+		{"steps(2, end, start)", propertyAnimationTimingFunction},
+		{"cubic-bezier(1,2,3,4)", propertyTransitionTimingFunction},
+	} {
+		if err := applyMotionProperty(&computed, bad.id, bad.value); err == nil || computed.motion.motionInputs != before {
+			t.Errorf("accepted or partially applied %s = %q", bad.id.name(), bad.value)
+		}
+	}
+	resolveMotion(computed.motion)
+	got := computed.Animations()
+	if len(got) != 5 || got[0].Name != "a,b" || got[0].Delay != -.25 || got[1].Duration != .25 || got[1].Timing.Jump != "jump-start" || got[4].Duration != 1 || computed.TransitionFor(1).Delay != -.1 {
+		t.Fatalf("resolved motion = %+v / %+v", got, computed.TransitionFor(1))
+	}
+}
+
+func TestMotionSingleEntryReusesStorage(t *testing.T) {
+	var computed ComputedStyle
+	if allocs := testing.AllocsPerRun(100, func() {
+		if applyMotionProperty(&computed, propertyTransition, "opacity 2s cubic-bezier(.2, .1, .4, 1) -100ms") != nil ||
+			applyMotionProperty(&computed, propertyAnimation, "move 1s steps(3, end) infinite") != nil {
+			panic("motion parsing failed")
+		}
+	}); allocs != 0 {
+		t.Fatalf("single entry allocated %g objects", allocs)
 	}
 }

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	onixNagaCompilerVersion = "gogpu-naga-v0.20.3-onix-2"
+	onixNagaCompilerVersion = "gogpu-naga-v0.20.3-onix-4"
 	webGLCoordinateEpilogue = "gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);"
 	webGLDepthOnlyEpilogue  = "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;"
 	missingShaderEntrypoint = -1
@@ -52,7 +52,6 @@ func (NagaShaderCompiler) CompileShader(request project.ShaderCompileRequest) (p
 	result := project.ShaderCompileResult{
 		HasVertexEntry:   entrypoints.vertex != missingShaderEntrypoint,
 		HasFragmentEntry: entrypoints.fragment != missingShaderEntrypoint,
-		WebGL2Generated:  request.Target == project.ShaderTargetWebGL2,
 	}
 
 	switch request.Target {
@@ -71,8 +70,9 @@ func (NagaShaderCompiler) CompileShader(request project.ShaderCompileRequest) (p
 			result.Fragment, err = compileNagaSPIRV(module, entrypoints.fragment)
 		}
 	case project.ShaderTargetMetal:
-		result.Metal, err = compileNagaMSL(module, entrypoints)
+		result.Vertex, err = compileNagaMSL(module, entrypoints)
 	case project.ShaderTargetWebGL2:
+		reserveGLSLBindings(module)
 		if result.HasVertexEntry {
 			result.Vertex, err = compileNagaGLSL(module, entrypoints.vertex)
 		}
@@ -212,6 +212,57 @@ func compileNagaMSL(module *ir.Module, entrypoints nagaShaderEntrypoints) ([]byt
 	return []byte(source), nil
 }
 
+// Scene fields become standalone uniforms after GLSL generation. Reserve their
+// names in the module before Naga assigns names to user declarations. Struct
+// members keep their own namespace and entry point names remain part of the ABI.
+func reserveGLSLBindings(module *ir.Module) {
+	reserved := map[string]bool{"tex": true, "projection": true}
+	for _, global := range module.GlobalVariables {
+		if global.Space != ir.SpaceUniform || global.Binding == nil || *global.Binding != (ir.ResourceBinding{}) {
+			continue
+		}
+		if scene, ok := module.Types[global.Type].Inner.(ir.StructType); ok {
+			for _, field := range scene.Members {
+				reserved[field.Name] = true
+			}
+		}
+	}
+	rename := func(name string) string {
+		if reserved[strings.TrimRight(name, "_")] {
+			return "onixLocal_" + name
+		}
+		return name
+	}
+	renameFunction := func(fn *ir.Function) {
+		for i := range fn.Arguments {
+			fn.Arguments[i].Name = rename(fn.Arguments[i].Name)
+		}
+		for i := range fn.LocalVars {
+			fn.LocalVars[i].Name = rename(fn.LocalVars[i].Name)
+		}
+		for handle, name := range fn.NamedExpressions {
+			fn.NamedExpressions[handle] = rename(name)
+		}
+	}
+	for i := range module.EntryPoints {
+		renameFunction(&module.EntryPoints[i].Function)
+	}
+	for i := range module.Functions {
+		fn := &module.Functions[i]
+		fn.Name = rename(fn.Name)
+		renameFunction(fn)
+	}
+	for i := range module.Types {
+		module.Types[i].Name = rename(module.Types[i].Name)
+	}
+	for i := range module.Constants {
+		module.Constants[i].Name = rename(module.Constants[i].Name)
+	}
+	for i := range module.GlobalVariables {
+		module.GlobalVariables[i].Name = rename(module.GlobalVariables[i].Name)
+	}
+}
+
 func compileNagaGLSL(module *ir.Module, entrypoint int) ([]byte, error) {
 	native := nagaNativeModule(module, false, entrypoint)
 	if err := validateNagaModule(native); err != nil {
@@ -235,5 +286,61 @@ func compileNagaGLSL(module *ir.Module, entrypoint int) ([]byte, error) {
 	// smooth qualifiers so generated stages match the built-in stage interfaces.
 	source = strings.ReplaceAll(source, "smooth in ", "in ")
 	source = strings.ReplaceAll(source, "smooth out ", "out ")
+	suffix := "fs"
+	if native.EntryPoints[0].Stage == ir.StageVertex {
+		suffix = "vs"
+	}
+	source = strings.ReplaceAll(source, "_group_0_binding_1_"+suffix, "tex")
+	source, err = glslSceneUniforms(source, "_immediates_binding_"+suffix)
+	if err != nil {
+		return nil, err
+	}
 	return []byte(source), nil
+}
+
+// Naga emits one struct uniform per stage. Expose its members under the same
+// names as the built-in shaders so both stages can share one set of bindings.
+func glslSceneUniforms(source, block string) (string, error) {
+	before, after, found := strings.Cut(source, " "+block+";")
+	if !found {
+		return source, nil
+	}
+	start := strings.LastIndex(before, "\nuniform ")
+	if start < 0 {
+		return "", fmt.Errorf("missing GLSL uniform declaration for %s", block)
+	}
+	typ := before[start+len("\nuniform "):]
+	_, body, found := strings.Cut(before, "struct "+typ+" {")
+	if !found {
+		// A bare matrix at binding zero is the projection.
+		if typ == "mat4x4" || typ == "mat4" {
+			return strings.ReplaceAll(source, block, "projection"), nil
+		}
+		return "", fmt.Errorf("unsupported GLSL scene uniform type %q", typ)
+	}
+	fields, _, ok := strings.Cut(body, "};")
+	if !ok {
+		return "", fmt.Errorf("incomplete GLSL scene uniform %q", typ)
+	}
+	var uniforms strings.Builder
+	var names []string
+	for field := range strings.SplitSeq(fields, ";") {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		_, name, ok := strings.Cut(field, " ")
+		if !ok {
+			return "", fmt.Errorf("invalid GLSL scene field %q", field)
+		}
+		name, _, _ = strings.Cut(name, "[")
+		names = append(names, name)
+		uniforms.WriteString("\nuniform " + field + ";")
+	}
+	after = strings.ReplaceAll(after, block+".", "")
+	// Preserve whole-struct loads, including arguments to WGSL helper functions.
+	if strings.Contains(after, block) {
+		after = strings.ReplaceAll(after, block, typ+"("+strings.Join(names, ", ")+")")
+	}
+	return before[:start] + uniforms.String() + after, nil
 }

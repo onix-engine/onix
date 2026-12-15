@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/html/css"
 )
 
 // TimingFunction is a compiled CSS easing function. Sampling allocates nothing.
@@ -39,8 +41,9 @@ func ParseTimingFunction(input string) (TimingFunction, bool) {
 		result.Kind, result.Steps, result.Jump = TransformSteps, 1, "jump-end"
 	default:
 		if strings.HasPrefix(value, "cubic-bezier(") && strings.HasSuffix(value, ")") {
-			args := splitCSSList(value[len("cubic-bezier(") : len(value)-1])
-			if len(args) != 4 {
+			var args [4]string
+			n, ok := cssValuesInto(value[len("cubic-bezier("):len(value)-1], css.Commas, args[:])
+			if !ok || n != 4 {
 				return result, false
 			}
 			coordinates := [4]float64{}
@@ -57,8 +60,9 @@ func ParseTimingFunction(input string) (TimingFunction, bool) {
 			result.Kind = TransformCubicBezier
 			result.X1, result.Y1, result.X2, result.Y2 = coordinates[0], coordinates[1], coordinates[2], coordinates[3]
 		} else if strings.HasPrefix(value, "steps(") && strings.HasSuffix(value, ")") {
-			args := splitCSSList(value[len("steps(") : len(value)-1])
-			if len(args) < 1 || len(args) > 2 {
+			var args [2]string
+			n, ok := cssValuesInto(value[len("steps("):len(value)-1], css.Commas, args[:])
+			if !ok || n == 0 {
 				return result, false
 			}
 			count, err := strconv.Atoi(strings.TrimSpace(args[0]))
@@ -66,7 +70,7 @@ func ParseTimingFunction(input string) (TimingFunction, bool) {
 				return result, false
 			}
 			jump := "jump-end"
-			if len(args) == 2 {
+			if n == 2 {
 				jump = strings.TrimSpace(args[1])
 			}
 			switch jump {

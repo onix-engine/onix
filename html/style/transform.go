@@ -2,10 +2,12 @@ package style
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/html/css"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 type transformValue struct {
@@ -48,7 +50,7 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 		args := trimmed[open+1 : close]
 		switch {
 		case strings.EqualFold(name, "rotate"):
-			rotation, err := parseAngleDegrees(strings.TrimSpace(args))
+			rotation, err := ParseAngleDegrees(strings.TrimSpace(args))
 			if err != nil {
 				return result, err
 			}
@@ -60,12 +62,13 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 			}
 			result.Rotation += rotation
 		case strings.EqualFold(name, "translatex"), strings.EqualFold(name, "translatey"), strings.EqualFold(name, "translate"):
-			first, second, count := transformArguments(args)
+			var values [2]string
+			count, ok := cssValuesInto(args, css.Commas, values[:])
 			isTranslate := strings.EqualFold(name, "translate")
-			if isTranslate && (count < 1 || count > 2) || !isTranslate && count != 1 {
+			if !ok || count == 0 || !isTranslate && count != 1 {
 				return result, errors.New("invalid " + name + " arguments " + strconv.Quote(args))
 			}
-			x, err := parseLength(first, ctx)
+			x, err := parseLength(values[0], ctx)
 			if err != nil {
 				return result, err
 			}
@@ -73,7 +76,7 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 			if strings.EqualFold(name, "translatey") {
 				y, x = x, LengthPx(0)
 			} else if isTranslate && count == 2 {
-				y, err = parseLength(second, ctx)
+				y, err = parseLength(values[1], ctx)
 				if err != nil {
 					return result, err
 				}
@@ -84,18 +87,19 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 			result.TranslateCrossX += y.Percent * c
 			result.TranslateCrossY += x.Percent * b
 		case strings.EqualFold(name, "scale"), strings.EqualFold(name, "scalex"), strings.EqualFold(name, "scaley"):
-			first, second, count := transformArguments(args)
+			var values [2]string
+			count, ok := cssValuesInto(args, css.Commas, values[:])
 			isScale := strings.EqualFold(name, "scale")
-			if count < 1 || count > 2 || (!isScale && count != 1) {
+			if !ok || count == 0 || !isScale && count != 1 {
 				return result, errutil.Quoted("invalid scale ", input)
 			}
-			x, err := parseScale(first)
+			x, err := parseScale(values[0])
 			if err != nil {
 				return result, err
 			}
 			y := x
 			if count == 2 {
-				y, err = parseScale(second)
+				y, err = parseScale(values[1])
 				if err != nil {
 					return result, err
 				}
@@ -128,40 +132,6 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 }
 
 func stylePixelLength(value Value) Value { return LengthPx(value.LengthPx) }
-
-func transformArguments(input string) (first, second string, count int) {
-	start, depth := -1, 0
-	for i := 0; i <= len(input); i++ {
-		separator := i == len(input)
-		if !separator {
-			if input[i] == '(' {
-				depth++
-			}
-			if input[i] == ')' {
-				depth--
-			}
-			separator = depth == 0 && (isCSSWhitespace(input[i]) || input[i] == ',')
-		}
-		if !separator {
-			if start < 0 {
-				start = i
-			}
-			continue
-		}
-		if start < 0 {
-			continue
-		}
-		value := input[start:i]
-		if count == 0 {
-			first = value
-		} else if count == 1 {
-			second = value
-		}
-		count++
-		start = -1
-	}
-	return
-}
 
 func transformFunctionEnd(input string, open int) int {
 	depth := 0

@@ -192,7 +192,7 @@ func isSupportedFontPath(path string) bool {
 func fontSearchDirs() []string {
 	home, _ := os.UserHomeDir()
 	switch runtime.GOOS {
-	case "android":
+	case "android", "openharmony":
 		return []string{"/system/fonts", "/product/fonts", "/vendor/fonts", "/data/fonts"}
 	case "ios":
 		return []string{"/System/Library/Fonts", "/Library/Fonts"}
@@ -227,6 +227,8 @@ func fontSearchDirs() []string {
 
 func defaultFontCandidates() []string {
 	switch runtime.GOOS {
+	case "openharmony":
+		return []string{"/system/fonts/HarmonyOS_Sans_SC.ttf", "/system/fonts/HarmonyOS_Sans.ttf", "/system/fonts/NotoSans-Regular.ttf"}
 	case "android":
 		return []string{"/system/fonts/Roboto-Regular.ttf", "/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/NotoSans-Regular.ttf"}
 	case "ios":
@@ -272,7 +274,7 @@ func defaultFontBaseNames() []string {
 
 func defaultCFFFontCandidates() []string {
 	switch runtime.GOOS {
-	case "android", "ios":
+	case "android", "ios", "openharmony":
 		return nil
 	case "windows":
 		root := strings.TrimSpace(os.Getenv("WINDIR"))

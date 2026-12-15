@@ -9,7 +9,7 @@ import (
 	"runtime"
 
 	"github.com/onix-engine/onix/editor"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/window/filedialog"
 )
 
@@ -37,21 +37,21 @@ func run(args []string, output io.Writer) error {
 			if flags.NArg() != 1 {
 				return fmt.Errorf("usage: onix new [-width N] [-height N] [-title NAME] DIRECTORY")
 			}
-			plan, err := editor.CreateModuleProject(flags.Arg(0), project.CreateProjectOptions{Width: *width, Height: *height, Title: *title, ModulePath: *modulePath, EngineDirectory: *engineDirectory, EngineVersion: *engineVersion})
+			compiled, err := editor.CreateModuleProject(flags.Arg(0), editor.CreateProjectOptions{Width: *width, Height: *height, Title: *title, ModulePath: *modulePath, EngineDirectory: *engineDirectory, EngineVersion: *engineVersion})
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(output, "Created project %s\nEntry: %s\n", flags.Arg(0), plan.Spec.Entry)
+			_, err = fmt.Fprintf(output, "Created project %s\nEntry: %s\n", flags.Arg(0), compiled.Spec.Entry)
 			return err
 		case "check":
 			if len(args) != 2 {
 				return fmt.Errorf("usage: onix check DIRECTORY")
 			}
-			plan, err := editor.CheckModuleProject(args[1])
+			inputs, err := editor.CheckModuleProject(args[1])
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(output, "Valid project: %d scenes, %d module definitions\nEntry: %s\n", len(plan.Scenes), len(plan.Mods), plan.Spec.Entry)
+			_, err = fmt.Fprintf(output, "Valid project: %d scenes, %d module definitions\nEntry: %s\n", len(inputs.Scenes), len(inputs.Mods), inputs.Spec.Entry)
 			return err
 		case "generate":
 			if len(args) != 2 {
@@ -65,12 +65,16 @@ func run(args []string, output io.Writer) error {
 		case "build":
 			flags := flag.NewFlagSet("onix build", flag.ContinueOnError)
 			flags.SetOutput(output)
-			platform := flags.String("platform", runtime.GOOS, "windows, macos, linux, web, android, ios or wechat")
+			platform := flags.String("platform", runtime.GOOS, "windows, macos, linux, web, android, ios, harmonyos or wechat")
 			mode := flags.String("mode", "debug", "debug or release")
 			format := flags.String("package", "", "platform package format")
 			arch := flags.String("arch", "universal", "macOS architecture")
 			sdk := flags.String("sdk", "", "Android SDK directory")
 			ndk := flags.String("ndk", "", "Android NDK directory")
+			backend := flags.String("backend", "", "renderer (HarmonyOS: vulkan or webgl)")
+			harmonyGo := flags.String("harmony-go", "", "OpenHarmony Go toolchain root")
+			harmonyTools := flags.String("harmony-tools", "", "HarmonyOS Command Line Tools directory")
+			bundleName := flags.String("bundle-name", "", "HarmonyOS bundle name (e.g. com.example.game)")
 			if err := flags.Parse(args[1:]); err != nil {
 				return err
 			}
@@ -87,6 +91,12 @@ func run(args []string, output io.Writer) error {
 			options.Architecture = editor.BuildArchitecture(*arch)
 			options.AndroidSDK = *sdk
 			options.AndroidNDK = *ndk
+			options.HarmonyTools = *harmonyTools
+			options.HarmonyGoRoot = *harmonyGo
+			options.Backend = render.Backend(*backend)
+			if *bundleName != "" {
+				options.HarmonyBundleName = *bundleName
+			}
 			options.Progress = func(p editor.BuildProgress) { fmt.Fprintln(output, p.Message) }
 			artifact, err := editor.BuildProject(options)
 			if err != nil {

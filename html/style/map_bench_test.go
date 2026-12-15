@@ -20,9 +20,7 @@ func BenchmarkCascadeWorkspacePopulation(b *testing.B) {
 	for b.Loop() {
 		scratch := cascadeScratchPool.New().(*cascadeScratch)
 		scratch.compiled = compiled
-		if _, err := collectSpecifiedValuesInto(node, sheet, nil, nil, scratch); err != nil {
-			b.Fatal(err)
-		}
+		collectSpecifiedValuesInto(node, sheet, nil, nil, scratch)
 		cascadeMapScratchSink = scratch
 	}
 }

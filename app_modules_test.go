@@ -12,9 +12,9 @@ import (
 	"github.com/onix-engine/onix/scene"
 )
 
-func appModulePlan(t *testing.T, mod string) *project.ProjectPlan {
+func appModuleFixture(t *testing.T, mod string) *project.CompiledProject {
 	t.Helper()
-	plan, err := project.CompileProject(fstest.MapFS{
+	compiled, err := project.CompileProject(fstest.MapFS{
 		"resources/project.json":     &fstest.MapFile{Data: []byte(`{"entry":"main.json","scenes":["main.json"],"clearColor":"#123456"}`)},
 		"resources/scenes/main.json": &fstest.MapFile{Data: []byte(`{"modules":[{"id":"a","mod":"mod"}]}`)},
 		"mod/mod.json":               &fstest.MapFile{Data: []byte(mod)},
@@ -22,7 +22,19 @@ func appModulePlan(t *testing.T, mod string) *project.ProjectPlan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan
+	return compiled
+}
+
+func prepareModule2D(t *testing.T, app *App, pointer bool) {
+	t.Helper()
+	if err := app.InstallSystems[Render2D](); err != nil {
+		t.Fatal(err)
+	}
+	if pointer {
+		if err := app.InstallSystems[Input2D](); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestAppModuleFrameUpdateCanIdleAndRunsOncePerWake(t *testing.T) {
@@ -40,7 +52,7 @@ func TestAppModuleFrameUpdateCanIdleAndRunsOncePerWake(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](appModulePlan(t, `{}`), registry, module.Options{}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](appModuleFixture(t, `{}`), registry, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.Frame(); err != nil {
@@ -80,11 +92,12 @@ func TestAppSceneScopesSeparateSimulationAndOverlayRendering(t *testing.T) {
 	app := NewApp()
 	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
-	plan := appModulePlan(t, `{"components":{"sprite":{"color":"#ffffff","size":[10,10]}}}`)
-	game := plan.Scenes[0]
+	prepareModule2D(t, app, false)
+	compiled := appModuleFixture(t, `{"components":{"size":[10,10],"sprite":{"texture":{"color":"#ffffff"}}}}`)
+	game := compiled.Scenes[0]
 	game.ID = "game.json"
-	plan.Scenes = append(plan.Scenes, game)
-	main, err := app.LoadModules[module.FullContent](plan, module.Registry{}, module.Options{})
+	compiled.Scenes = append(compiled.Scenes, game)
+	main, err := app.LoadModules[module.FullContent](compiled, module.Registry{}, module.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +163,7 @@ func TestAppModuleAuthoredCameraSettingsSurviveSystemInstallation(t *testing.T) 
 	if err := app.InstallSystems[Render2D](); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](appModulePlan(t, `{}`), module.Registry{}, module.Options{}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](appModuleFixture(t, `{}`), module.Registry{}, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := app.World.Get[scene.Camera](authored)
@@ -170,7 +183,7 @@ func TestAppModuleAuthoredCameraSettingsSurviveSystemInstallation(t *testing.T) 
 
 func TestAppModuleClearColorAppliesToFallbackCamera(t *testing.T) {
 	for _, preinstall := range []bool{false, true} {
-		name := "automatic_system_installation"
+		name := "missing_systems"
 		if preinstall {
 			name = "preinstalled_systems"
 		}
@@ -182,9 +195,16 @@ func TestAppModuleClearColorAppliesToFallbackCamera(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			plan := appModulePlan(t, `{"components":{"sprite":{"color":"#ffffff","size":[10,10]}}}`)
-			plan.Spec.ClearColor = "#092a38"
-			if _, err := app.LoadModules[module.FullContent](plan, module.Registry{}, module.Options{}); err != nil {
+			compiled := appModuleFixture(t, `{"components":{"size":[10,10],"sprite":{"texture":{"color":"#ffffff"}}}}`)
+			compiled.Spec.ClearColor = "#092a38"
+			_, err := app.LoadModules[module.FullContent](compiled, module.Registry{}, module.Options{})
+			if !preinstall {
+				if err == nil || app.Modules() != nil || app.World.EntityCount() != 0 {
+					t.Fatal("missing 2D systems should reject the compiled project and roll back the mount")
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			want := graphics.ColorFromRGB(9, 42, 56)
@@ -219,7 +239,11 @@ func TestAppModulesDispatchPerFixedTickAndDestroy(t *testing.T) {
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
 	app.SetTargetFPS(DefaultTargetTPS * 2)
-	plan := appModulePlan(t, `{}`)
+	compiled := appModuleFixture(t, `{}`)
+	entryScene := &compiled.Scenes[compiled.Entry]
+	second := entryScene.Instances[0]
+	second.ID = "b"
+	entryScene.Instances = append(entryScene.Instances, second)
 	type state struct{ emit module.Emitter[int64] }
 	updates, received, destroyed := 0, 0, 0
 	var emitters []module.Emitter[int64]
@@ -256,18 +280,15 @@ func TestAppModulesDispatchPerFixedTickAndDestroy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := app.LoadModules[module.FullContent](plan, registry, module.Options{})
+	entry, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if app.Context != nil {
 		t.Fatal("loading modules opened a native window")
 	}
-	if _, err := app.LoadModules[module.FullContent](plan, registry, module.Options{}); err == nil {
+	if _, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{}); err == nil {
 		t.Fatal("second runtime loaded without disposal")
-	}
-	if _, err := app.Modules().MountEntry(); err != nil {
-		t.Fatal(err)
 	}
 	for _, emit := range emitters {
 		if err := emit.EmitTo("a", 2); err != nil {
@@ -315,9 +336,10 @@ func TestAppModuleColorContentInputAndStableFrames(t *testing.T) {
 	app := NewApp()
 	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
+	prepareModule2D(t, app, true)
 	now := time.Unix(0, 0)
 	app.now = func() time.Time { return now }
-	plan := appModulePlan(t, `{"components":{"sprite":{"color":"#2f7df6","size":[160,48]},"input":{"pointer":true}}}`)
+	compiled := appModuleFixture(t, `{"components":{"size":[160,48],"sprite":{"texture":{"color":"#2f7df6"}},"input":{"pointer":true}}}`)
 	registry := module.Registry{}
 	clicks := 0
 	if err := registry.RegisterScene("main.json", func() module.Signal { return module.Signal{} }, module.Lifecycle[module.Signal]{OnMessage: func(c *module.Context, _ *module.Signal, message module.Message) error {
@@ -340,7 +362,7 @@ func TestAppModuleColorContentInputAndStableFrames(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](plan, registry, module.Options{}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	var root ecs.Entity
@@ -349,6 +371,12 @@ func TestAppModuleColorContentInputAndStableFrames(t *testing.T) {
 	}
 	if root == 0 {
 		t.Fatal("color sprite was not installed")
+	}
+	size := app.World.GetRef[scene.Size2D](root)
+	sprite := app.World.GetRef[scene.Sprite2D](root)
+	target := app.World.GetRef[scene.InputTarget2D](root)
+	if size == nil || target == nil || size.Width != 160 || size.Height != 48 || sprite.Width != size.Width || sprite.Height != size.Height || target.Width != size.Width || target.Height != size.Height {
+		t.Fatalf("inconsistent dimensions: size=%v sprite=%v target=%v", size, sprite, target)
 	}
 	if err := app.Modules().HandleInput(scene.InputEvent{Entity: root, Kind: scene.InputEventTap}); err != nil {
 		t.Fatal(err)
@@ -387,7 +415,7 @@ func TestAppModulePendingEventsPreventIdle(t *testing.T) {
 	defer app.Destroy()
 	app.SetRenderMode(RenderOnDemand)
 	app.SetIdleEnabled(true)
-	plan := appModulePlan(t, `{}`)
+	compiled := appModuleFixture(t, `{}`)
 	registry := module.Registry{}
 	var emit module.Emitter[module.Signal]
 	if err := registry.RegisterMod("mod", func() module.Signal { return module.Signal{} }, module.Lifecycle[module.Signal]{Install: func(c *module.Context, _ *module.Signal) error {
@@ -397,7 +425,7 @@ func TestAppModulePendingEventsPreventIdle(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](plan, registry, module.Options{}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if !app.idleEligible() {
@@ -422,7 +450,7 @@ func TestAppModulePendingRequestsPreventIdleUntilTimeout(t *testing.T) {
 	defer app.Destroy()
 	app.SetRenderMode(RenderOnDemand)
 	app.SetIdleEnabled(true)
-	plan, err := project.CompileProject(fstest.MapFS{
+	compiled, err := project.CompileProject(fstest.MapFS{
 		"resources/project.json":     &fstest.MapFile{Data: []byte(`{"entry":"main.json","scenes":["main.json"]}`)},
 		"resources/scenes/main.json": &fstest.MapFile{Data: []byte(`{"modules":[{"id":"a","mod":"service"}]}`)},
 		"service/mod.json":           &fstest.MapFile{Data: []byte(`{}`)},
@@ -445,7 +473,7 @@ func TestAppModulePendingRequestsPreventIdleUntilTimeout(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](plan, registry, module.Options{}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := requester.SendTo("a", "work", module.RequestOptions{TimeoutTicks: 3}); err != nil {
@@ -473,7 +501,7 @@ func TestAppModuleFailedMountCanRetryWithNewCapabilities(t *testing.T) {
 	app := NewApp()
 	graphics.BindFrame(app.World, canvas)
 	defer app.Destroy()
-	invalid := appModulePlan(t, `{}`)
+	invalid := appModuleFixture(t, `{}`)
 	badRegistry := module.Registry{}
 	if err := badRegistry.RegisterMod("mod", func() module.Signal { return module.Signal{} }, module.Lifecycle[module.Signal]{Install: func(*module.Context, *module.Signal) error { return module.ErrInvalid }}); err != nil {
 		t.Fatal(err)
@@ -484,7 +512,8 @@ func TestAppModuleFailedMountCanRetryWithNewCapabilities(t *testing.T) {
 	if app.Modules() != nil || app.World.EntityCount() != 0 {
 		t.Fatal("failed entry mount polluted the app")
 	}
-	valid := appModulePlan(t, `{"components":{"sprite":{"color":"#ff0000","size":[10,10]},"input":{"pointer":true}}}`)
+	valid := appModuleFixture(t, `{"components":{"size":[10,10],"sprite":{"texture":{"color":"#ff0000"}},"input":{"pointer":true}}}`)
+	prepareModule2D(t, app, true)
 	if _, err := app.LoadModules[module.FullContent](valid, module.Registry{}, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
@@ -493,5 +522,25 @@ func TestAppModuleFailedMountCanRetryWithNewCapabilities(t *testing.T) {
 	}
 	if err := app.Frame(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestModuleSystemRequirementsCheckedBeforeMount(t *testing.T) {
+	for _, spec := range []string{`{"components":{"material":{}}}`, `{"components":{"trail":{}}}`, `{"components":{"input":{"pointer":true}}}`} {
+		app := NewApp()
+		compiled := appModuleFixture(t, spec)
+		if _, err := app.LoadModules[module.FullContent](compiled, module.Registry{}, module.Options{}); err == nil || app.Modules() != nil || app.World.EntityCount() != 0 {
+			t.Fatalf("missing systems allowed mount: %s, %v", spec, err)
+		}
+		if err := app.InstallSystems[SpriteTrails2D](); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.InstallSystems[Input2D](); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.LoadModules[module.FullContent](compiled, module.Registry{}, module.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		app.Destroy()
 	}
 }

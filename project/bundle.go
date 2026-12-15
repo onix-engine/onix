@@ -208,7 +208,7 @@ type Resources struct {
 	videos        optionalResourceStore
 	modModels     resourceDisposer
 	fontDecoder   FontDecoder
-	imageDecoder  ImageDecoder
+	imageDecoder  graphics.ImageDecoder
 	spines        optionalResourceStore
 	html          optionalResourceStore
 	source        iofs.FS
@@ -219,11 +219,10 @@ type Resources struct {
 	modClips      map[*AnimationComponentSpec]*scene.AnimationClip
 	named         map[string]any
 	modHTMLPaths  map[string]string
-	baseDir       string
 	environments  resourceCache[resource.ContentID, environmentResource]
 	atlasMetadata resourceCache[resource.ContentID, *graphics.AtlasMetadata]
 	atlases       resourceCache[atlasResourceKey, *graphics.Atlas]
-	modShaders    resourceCache[ShaderSources, *modShaderResource]
+	modShaders    resourceCache[CompiledShader, *modShaderResource]
 	textures      resourceCache[textureResourceKey, *graphics.Texture]
 	namedMu       sync.RWMutex
 }
@@ -275,7 +274,7 @@ func loadNamedResource[T any](id, kind string, resources *resourceCache[string, 
 }
 
 func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
-	skeletonPath, err := ResolveResourcePath(r.baseDir, spec.Skeleton)
+	skeletonPath, err := NormalizeLocalResourcePath(spec.Skeleton)
 	if err != nil {
 		return nil, errutil.Wrap("resolve skeleton: ", err)
 	}
@@ -291,7 +290,7 @@ func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
 	var atlasData []byte
 	var atlasBlob *resource.Blob
 	if !spineruntime.IsPreprocessed(skeletonData) {
-		atlasPath, resolveErr := ResolveResourcePath(r.baseDir, spec.Atlas)
+		atlasPath, resolveErr := NormalizeLocalResourcePath(spec.Atlas)
 		if resolveErr != nil {
 			return nil, errutil.Wrap("resolve atlas: ", resolveErr)
 		}
@@ -305,7 +304,7 @@ func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
 			return nil, errutil.Wrap("load atlas: ", err)
 		}
 	}
-	texturePath, err := ResolveResourcePath(r.baseDir, spec.Texture)
+	texturePath, err := NormalizeLocalResourcePath(spec.Texture)
 	if err != nil {
 		return nil, errutil.Wrap("resolve texture: ", err)
 	}
@@ -333,21 +332,17 @@ func (r *Resources) texture(spec *TextureSpec) (*graphics.Texture, error) {
 	}
 	switch {
 	case spec.Color != "":
-		color, err := r.ParseColor(spec.Color, 1)
+		color, err := ParseColor(spec.Color, 1)
 		if err != nil {
 			return nil, err
 		}
 		return graphics.CreateTextureByColor(color), nil
 	case spec.Image != "":
 		options := graphics.TextureOptions{Mipmap: spec.Mipmap, Usage: graphics.ResourceUsageGPU}
-		imagePath, err := ResolveResourcePath(r.baseDir, spec.Image)
-		if err != nil {
-			return nil, errutil.Wrap("resolve image "+strconv.Quote(spec.Image)+": ", err)
-		}
 		if r.imageDecoder == nil {
 			return nil, errors.New("image resource " + strconv.Quote(spec.Image) + " requires an injected image decoder")
 		}
-		texture, _, err := r.textureFromPath(imagePath, options)
+		texture, _, err := r.textureFromPath(spec.Image, options)
 		if err != nil {
 			return nil, errutil.Wrap("load image "+strconv.Quote(spec.Image)+": ", err)
 		}
@@ -383,10 +378,6 @@ func (r *Resources) textureFromPath(path string, options graphics.TextureOptions
 		return r.imageDecoder.DecodeImage(data, path, options)
 	}, (*graphics.Texture).Dispose)
 	return texture, key, err
-}
-
-func (r *Resources) ParseColor(value string, alpha float32) (graphics.ColorRGBA, error) {
-	return parseColorValue(value, alpha)
 }
 
 func (r *Resources) Font(id string) (*onixtext.Font, error) {
@@ -433,7 +424,7 @@ func (r *Resources) AtlasWithOptions(path string, options graphics.TextureOption
 	default:
 		return nil, errors.New("atlas path " + strconv.Quote(path) + " must include the .atlas or .json extension")
 	}
-	metaPath, err := ResolveResourcePath(r.baseDir, path)
+	metaPath, err := NormalizeLocalResourcePath(path)
 	if err != nil {
 		return nil, errutil.Wrap("resolve atlas metadata "+strconv.Quote(path)+": ", err)
 	}
@@ -580,7 +571,8 @@ func readJSON[T any](source iofs.FS, path string) (T, error) {
 	return decodeJSON[T](data, path)
 }
 
-func parseColorValue(value string, alpha float32) (graphics.ColorRGBA, error) {
+// ParseColor parses an authored color and applies the opacity multiplier.
+func ParseColor(value string, alpha float32) (graphics.ColorRGBA, error) {
 	value = strings.TrimSpace(value)
 	if strings.HasPrefix(value, "rgb(") || strings.HasPrefix(value, "rgba(") {
 		clr, err := parseFunctionalColor(value)

@@ -11,14 +11,14 @@ import (
 )
 
 func TestPayloadCapacityGrowsWithoutReducingQueueLimit(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"],"types":{"Pair":{"fields":{"number":"int"}}}}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 		"box/mod.json":               `{"slots":{"value":{"type":"Pair"}}}`,
 	})
 	for _, capacity := range []int{0, 2, 32} {
-		r := newFixture(t, plan, Registry{}, Options{EventCapacity: 32, PayloadCapacity: capacity})
-		s, err := r.MountEntry()
+		r := newFixture(t, compiled, Registry{}, Options{EventCapacity: 32, PayloadCapacity: capacity})
+		s, err := r.Manager().StartEntry()
 		must(t, err)
 		emitter, err := s.Emitter[[1024]byte]("payload")
 		must(t, err)
@@ -57,7 +57,7 @@ func TestPayloadCapacityGrowsWithoutReducingQueueLimit(t *testing.T) {
 			t.Fatalf("warmed bursts allocated %g times", allocations)
 		}
 	}
-	if _, err := New[FullContent](ecs.NewWorld(), plan, Registry{}, Options{EventCapacity: 8, PayloadCapacity: 9}); !errors.Is(err, ErrInvalid) {
+	if _, err := New[FullContent](ecs.NewWorld(), compiled, Registry{}, Options{EventCapacity: 8, PayloadCapacity: 9}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("oversized initial capacity accepted")
 	}
 }

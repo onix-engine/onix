@@ -80,7 +80,7 @@ func htmlTextMounts(world *ecs.World) (map[string]string, ecs.Entity) {
 		text := access.A.Get()
 		content := access.B.Get()
 
-		mounted[text.Value] = text.Value
+		mounted[text.Value.String()] = text.Value.String()
 		area = content.Area
 	}
 	return mounted, area

@@ -3,12 +3,13 @@
 #undef main
 #include <math.h>
 
-static int render_sample(OnixMetalDriver *driver, OnixMetalInstance3D instance, uint32_t shader, uint32_t depth_texture) {
-    OnixMetalVertex3D vertices[3] = {{.position={-.9,-.9,.25},.normal={0,0,1}}, {.position={.9,-.9,.25},.normal={0,0,1}}, {.position={0,.9,.25},.normal={0,0,1}}};
+static unsigned variant = ONIX_MESH_BASIC;
+static int render_sample(OnixMetalDriver *driver, OnixNativeInstance3D instance, uint32_t shader, uint32_t depth_texture) {
+    OnixNativeVertex3D vertices[3] = {{.position={-.9,-.9,.25},.normal={0,0,1}}, {.position={.9,-.9,.25},.normal={0,0,1}}, {.position={0,.9,.25},.normal={0,0,1}}};
     uint32_t indices[]={0,1,2}, deformation[]={0};
     memcpy(instance.model,identity,sizeof(identity));
     instance.uv_transform[0]=instance.uv_transform[1]=1;
-    OnixNativeMeshDraw3D draw={.shader=shader,.texture=white_texture,.index_count=3,.instance_count=1};
+    OnixNativeMeshDraw3D draw={.shader=shader,.variant=variant,.texture=white_texture,.index_count=3,.instance_count=1};
     draw.extra_textures[6]=depth_texture;
     require(onix_metal_begin_frame(driver,blue),"begin variant sample");
     require(onix_metal_draw_meshes(driver,&mesh_uniforms,vertices,3,indices,3,&instance,1,deformation,1,&draw,1),"draw variant sample");
@@ -29,7 +30,7 @@ int main(void) {
     mesh_uniforms.camera_position[2]=2;mesh_uniforms.camera_position[3]=1;
     mesh_uniforms.ambient_light[0]=mesh_uniforms.ambient_light[1]=mesh_uniforms.ambient_light[2]=1;
     mesh_uniforms.lighting[0]=0;mesh_uniforms.lighting[4]=1;mesh_uniforms.lighting[10]=-1;mesh_uniforms.lighting[11]=16;
-    OnixMetalInstance3D instance={.base_color={.7,.5,.3,1},.material={.8,1.5,.5,512},.custom={{1,1,1,0},{1,1,1,0}}};
+    OnixNativeInstance3D instance={.base_color={.7,.5,.3,1},.material={.8,1.5,.5,512},.custom={{1,1,1,0},{1,1,1,0}}};
     int original=render_sample(driver,instance,0,0);
     require(original>100,"basic PBR produces lit pixels");
     require(driver->mesh_variants[ONIX_MESH_BASIC-1][0]!=nil && driver->mesh_libraries[ONIX_MESH_FULL]==nil,"basic PBR avoids full library and pipeline");
@@ -63,6 +64,7 @@ int main(void) {
         printf("Metal SSAO %d taps: clear=%d full=%d basic=%d\n",samples,clear,full_ao,basic_ao);
     }
     mesh_uniforms.lighting[6]=0;
+    variant = ONIX_MESH_DEPTH;
     for(int pass=1;pass<=5;pass++) {
         if(pass==3 || pass==4)continue;
         mesh_uniforms.lighting[5]=pass;
@@ -70,10 +72,12 @@ int main(void) {
         require(abs(reference-specialized)<=1,"packed depth matches full shader for all depth passes");
     }
     require(driver->mesh_variants[ONIX_MESH_DEPTH-1][0]!=nil,"depth pipeline selected");
+    variant = ONIX_MESH_UNLIT;
     mesh_uniforms.lighting[5]=0;instance.material[3]=512+256;
     int reference=render_sample(driver,instance,full,0), specialized=render_sample(driver,instance,0,0);
     require(abs(reference-specialized)<=1,"unlit matches full shader");
     require(driver->mesh_variants[ONIX_MESH_UNLIT-1][0]!=nil,"unlit pipeline selected");
+    variant = ONIX_MESH_FULL;
     instance.material[3]=512;instance.custom[0][3]=.5;
     render_sample(driver,instance,0,0);
     require(driver->mesh_opaque_pipeline!=nil,"advanced material selects full PBR");

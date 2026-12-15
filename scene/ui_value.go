@@ -62,18 +62,6 @@ func (r UIRect) IsZero() bool {
 	return r.Left.IsZero() && r.Right.IsZero() && r.Top.IsZero() && r.Bottom.IsZero()
 }
 
-func UIRectAll(value Val) UIRect {
-	return UIRect{Left: value, Right: value, Top: value, Bottom: value}
-}
-
-func UIRectPx(left, right, top, bottom float32) UIRect {
-	return UIRect{Left: Px(left), Right: Px(right), Top: Px(top), Bottom: Px(bottom)}
-}
-
-func UIRectPercent(left, right, top, bottom float32) UIRect {
-	return UIRect{Left: Percent(left), Right: Percent(right), Top: Percent(top), Bottom: Percent(bottom)}
-}
-
 type ResolvedUIRect struct {
 	Left   float32
 	Right  float32
@@ -122,10 +110,11 @@ func ParseVal(value string) (Val, error) {
 		kind   ValKind
 	}{{"vmin", ValVMin}, {"vmax", ValVMax}, {"px", ValPx}, {"vw", ValVw}, {"vh", ValVh}, {"%", ValPercent}}
 	for _, unit := range units {
-		if !strings.HasSuffix(strings.ToLower(value), unit.suffix) {
+		cut := len(value) - len(unit.suffix)
+		if cut < 0 || !strings.EqualFold(value[cut:], unit.suffix) {
 			continue
 		}
-		number := strings.TrimSpace(value[:len(value)-len(unit.suffix)])
+		number := strings.TrimSpace(value[:cut])
 		parsed, err := strconv.ParseFloat(number, 32)
 		if err != nil {
 			return Val{}, errutil.Wrap("ecs: parse Val "+strconv.Quote(value)+": ", err)

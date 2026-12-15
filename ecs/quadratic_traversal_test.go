@@ -168,7 +168,7 @@ func TestMaskGrowthClearsReusedWords(t *testing.T) {
 	}
 }
 
-func TestQueryPlanKeysIgnoreTrailingZeroWords(t *testing.T) {
+func TestQueryCacheKeysIgnoreTrailingZeroWords(t *testing.T) {
 	world := NewWorld()
 	for _, test := range []struct {
 		left, right componentMask
@@ -182,10 +182,10 @@ func TestQueryPlanKeysIgnoreTrailingZeroWords(t *testing.T) {
 		{componentMask{1}, componentMask{1, 0, 2}, false},
 		{componentMask{1, 0, 2}, componentMask{1}, false},
 	} {
-		required := world.queryPlan(querySpec{required: test.left}) == world.queryPlan(querySpec{required: test.right})
-		without := world.queryPlan(querySpec{without: test.left}) == world.queryPlan(querySpec{without: test.right})
+		required := world.queryCache(querySpec{required: test.left}) == world.queryCache(querySpec{required: test.right})
+		without := world.queryCache(querySpec{without: test.left}) == world.queryCache(querySpec{without: test.right})
 		if required != test.want || without != test.want {
-			t.Fatalf("%v and %v share plans: required=%v, without=%v, want %v", test.left, test.right, required, without, test.want)
+			t.Fatalf("%v and %v share caches: required=%v, without=%v, want %v", test.left, test.right, required, without, test.want)
 		}
 	}
 }

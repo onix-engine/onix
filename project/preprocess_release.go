@@ -7,10 +7,10 @@ import (
 	iofs "io/fs"
 )
 
-func PreprocessModuleAssets(iofs.FS, *ProjectPlan, PreprocessOptions) ([]PreprocessedFile, error) {
+func PreprocessModuleAssets(iofs.FS, *PackageInputs, PreprocessOptions) ([]PreprocessedFile, error) {
 	return nil, errors.New("module preprocessing is unavailable in release builds")
 }
 
-func PreprocessModShaders(iofs.FS, *ModPlan, PreprocessOptions) ([]PreprocessedFile, error) {
+func PreprocessModShaders(iofs.FS, *CompiledMod, PreprocessOptions) ([]PreprocessedFile, error) {
 	return nil, errors.New("shader preprocessing is unavailable in release builds")
 }

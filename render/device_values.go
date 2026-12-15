@@ -12,6 +12,19 @@ type DeviceValues[T any] struct {
 	others []deviceValue[T]
 }
 
+// Resident reports whether any live device holds a value.
+func (values *DeviceValues[T]) Resident() bool {
+	if values.first.device.Driver() != nil {
+		return true
+	}
+	for i := range values.others {
+		if values.others[i].device.Driver() != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (values *DeviceValues[T]) Get(device *Device) (T, bool) {
 	if device != nil && device.Driver() != nil {
 		if values.first.device == device {

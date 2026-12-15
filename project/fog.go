@@ -20,7 +20,7 @@ func (s *FogSpec) Settings() (render3d.FogSettings, error) {
 	if s == nil {
 		return render3d.FogSettings{}, nil
 	}
-	color, err := parseColorValue(s.Color, 1)
+	color, err := ParseColor(s.Color, 1)
 	if err != nil {
 		return render3d.FogSettings{}, err
 	}

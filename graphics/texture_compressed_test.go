@@ -1,9 +1,9 @@
 package graphics
 
 import (
-	"github.com/onix-engine/onix/internal/rendertest"
 	"testing"
 
+	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -18,7 +18,7 @@ func TestTextureFromCompressedReportsChainToDriver(t *testing.T) {
 	width, height := 40, 24
 	levels := render.MipLevels(width, height)
 	pixels := make([]byte, render.TextureFormatBC1.ChainSize(width, height, levels))
-	texture, err := TextureFromCompressed(CompressedTextureDescriptor{
+	texture, err := TextureFromOwnedCompressed(CompressedTextureDescriptor{
 		Format: render.TextureFormatBC1,
 		Width:  width,
 		Height: height,
@@ -32,8 +32,8 @@ func TestTextureFromCompressedReportsChainToDriver(t *testing.T) {
 	if len(driver.createdTextures) != 0 {
 		t.Fatal("CPU construction called the render driver")
 	}
-	if !texture.RenderHandleFor(device).Valid() {
-		t.Fatal("explicit upload failed", texture.UploadError())
+	if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() {
+		t.Fatal("explicit upload failed", uploadErr)
 	}
 
 	if len(driver.createdTextures) != 1 {
@@ -62,6 +62,25 @@ func TestTextureFromCompressedReportsChainToDriver(t *testing.T) {
 	}
 }
 
+func TestCompressedTextureOwnership(t *testing.T) {
+	descriptor := CompressedTextureDescriptor{Format: render.TextureFormatBC1, Width: 4, Height: 4, Levels: 1}
+	pixels := make([]byte, descriptor.Format.LevelSize(4, 4))
+	snapshot, err := TextureFromCompressed(descriptor, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Dispose()
+	pixels[0] = 42
+	owned, err := TextureFromOwnedCompressed(descriptor, pixels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owned.Dispose()
+	if snapshot.pix[0] != 0 || &owned.pix[0] != &pixels[0] {
+		t.Fatal("snapshot must copy borrowed blocks and the owned constructor must reuse them")
+	}
+}
+
 func TestTextureFromCompressedRejectsMismatchedPayload(t *testing.T) {
 	width, height := 16, 16
 	levels := render.MipLevels(width, height)
@@ -80,7 +99,7 @@ func TestTextureFromCompressedRejectsMismatchedPayload(t *testing.T) {
 		{"uncompressed format", render.TextureFormatRGBA8, levels, exact},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := TextureFromCompressed(CompressedTextureDescriptor{
+			_, err := TextureFromOwnedCompressed(CompressedTextureDescriptor{
 				Format: testCase.format,
 				Width:  width,
 				Height: height,
@@ -116,7 +135,7 @@ func TestWebTextureSelectsOneResidentMipChain(t *testing.T) {
 		for i := n; i < len(data); i++ {
 			data[i] = 23
 		}
-		tex, err := TextureFromCompressed(CompressedTextureDescriptor{Width: width, Height: height, Levels: levels, Format: render.TextureFormatBC3SRGB, HasASTCVariant: true, Mipmap: true}, data)
+		tex, err := TextureFromOwnedCompressed(CompressedTextureDescriptor{Width: width, Height: height, Levels: levels, Format: render.TextureFormatBC3SRGB, HasASTCVariant: true, Mipmap: true}, data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,8 +157,8 @@ func TestWebTextureSelectsOneResidentMipChain(t *testing.T) {
 				t.Fatal("wrong BC offset")
 			}
 		}
-		if !tex.RenderHandleFor(device).Valid() || tex.Format() != f || len(tex.pix) != 0 || driver.createdBytes[0] != f.ChainSize(width, height, levels) || driver.createdTextures[0].Levels != levels {
-			t.Fatalf("upload %s: descriptors %v, error %v", f.Name(), driver.createdTextures, tex.UploadError())
+		if gotHandle, uploadErr := tex.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || tex.Format() != f || len(tex.pix) != 0 || driver.createdBytes[0] != f.ChainSize(width, height, levels) || driver.createdTextures[0].Levels != levels {
+			t.Fatalf("upload %s: descriptors %v, error %v", f.Name(), driver.createdTextures, uploadErr)
 		}
 		if err := tex.Dispose(); err != nil {
 			t.Fatal(err)

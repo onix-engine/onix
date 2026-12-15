@@ -94,7 +94,7 @@ struct OnixGPUDriver {
     ID3D11Buffer *quad_vertices, *quad_indices;
     uint8_t *update_data;
     size_t update_capacity, update_size;
-    OnixGPUTextureUpdate *updates;
+    OnixNativeTextureUpdate *updates;
     uint32_t update_count, update_slots;
     ID3D11Texture2D *readback;
     UINT readback_width, readback_height;
@@ -766,9 +766,9 @@ int onix_gpu_destroy_texture(OnixGPUDriver *d, uint32_t id) {
     dx_texture_recycle(d->textures, &d->texture_slots, id - 1);
     return 1;
 }
-static int dx_validate_updates(OnixGPUDriver *d, const OnixGPUTextureUpdate *updates, uint32_t count, size_t length) {
+static int dx_validate_updates(OnixGPUDriver *d, const OnixNativeTextureUpdate *updates, uint32_t count, size_t length) {
     for (UINT i = 0; i < count; i++) {
-        const OnixGPUTextureUpdate *u = &updates[i];
+        const OnixNativeTextureUpdate *u = &updates[i];
         DxTexture *t = dx_get_texture(d, u->texture);
         if (!t || t->format >= 3 || u->x < 0 || u->y < 0 || (uint64_t)u->x + u->width > t->width ||
             (uint64_t)u->y + u->height > t->height ||
@@ -778,13 +778,13 @@ static int dx_validate_updates(OnixGPUDriver *d, const OnixGPUTextureUpdate *upd
     }
     return 1;
 }
-int onix_gpu_update_textures(OnixGPUDriver *d, const OnixGPUTextureUpdate *updates, uint32_t count,
+int onix_gpu_update_textures(OnixGPUDriver *d, const OnixNativeTextureUpdate *updates, uint32_t count,
                              const uint8_t *pixels, size_t length) {
     if (!dx_validate_updates(d, updates, count, length))
         return 0;
     uint32_t mip_head = 0;
     for (UINT i = 0; i < count; i++) {
-        const OnixGPUTextureUpdate *u = &updates[i];
+        const OnixNativeTextureUpdate *u = &updates[i];
         DxTexture *t = dx_get_texture(d, u->texture);
         D3D11_BOX box = {u->x, u->y, 0, u->x + u->width, u->y + u->height, 1};
         ID3D11DeviceContext_UpdateSubresource(d->context, (ID3D11Resource *)t->value, 0, &box, pixels + u->data_offset,
@@ -803,7 +803,7 @@ int onix_gpu_update_textures(OnixGPUDriver *d, const OnixGPUTextureUpdate *updat
     }
     return 1;
 }
-uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *d, const OnixGPUTextureUpdate *updates, uint32_t count,
+uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *d, const OnixNativeTextureUpdate *updates, uint32_t count,
                                           size_t length) {
     if (!dx_validate_updates(d, updates, count, length))
         return NULL;
@@ -817,7 +817,7 @@ uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *d, const OnixGPUTexture
         d->update_capacity = length;
     }
     if (d->update_slots < count) {
-        OnixGPUTextureUpdate *data = realloc(d->updates, (size_t)count * sizeof(*updates));
+        OnixNativeTextureUpdate *data = realloc(d->updates, (size_t)count * sizeof(*updates));
         if (!data) {
             dx_fail("allocate texture updates", E_OUTOFMEMORY);
             return NULL;
@@ -1003,7 +1003,7 @@ int onix_gpu_read_render_target(OnixGPUDriver *d, uint32_t id, int32_t x, int32_
     ID3D11DeviceContext_Unmap(d->context, (ID3D11Resource *)d->readback, 0);
     return 1;
 }
-uint32_t onix_gpu_create_mesh(OnixGPUDriver *d, const OnixGPUVertex3D *vertices, uint32_t vertex_count,
+uint32_t onix_gpu_create_mesh(OnixGPUDriver *d, const OnixNativeVertex3D *vertices, uint32_t vertex_count,
                               const uint32_t *indices, uint32_t index_count) {
     if (!vertices || !indices || !vertex_count || !index_count || vertex_count > UINT_MAX / sizeof(*vertices) ||
         index_count > UINT_MAX / 4)
@@ -1091,7 +1091,7 @@ int onix_gpu_destroy_mesh_shader(OnixGPUDriver *d, uint32_t id) {
     return 1;
 }
 int onix_gpu_destroy_material2d_shader(OnixGPUDriver *d, uint32_t id) { return onix_gpu_destroy_mesh_shader(d, id); }
-int onix_gpu_draw_sprites(OnixGPUDriver *d, const OnixGPUSpritePush *push, const OnixGPUInstance *instances,
+int onix_gpu_draw_sprites(OnixGPUDriver *d, const OnixGPUSpritePush *push, const OnixNativeInstance *instances,
                           uint32_t instance_count, const OnixNativeSpriteDraw *draws, uint32_t draw_count) {
     if (d->active_target && d->targets[d->active_target - 1].format == ONIX_TARGET_DEPTH)
         return dx_fail("2D drawing requires a color attachment", E_INVALIDARG);
@@ -1166,7 +1166,7 @@ int onix_gpu_draw_sprites(OnixGPUDriver *d, const OnixGPUSpritePush *push, const
     }
     return 1;
 }
-int onix_gpu_draw_shapes(OnixGPUDriver *d, const OnixGPUSpritePush *push, const OnixGPUShapeInstance *instances,
+int onix_gpu_draw_shapes(OnixGPUDriver *d, const OnixGPUSpritePush *push, const OnixNativeShapeInstance *instances,
                          uint32_t instance_count) {
     if (d->active_target && d->targets[d->active_target - 1].format == ONIX_TARGET_DEPTH)
         return dx_fail("2D drawing requires a color attachment", E_INVALIDARG);
@@ -1181,9 +1181,9 @@ int onix_gpu_draw_shapes(OnixGPUDriver *d, const OnixGPUSpritePush *push, const 
     ID3D11DeviceContext_DrawIndexedInstanced(d->context, 6, instance_count, 0, 0, 0);
     return 1;
 }
-static int dx_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const OnixGPUVertex3D *vertices,
+static int dx_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const OnixNativeVertex3D *vertices,
                           uint32_t vertex_count, const uint32_t *indices, uint32_t index_count,
-                          const OnixGPUInstance3D *instances, uint32_t instance_count, const uint32_t *words,
+                          const OnixNativeInstance3D *instances, uint32_t instance_count, const uint32_t *words,
                           uint32_t word_count, const OnixNativeMeshDraw3D *draws, uint32_t draw_count,
                           const float *lighting, int picking) {
     if (!dx_upload(d, &d->instances, instances, (size_t)instance_count * sizeof(*instances), D3D11_BIND_VERTEX_BUFFER))
@@ -1228,10 +1228,11 @@ static int dx_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const O
         UINT available = mesh ? mesh->index_count : index_count;
         if ((uint64_t)draw->first_index + draw->index_count > available)
             return dx_fail("invalid mesh indices", E_INVALIDARG);
+        if (draw->variant >= ONIX_MESH_VARIANT_COUNT)
+            return dx_fail("invalid mesh variant", E_INVALIDARG);
         DxProgram *p = picking        ? &d->picking
                        : draw->shader ? dx_get_program(d, draw->shader)
-                                      : &d->mesh[onix_mesh_builtin_variant(instances, draw->first_instance,
-                                                                           draw->instance_count, (int)uniforms[297])];
+                                      : &d->mesh[draw->variant];
         if (!p)
             return dx_fail("invalid mesh shader", E_INVALIDARG);
         uniforms[24] = (float)draw->deformation_index;
@@ -1255,17 +1256,17 @@ static int dx_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const O
     }
     return 1;
 }
-int onix_gpu_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const OnixGPUVertex3D *vertices,
+int onix_gpu_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const OnixNativeVertex3D *vertices,
                          uint32_t vertex_count, const uint32_t *indices, uint32_t index_count,
-                         const OnixGPUInstance3D *instances, uint32_t instance_count, const uint32_t *words,
+                         const OnixNativeInstance3D *instances, uint32_t instance_count, const uint32_t *words,
                          uint32_t word_count, const OnixNativeMeshDraw3D *draws, uint32_t draw_count,
                          const float *lighting) {
     return dx_draw_meshes(d, push, vertices, vertex_count, indices, index_count, instances, instance_count, words,
                           word_count, draws, draw_count, lighting, 0);
 }
-int onix_gpu_draw_mesh_picking(OnixGPUDriver *d, const OnixGPUMeshPush *push, const OnixGPUVertex3D *vertices,
+int onix_gpu_draw_mesh_picking(OnixGPUDriver *d, const OnixGPUMeshPush *push, const OnixNativeVertex3D *vertices,
                                uint32_t vertex_count, const uint32_t *indices, uint32_t index_count,
-                               const OnixGPUInstance3D *instances, uint32_t instance_count,
+                               const OnixNativeInstance3D *instances, uint32_t instance_count,
                                const OnixNativeMeshDraw3D *draws, uint32_t draw_count) {
     return dx_draw_meshes(d, push, vertices, vertex_count, indices, index_count, instances, instance_count, NULL, 0,
                           draws, draw_count, NULL, 1);

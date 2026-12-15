@@ -250,6 +250,7 @@ func (a *ModuleEditor) drawPreview3DOrientationText(c *graphics.Canvas2D, key, v
 		text = &label
 		a.viewport3D.view.labels[key] = text
 	}
-	text.Value, text.Color = value, color
+	text.SetValue(value)
+	text.Color = color
 	scene.DrawScreenText2D(c, text, mgl32.Translate3D(center.X(), center.Y(), 0), scene.AnchorCenter)
 }

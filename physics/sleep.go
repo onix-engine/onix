@@ -76,7 +76,8 @@ func (world *World) contactIslands() {
 		world.sleep.parents[i] = i
 		world.sleep.flags[i] = false
 	}
-	for _, contact := range world.contacts {
+	for i := range world.contacts {
+		contact := &world.contacts[i]
 		if contact.sensor {
 			continue
 		}
@@ -98,7 +99,8 @@ func (world *World) markWake(index int) {
 func (world *World) wakeMarked() {
 	// Propagate all changed supports in one contact pass, rather than scanning
 	// every contact for each modified static/kinematic body.
-	for _, contact := range world.contacts {
+	for i := range world.contacts {
+		contact := &world.contacts[i]
 		if contact.sensor {
 			continue
 		}
@@ -151,7 +153,8 @@ func (world *World) wakeContactIslands() {
 			world.sleep.flags[world.islandRoot(i)] = true
 		}
 	}
-	for _, contact := range world.contacts {
+	for i := range world.contacts {
+		contact := &world.contacts[i]
 		if contact.sensor {
 			continue
 		}
@@ -197,7 +200,8 @@ func (world *World) finishSleep(delta float64) {
 			world.sleep.flags[world.islandRoot(i)] = true
 		}
 	}
-	for _, contact := range world.contacts {
+	for i := range world.contacts {
+		contact := &world.contacts[i]
 		if contact.sensor {
 			continue
 		}
@@ -246,10 +250,11 @@ func (world *World) cacheWakeContacts() {
 	s.wakeNodes = growCapacity(s.wakeNodes, len(world.bodies))[:len(world.bodies)]
 	s.wakeQueue = growCapacity(s.wakeQueue, len(world.bodies))[:0]
 	s.wakeEdges = s.wakeEdges[:0]
-	for i, body := range world.bodies {
-		s.wakeNodes[i] = sleepWakeNode{generation: body.generation}
+	for i := range world.bodies {
+		s.wakeNodes[i] = sleepWakeNode{generation: world.bodies[i].generation}
 	}
-	for _, contact := range world.contacts {
+	for i := range world.contacts {
+		contact := &world.contacts[i]
 		if contact.sensor {
 			continue
 		}
@@ -265,10 +270,12 @@ func (world *World) cacheWakeContacts() {
 // its neighbours, without joining separate islands across static supports.
 // Repeated requests share the traversal until the next physics step.
 func (body Body) Wake() {
-	state := body.state()
-	if state == nil {
-		return
+	if state := body.state(); state != nil {
+		body.wake(state)
 	}
+}
+
+func (body Body) wake(state *bodyState) {
 	world := body.world
 	if !world.Sleep.Enabled && !world.sleep.initialized {
 		return
@@ -280,7 +287,7 @@ func (body Body) Wake() {
 	state.wakeContacts = true
 	index, _ := splitID(uint64(body.id))
 	s := &world.sleep
-	if int(index) >= len(s.wakeNodes) || s.wakeNodes[index].generation != state.generation {
+	if int(index) >= len(s.wakeNodes) || s.wakeNodes[index].generation != state.generation || s.wakeNodes[index].first == 0 {
 		return
 	}
 	s.wakeQueue = append(s.wakeQueue[:0], int(index))

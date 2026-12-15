@@ -186,7 +186,7 @@ func layoutTableContainer(box *Box, usedWidth, usedHeight style.Value, containin
 	for i := range scratch.rows {
 		row := &scratch.rows[i]
 		if style.IsLength(row.box.Style.Height) {
-			row.height = max(row.height, resolveLength(row.box.Style.Height, containing.Height))
+			row.height = max(row.height, style.ResolveLength(row.box.Style.Height, containing.Height))
 		}
 		row.y = y
 		setTableRect(row.box, Rect{X: box.Content.X + spacingX, Y: y, Width: maxFloat(box.Content.Width-2*spacingX, 0), Height: row.height}, ctx)
@@ -324,7 +324,7 @@ func tableCellIntrinsicWidths(box *Box, face *font.Face, styles style.Map, ctx *
 			if limit := segment.Style.MaxWidth; style.IsLength(limit) {
 				// A cyclic percentage on a replaced element resolves against
 				// zero for min-content and is indefinite for max-content.
-				minWidth = min(width, max(resolveLength(limit, 0), 0))
+				minWidth = min(width, max(style.ResolveLength(limit, 0), 0))
 				if limit.Percent == 0 {
 					width = minWidth
 				}

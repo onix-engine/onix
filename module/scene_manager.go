@@ -56,35 +56,12 @@ func (m *SceneManager) StartEntry() (*Scene, error) {
 	}
 	m.switching = true
 	defer func() { m.switching = false }()
-	var s *Scene
-	for _, candidate := range m.runtime.scenes {
-		if candidate.ID() == m.runtime.plan.Spec.Entry && candidate.state == SceneReady {
-			s = candidate
-			break
-		}
-	}
-	created := s == nil
-	var err error
-	if created {
-		s, err = m.prepare(m.runtime.plan.Spec.Entry, SceneStartup{})
-	}
+	entry := &m.runtime.compiled.Scenes[m.runtime.compiled.Entry]
+	s, _, err := m.prepareActivation(nil, entry.ID, SceneStartup{})
 	if err != nil {
 		return nil, err
 	}
-	if _, err = m.prepareScene(s, s.ID(), s.startup); err != nil {
-		if created {
-			err = joinError(err, s.Dispose())
-		}
-		return nil, err
-	}
-	if err = prepareSceneGPU(s); err != nil {
-		if created {
-			err = joinError(err, s.Dispose())
-		}
-		return nil, err
-	}
-	m.activate(s, false)
-	return s, syncSceneResources(s, true)
+	return s, m.activate(s, false)
 }
 
 // Preload is the synchronous convenience form of BeginPreload and Advance.
@@ -127,7 +104,7 @@ func (m *SceneManager) Activate(target *Scene, options SceneActivationOptions) e
 	if m.switching || m.runtime.preparation != nil || m.preload != nil {
 		return ErrBusy
 	}
-	if err := m.enqueue(m.active, SceneSwitchRequest{Scene: target.ID(), Retain: options.Retain, Overlay: options.Overlay, Startup: options.Startup}); err != nil {
+	if err := m.enqueue(m.active, SceneSwitchRequest{Scene: target.ID(), Overlay: options.Overlay, Startup: options.Startup}); err != nil {
 		return err
 	}
 	m.switches[len(m.switches)-1].target = target
@@ -196,50 +173,9 @@ func (m *SceneManager) apply(command switchCommand) error {
 		return m.result(old, SceneSwitchResult{From: from, To: command.request.Scene, Err: err})
 	}
 	request := command.request
-	if old != nil {
-		switch old.plan.Spec.ExitPolicy {
-		case project.SceneExitDestroy:
-			request.Retain = false
-		case project.SceneExitRetain:
-			request.Retain = true
-		}
-	}
-	if request.Overlay {
-		request.Retain = true
-	}
-	target := command.target
-	if target != nil && (!target.Alive() || target.state != SceneReady && target.state != SceneSuspended) {
-		return fail(ErrUnavailable)
-	}
-	for _, s := range r.scenes {
-		if target != nil {
-			break
-		}
-		if s.ID() == request.Scene && (s.state == SceneReady || s.state == SceneSuspended || s == old) {
-			target = s
-			break
-		}
-	}
-	var err error
-	created := target == nil
-	if target == nil {
-		target, err = m.prepare(request.Scene, SceneStartup{From: from, Value: request.Startup})
-	}
-	if err == nil && target != old {
-		value := request.Startup
-		if value.Type == "" && len(value.Fields) == 0 {
-			value = target.startup.Value
-		}
-		target, err = m.prepareScene(target, target.ID(), SceneStartup{From: from, Value: value})
-	}
-	if err == nil {
-		err = prepareSceneGPU(target)
-	}
+	retain := request.Overlay || old != nil && old.compiled.ExitPolicy == project.SceneExitRetain
+	target, created, err := m.prepareActivation(command.target, request.Scene, SceneStartup{From: from, Value: request.Startup})
 	if err != nil {
-		// Report a business failure on the channel; do not abort the App tick.
-		if created && target != nil && target.Alive() {
-			err = joinError(err, target.Dispose())
-		}
 		return fail(err)
 	}
 	if target == old {
@@ -249,7 +185,7 @@ func (m *SceneManager) apply(command switchCommand) error {
 	// a retained instance. Hooks run before changing the committed foreground.
 	if old != nil {
 		r.busy = true
-		err = m.leave(old, request.Retain)
+		err = m.leave(old, retain)
 		r.busy = false
 	}
 	if err != nil {
@@ -266,7 +202,7 @@ func (m *SceneManager) apply(command switchCommand) error {
 			}
 		}
 	}
-	if old != nil && request.Retain {
+	if old != nil && retain {
 		old.state = SceneSuspended
 		old.rendered = request.Overlay
 		if request.Overlay {
@@ -292,22 +228,19 @@ func (m *SceneManager) apply(command switchCommand) error {
 		r.busy = false
 		err = joinError(err, r.flushStructural())
 	}
-	m.activate(target, request.Overlay)
-	err = joinError(err, syncSceneResources(target, true))
-	r.scopeDirty = true
-	r.SyncScopes()
+	err = joinError(err, m.activate(target, request.Overlay))
 	if r.orderDirty {
 		err = joinError(err, r.syncDrawOrder())
 		r.orderDirty = false
 	}
 	err = joinError(err, m.result(target, SceneSwitchResult{From: from, To: target.ID()}))
-	if old != nil && request.Retain {
+	if old != nil && retain {
 		err = joinError(err, m.result(old, SceneSwitchResult{From: from, To: target.ID()}))
 	}
 	return err
 }
 
-func (m *SceneManager) activate(s *Scene, overlay bool) {
+func (m *SceneManager) activate(s *Scene, overlay bool) error {
 	m.nextLayer++
 	s.layer.Order = m.nextLayer
 	s.layer.Overlay = overlay
@@ -319,6 +252,7 @@ func (m *SceneManager) activate(s *Scene, overlay bool) {
 	m.active = s
 	m.runtime.scopeDirty = true
 	m.runtime.SyncScopes()
+	return syncSceneResources(s, true)
 }
 
 func (m *SceneManager) leave(s *Scene, retain bool) error {
@@ -376,6 +310,9 @@ func (r *Runtime) engineSend[T any](s *Scene, topic string, value T) error {
 	return r.enqueue(r.typedStore[T](), value, envelope{kind: engineEvent, source: &s.context, target: &s.context, topic: topic})
 }
 func (m *SceneManager) startup(s *Scene, value SceneStartup) error {
+	if s.context.message == nil {
+		return nil
+	}
 	return m.runtime.engineSend(s, "scene.startup", value)
 }
 func (m *SceneManager) result(s *Scene, value SceneSwitchResult) error {
@@ -392,29 +329,73 @@ type preparation struct {
 	free    []int
 }
 
-func (m *SceneManager) prepare(id project.SceneID, startup SceneStartup) (target *Scene, err error) {
-	return m.prepareScene(nil, id, startup)
+func (m *SceneManager) compiledScene(id project.SceneID) (*project.CompiledScene, error) {
+	p := m.runtime.compiled
+	if entry := &p.Scenes[p.Entry]; entry.ID == id {
+		return entry, nil
+	}
+	for i := range p.Scenes {
+		if p.Scenes[i].ID == id {
+			return &p.Scenes[i], nil
+		}
+	}
+	return nil, errutil.Quoted("unregistered scene ", string(id))
 }
-func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup SceneStartup) (_ *Scene, err error) {
+
+// A queued explicit instance must never be silently replaced. Only a scene
+// created by this transition belongs to its failure cleanup.
+func (m *SceneManager) prepareActivation(target *Scene, id project.SceneID, startup SceneStartup) (*Scene, bool, error) {
+	if target != nil {
+		if !target.Alive() || target.state != SceneReady && target.state != SceneSuspended {
+			return nil, false, ErrUnavailable
+		}
+	} else {
+		for _, s := range m.runtime.scenes {
+			if s.ID() == id && (s.state == SceneReady || s.state == SceneSuspended || s == m.active) {
+				target = s
+				break
+			}
+		}
+	}
+	created := target == nil
+	var compiled *project.CompiledScene
+	var err error
+	if created {
+		compiled, err = m.compiledScene(id)
+		if err != nil {
+			return nil, false, err
+		}
+	} else {
+		if target == m.active {
+			return target, false, prepareSceneGPU(target)
+		}
+		compiled = target.compiled
+		if startup.Value.Type == "" && len(startup.Value.Fields) == 0 {
+			startup.Value = target.startup.Value
+		}
+	}
+	target, err = m.prepareScene(target, compiled, startup, true)
+	if err != nil {
+		return nil, false, err
+	}
+	if err = prepareSceneGPU(target); err != nil {
+		if created {
+			err = joinError(err, target.Dispose())
+		}
+		return nil, false, err
+	}
+	return target, created, nil
+}
+
+// Preloading stops after startup. Direct activation also runs Enter in this
+// isolated batch so transforms, text and uploads only need one final pass.
+func (m *SceneManager) prepareScene(target *Scene, compiled *project.CompiledScene, startup SceneStartup, activate bool) (_ *Scene, err error) {
 	r := m.runtime
 	if r.busy || r.loading || r.preparation != nil {
 		return nil, ErrBusy
 	}
-	if target != nil {
-		hasHook := false
-		for i := -1; i < len(target.modules); i++ {
-			c := &target.context
-			if i >= 0 {
-				c = &target.modules[i]
-			}
-			if c.enabled && c.usable() && (target.state == SceneSuspended && c.resume != nil || target.state == SceneReady && c.enter != nil) {
-				hasHook = true
-				break
-			}
-		}
-		if !hasHook {
-			return target, nil
-		}
+	if target != nil && !(target.state == SceneSuspended && target.hasResume || target.state == SceneReady && target.hasEnter) {
+		return target, nil
 	}
 	parkedQueues, parkedPending, parkedFree := r.queues, r.pending, r.freePending
 	parkedFirst, parkedLast, parkedWrite, parkedTick := r.pendingFirst, r.pendingLast, r.write, r.tick
@@ -473,7 +454,7 @@ func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup S
 		m.visibility(target, true)
 		target.state = SceneLoading
 	} else {
-		target, err = r.mount(id, SceneLoading)
+		target, err = r.mount(compiled)
 		if err != nil {
 			return target, err
 		}
@@ -483,8 +464,14 @@ func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup S
 	r.SyncScopes()
 	if !retained {
 		target.startup = startup
-		err = m.startup(target, startup)
-	} else {
+		if err = m.startup(target, startup); err != nil {
+			return target, err
+		}
+		if err = r.settlePreparation(target); err != nil {
+			return target, err
+		}
+	}
+	if activate && (retained || target.hasEnter) {
 		r.busy = true
 		for i := -1; i < len(target.modules); i++ {
 			c := &target.context
@@ -504,24 +491,11 @@ func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup S
 		}
 		r.busy = false
 		err = joinError(err, r.flushStructural())
-	}
-	if err != nil {
-		return target, err
-	}
-	if !target.Alive() {
-		return target, ErrDisposed
-	}
-	events := 0
-	for batches := 0; r.Queued() > 0 || r.Pending() > 0; batches++ {
-		events += r.Queued()
-		if batches >= r.options.StartupBatches || events > r.options.StartupEvents {
-			return target, errutil.Wrap(string(id)+": ", ErrStartupLimit)
-		}
-		if err = r.Dispatch(); err != nil {
+		if err != nil {
 			return target, err
 		}
-		if !target.Alive() {
-			return target, ErrDisposed
+		if err = r.settlePreparation(target); err != nil {
+			return target, err
 		}
 	}
 	// Complete CPU-side transforms, authored UI and static text while scoped to
@@ -550,8 +524,8 @@ func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup S
 	}
 	target.uploads.Reset()
 	for _, entity := range target.entities {
-		if text := r.world.GetMut[scene.Text2D](entity); text != nil {
-			scene.PrepareText2D(text)
+		if err := scene.PrepareEntityText2D(r.world, entity); err != nil {
+			return target, err
 		}
 		r.content.queueUploads(&target.uploads, r.world, entity)
 	}
@@ -560,12 +534,33 @@ func (m *SceneManager) prepareScene(target *Scene, id project.SceneID, startup S
 	return target, nil
 }
 
+func (r *Runtime) settlePreparation(target *Scene) error {
+	if !target.Alive() {
+		return ErrDisposed
+	}
+	events := 0
+	for batches := 0; r.Queued() > 0 || r.Pending() > 0; batches++ {
+		events += r.Queued()
+		if batches >= r.options.StartupBatches || events > r.options.StartupEvents {
+			return errutil.Wrap(string(target.ID())+": ", ErrStartupLimit)
+		}
+		if err := r.Dispatch(); err != nil {
+			return err
+		}
+		if !target.Alive() {
+			return ErrDisposed
+		}
+	}
+	return nil
+}
+
 func prepareSceneGPU(s *Scene) error {
-	if graphics.DeviceFor(s.runtime.world).Driver() == nil {
+	device := graphics.DeviceFor(s.runtime.world)
+	if device.Driver() == nil || s.uploads.ReadyFor(device) {
 		return nil
 	}
 	for {
-		ready, err := s.AdvanceGPUFor(graphics.DeviceFor(s.runtime.world), graphics.UploadBudget{Time: time.Hour})
+		ready, err := s.AdvanceGPUFor(device, graphics.UploadBudget{Time: time.Hour})
 		if ready || err != nil {
 			return err
 		}

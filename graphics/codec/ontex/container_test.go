@@ -63,8 +63,7 @@ func TestEncodeRoundTripsThroughContainer(t *testing.T) {
 		t.Fatalf("packed payload is not uploadable: %v", err)
 	}
 	offset := 0
-	for level := range descriptor.MipLevels() {
-		got := descriptor.Level(level)
+	for level, got := range descriptor.MipChain {
 		if got.Offset != offset {
 			t.Fatalf("level %d starts at %d, want %d", level, got.Offset, offset)
 		}
@@ -283,7 +282,34 @@ func TestDecodeOwnsPayloadUntilDeferredUpload(t *testing.T) {
 		t.Fatal("decode or validation invoked the driver")
 	}
 	clear(data)
-	if !texture.RenderHandleFor(device).Valid() || !bytes.Equal(driver.pixels, payload) {
+	if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || !bytes.Equal(driver.pixels, payload) {
 		t.Fatal("deferred upload used released container bytes")
+	}
+}
+
+func TestDecodeContainerClaimsMagicBeforeExtension(t *testing.T) {
+	data, err := Encode(gradientPixels(4, 4, 255), 4, 4, EncodeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{".png", ".svg", Extension, ""} {
+		texture, claimed, err := DecodeContainer(data, ext, graphics.TextureOptions{})
+		if err != nil || !claimed || !texture.Valid() || !texture.Format().Compressed() {
+			t.Fatalf("container with extension %q: claimed=%v error=%v", ext, claimed, err)
+		}
+		texture.Dispose()
+		if texture, claimed, err := DecodeContainer(data[:magicSize], ext, graphics.TextureOptions{}); !claimed || err == nil || texture != nil {
+			t.Errorf("truncated container with extension %q fell through", ext)
+		}
+	}
+	if _, claimed, err := DecodeContainer([]byte("invalid"), Extension, graphics.TextureOptions{}); !claimed || err != errMagic {
+		t.Fatalf("explicit container extension: claimed=%v error=%v", claimed, err)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if _, claimed, err := DecodeContainer(data[:magicSize-1], ".png", graphics.TextureOptions{}); claimed || err != nil {
+			t.Fatal("short prefix blocked raster decoder")
+		}
+	}); allocs != 0 {
+		t.Fatalf("unmatched container check allocated %g times", allocs)
 	}
 }

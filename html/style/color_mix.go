@@ -5,6 +5,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/html/css"
 )
 
 var errCSSColor = errors.New("invalid or unsupported CSS color")
@@ -39,17 +41,13 @@ func parseMixedColor(input string, depth int) (AnimationColor, error) {
 		return AnimationColor{}, errCSSColor
 	}
 	var parts [3]string
-	n := 0
-	for part := range cssValues(input[10:len(input)-1], false) {
-		if n == len(parts) {
-			return AnimationColor{}, errCSSColor
-		}
-		parts[n] = part
-		n++
+	n, ok := cssValuesInto(input[10:len(input)-1], css.Commas, parts[:])
+	if !ok || n != len(parts) {
+		return AnimationColor{}, errCSSColor
 	}
 	var method [2]string
-	count, ok := cssFieldsInto(parts[0], method[:])
-	if n != 3 || !ok || count != 2 || !strings.EqualFold(method[0], "in") || !strings.EqualFold(method[1], "srgb") {
+	count, ok := cssValuesInto(parts[0], css.Whitespace, method[:])
+	if !ok || count != 2 || !strings.EqualFold(method[0], "in") || !strings.EqualFold(method[1], "srgb") {
 		return AnimationColor{}, errCSSColor
 	}
 	left, p, err := parseColorMixStop(parts[1], depth+1)
@@ -84,7 +82,7 @@ func parseMixedColor(input string, depth int) (AnimationColor, error) {
 
 func parseColorMixStop(input string, depth int) (AnimationColor, float64, error) {
 	var fields [2]string
-	n, ok := cssFieldsInto(input, fields[:])
+	n, ok := cssValuesInto(input, css.Whitespace, fields[:])
 	if !ok || n == 0 {
 		return AnimationColor{}, 0, errCSSColor
 	}
@@ -121,17 +119,15 @@ func parseRGBComponents(input string) (r, g, b, a float64, err error) {
 	n := 0
 	legacy := strings.Contains(body, ",")
 	if legacy {
-		for channel := range cssValues(body, false) {
-			if n == len(channels) {
-				return 0, 0, 0, 0, errCSSColor
-			}
-			channels[n] = channel
-			n++
+		var ok bool
+		n, ok = cssValuesInto(body, css.Commas, channels[:])
+		if !ok {
+			return 0, 0, 0, 0, errCSSColor
 		}
 	} else {
 		rgb, alpha, slash := strings.Cut(body, "/")
 		var ok bool
-		n, ok = cssFieldsInto(rgb, channels[:3])
+		n, ok = cssValuesInto(rgb, css.Whitespace, channels[:3])
 		if !ok || n != 3 {
 			return 0, 0, 0, 0, errCSSColor
 		}

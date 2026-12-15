@@ -75,14 +75,14 @@ func TestSampleAnimationTrackSupportsStepAndBezier(t *testing.T) {
 		{Time: 0, Value: 1, Tween: AnimationStep},
 		{Time: 1, Value: 2, Tween: AnimationStep},
 	})
-	if value, ok := step.Sample(.75, nil); !ok || value != 1 {
+	if value, ok := step.SampleDiscrete(.75); !ok || value != 1 {
 		t.Fatalf("step sample = %d, %v", value, ok)
 	}
 	bezier := NewAnimationTrack(AnimationBinding{Target: AnimationTargetSpriteAlpha}, []AnimationKeyframe[float32]{
 		{Time: 0, Value: 0, Tween: AnimationBezier, Curve: AnimationCurve{X1: .42, X2: 1, Y2: 1}},
 		{Time: 1, Value: 1},
 	})
-	value, ok := bezier.Sample(.5, func(a, b, progress float32) float32 { return a + (b-a)*progress })
+	value, ok := SampleAnimationFloat(&bezier, .5)
 	if !ok || value <= 0 || value >= .5 {
 		t.Fatalf("ease-in sample = %f, %v", value, ok)
 	}
@@ -93,7 +93,7 @@ func TestSampleAnimationTrackUsesCubicHermiteTangents(t *testing.T) {
 		{Time: 0, Value: 0, OutTangent: 2, Tween: AnimationCubicSpline},
 		{Time: 1, Value: 1},
 	})
-	value, ok := track.Sample(.5, func(a, b, progress float32) float32 { return a + (b-a)*progress })
+	value, ok := SampleAnimationFloat(&track, .5)
 	if !ok || math.Abs(float64(value-.75)) > 1e-6 {
 		t.Fatalf("cubic sample = %g, %v", value, ok)
 	}
@@ -106,12 +106,10 @@ func TestSampleAnimationTrackUsesCubicHermiteTangents(t *testing.T) {
 
 func TestSampleAnimationTrackIgnoresStaleInverseSpan(t *testing.T) {
 	track := AnimationTrack[float32]{Keyframes: []AnimationKeyframe[float32]{
-		{Time: 0, Value: 0, Tween: AnimationLinear, InverseSpan: 100},
+		{Time: 0, Value: 0, Tween: AnimationLinear, inverseSpan: 100},
 		{Time: 1, Value: 10},
 	}}
-	value, ok := track.Sample(.5, func(a, b, progress float32) float32 {
-		return a + (b-a)*progress
-	})
+	value, ok := SampleAnimationFloat(&track, .5)
 	if !ok || value != 5 {
 		t.Fatalf("sample with stale inverse span = %v, %v; want 5, true", value, ok)
 	}
@@ -352,6 +350,31 @@ func TestAnimatorAppliesXYZRotationTracksToChild(t *testing.T) {
 		}
 	}
 	_ = root
+}
+
+func TestBoundRotationGroupsInterleavedTracksOnRebind(t *testing.T) {
+	clip := &AnimationClip{Duration: 1}
+	for _, axis := range []AnimationTarget{AnimationTargetTransformRotationX, AnimationTargetTransformRotationY, AnimationTargetTransformRotationZ, AnimationTargetTransformRotationX} {
+		clip.FloatTracks = append(clip.FloatTracks, NewAnimationTrack(AnimationBinding{Target: axis}, []AnimationKeyframe[float32]{{Value: .25}}))
+	}
+	if err := clip.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	animator := NewAnimator(clip, true)
+	targets := []ecs.Entity{1, 2, 1, 2}
+	animator.BindTargets(0, targets, nil, nil)
+	if animator.rotationGroupNext[0] != 2 || animator.rotationGroupNext[1] != 3 {
+		t.Fatal("interleaved tracks did not share their entity's group")
+	}
+	targets[1], targets[2] = targets[2], targets[1]
+	if n := testing.AllocsPerRun(100, func() {
+		animator.BindTargets(0, targets, nil, nil)
+	}); n != 0 {
+		t.Fatalf("rebinding rotation tracks allocated %g times", n)
+	}
+	if animator.rotationGroupNext[0] != 1 || animator.rotationGroupNext[2] != 3 || animator.rotationGroupNext[1] != -1 {
+		t.Fatal("rebinding retained previous group links")
+	}
 }
 
 func TestBoundRotationUpdateDoesNotAllocateAfterWarmup(t *testing.T) {
@@ -719,5 +742,28 @@ func TestAnimatorAdvanceWrapsMultipleLoops(t *testing.T) {
 	animator.Advance(2)
 	if animator.loops != 2 || math.Abs(float64(animator.Time()-.5)) > 1e-6 {
 		t.Fatalf("wrapped animator = loops:%d time:%v, want loops:2 time:.5", animator.loops, animator.Time())
+	}
+}
+
+func TestAnimationPreparationRecomputesInverseSpan(t *testing.T) {
+	clip := &AnimationClip{Duration: 1, FloatTracks: []AnimationTrack[float32]{{Binding: AnimationBinding{Target: AnimationTargetTransformPositionX}, Keyframes: []AnimationKeyframe[float32]{
+		{Time: 0, Value: 0, Tween: AnimationLinear, inverseSpan: 100}, {Time: 1, Value: 10},
+	}}}}
+	if err := clip.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	expected, _ := SampleAnimationFloat(&clip.FloatTracks[0], 0.5)
+	a := NewAnimator(clip, false)
+	a.Seek(0.5)
+	a.Pause()
+	w := ecs.NewWorld()
+	spawner := w.NewSpawner2[Animator, Transform]()
+	entity := spawner.Spawn(a, NewTransform())
+	if err := UpdateWorldAnimatorSystem("").Run(w); err != nil {
+		t.Fatal(err)
+	}
+	got := w.GetRef[Transform](entity).Translation.X()
+	if expected != 5 || got != expected {
+		t.Errorf("Sample %v, playback %v", expected, got)
 	}
 }

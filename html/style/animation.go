@@ -1,7 +1,6 @@
 package style
 
 import (
-	"errors"
 	"math"
 	"math/bits"
 	"slices"
@@ -110,99 +109,14 @@ func parseAnimationField(index int, raw string, animation *CSSAnimation) error {
 	return nil
 }
 
-func applyAnimationProperty(computed *ComputedStyle, property propertyID, raw string) error {
-	if property != propertyAnimation {
-		index := int(property - propertyAnimationName)
-		entries := splitCSSList(raw)
-		if len(entries) == 0 {
-			return errors.New("empty animation value")
-		}
-		for _, value := range entries {
-			if err := parseAnimationField(index, value, &CSSAnimation{}); err != nil {
-				return err
-			}
-		}
-		computed.mutableMotion().animation[index] = raw
-		return nil
-	}
-	var builders [8]strings.Builder
-	entries := splitCSSList(raw)
-	if len(entries) == 0 {
-		return errors.New("empty animation")
-	}
-	for item, entry := range entries {
-		values := animationInitial
-		var assigned [8]bool
-		for _, field := range splitCSSFields(entry) {
-			lower := strings.ToLower(field)
-			index := animationName
-			if _, valid, err := parseCSSTime(field); valid || err != nil {
-				index = animationDuration
-				if assigned[index] {
-					index = animationDelay
-				}
-			} else if _, valid := ParseTimingFunction(field); valid && !assigned[animationTiming] {
-				index = animationTiming
-			} else {
-				switch lower {
-				case "infinite":
-					if !assigned[animationIterations] {
-						index = animationIterations
-					}
-				case "normal", "reverse", "alternate", "alternate-reverse":
-					if !assigned[animationDirection] {
-						index = animationDirection
-					}
-				case "forwards", "backwards", "both":
-					if !assigned[animationFill] {
-						index = animationFill
-					}
-				case "none":
-					if !assigned[animationFill] {
-						index = animationFill
-					}
-				case "running", "paused":
-					if !assigned[animationPlay] {
-						index = animationPlay
-					}
-				default:
-					if number, err := strconv.ParseFloat(field, 64); err == nil && number >= 0 && !assigned[animationIterations] {
-						index = animationIterations
-					}
-				}
-			}
-			if assigned[index] {
-				return errutil.Quoted("duplicate animation value ", field)
-			}
-			if err := parseAnimationField(index, field, &CSSAnimation{}); err != nil {
-				return err
-			}
-			values[index], assigned[index] = field, true
-		}
-		for i, value := range values {
-			if item > 0 {
-				builders[i].WriteByte(',')
-			}
-			builders[i].WriteString(value)
-		}
-	}
-	motion := computed.mutableMotion()
-	for i := range builders {
-		motion.animation[i] = builders[i].String()
-	}
-	return nil
-}
-
 func resolveAnimations(values [8]string) []CSSAnimation {
 	if values == ([8]string{}) {
 		return nil
 	}
 	var lists [8][]string
+	var inline [8][4]string
 	for i, raw := range values {
-		if raw == "" {
-			raw = animationInitial[i]
-		}
-		lists[i] = splitCSSList(raw)
+		lists[i] = motionList(raw, animationInitial[i], inline[i][:0])
 	}
 	animations := make([]CSSAnimation, len(lists[animationName]))
 	for i := range animations {

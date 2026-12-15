@@ -1,43 +1,56 @@
 package css
 
-func CalculateSpecificity(selector Selector) Specificity {
-	var specificity Specificity
+type SelectorAnalysis struct {
+	Specificity      Specificity
+	InputDependent   bool
+	SiblingMutation  bool
+	DocumentMutation bool
+}
+
+// Analyze computes specificity and invalidation dependencies in one traversal.
+// All branches can affect matching, even where only one or no branch contributes
+// to the specificity of the functional pseudo-class.
+func (selector Selector) Analyze() SelectorAnalysis {
+	var result SelectorAnalysis
 	for _, part := range selector.Parts {
+		if part.Combinator == combinatorAdjacent || part.Combinator == combinatorSibling {
+			result.SiblingMutation = true
+		}
 		if part.ID != "" {
-			specificity.ID++
+			result.Specificity.ID++
 		}
-		specificity.Class += len(part.Classes)
-		specificity.Class += len(part.Attributes)
-		for _, pseudoClass := range part.PseudoClasses {
-			specificity = addSpecificity(specificity, pseudoClassSpecificity(pseudoClass))
-		}
+		result.Specificity.Class += len(part.Classes) + len(part.Attributes)
 		if part.Tag != "" && part.Tag != "*" {
-			specificity.Tag++
+			result.Specificity.Tag++
+		}
+		for _, pseudo := range part.PseudoClasses {
+			switch pseudo.Name {
+			case "is", "not", "where":
+				var highest Specificity
+				for _, nested := range pseudo.Selectors {
+					child := nested.Analyze()
+					result.InputDependent = result.InputDependent || child.InputDependent
+					result.SiblingMutation = result.SiblingMutation || child.SiblingMutation
+					result.DocumentMutation = result.DocumentMutation || child.DocumentMutation
+					if compareSpecificity(child.Specificity, highest) > 0 {
+						highest = child.Specificity
+					}
+				}
+				if pseudo.Name != "where" {
+					result.Specificity = addSpecificity(result.Specificity, highest)
+				}
+				continue
+			case "hover", "active", "focus", "focus-visible", "focus-within":
+				result.InputDependent = true
+			case "root", "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type", "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "empty", "disabled", "enabled", "checked", "indeterminate", "placeholder-shown":
+			default:
+				// Unknown pseudo-classes may depend on nodes outside this subtree.
+				result.DocumentMutation = true
+			}
+			result.Specificity.Class++
 		}
 	}
-	return specificity
-}
-
-func pseudoClassSpecificity(pseudoClass PseudoClass) Specificity {
-	switch pseudoClass.Name {
-	case "where":
-		return Specificity{}
-	case "not", "is":
-		return maxSelectorSpecificity(pseudoClass.Selectors)
-	default:
-		return Specificity{Class: 1}
-	}
-}
-
-func maxSelectorSpecificity(selectors []Selector) Specificity {
-	var max Specificity
-	for _, selector := range selectors {
-		current := CalculateSpecificity(selector)
-		if compareSpecificity(current, max) > 0 {
-			max = current
-		}
-	}
-	return max
+	return result
 }
 
 func compareSpecificity(left, right Specificity) int {

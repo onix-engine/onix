@@ -19,7 +19,7 @@ func loadHTMLDocument(world *ecs.World, owner ecs.Entity, state *htmlRenderState
 	if err != nil {
 		return err
 	}
-	compact := value.CompactDOM && value.Document == nil
+	compact := !htmlfeatures.Compiled && value.CompactDOM && value.Document == nil
 	state.resetNodeIndex()
 	root, embeddedCSS := initializeHTMLDocument(root, compact, state.indexNode)
 	if !slices.Equal(embeddedCSS, state.EmbeddedCSS) {
@@ -88,7 +88,7 @@ func initializeHTMLDocument(root *uinode.Node, compact bool, visit func(*uinode.
 		collectHTMLStyles(child, &embeddedCSS)
 		return false
 	}
-	if compact {
+	if !htmlfeatures.Compiled && compact {
 		element.InitializeDocument(root, nil, keep)
 		var arena uinode.Arena
 		root = arena.CloneCompact(root)

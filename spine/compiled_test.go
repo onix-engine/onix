@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 )
 
 func TestDecodePreprocessedSpineUsesCompiledMipmapFlag(t *testing.T) {
@@ -26,7 +26,7 @@ func TestDecodePreprocessedSpineUsesCompiledMipmapFlag(t *testing.T) {
 	if err := png.Encode(&texture, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
 	}
-	resource, err := Decode(compiled, nil, texture.Bytes(), "page.png", graphics.TextureOptions{PremultiplyAlpha: true, Usage: graphics.ResourceUsageCPU}, graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphicspng.Decoder, graphics.NoImageDecoder, graphics.NoImageDecoder]{})
+	resource, err := Decode(compiled, nil, texture.Bytes(), "page.png", graphics.TextureOptions{PremultiplyAlpha: true, Usage: graphics.ResourceUsageCPU}, imagecodec.RasterDecoder{})
 	if err != nil {
 		t.Fatal(err)
 	}

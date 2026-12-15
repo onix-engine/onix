@@ -33,7 +33,7 @@ func TestButtonAutoHeightContainsWrappedText(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					root, err := Build(document, styles, face, 400, 300)
+					root, err := BuildWithFonts(document, styles, face, nil, 400, 300)
 					if err != nil {
 						t.Fatal(err)
 					}

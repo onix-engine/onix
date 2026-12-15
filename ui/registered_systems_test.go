@@ -6,6 +6,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
 	"github.com/onix-engine/onix/ui/html"
@@ -43,6 +44,35 @@ func TestFullRuntimeSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 		}
 	}); allocations != 0 {
 		t.Fatalf("full runtime sync allocated %.0f objects, want 0", allocations)
+	}
+}
+
+func TestExplicitHTMLSyncEnablesWidgetBridge(t *testing.T) {
+	world := ecs.NewWorld()
+	RegisterRuntimeFeature[Widgets](world)
+	areas := world.NewSpawner1[scene.UIScroll]()
+	area := areas.Spawn(scene.UIScroll{Position: mgl32.Vec2{0, -10}})
+	contents := world.NewSpawner2[html.ScrollContent, scene.UITransform]()
+	content := contents.Spawn(html.ScrollContent{Area: area, Y: 30}, scene.NewUITransform())
+	checkY := func(want float32) {
+		t.Helper()
+		if err := SyncAfterLayout(world); err != nil {
+			t.Fatal(err)
+		}
+		if got := world.GetRef[scene.UITransform](content).Translation.Y.Value; got != want {
+			t.Fatalf("HTML scroll position = %v, want %v", got, want)
+		}
+	}
+	checkY(0)
+	if err := SyncHTML(world); err != nil {
+		t.Fatal(err)
+	}
+	checkY(20)
+	RegisterRuntimeFeature[HTMLRenderer](world)
+	world.GetMut[scene.UIScroll](area).Position[1] = -15
+	checkY(15)
+	if allocations := testing.AllocsPerRun(100, func() { checkY(15) }); allocations != 0 {
+		t.Fatalf("warm scroll sync allocated %g objects", allocations)
 	}
 }
 
@@ -127,11 +157,133 @@ func TestHTMLRendererSynchronizesHTMLComponents(t *testing.T) {
 		text := access.Get()
 
 		parent, ok := world.Get[scene.Parent](entity)
-		if ok && parent.Entity == owner && strings.Contains(text.Value, "runtime") {
+		if ok && parent.Entity == owner && strings.Contains(text.Value.String(), "runtime") {
 			found = true
 		}
 	}
 	if !found {
 		t.Fatal("HTML runtime did not create a text visual")
+	}
+}
+
+func BenchmarkRuntimeFrame(b *testing.B) {
+	for _, profile := range []string{"Widgets", "HTML", "Full"} {
+		b.Run(profile, func(b *testing.B) {
+			world := ecs.NewWorld()
+			world.InsertResource(input.NewState())
+			theme := DefaultTheme()
+			theme.Font = notosanssc.NotoSansSCRegular
+			world.InsertResource(theme)
+			if profile != "HTML" {
+				RegisterRuntimeFeature[Widgets](world)
+				for range 32 {
+					SpawnButton(world, ButtonOptions{Width: 120, Height: 32, Label: "Play"})
+				}
+			}
+			if profile != "Widgets" {
+				RegisterRuntimeFeature[HTMLRenderer](world)
+				surface := html.New(`<div style="height:48px;overflow:auto"><button>hello</button><input value="test"><select><option>Hello</option></select><div style="height:500px">text</div></div>`)
+				surface.Width, surface.Height, surface.Font = 320, 200, theme.Font
+				spawner := world.NewSpawner1[html.Surface]()
+				spawner.Spawn(surface)
+			}
+			stages := [...]ecs.SystemConfig{UpdateSystem(""), SyncSystem(""), SyncAfterLayoutSystem("")}
+			frame := func() {
+				for i := range stages {
+					if err := stages[i].Run(world); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+			for range 10 {
+				frame()
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				frame()
+			}
+		})
+	}
+}
+
+func TestControlVariantsIndependentOfFeatureOrder(t *testing.T) {
+	for _, order := range []string{"AW", "WA", "HAW", "WHA", "AH", "HA", "A"} {
+		t.Run(order, func(t *testing.T) {
+			world := ecs.NewWorld()
+			for _, feature := range order {
+				switch feature {
+				case 'A':
+					RegisterRuntimeFeature[AuthoredControls](world)
+				case 'W':
+					RegisterRuntimeFeature[Widgets](world)
+				case 'H':
+					RegisterRuntimeFeature[HTMLRenderer](world)
+				}
+			}
+			visuals := world.NewSpawner1[scene.Visibility]()
+			checked := visuals.Spawn(scene.Visibility{})
+			owners := world.NewSpawner2[Toggle[bool], Variants[ControlVariant]]()
+			owner := owners.Spawn(Toggle[bool]{}, Variants[ControlVariant]{Items: []Variant[ControlVariant]{
+				{Entity: checked, State: VariantChecked, Enabled: true},
+			}})
+			for _, value := range []bool{true, false} {
+				world.GetMut[Toggle[bool]](owner).Value = value
+				if err := Sync(world); err != nil {
+					t.Fatal(err)
+				}
+				if err := SyncAfterLayout(world); err != nil {
+					t.Fatal(err)
+				}
+				assertVisibility(t, world, checked, value)
+			}
+		})
+	}
+}
+
+func TestAfterLayoutSkipsOnlyUnchangedControlPass(t *testing.T) {
+	world := ecs.NewWorld()
+	RegisterRuntimeFeature[Widgets](world)
+	systems := runtimeSystemsFor(world)
+	calls := 0
+	systems.afterLayout[0].run = func(*ecs.SystemContext) error { calls++; return nil }
+	run := func(f func(*ecs.World) error) {
+		t.Helper()
+		if err := f(world); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(Sync)
+	run(SyncAfterLayout)
+	if calls != 0 {
+		t.Fatal("repeated unchanged control work")
+	}
+	run(Sync)
+	world.InsertResource(scene.ViewportSize{Width: 40})
+	run(SyncAfterLayout)
+	run(Sync)
+	world.SetQueryScope(&ecs.QueryScope{})
+	run(SyncAfterLayout)
+	run(SyncAfterLayout)
+	if calls != 3 {
+		t.Fatalf("missed layout, scope or independent sync, got %d calls", calls)
+	}
+}
+
+func TestControlSizesRespectScopeChanges(t *testing.T) {
+	world := ecs.NewWorld()
+	spawn := world.NewSpawner3[Control, scene.InputTarget2D, scene.Size2D]()
+	a := spawn.Spawn(Control{}, scene.InputTarget2D{Width: 20}, scene.Size2D{})
+	b := spawn.Spawn(Control{}, scene.InputTarget2D{Width: 30}, scene.Size2D{})
+	scope := &ecs.QueryScope{}
+	scope.Reset([]ecs.Entity{a})
+	world.SetQueryScope(scope)
+	syncControls(world)
+	if world.GetRef[scene.Size2D](a).Width != 20 || world.GetRef[scene.Size2D](b).Width != 0 {
+		t.Fatal("sync crossed scope")
+	}
+	scope.Reset([]ecs.Entity{b})
+	syncControls(world)
+	if world.GetRef[scene.Size2D](b).Width != 30 {
+		t.Fatal("scope change left stale size")
 	}
 }

@@ -12,6 +12,9 @@ const (
 	buildAndroidMinSDKField = "build.android-min-sdk"
 	buildAndroidSDKField    = "build.android-sdk"
 	buildAndroidNDKField    = "build.android-ndk"
+	buildHarmonyBundleField = "build.harmony-bundle"
+	buildHarmonyToolsField  = "build.harmony-tools"
+	buildHarmonyGoField     = "build.harmony-go"
 	buildWebTitleField      = "build.web-title"
 	buildWeChatAppIDField   = "build.wechat-app-id"
 )
@@ -23,7 +26,7 @@ type buildResult struct {
 }
 
 func buildPlatforms() []BuildPlatform {
-	return []BuildPlatform{BuildPlatformWindows, BuildPlatformMacOS, BuildPlatformLinux, BuildPlatformAndroid, BuildPlatformIOS, BuildPlatformWeb, BuildPlatformWeChat}
+	return []BuildPlatform{BuildPlatformWindows, BuildPlatformMacOS, BuildPlatformLinux, BuildPlatformAndroid, BuildPlatformIOS, BuildPlatformHarmonyOS, BuildPlatformWeb, BuildPlatformWeChat}
 }
 
 func buildPlatformLabel(platform BuildPlatform) string {
@@ -38,6 +41,8 @@ func buildPlatformLabel(platform BuildPlatform) string {
 		return "Android"
 	case BuildPlatformIOS:
 		return "iOS"
+	case BuildPlatformHarmonyOS:
+		return "HarmonyOS"
 	case BuildPlatformWeb:
 		return "Web"
 	case BuildPlatformWeChat:
@@ -59,6 +64,8 @@ func buildPlatformIcon(platform BuildPlatform) editoricons.Name {
 		return editoricons.Android
 	case BuildPlatformIOS:
 		return editoricons.IOS
+	case BuildPlatformHarmonyOS:
+		return editoricons.HarmonyOS
 	case BuildPlatformWeb:
 		return editoricons.Web
 	case BuildPlatformWeChat:
@@ -78,6 +85,10 @@ func buildPackageFormatLabel(format BuildPackageFormat) string {
 		return "DMG"
 	case BuildPackageMSI:
 		return "MSI"
+	case BuildPackageHAP:
+		return "HAP"
+	case BuildPackageProject:
+		return "DevEco Project"
 	default:
 		return string(format)
 	}
@@ -103,6 +114,10 @@ func buildArchitectureLabel(architecture BuildArchitecture) string {
 	}
 }
 
-func buildPlatformOutputDir(projectDir string, platform BuildPlatform) string {
-	return filepath.Join(projectDir, buildOutputDirName, string(platform))
+func (options BuildOptions) outputDir() string {
+	dir := filepath.Join(options.ProjectDir, buildOutputDirName, string(options.Platform))
+	if options.Platform == BuildPlatformHarmonyOS && options.PackageFormat != BuildPackageProject {
+		return filepath.Join(dir, harmonyHAPDir)
+	}
+	return dir
 }

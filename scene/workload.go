@@ -36,7 +36,7 @@ type spineTasks struct{}
 
 func AnimationTaskCount(world *ecs.World) int {
 	return ActiveTaskCount[animationTasks, Animator](world, 0, func(_ *ecs.World, _ ecs.Entity, a *Animator) bool {
-		return a.Clip != nil && a.Playing && a.Speed > 0 && isFiniteAnimationValue(a.Speed) && a.Clip.Duration > 0
+		return a.canAdvance()
 	})
 }
 

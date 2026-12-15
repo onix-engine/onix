@@ -90,7 +90,7 @@ func TestBrowserMeshBatchesAndStaticDeformationPixels(t *testing.T) {
 			}
 			// Two animated batches share material, mesh and storage size, but not offsets.
 			for range 2 {
-				if err := gpu.DrawMeshesDeformed(batch); err != nil {
+				if err := meshes.DrawMeshes(batch); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -116,7 +116,7 @@ func TestBrowserMeshBatchesAndStaticDeformationPixels(t *testing.T) {
 		}
 		for index, want := range expected {
 			var pixel [4]byte
-			if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, RenderTargetRegion{X: 4 + index*8, Y: 8, Width: 1, Height: 1}, pixel[:]); err != nil {
+			if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, TextureRegion{X: 4 + index*8, Y: 8, Width: 1, Height: 1}, pixel[:]); err != nil {
 				t.Fatal(err)
 			}
 			for channel := range pixel {
@@ -128,7 +128,7 @@ func TestBrowserMeshBatchesAndStaticDeformationPixels(t *testing.T) {
 		if gpuEnabled {
 			// These pixels lie outside the base mesh. The upper one requires
 			// morph deltas, and the left one follows the animated joint pose.
-			for sample, region := range [...]RenderTargetRegion{{X: 4, Y: 4, Width: 1, Height: 1}, {X: 1, Y: 8, Width: 1, Height: 1}} {
+			for sample, region := range [...]TextureRegion{{X: 4, Y: 4, Width: 1, Height: 1}, {X: 1, Y: 8, Width: 1, Height: 1}} {
 				want := [4]byte{255, 0, 0, 255}
 				if sample == 1 && frame%2 == 1 {
 					want = [4]byte{}

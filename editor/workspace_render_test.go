@@ -79,8 +79,6 @@ func TestViewportTargetUsesExplicitDevice(t *testing.T) {
 	first, second := &viewport3DTestDriver{}, &viewport3DTestDriver{}
 	device, _ := render.NewDevice(first)
 	other, _ := render.NewDevice(second)
-	previous := render.ActiveDevice()
-	defer previous.Activate()
 	defer device.Destroy()
 	defer other.Destroy()
 	other.Activate()
@@ -92,13 +90,13 @@ func TestViewportTargetUsesExplicitDevice(t *testing.T) {
 	if first.nextID != 0 || second.nextID != 0 {
 		t.Fatal("CPU target construction invoked a render driver")
 	}
-	if !target.colorTexture.RenderHandleFor(device).Valid() || first.nextID != 2 || second.nextID != 0 {
+	if gotHandle, uploadErr := target.colorTexture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || first.nextID != 2 || second.nextID != 0 {
 		t.Fatal("target was not realized exclusively on its explicit device")
 	}
 	if ok, err := target.ensureTarget(device, 200, 160, 1); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if !target.colorTexture.RenderHandleFor(device).Valid() || first.nextID != 3 || second.nextID != 0 {
+	if gotHandle, uploadErr := target.colorTexture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || first.nextID != 3 || second.nextID != 0 {
 		t.Fatal("target resize used the global device")
 	}
 }

@@ -1,9 +1,6 @@
 package ui
 
-import (
-	"github.com/onix-engine/onix/ecs"
-	"github.com/onix-engine/onix/scene"
-)
+import "github.com/onix-engine/onix/ecs"
 
 // RuntimeFeature is a statically selected UI subsystem. Only feature types
 // passed to RegisterRuntimeFeature are retained by the linker.
@@ -12,10 +9,17 @@ type RuntimeFeature interface {
 }
 
 type runtimeSystems struct {
-	update      [runtimeSystemCapacity]runtimeStep
-	sync        [runtimeSystemCapacity]runtimeStep
-	afterLayout [runtimeSystemCapacity]runtimeStep
-	features    uint8
+	layoutScope    *ecs.QueryScope
+	variants       func(*ecs.World)
+	html           htmlControlHandlers
+	widgets        widgetSystems
+	update         [runtimeSystemCapacity]runtimeStep
+	sync           [runtimeSystemCapacity]runtimeStep
+	afterLayout    [runtimeSystemCapacity]runtimeStep
+	layoutVersion  uint64
+	layoutMutation uint64
+	layoutPending  bool
+	features       uint8
 }
 
 // The form and widget profiles share one control pass at the same position
@@ -32,7 +36,7 @@ const (
 	runtimeSystemCapacity = 4
 )
 
-// AuthoredControls enables pointer-state variants for controls whose visuals
+// AuthoredControls enables state variants for controls whose visuals
 // are authored directly in a scene.
 type AuthoredControls struct{}
 
@@ -41,12 +45,15 @@ func (AuthoredControls) registerRuntime(systems *runtimeSystems) {
 		return
 	}
 	systems.features |= runtimeFeatureAuthoredControls
-	addRuntimeSystem(&systems.sync, runtimeStep{run: syncAuthoredControls})
-	addRuntimeSystem(&systems.afterLayout, runtimeStep{run: syncAuthoredControls})
+	systems.variants = syncControlVariants
+	if systems.features&(runtimeFeatureHTML|runtimeFeatureWidgets) == 0 {
+		addRuntimeSystem(&systems.sync, runtimeStep{run: syncControlSizes, controls: true})
+	}
 }
 
-// Widgets enables the reusable control input and visual systems, except
-// Markdown rendering and focused text-input dispatch.
+// Widgets runs one shared control pass. Spawn and Bind helpers select optional
+// behaviors on each world, before or after Widgets is registered. Use
+// AllWidgets when building controls directly from ECS components.
 type Widgets struct{}
 
 func (Widgets) registerRuntime(systems *runtimeSystems) {
@@ -54,6 +61,7 @@ func (Widgets) registerRuntime(systems *runtimeSystems) {
 		return
 	}
 	systems.features |= runtimeFeatureWidgets
+	systems.variants = syncControlVariants
 	systems.setControls(update, syncWidgets, syncAfterLayout)
 }
 
@@ -70,11 +78,12 @@ func (HTMLRenderer) registerRuntime(systems *runtimeSystems) {
 		systems.setControls(updateForms, syncForms, syncFormsAfterLayout)
 	}
 	systems.features |= runtimeFeatureHTML
+	systems.bindHTMLControls()
 	addRuntimeSystem(&systems.update, runtimeStep{run: updateHTMLRuntime})
 	prependRuntimeSystem(&systems.sync, syncHTMLRuntime)
 }
 
-// FullRuntime selects HTML and widget systems for editor and tool worlds.
+// FullRuntime selects HTML and all native widgets for editor and tool worlds.
 // Optional feature packages can add their own synchronizers with
 // RegisterRuntimeExtension. Widgets also synchronize authored control
 // compositions.
@@ -82,7 +91,7 @@ type FullRuntime struct{}
 
 func (FullRuntime) registerRuntime(systems *runtimeSystems) {
 	HTMLRenderer{}.registerRuntime(systems)
-	Widgets{}.registerRuntime(systems)
+	AllWidgets{}.registerRuntime(systems)
 }
 
 // RuntimeExtension adds an optional synchronizer to an existing UI runtime.
@@ -100,6 +109,7 @@ func RegisterRuntimeExtension(world *ecs.World, extension RuntimeExtension) {
 }
 
 func (systems *runtimeSystems) setControls(update, sync, afterLayout ecs.System) {
+	systems.layoutPending = false
 	addRuntimeSystem(&systems.update, runtimeStep{run: update, controls: true})
 	addRuntimeSystem(&systems.sync, runtimeStep{run: sync, controls: true})
 	addRuntimeSystem(&systems.afterLayout, runtimeStep{run: afterLayout, controls: true})
@@ -203,42 +213,38 @@ func runRuntimeSystems[S runtimeStage](context *ecs.SystemContext) error {
 		return nil
 	}
 	var stage S
-	for _, system := range stage.systems(systems) {
+	steps := stage.systems(systems)
+	for _, system := range steps {
 		if system.run == nil {
 			break
+		}
+		before := system.controls && steps == &systems.sync
+		if before && systems.variants != nil {
+			systems.variants(context.World)
+		}
+		if system.controls && steps == &systems.afterLayout {
+			// Scroll offsets may have changed even when layout did no work.
+			finalizeScrollAreas(context.World)
+			scope, version := context.World.QueryScopeKey()
+			stable := systems.layoutPending && systems.layoutScope == scope &&
+				systems.layoutVersion == version && systems.layoutMutation == context.World.MutationVersion()
+			systems.layoutPending, systems.layoutScope = false, nil
+			if stable {
+				continue
+			}
 		}
 		if err := system.run(context); err != nil {
 			return err
 		}
+		if before && systems.afterLayout[0].run != nil {
+			systems.layoutScope, systems.layoutVersion = context.World.QueryScopeKey()
+			systems.layoutMutation, systems.layoutPending = context.World.MutationVersion(), true
+		}
 	}
 	return nil
 }
 
-func syncAuthoredControls(context *ecs.SystemContext) error {
-	if context == nil || context.World == nil {
-		return nil
-	}
+func syncControlSizes(context *ecs.SystemContext) error {
 	syncControls(context.World)
-	syncVariants(context.World, authoredControlVariantMatches)
 	return nil
-}
-
-func authoredControlVariantMatches(world *ecs.World, entity ecs.Entity, variant ControlVariant) bool {
-	pointer := world.GetRef[scene.InputState2D](entity)
-	target := world.GetRef[scene.InputTarget2D](entity)
-	hovered := pointer != nil && pointer.Hovered
-	pressed := pointer != nil && pointer.Pressed
-	disabled := target != nil && target.Disabled
-	switch variant {
-	case VariantAlways:
-		return true
-	case VariantInputNormal, VariantUnfocusedNormal, VariantClosedNormal:
-		return !hovered && !pressed
-	case VariantHovered, VariantUnfocusedHovered, VariantClosedHovered:
-		return hovered && !pressed && !disabled
-	case VariantPressed:
-		return pressed && !disabled
-	default:
-		return false
-	}
 }

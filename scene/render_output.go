@@ -2,6 +2,7 @@ package scene
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/mgl32"
@@ -57,27 +58,35 @@ func NewRenderOutputPool(capacity int) *RenderOutputPool {
 	return p
 }
 
-// Text prepares glyph geometry once. The caller keeps the font alive until
+// TextBox prepares glyph geometry once. The caller keeps the font alive until
 // release runs after the final lease. No font or mutable draw callback is
 // exposed through the resulting handle. Atlas textures use driver retirement.
-func (p *RenderOutputPool) Text(value Text2D, release func() error) (RenderOutputHandle, error) {
-	return p.TextBox(value, Size2D{}, release)
-}
-
-// TextBox limits painted output to positive logical bounds. Zero is unbounded.
+// Positive logical bounds limit painted output. Zero is unbounded.
 func (p *RenderOutputPool) TextBox(value Text2D, bounds Size2D, release func() error) (RenderOutputHandle, error) {
 	if p == nil || len(p.free) == 0 {
 		return RenderOutputHandle{}, ErrOutputCapacity
 	}
 	// Strip all private layout caches: copying a measured Text2D must not share
 	// mutable geometry buffers with the producer's future layout work.
-	value = Text2D{Value: value.Value, Font: value.Font, FontSize: value.FontSize, DPI: value.DPI,
+	var lines *TextLineLayout2D
+	if src := value.LineLayout; src != nil {
+		layout := *src
+		layout.Hidden = slices.Clone(src.Hidden)
+		layout.Offsets = slices.Clone(src.Offsets)
+		lines = &layout
+	}
+	var prelayout TextPrelayout2D
+	if value.canUsePrelayout() {
+		prelayout = value.Prelayout
+		prelayout.Glyphs = slices.Clone(prelayout.Glyphs)
+	}
+	value = Text2D{LCD: value.LCD, LineLayout: lines, Prelayout: prelayout, Value: value.Value, Font: value.Font, FontSize: value.FontSize, DPI: value.DPI,
 		WrapMode: value.WrapMode, WrapWidth: value.WrapWidth, LetterSpacing: value.LetterSpacing,
 		LineHeight: value.LineHeight, InkOffsetY: value.InkOffsetY, TabWidth: value.TabWidth,
 		TextAlignment: value.TextAlignment, MaxWidth: value.MaxWidth, Color: value.Color, Alpha: value.Alpha,
 		ShadowX: value.ShadowX, ShadowY: value.ShadowY, ShadowColor: value.ShadowColor,
 		OutlineWidth: value.OutlineWidth, OutlineColor: value.OutlineColor,
-		Spans: append([]TextSpan2D(nil), value.Spans...), InlineObjects: append([]TextInlineObject2D(nil), value.InlineObjects...)}
+		Spans: slices.Clone(value.Spans), InlineObjects: slices.Clone(value.InlineObjects)}
 	value.rasterScale = 1
 	if value.Font == nil || !value.ensureLayout() {
 		return RenderOutputHandle{}, errors.New("scene: invalid text output")

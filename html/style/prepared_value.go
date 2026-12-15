@@ -58,7 +58,7 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 		return entry, true
 	case propertyBackground:
 		// A single color resets the other background layers.
-		if looksLikeColor(raw) {
+		if computed.Background == initialStyle.Background && len(computed.ExtraBackgroundLayers) == 0 {
 			entry.parsed = &preparedValue{value: computed.BackgroundColor}
 		}
 		return entry, true

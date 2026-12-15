@@ -1,4 +1,4 @@
-//go:build js && wasm && (wechat || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
+//go:build js && wasm && (wechat || harmonyos || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
 
 package render
 
@@ -95,14 +95,40 @@ func TestWebGLTextureUpdatesBatchKeepsPixelsAndOrder(t *testing.T) {
 	}
 }
 
+func TestWebGLTextureBatchBudgetAndReuse(t *testing.T) {
+	d, _ := newWebGLUploadDriver()
+	texture := d.insertTexture(webGLTexture{value: webGLObject(), format: TextureFormatR8})
+	pixels := make([]byte, 32<<10)
+	updates := make([]TextureUpdate, 8)
+	for i := range updates {
+		updates[i] = TextureUpdate{Texture: texture, Region: TextureRegion{Width: 256, Height: 128}, Pixels: pixels}
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		length, err := d.prepareTextureBatch(updates)
+		if err != nil || length != 256<<10 || len(d.textureCommands) != 8*len(updates) {
+			t.Fatalf("batch preparation returned %d, %v", length, err)
+		}
+	}); n != 0 {
+		t.Fatalf("warm command preparation allocated %g times", n)
+	}
+	for i := range updates {
+		if d.textureCommands[i*8+5] != webGLRed || d.textureCommands[i*8+6] != uint32(i*len(pixels)) {
+			t.Fatal("incorrect R8 format or byte offset")
+		}
+	}
+	if n, err := d.prepareTextureBatch(append(updates, updates[0])); err != nil || n != 0 {
+		t.Fatal("oversized batch did not select direct uploading", n, err)
+	}
+}
+
 func BenchmarkWebGLTextureUpdates(b *testing.B) {
 	for _, textures := range []int{1, 64} {
 		b.Run(fmt.Sprintf("textures=%d", textures), func(b *testing.B) {
-			gl := js.Global().Get("Function").New(`return {bindTexture() {}, texSubImage2D() {}, generateMipmap() {}}`).Invoke()
+			gl := js.Global().Get("Function").New(`return {activeTexture() {}, bindTexture() {}, texSubImage2D() {}, generateMipmap() {}}`).Invoke()
 			d := webGL2Driver{gl: gl}
 			updates := make([]TextureUpdate, textures*4)
 			for i := range textures {
-				handle := d.textures.Insert(webGLTexture{value: js.Global().Get("Object").New(), filter: TextureFilterLinearMipmapLinear})
+				handle := d.insertTexture(webGLTexture{value: js.Global().Get("Object").New(), filter: TextureFilterLinearMipmapLinear})
 				for j := range 4 {
 					updates[i*4+j] = TextureUpdate{Texture: handle, Region: TextureRegion{Width: 1, Height: 1}, Pixels: []byte{1, 2, 3, 4}}
 				}

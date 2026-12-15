@@ -135,7 +135,7 @@ func (runtime *Runtime2D) syncBodies(world *ecs.World, entities []ecs.Entity) er
 			if component.Type != BodyDynamic || position != component.lastPosition || rotation != component.lastRotation {
 				runtime.Simulation.setPose(state, position, rotation)
 			}
-			runtime.Simulation.setBodyType(state, component.Type)
+			component.body.setBodyType(state, component.Type)
 			state.mass = component.Mass
 			state.gravityScale = component.GravityScale
 			state.linearDamping, state.angularDamping = component.LinearDamping, component.AngularDamping

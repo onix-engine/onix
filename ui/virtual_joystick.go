@@ -69,18 +69,14 @@ func SpawnVirtualJoystick(world *ecs.World, opts VirtualJoystickOptions) ecs.Ent
 	}
 	knobSize = min(max(knobSize, 0), size)
 	theme := themeForWorld(world, opts.Theme)
-	entity := spawnInteractiveAnchor(world, opts.X, opts.Y, size, size, theme.StackIndex, opts.Disabled, opts.PassThrough)
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: size, Height: size, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
+	entity := world.Spawn(newInteractiveBundle(root, 0))
 	track := spawnSurfacePart[VirtualJoystickTrackPart](world, entity, 0, 0, size, size, theme.Surface, theme.StackIndex)
 	setCornerRadius(world, track, Circle)
 	knob := spawnSurfacePart[VirtualJoystickKnobPart](world, entity, (size-knobSize)*.5, (size-knobSize)*.5, knobSize, knobSize, theme.Primary, theme.StackIndex+1)
 	setCornerRadius(world, knob, Circle)
-	_ = world.Insert(entity, VirtualJoystick{
-		DeadZone: normalizedVirtualJoystickDeadZone(opts.DeadZone), Axis: normalizedVirtualJoystickAxis(opts.Axis),
-		Floating: opts.Floating, Track: track, Knob: knob,
-	})
-	if opts.Floating {
-		setVirtualJoystickVisualsVisible(world, track, knob, false)
-	}
+	joystick := VirtualJoystick{DeadZone: opts.DeadZone, Axis: opts.Axis, Floating: opts.Floating, Track: track, Knob: knob}
+	_ = joystick.bindControl(world, entity, root)
 	putStyleOverride(world, entity, opts.Style)
 	return entity
 }
@@ -90,6 +86,7 @@ func (joystick VirtualJoystick) bindControl(world *ecs.World, entity ecs.Entity,
 	joystick.Axis = normalizedVirtualJoystickAxis(joystick.Axis)
 	joystick.RawValue = constrainedVirtualJoystickValue(joystick.RawValue, joystick.Axis)
 	joystick.Value = virtualJoystickOutput(joystick.RawValue, joystick.DeadZone)
+	enableWidget[VirtualJoystick](world)
 	if err := world.Insert(entity, joystick); err != nil {
 		return err
 	}
@@ -348,7 +345,7 @@ func setVirtualJoystickVisualsVisible(world *ecs.World, track, knob ecs.Entity, 
 }
 
 func applyVirtualJoystickSurface(world *ecs.World, entity ecs.Entity, width, height float32, style SurfaceStyle, stackIndex int) {
-	if !world.Has[scene.UIBackground2D](entity) {
+	if !world.Has[scene.UIShape2D[scene.UIBackground]](entity) {
 		return
 	}
 	applySurface(world, entity, width, height, style)

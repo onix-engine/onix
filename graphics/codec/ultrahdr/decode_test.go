@@ -100,6 +100,15 @@ func TestDecodeReconstructsLinearHDR(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvironmentRejectsSquarePanorama(t *testing.T) {
+	img := constantImage(4, 4, color.NRGBA{A: 255})
+	data := fixture(t, img, img, testMetadata, binary.BigEndian)
+	if _, err := ImportEnvironment(data, 16, 16); err == nil || !strings.Contains(err.Error(), "2:1") {
+		t.Fatalf("square panorama error = %v", err)
+	}
+}
+
 func TestSmallerGainMapUsesBilinearRecovery(t *testing.T) {
 	base := constantImage(4, 2, color.NRGBA{R: 128, G: 128, B: 128, A: 255})
 	gain := image.NewGray(image.Rect(0, 0, 2, 1))

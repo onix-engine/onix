@@ -70,6 +70,50 @@ func (n *Node) ShareAttributes(source *Node) {
 	n.data = source.data
 }
 
+// TextContent returns descendant text in tree order. A single nonempty text
+// node is borrowed directly, with the same lifetime as its Data.
+func (node *Node) TextContent() string {
+	if node == nil {
+		return ""
+	}
+	if node.Type == TextNode {
+		return node.Data
+	}
+	var first string
+	var builder strings.Builder
+	appendDescendantText(&builder, &first, node)
+	if builder.Len() == 0 {
+		return first
+	}
+	return builder.String()
+}
+
+func appendDescendantText(builder *strings.Builder, first *string, node *Node) {
+	if node == nil {
+		return
+	}
+	if node.Type == TextNode {
+		if node.Data == "" {
+			return
+		}
+		// Borrow the first immutable text string, even through nested wrappers.
+		// Allocate owned storage only when another nonempty text node appears.
+		if *first == "" {
+			*first = node.Data
+			return
+		}
+		if builder.Len() == 0 {
+			builder.Grow(len(*first) + len(node.Data))
+			builder.WriteString(*first)
+		}
+		builder.WriteString(node.Data)
+		return
+	}
+	for _, child := range node.Children {
+		appendDescendantText(builder, first, child)
+	}
+}
+
 func (n *Node) String() string {
 	var builder strings.Builder
 	n.writeTo(&builder, 0)

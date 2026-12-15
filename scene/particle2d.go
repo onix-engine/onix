@@ -3,6 +3,7 @@ package scene
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -80,19 +81,19 @@ func updateParticleEmitters2D(context *ecs.SystemContext) error {
 	if world == nil {
 		return nil
 	}
-	dt := float32(1.0 / 60.0)
-	if clock, ok := world.GetResource[*Time](); ok && clock != nil && clock.Delta > 0 {
-		dt = clock.DeltaSeconds()
+	dt := frameDeltaSeconds(world)
+	if dt == 0 {
+		return nil
 	}
+	hierarchy := HierarchyFor(world)
 	for entity, access := range world.Query[ParticleEmitter2D]().All {
-		if !IsActive(world, entity) {
+		if !hierarchy.IsActive(entity) {
+			continue
+		}
+		if !access.Ref().Active() {
 			continue
 		}
 		emitter := access.Mut()
-
-		if emitter == nil {
-			continue
-		}
 		emitter.Normalize()
 		emitter.update(dt)
 	}
@@ -161,7 +162,7 @@ func (e *ParticleEmitter2D) Reserve(maxParticles int) {
 	if e == nil || maxParticles <= cap(e.particles) {
 		return
 	}
-	e.particles = make([]particleState2D, 0, maxParticles)
+	e.particles = slices.Grow(e.particles, maxParticles-len(e.particles))
 }
 
 func (e *ParticleEmitter2D) spawn(dt float32) {
@@ -241,7 +242,7 @@ func ParticleEmitterBounds2D(emitter *ParticleEmitter2D, transform mgl32.Mat4, u
 		if height <= 0 {
 			height = 1
 		}
-		return Bounds2D(transform, AnchorCenter, width, height)
+		return BoundsInSpace2D(transform, AnchorCenter, width, height, ui)
 	}
 
 	first := true

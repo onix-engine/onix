@@ -1,15 +1,6 @@
 package project
 
-import (
-	"math"
-
-	"github.com/onix-engine/onix/graphics"
-)
-
-// ParseColor shares the engine's authored CSS color parser with module loaders.
-func ParseColor(value string, alpha float32) (graphics.ColorRGBA, error) {
-	return parseColorValue(value, alpha)
-}
+import "math"
 
 // Clone copies the slot value and its nested fields.
 func (value SlotValue) Clone() SlotValue {
@@ -33,9 +24,19 @@ func finiteModValues(values []float32) bool {
 	return true
 }
 
-func effectiveModSpace(space CoordinateSpace) CoordinateSpace {
-	if space == "" {
-		return CoordinateSpaceUI
+func isModValueType(kind ValueType) bool {
+	switch kind {
+	case StringValue, BoolValue, NumberValue, IntValue, ColorValue, Vec2Value, Vec3Value, VisualValue:
+		return true
 	}
-	return space
+	return false
+}
+
+// Reserved reports whether the engine owns the value or protocol name.
+func (kind ValueType) Reserved() bool {
+	switch kind {
+	case "SceneSwitchRequest", "SceneSwitchResult", "SceneStartup", "TextRenderRequest", "TextRenderResult", "Collision2D", "Collision3D":
+		return true
+	}
+	return isModValueType(kind)
 }

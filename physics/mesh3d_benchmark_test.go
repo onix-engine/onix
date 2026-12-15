@@ -53,3 +53,17 @@ func BenchmarkConvexHullCook(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkTriangleMeshOverlapsCapsule(b *testing.B) {
+	mesh, err := NewTriangleMesh(cookingGrid3D(64))
+	if err != nil {
+		b.Fatal(err)
+	}
+	start, end := V3(12, .25, 12), V3(20, .25, 20)
+	b.ReportAllocs()
+	for b.Loop() {
+		if !mesh.OverlapsCapsule(start, end, .5) {
+			b.Fatal("missed floor")
+		}
+	}
+}

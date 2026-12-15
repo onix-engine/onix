@@ -3,7 +3,6 @@ package scene
 import (
 	"math"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/onix-engine/onix/mgl32"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
@@ -43,7 +42,7 @@ func TestText2DTabStopsShareRenderingMeasurementAndCaret(t *testing.T) {
 	if !text.ensureLayout() {
 		t.Fatal("text layout failed")
 	}
-	for caret := 0; caret <= utf8.RuneCountInString(text.Value); caret++ {
+	for caret := 0; caret <= text.Value.Runes(); caret++ {
 		x, y, _, height, ok := TextCaretRect2D(&text, text.Value, caret)
 		if !ok || TextCaretIndex2D(&text, text.Value, x, y+height/2) != caret {
 			t.Fatalf("tab caret %d did not round-trip at (%v,%v)", caret, x, y)

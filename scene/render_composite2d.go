@@ -264,7 +264,7 @@ type compositor2D struct {
 
 // compositeUI2D consumes a full UI output. Other camera pipelines, transparent
 // outputs and custom materials keep their normal rendering semantics.
-func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera ExtractedCamera, defaultUICamera ecs.Entity, tree *renderTree2D, budget int64) (bool, error) {
+func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera ExtractedCamera, tree *renderTree2D, budget int64) (bool, error) {
 	generation := tree.generation
 	widthValue, heightValue := c.Size()
 	width, height := int(widthValue), int(heightValue)
@@ -295,7 +295,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 	}
 	clearChanged := view.clear != camera.Camera.ClearColor
 	view.clear = camera.Camera.ClearColor
-	cameraKey := xxh64.Words(uint64(camera.Entity), uint64(defaultUICamera), camera.Scene.ID, camera.Scene.Order,
+	cameraKey := xxh64.Words(uint64(camera.Entity), uint64(camera.defaultUI), camera.Scene.ID, camera.Scene.Order,
 		xxh64.Bool(camera.Scene.Overlay), xxh64.Bool(camera.RenderLayers.empty), xxh64.Words(camera.RenderLayers.blocks...))
 	if !view.prepared || view.tree != tree || view.generation != generation || clearChanged || view.cameraKey != cameraKey {
 		clear(view.reuse)
@@ -307,7 +307,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 			}
 		}
 		if view.prepared && view.spatial && view.tree == tree && view.generation+1 == generation && tree.damageValid && !clearChanged && view.cameraKey == cameraKey && len(view.coverage) == len(tree.items) {
-			if !view.updateDamage(tree, camera, defaultUICamera, tree.damage) {
+			if !view.updateDamage(tree, camera, tree.damage) {
 				view.stats.Direct = true
 				return false, view.releaseTarget()
 			}
@@ -331,7 +331,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 			}
 			screen := image.Rect(0, 0, width, height)
 			if !view.prepared || view.tree != tree || view.cameraKey != cameraKey || view.routingRevision != tree.routingRevision {
-				view.visiblePositions = tree.appendVisiblePositions(world, camera, defaultUICamera, view.visiblePositions[:0])
+				view.visiblePositions = tree.appendVisiblePositions(world, camera, view.visiblePositions[:0])
 				view.routingRevision = tree.routingRevision
 			}
 			positions := view.visiblePositions
@@ -539,13 +539,13 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 		identity = identity && view.tiles[i].slot == i
 	}
 	if identity {
-		c.DrawTintedMatricesCustom(mgl32.Scale3D(widthValue, heightValue, 1), textureMatrix, graphics.White, 1, [4][4]float32{})
+		c.DrawTintedMatrices(mgl32.Scale3D(widthValue, heightValue, 1), textureMatrix, graphics.White, 1, [4][4]float32{})
 	} else {
 		for i := range view.tiles {
 			r, source := view.tileRect(i), view.tileRect(view.tiles[i].slot)
 			uv := textureMatrix.Mul3(mgl32.Translate2D(float32(source.Min.X)/widthValue, float32(source.Min.Y)/heightValue)).Mul3(mgl32.Scale2D(float32(source.Dx())/widthValue, float32(source.Dy())/heightValue))
 			model := mgl32.Translate3D(float32(r.Min.X), float32(r.Min.Y), 0).Mul4(mgl32.Scale3D(float32(r.Dx()), float32(r.Dy()), 1))
-			c.DrawTintedMatricesCustom(model, uv, graphics.White, 1, [4][4]float32{})
+			c.DrawTintedMatrices(model, uv, graphics.White, 1, [4][4]float32{})
 		}
 	}
 	return true, nil
@@ -596,11 +596,11 @@ func (view *compositor2D) releaseTarget() error {
 	return nil
 }
 
-func renderItemForCamera2D(item *renderItem2D, camera ExtractedCamera, defaultUICamera ecs.Entity) bool {
-	return matchesRenderCamera2D(item.scene.ID, item.layers, item.ui, item.target, camera, defaultUICamera)
+func (item *renderItem2D) visibleIn(camera *ExtractedCamera) bool {
+	return camera.matches2D(item.scene.ID, item.layers, item.ui, item.target)
 }
 
-func matchesRenderCamera2D(sceneID uint64, layers RenderLayers, ui bool, target ecs.Entity, camera ExtractedCamera, defaultUICamera ecs.Entity) bool {
+func (camera *ExtractedCamera) matches2D(sceneID uint64, layers RenderLayers, ui bool, target ecs.Entity) bool {
 	if camera.Scene.ID != 0 && sceneID != 0 && camera.Scene.ID != sceneID || !camera.RenderLayers.Intersects(layers) {
 		return false
 	}
@@ -608,7 +608,7 @@ func matchesRenderCamera2D(sceneID uint64, layers RenderLayers, ui bool, target 
 		return camera.Pipeline == CameraPipeline2D
 	}
 	if target == 0 {
-		target = defaultUICamera
+		target = camera.defaultUI
 	}
 	return target == camera.Entity
 }

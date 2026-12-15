@@ -9,10 +9,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
-	graphicsgif "github.com/onix-engine/onix/graphics/codec/gif"
-	graphicsjpeg "github.com/onix-engine/onix/graphics/codec/jpeg"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
-	graphicswebp "github.com/onix-engine/onix/graphics/codec/webp"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 	"github.com/onix-engine/onix/resource"
 )
 
@@ -31,14 +28,7 @@ func TestTextureCacheUsesContentIdentityAndSharesAtlasImage(t *testing.T) {
 	writeTestBinaryFile(t, directory, "atlas.json", atlasData)
 	resources := newResources()
 	resources.source = os.DirFS(directory)
-	resources.baseDir = "."
-	resources.imageDecoder = graphics.ImageDecoderSet[
-		graphicsgif.Decoder,
-		graphicsjpeg.Decoder,
-		graphicspng.Decoder,
-		graphicswebp.Decoder,
-		graphics.NoImageDecoder,
-	]{}
+	resources.imageDecoder = imagecodec.RasterDecoder{}
 	defer resources.Dispose()
 
 	first, err := resources.texture(&TextureSpec{Image: "a.png"})
@@ -75,7 +65,7 @@ func TestModuleResourcesRemainPinnedUntilDispose(t *testing.T) {
 		"cinema/intro.mp4": []byte("encoded video"),
 	})
 	defer manager.Close()
-	mod := ModPlan{ID: "cinema", Spec: ModSpec{Resources: map[string]ModResourceSpec{"ui": {Kind: "font", Path: "font.otf"}, "intro": {Kind: "video", Path: "intro.mp4"}}}, Resources: []ModResourcePlan{{Kind: "font", Name: "ui"}, {Kind: "video", Name: "intro"}}}
+	mod := CompiledMod{ID: "cinema", Resources: []CompiledModResource{{Kind: "font", Name: "ui", Path: "font.otf"}, {Kind: "video", Name: "intro", Path: "intro.mp4"}}}
 	resources, err := OpenModResources(manager, &mod, nil)
 	if err != nil {
 		t.Fatal(err)

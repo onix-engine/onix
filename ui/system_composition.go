@@ -7,25 +7,17 @@ import (
 )
 
 func syncAuthoredTextPositions(world *ecs.World) {
-	for entity, access := range world.Query3[Relation[Control], scene.Text2D, scene.UITransform]().All {
-		if !func(entity ecs.Entity, elementAccess ecs.ComponentAccess[Relation[Control]], textAccess ecs.ComponentAccess[scene.Text2D], transformAccess ecs.ComponentAccess[scene.UITransform]) bool {
-			element, text := elementAccess.Ref(), textAccess.Ref()
-			nextTransform := *transformAccess.Ref()
-			transform := &nextTransform
-			defer func() { ecs.CommitComponent(transformAccess, nextTransform) }()
-			if !world.Has[Part[ValuePart]](entity) {
-				return true
-			}
-			textarea, ok := world.Get[Textarea](element.Owner)
-			if ok {
-				if control, exists := controlViewFor(world, element.Owner); exists {
-					syncTextareaVisual(world, entity, element.Owner, &textarea, text, transform, control)
-					world.SetIfChanged(element.Owner, textarea)
-				}
-			}
-			return true
-		}(entity, access.A, access.B, access.C) {
-			break
+	for entity, row := range world.Query3[Relation[Control], scene.Text2D, scene.UITransform](ecs.With[Part[ValuePart]]()).All {
+		owner := row.A.Ref().Owner
+		textarea, ok := world.Get[Textarea](owner)
+		if !ok {
+			continue
+		}
+		if control, exists := controlViewFor(world, owner); exists {
+			transform := row.C.Get()
+			syncTextareaVisual(world, entity, owner, &textarea, row.B.Ref(), &transform, control)
+			world.SetIfChanged(owner, textarea)
+			ecs.CommitComponent(row.C, transform)
 		}
 	}
 }

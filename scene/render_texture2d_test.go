@@ -9,8 +9,8 @@ import (
 
 func TestRetainedTextureChangesStayLocal(t *testing.T) {
 	w, canvas, _, entities := incrementalRenderFixture(t, 100, false)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 10, 5)))
-	other := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 5)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
+	other := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose(); _ = other.Dispose() })
 	sprite := w.GetMut[Sprite2D](entities[0])
 	*sprite = Sprite2DFromTexture(texture)
@@ -52,7 +52,7 @@ func TestRetainedTextureChangesStayLocal(t *testing.T) {
 
 func TestRetainedAtlasViewDependencyReplacement(t *testing.T) {
 	w, canvas, _, entities := incrementalRenderFixture(t, 100, false)
-	base := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	base := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 8, 8)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	left := graphics.NewSubTexture(base, 4, 4, 0, 0, .5, .5, 0)
 	right := graphics.NewSubTexture(base, 4, 4, .5, .5, 1, 1, 0)
 	t.Cleanup(func() { _ = left.Dispose(); _ = right.Dispose(); _ = base.Dispose() })
@@ -96,7 +96,7 @@ func TestInheritedRenderMetadataUpdatesOnlyItsSubtree(t *testing.T) {
 
 func BenchmarkRetainedTexturePixelUpdate(b *testing.B) {
 	w, canvas, _, entities := incrementalRenderFixture(b, 10000, false)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 10, 5)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 5)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	b.Cleanup(func() { _ = texture.Dispose() })
 	*w.GetMut[Sprite2D](entities[0]) = Sprite2DFromTexture(texture)
 	updates := []graphics.TextureRegionUpdate{{Width: 1, Height: 1, Pixels: []byte{255, 0, 0, 255}}}

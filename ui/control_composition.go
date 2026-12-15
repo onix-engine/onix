@@ -68,7 +68,7 @@ func (composition ControlComposition) bindCompositionPart[P any](world *ecs.Worl
 			return err
 		}
 	}
-	if world.Has[scene.UIBackground2D](entity) || world.Has[scene.UIImage2D](entity) || world.Has[scene.UIBorder2D](entity) {
+	if world.Has[scene.UIShape2D[scene.UIBackground]](entity) || world.Has[scene.UIImage2D](entity) || world.Has[scene.UIShape2D[scene.UIBorder]](entity) {
 		if err := BindRelation[SurfaceStyle](world, entity, owner); err != nil {
 			return err
 		}

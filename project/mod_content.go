@@ -22,7 +22,7 @@ import (
 // OpenModResources installs only this definition's private resource namespace.
 // The scoped filesystem also confines references in HTML, atlases and models.
 // Instances share this store, while mutable ECS components remain per instance.
-func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *Resources, resultErr error) {
+func OpenModResources(source fs.FS, mod *CompiledMod, feature ResourceFeature) (_ *Resources, resultErr error) {
 	r := newResources()
 	defer func() {
 		if resultErr != nil {
@@ -36,9 +36,8 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 			return nil, err
 		}
 	}
-	r.baseDir = "."
 	for i := range mod.Elements {
-		element := &mod.Elements[i].Spec
+		element := &mod.Elements[i]
 		if p := element.Components.Particle; p != nil {
 			if r.modParticles == nil {
 				r.modParticles = make(map[string]*TextureSpec)
@@ -48,7 +47,10 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 	}
 	entries := ResourceEntries{}
 	for _, entry := range mod.Resources {
-		p := mod.Spec.Resources[entry.Name].Path
+		p := entry.Path
+		if !validModFile(p) {
+			return nil, errors.New(string(mod.ID) + ": invalid module resource path " + p)
+		}
 		switch entry.Kind {
 		case "font":
 			if !moduleFonts {
@@ -101,13 +103,25 @@ func OpenModResources(source fs.FS, mod *ModPlan, feature ResourceFeature) (_ *R
 			}
 		}
 	}
-	if feature == nil && len(entries.Audio) != 0 {
+	if feature != nil {
+		if err := feature.ConfigureResources(ResourceLoadContext{resources: r}, entries); err != nil {
+			return nil, err
+		}
+	} else if len(entries.Audio) != 0 {
 		return nil, errors.New(string(mod.ID) + ": audio decoder is not configured")
 	}
-	if err := configureResourceFeature(r, r.source, ".", feature, entries); err != nil {
-		return nil, err
-	}
 	return r, nil
+}
+
+// OpenFile opens a file relative to the module's private filesystem.
+func (r *Resources) OpenFile(name string) (fs.File, error) {
+	if r.source == nil {
+		return nil, errors.New("module: resource source is not configured")
+	}
+	if !validModFile(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	return r.source.Open(name)
 }
 
 // ModContent builds private component values; it has no scene/entity registry.
@@ -179,7 +193,9 @@ func (r *Resources) AppendModContentHTML(b *ecs.Bundle, c ModComponents) error {
 			return err
 		}
 		surface.Width, surface.Height, surface.PassThrough = width, height, h.PassThrough
-		surface.Images = &html.Images{Provider: modHTMLImages{store: r, base: path.Dir(r.modHTMLPaths[h.Resource])}}
+		if htmlfeatures.Images {
+			surface.Images = &html.Images{Provider: modHTMLImages{store: r, base: path.Dir(r.modHTMLPaths[h.Resource])}}
+		}
 		if h.Font != "" {
 			surface.Font, err = r.Font(h.Font)
 			if err != nil {
@@ -275,11 +291,9 @@ func (r *Resources) AppendModContentRender3D(b *ecs.Bundle, c ModComponents) err
 		if err != nil {
 			return err
 		}
-		if model.mesh != nil {
-			b.Put(render3d.Mesh{Mesh: model.mesh})
-			materials := slices.Clone(model.materials)
-			b.Put(render3d.Material[graphics.StandardMaterial]{Material: &materials[0], Materials: materials})
-		}
+		b.Put(render3d.Mesh{Mesh: model.mesh})
+		materials := slices.Clone(model.materials)
+		b.Put(render3d.Material[graphics.StandardMaterial]{Material: &materials[0], Materials: materials})
 		if len(model.asset.Nodes) > 0 {
 			rig := r.modRigs[m.ID]
 			if rig == nil {

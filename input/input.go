@@ -1,4 +1,4 @@
-//go:build !android && !ios && !js
+//go:build !android && !openharmony && !ios && !js
 
 package input
 

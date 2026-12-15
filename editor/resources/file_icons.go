@@ -32,7 +32,7 @@ func FileIconTexture(name string) *graphics.Texture {
 		if err := json.Unmarshal(fileIconsMetadata, &metadata); err != nil {
 			panic(err)
 		}
-		texture, err := (graphicswebp.Decoder{}).DecodeImage(fileIconsWebP, graphics.TextureOptions{Mipmap: true, Usage: graphics.ResourceUsageDefault})
+		texture, err := graphicswebp.Decode(fileIconsWebP, graphics.TextureOptions{Mipmap: true, Usage: graphics.ResourceUsageDefault})
 		if err != nil {
 			panic(err)
 		}

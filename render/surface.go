@@ -11,6 +11,7 @@ const (
 	NativeSurfaceWin32
 	NativeSurfaceDRM
 	NativeSurfaceMetal
+	NativeSurfaceOHOS
 )
 
 type NativeSurface struct {

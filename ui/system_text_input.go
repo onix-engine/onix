@@ -145,7 +145,8 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 		// read-only.
 		return
 	}
-	if control, ok := world.Get[html.Control](entity); ok && control.ReadOnly {
+	control := world.GetRef[html.Control](entity)
+	if control != nil && control.ReadOnly {
 		if textarea := world.GetMut[Textarea](entity); textarea != nil && textClipboardShortcut(uiInputState, input.KeyA) {
 			textarea.preserveScroll = true
 		}
@@ -166,11 +167,12 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 	if mouseSelecting {
 		edits.Values = discardTextSelectionEdits(edits.Values)
 	}
-	_, editable := world.Get[html.Editable](entity)
-	multiline := world.Has[Textarea](entity) || editable
+	editable := world.Has[html.Editable](entity)
+	textarea := world.Has[Textarea](entity)
+	multiline := textarea || editable
 	shift := uiInputState.KeyHeld(input.KeyLeftShift) || uiInputState.KeyHeld(input.KeyRightShift)
 	textareaSubmits := 0
-	if world.Has[Textarea](entity) && !world.Has[html.Control](entity) && !shift {
+	if textarea && control == nil && !shift {
 		edits.Values, textareaSubmits = textareaSubmitEdits(edits.Values)
 	}
 	previous := *field
@@ -187,14 +189,21 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 	}
 	submits += textareaSubmits
 	var inputType, data string
-	if editable && next.Text() != previous.Text() {
+	changed := next.Text() != previous.Text()
+	var editing *htmlEditHandlers
+	if (editable || control != nil) && (changed || submits > 0) {
+		if handlers := htmlHandlersFor(world); handlers != nil {
+			editing = handlers.editing
+		}
+	}
+	if editable && changed && editing != nil {
 		inputType, data = htmlInputEditMetadata(edits.Values)
 		if undo {
 			inputType, data = "historyUndo", ""
 		} else if redo {
 			inputType, data = "historyRedo", ""
 		}
-		if dispatchHTMLEditableBeforeInput(world, entity, inputType, data) {
+		if editing.beforeInput(world, entity, inputType, data) {
 			next.RestoreHistoryPosition(historyIndex)
 			if next.Buffer != nil {
 				next.Buffer.SyncSnapshot(previous.Text())
@@ -214,7 +223,7 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 	}
 	selectionStart, selectionEnd := orderedSelection(field.Anchor, field.Caret)
 	uiInputState.SetTextInputSelection(selectionStart, selectionEnd)
-	if field.Text() != previous.Text() {
+	if changed {
 		if number := world.GetMut[NumberInput](entity); number != nil {
 			number.Changed = true
 		}
@@ -223,8 +232,9 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 		} else {
 			world.WriteMessage(InputEvent[string]{Entity: entity, Value: field.Value})
 		}
-		html.CommitTextEdit(world, entity)
-		publishHTMLTextInput(world, entity, inputType, data)
+		if editing != nil {
+			editing.input(world, entity, inputType, data)
+		}
 	}
 	if submits > 0 {
 		field = world.GetMut[TextField](entity)
@@ -233,9 +243,8 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 		}
 		field.Submitted = true
 		world.WriteMessage(SubmittedEvent[string]{Entity: entity, Value: field.Value})
-		if control, ok := world.Get[html.Control](entity); ok {
-			commitHTMLControl(world, entity, control)
-			writeHTMLEvent(world, entity, control, html.EventSubmit)
+		if editing != nil {
+			editing.submit(world, entity)
 		}
 		if world.Has[NumberInput](entity) {
 			if state, ok := world.GetResource[*uiEventState](); ok && state != nil {

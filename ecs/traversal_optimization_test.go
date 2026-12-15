@@ -21,11 +21,11 @@ func BenchmarkTraversalCommandTrim(b *testing.B) {
 	queueTraversalComponent[uint8](commands, 0, 128)
 	queueTraversalComponent[uint16](commands, 0, 128)
 	queueTraversalComponent[uint32](commands, 0, 128)
-	commands.trimStorage()
+	checkpoint := commands.checkpoint()
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		commands.trimStorage()
+	for b.Loop() {
+		commands.Insert(0, traversalComponent[int]{})
+		commands.discardFrom(checkpoint)
 	}
 }
 
@@ -68,12 +68,11 @@ func TestTraversalPartialCommandRollback(t *testing.T) {
 	commands.Insert(entity, testVelocity{X: 99})
 	discarded := commands.Spawn(bundle)
 	commands.discardFrom(checkpoint)
-	positions := commands.insertCommandStreamFor[testPosition]()
-	velocities := commands.insertCommandStreamFor[testVelocity]()
-	if len(positions.values) != 1 || positions.values[0].X != 7 || len(velocities.values) != 0 {
+	positions := commands.commandStreamFor[insertCommand[testPosition]]()
+	velocities := commands.commandStreamFor[insertCommand[testVelocity]]()
+	if len(positions.values) != 1 || positions.values[0].value.X != 7 || len(velocities.values) != 0 {
 		t.Fatalf("rollback lost retained values: positions=%v velocities=%v", positions.values, velocities.values)
 	}
-	commands.trimStorage()
 	if len(commands.spawns.entries) != 1 {
 		t.Fatal("incorrect retained spawn entries")
 	}

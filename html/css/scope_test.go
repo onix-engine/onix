@@ -40,7 +40,7 @@ func TestScopeStylesheetSubjectClassMatchesComponentElement(t *testing.T) {
 	card := uinode.NewElement("div", uinode.Attribute{Name: "class", Value: "card active onix-scope-test"})
 	document.AppendChild(body)
 	body.AppendChild(card)
-	if !Match(stylesheet.Rules[0].Selectors[0], card) {
+	if !Match(stylesheet.Rules[0].Selectors[0], card, nil, nil) {
 		t.Fatalf("scoped selector %q does not match component element", stylesheet.Rules[0].Selectors[0].CSS())
 	}
 }

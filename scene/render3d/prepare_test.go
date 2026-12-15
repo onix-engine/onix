@@ -27,12 +27,12 @@ func (d *preparationFailureDriver) CreateTexture(desc render.TextureDescriptor, 
 func TestPrepareRenderResourcesQueuesMainViewsAndDiscardsFailure(t *testing.T) {
 	driver := &preparationFailureDriver{fail: true}
 
-	rendertest.Activate(t, driver)
+	device := rendertest.Activate(t, driver)
 	world := ecs.NewWorld()
-	graphics.BindFrame(world, graphics.NewCanvas2D(render.ActiveDevice(), 320, 200))
+	graphics.BindFrame(world, graphics.NewCanvas2D(device, 320, 200))
 	Register(world)
 	state := WorldFor(world)
-	item := extractedMesh3D{meshSnapshot3D: &meshSnapshot3D{material: graphics.Material3DData{AlphaMode: graphics.AlphaOpaque}}, vertices: []render.Vertex3D{{}}}
+	item := extractedMesh3D{meshSnapshot3D: &meshSnapshot3D{material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{AlphaMode: graphics.AlphaOpaque}}}, vertices: []render.Vertex3D{{}}}
 	opaque, masked, blend := item, item, item
 	maskedData, blendData := *item.meshSnapshot3D, *item.meshSnapshot3D
 	masked.meshSnapshot3D, blend.meshSnapshot3D = &maskedData, &blendData

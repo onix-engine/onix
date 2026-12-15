@@ -1,10 +1,12 @@
-//go:build cgo && (onix_vulkan || android) && (windows || linux || android || (darwin && !ios)) && !onix_directx && !onix_metal && !onix_opengl && !onix_webgpu && !onix_webgl
+//go:build cgo && (onix_vulkan || android || openharmony) && (windows || linux || android || (darwin && !ios)) && !onix_directx && !onix_metal && !onix_opengl && !onix_webgpu && !onix_webgl
 
 package render
 
 /*
 #cgo windows LDFLAGS: -static -lole32 -luuid
-#cgo linux,!android LDFLAGS: -l:libvulkan.so.1
+#cgo linux,!android,!openharmony LDFLAGS: -l:libvulkan.so.1
+#cgo openharmony CFLAGS: -DVK_USE_PLATFORM_OHOS
+#cgo openharmony LDFLAGS: -lvulkan
 #cgo linux,onix_drm CFLAGS: -DONIX_VK_DRM
 #cgo android LDFLAGS: -lvulkan -landroid
 #cgo darwin LDFLAGS: -lMoltenVK -framework Foundation -framework QuartzCore -framework Metal -lc++
@@ -80,8 +82,6 @@ func (d *nativeGPUDriver) bindPickingShaders() {
 		d.pickingShadersBound = true
 	}
 }
-
-const compiledNativeBackend = nativeVulkan
 
 func NewVulkanDriver(surface NativeSurface) (Driver, error) { return newNativeGPUDriver(surface) }
 

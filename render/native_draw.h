@@ -52,26 +52,59 @@ typedef struct {
 
 enum { ONIX_MESH_FULL, ONIX_MESH_UNLIT, ONIX_MESH_DEPTH, ONIX_MESH_BASIC, ONIX_MESH_VARIANT_COUNT };
 
-static inline int onix_mesh_builtin_variant(const OnixNativeInstance3D *instances, uint32_t first, uint32_t count, int pass) {
-	if (pass == 7) return ONIX_MESH_UNLIT;
-	if (pass == 4) return ONIX_MESH_FULL;
-	int depth_pass = pass == 1 || pass == 2 || pass == 5;
-	int unlit = 1, basic = 1, depth = 1;
-	for (uint32_t i = first; i < first + count; i++) {
-		const OnixNativeInstance3D *v = &instances[i];
-		uint32_t flags = (uint32_t)(v->material[3] + 0.5f);
-		int special = v->material[0] < 0 || (flags & (256u | 2048u | 8192u));
-		unlit &= special;
-		depth &= v->material[0] >= 0 && !(flags & (8192u | 2048u));
-		basic &= !special && v->custom[0][3] <= 0 && v->custom[2][0] <= 0 && v->custom[2][1] <= 0 && v->custom[2][2] <= 0 && v->custom[3][0] <= 0;
-		if (!unlit && !basic && (!depth_pass || !depth)) return ONIX_MESH_FULL;
-	}
-	if (depth && depth_pass) return ONIX_MESH_DEPTH;
-	if (unlit) return ONIX_MESH_UNLIT;
-	return basic ? ONIX_MESH_BASIC : ONIX_MESH_FULL;
-}
+typedef struct {
+	float model[6];
+	float texture_model[6];
+	float color[4];
+	float custom[4][4];
+	float texture_slot;
+} OnixNativeInstance;
 
-// Shared CPU draw records; both backends consume these arrays directly.
+typedef struct {
+	float model[6];
+	float local_model[6];
+	float fill[4];
+	float border[4];
+	float params[4];
+	uint32_t kind;
+} OnixNativeShapeInstance;
+
+typedef struct {
+	uint32_t texture;
+	int32_t x;
+	int32_t y;
+	uint32_t width;
+	uint32_t height;
+	uint64_t data_offset;
+	uint64_t data_length;
+} OnixNativeTextureUpdate;
+
+/* These values mirror render.TextureFormat so the driver can pass the Go enum
+ * straight through. Block-compressed entries start at BC1 and are contiguous,
+ * which is what onix_vk_texture_format_is_compressed relies on. */
+#define ONIX_TEXTURE_FORMAT_RGBA8 0
+#define ONIX_TEXTURE_FORMAT_R8 1
+#define ONIX_TEXTURE_FORMAT_SRGBA8 2
+#define ONIX_TEXTURE_FORMAT_BC1 3
+#define ONIX_TEXTURE_FORMAT_BC1_SRGB 4
+#define ONIX_TEXTURE_FORMAT_BC3 5
+#define ONIX_TEXTURE_FORMAT_BC3_SRGB 6
+#define ONIX_TEXTURE_FORMAT_BC4 7
+#define ONIX_TEXTURE_FORMAT_BC5 8
+#define ONIX_TEXTURE_FORMAT_BC7 9
+#define ONIX_TEXTURE_FORMAT_BC7_SRGB 10
+#define ONIX_TEXTURE_FORMAT_ASTC_4X4 11
+#define ONIX_TEXTURE_FORMAT_ASTC_4X4_SRGB 12
+#define ONIX_TEXTURE_FORMAT_COUNT 13
+
+typedef struct {
+	float position[3];
+	float normal[3];
+	float uv[2];
+	float tangent[4];
+} OnixNativeVertex3D;
+
+// Shared CPU draw records consumed directly by native backends.
 typedef struct {
 	uint32_t shader;
 	uint32_t texture;
@@ -92,9 +125,10 @@ typedef struct {
 	int32_t base_vertex;
 	uint32_t first_instance;
 	uint32_t instance_count;
-	uint32_t alpha_mode;
-	uint32_t blend_mode;
 	uint32_t deformation_index;
+	uint8_t alpha_mode;
+	uint8_t blend_mode;
+	uint8_t variant;
 } OnixNativeMeshDraw3D;
 
 typedef struct {

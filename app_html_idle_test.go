@@ -88,7 +88,7 @@ func TestIdleFlushesHTMLChangesAfterLayoutBeforeTimer(t *testing.T) {
 			}
 			painted := false
 			for _, access := range app.World.Query[scene.Text2D]().All {
-				painted = painted || access.Get().Value == "after"
+				painted = painted || access.Get().Value.String() == "after"
 			}
 			if !painted {
 				t.Fatal("follow-up frame did not publish updated text")
@@ -160,7 +160,7 @@ func TestIdlePublishesFirstFrameSurfaceLifecycle(t *testing.T) {
 			}
 			texts := 0
 			for entity, access := range app.World.Query[scene.Text2D]().All {
-				if access.Get().Value == "firstframe" {
+				if access.Get().Value.String() == "firstframe" {
 					texts++
 					if !scene.IsVisible(app.World, entity) {
 						t.Fatal("first frame text remained hidden")
@@ -250,7 +250,7 @@ func TestIdleFlushesScrollPaintAfterLayout(t *testing.T) {
 			}
 			painted := false
 			for _, text := range app.World.Query[scene.Text2D]().All {
-				painted = painted || text.Ref().Value == "tail"
+				painted = painted || text.Ref().Value.String() == "tail"
 			}
 			if !painted {
 				t.Fatal("newly visible text remained unmounted")

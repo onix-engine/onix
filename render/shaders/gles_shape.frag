@@ -31,13 +31,6 @@ vec4 premultiply(vec4 value) {
 
 void main() {
 	vec2 size = vParams.xy;
-	if (vKind == 3u) {
-		float corner = vParams.w;
-		vec2 center = corner < 0.5 ? size : corner < 1.5 ? vec2(0.0, size.y) : corner < 2.5 ? vec2(size.x, 0.0) : vec2(0.0);
-		float distance = length(vLocal - center) - vParams.z;
-		color = premultiply(vFill) * coverage(distance);
-		return;
-	}
 	if (vKind == 2u) {
         vec2 a = size * vec2(0.18, 0.56);
         vec2 b = size * vec2(0.42, 0.78);

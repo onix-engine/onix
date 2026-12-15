@@ -54,12 +54,13 @@ func updateSpriteTrails2D(context *ecs.SystemContext) error {
 	if world == nil {
 		return nil
 	}
-	dt := float32(1.0 / 60.0)
-	if clock, ok := world.GetResource[*Time](); ok && clock != nil && clock.Delta > 0 {
-		dt = clock.DeltaSeconds()
+	dt := frameDeltaSeconds(world)
+	if dt == 0 {
+		return nil
 	}
+	hierarchy := HierarchyFor(world)
 	for entity, access := range world.Query[SpriteTrail2D]().All {
-		if !IsActive(world, entity) {
+		if !hierarchy.IsActive(entity) {
 			continue
 		}
 		trail := access.Mut()

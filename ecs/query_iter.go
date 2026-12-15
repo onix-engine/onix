@@ -14,7 +14,7 @@ func (world *World) Query[A any](options ...QueryOption) (result QueryView1[A]) 
 	return result
 }
 
-// QueryView1 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView1 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView1[A any] struct {
 	view EntityQuery
 	ids  [1]componentID
@@ -79,7 +79,7 @@ func (world *World) Query2[A, B any](options ...QueryOption) (result QueryView2[
 	return result
 }
 
-// QueryView2 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView2 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView2[A, B any] struct {
 	view EntityQuery
 	ids  [2]componentID
@@ -150,7 +150,7 @@ func (world *World) Query3[A, B, C any](options ...QueryOption) (result QueryVie
 	return result
 }
 
-// QueryView3 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView3 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView3[A, B, C any] struct {
 	view EntityQuery
 	ids  [3]componentID
@@ -225,7 +225,7 @@ func (world *World) Query4[A, B, C, D any](options ...QueryOption) (result Query
 	return result
 }
 
-// QueryView4 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView4 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView4[A, B, C, D any] struct {
 	view EntityQuery
 	ids  [4]componentID
@@ -304,7 +304,7 @@ func (world *World) Query5[A, B, C, D, E any](options ...QueryOption) (result Qu
 	return result
 }
 
-// QueryView5 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView5 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView5[A, B, C, D, E any] struct {
 	view EntityQuery
 	ids  [5]componentID
@@ -387,7 +387,7 @@ func (world *World) Query6[A, B, C, D, E, F any](options ...QueryOption) (result
 	return result
 }
 
-// QueryView6 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView6 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView6[A, B, C, D, E, F any] struct {
 	view EntityQuery
 	ids  [6]componentID
@@ -474,7 +474,7 @@ func (world *World) Query7[A, B, C, D, E, F, G any](options ...QueryOption) (res
 	return result
 }
 
-// QueryView7 retains a query plan and its filter snapshot. Range over All to iterate.
+// QueryView7 retains a query cache and its filter snapshot. Range over All to iterate.
 type QueryView7[A, B, C, D, E, F, G any] struct {
 	view EntityQuery
 	ids  [7]componentID

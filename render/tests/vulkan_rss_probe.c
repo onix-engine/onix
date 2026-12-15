@@ -60,7 +60,7 @@ static void sample(const char *stage, OnixGPUDriver *driver) {
 static void draw(OnixGPUDriver *driver, const OnixNativeSpriteDraw *draws, uint32_t count) {
 	const float clear[] = {0, 0, 0, 1};
 	OnixGPUSpritePush push = {.projection = {[0] = 1.0f / 480, [5] = 1.0f / 270, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-	OnixGPUInstance instance = {.model = {1, 0, 0, 0, 1, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+	OnixNativeInstance instance = {.model = {1, 0, 0, 0, 1, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 	check(onix_gpu_begin_frame(driver, clear), "begin probe frame");
 	check(onix_gpu_draw_sprites(driver, &push, &instance, 1, draws, count), "draw probe sprites");
 	check(onix_gpu_present(driver), "present probe frame");

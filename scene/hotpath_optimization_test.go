@@ -120,11 +120,11 @@ func TestTextMeasuredLayoutBuildsAndInvalidatesGlyphWindow(t *testing.T) {
 	if !text.ensureLayout() || !slices.Equal(glyphs, text.glyphs) {
 		t.Fatal("measured paint differs from fresh layout")
 	}
-	text.Value = "New text"
+	text.SetValue("New text")
 	text.MaxWidth = 0
 	text.rasterScale = 2
 	text.glyphBand = textGlyphBand{}
-	if !text.ensureLayout() || text.layoutValue != text.Text() || text.lineCount != 1 || text.lastRasterScale != 2 {
+	if !text.ensureLayout() || text.layoutValue != text.Value || text.lineCount != 1 || text.lastRasterScale != 2 {
 		t.Fatal("text/scale change reused obsolete line geometry")
 	}
 }

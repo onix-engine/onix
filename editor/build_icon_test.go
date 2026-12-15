@@ -14,7 +14,7 @@ import (
 )
 
 func TestLoadBuildIconUsesDefaultLogoAndCustomImage(t *testing.T) {
-	defaultIcon, err := loadBuildIcon(t.TempDir())
+	defaultIcon, err := loadBuildIcon(t.TempDir(), "")
 	if err != nil || defaultIcon.vector == nil {
 		t.Fatalf("load default SVG build icon: vector=%v err=%v", defaultIcon.vector != nil, err)
 	}
@@ -24,10 +24,9 @@ func TestLoadBuildIconUsesDefaultLogoAndCustomImage(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	writeBuildTestFile(t, filepath.Join(dir, "resources", "project.json"), `{"window":{"icon":"custom.png"}}`)
 	custom := filepath.Join(dir, "resources", "custom.png")
 	writeBuildIconTestPNG(t, custom, 80, 40, color.NRGBA{R: 10, G: 20, B: 30, A: 255})
-	icon, err := loadBuildIcon(dir)
+	icon, err := loadBuildIcon(dir, "custom.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,10 +41,9 @@ func TestLoadBuildIconUsesDefaultLogoAndCustomImage(t *testing.T) {
 
 func TestLoadBuildIconRasterizesSVGAtTargetResolution(t *testing.T) {
 	dir := t.TempDir()
-	writeBuildTestFile(t, filepath.Join(dir, "resources", "project.json"), `{"window":{"icon":"custom.svg"}}`)
 	name := filepath.Join(dir, "resources", "custom.svg")
 	writeBuildTestFile(t, name, `<svg width="1" height="1" viewBox="0 0 100 100"><rect x="40" width="20" height="100" fill="red"/></svg>`)
-	icon, err := loadBuildIcon(dir)
+	icon, err := loadBuildIcon(dir, "custom.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,11 +62,10 @@ func TestLoadBuildIconRasterizesSVGAtTargetResolution(t *testing.T) {
 func TestLoadBuildIconFromRelativeProjectDirectory(t *testing.T) {
 	t.Chdir(t.TempDir())
 	dir := "game"
-	writeBuildTestFile(t, filepath.Join(dir, "resources", "project.json"), `{"window":{"icon":"app.png"}}`)
 	iconPath := filepath.Join(dir, "resources", "app.png")
 	writeBuildIconTestPNG(t, iconPath, 32, 32, color.NRGBA{R: 40, G: 90, B: 140, A: 255})
 
-	icon, err := loadBuildIcon(dir)
+	icon, err := loadBuildIcon(dir, "app.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +255,9 @@ func TestVectorBuildIconStaysSVGOnSupportedPlatforms(t *testing.T) {
 }
 
 func writeBuildIconTestPNG(t *testing.T, name string, width, height int, fill color.NRGBA) {
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Helper()
 	im := image.NewNRGBA(image.Rect(0, 0, width, height))
 	for y := range height {

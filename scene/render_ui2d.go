@@ -18,10 +18,21 @@ const (
 	UIImageSliced
 )
 
-// UIBackground2D is the background layer of a UI node.
-type UIBackground2D struct {
+// UIBackground and UIBorder distinguish the two shape layers on one entity.
+type UIBackground struct{}
+type UIBorder struct{}
+
+type uiShapeLayer interface {
+	UIBackground | UIBorder
+}
+
+type UIShape2D[L uiShapeLayer] struct {
 	Shape Shape2D
 	Alpha float32
+}
+
+func NewUIShape2D[L uiShapeLayer](shape Shape2D) UIShape2D[L] {
+	return UIShape2D[L]{Shape: shape, Alpha: 1}
 }
 
 // UIImage2D is the image layer of a UI node.
@@ -33,33 +44,9 @@ type UIImage2D struct {
 	Alpha   float32
 }
 
-// UIBorder2D is the border layer of a UI node.
-type UIBorder2D struct {
-	Shape Shape2D
-	Alpha float32
-}
-
-func NewUIBackground2D(shape Shape2D) UIBackground2D {
-	return UIBackground2D{Shape: shape, Alpha: 1}
-}
-
 func NewUIImage2D(texture *graphics.Texture) UIImage2D {
 	return UIImage2D{Texture: texture, Mode: UIImageAuto, Tint: graphics.White, Alpha: 1}
 }
-
-func NewUIBorder2D(shape Shape2D) UIBorder2D {
-	return UIBorder2D{Shape: shape, Alpha: 1}
-}
-
-type uiShapeLayer2D interface {
-	uiShape() Shape2D
-	uiAlpha() float32
-}
-
-func (background UIBackground2D) uiShape() Shape2D { return background.Shape }
-func (background UIBackground2D) uiAlpha() float32 { return background.Alpha }
-func (border UIBorder2D) uiShape() Shape2D         { return border.Shape }
-func (border UIBorder2D) uiAlpha() float32         { return border.Alpha }
 
 // UIVisualRects2D repeats a node's background, image and border over local
 // rectangles. An empty collection emits no visuals.
@@ -73,13 +60,13 @@ func uiVisualRects(world *ecs.World, entity ecs.Entity, fallback []TextRangeRect
 }
 
 func appendUIVisualRenderItems2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
-	items = snapshots.appendUIShapeLayer2D[UIBackground2D](world, hierarchy, items)
+	items = snapshots.appendUIShapeLayer2D[UIBackground](world, hierarchy, items)
 	items = appendUIImageLayer2D(c, world, snapshots, hierarchy, items)
-	return snapshots.appendUIShapeLayer2D[UIBorder2D](world, hierarchy, items)
+	return snapshots.appendUIShapeLayer2D[UIBorder](world, hierarchy, items)
 }
 
-func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[T uiShapeLayer2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
-	for entity, access := range world.Query3[T, UIGlobalTransform, Visibility]().All {
+func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[L uiShapeLayer](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	for entity, access := range world.Query3[UIShape2D[L], UIGlobalTransform, Visibility]().All {
 		layer := access.A.Ref()
 		transform := access.B.Ref()
 		visibility := access.C.Ref()
@@ -87,12 +74,11 @@ func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[T uiShapeLayer2D](world
 		if layer == nil || transform == nil || visibility == nil || !visibility.Visible {
 			continue
 		}
-		shape := (*layer).uiShape()
-		alpha := (*layer).uiAlpha()
-		width, height := uiVisualSize2D(world, entity, 0, 0)
+		shape, alpha := layer.Shape, layer.Alpha
 		if alpha <= 0 || shape.Kind == 0 || (shape.Fill.A <= 0 && shape.Border.A <= 0) {
 			continue
 		}
+		width, height := uiVisualSize2D(world, entity, 0, 0)
 		matrix, clip := transform.renderMatrix2D(), transform.renderClip2D()
 		anchor := anchorForEntity2D(world, entity)
 		info := renderEntityInfo2D(world, entity, true, 0, hierarchy)

@@ -2,6 +2,7 @@ package text
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"math"
@@ -212,7 +213,7 @@ func TestGlyphAtlasSurvivesRenderDeviceReplacement(t *testing.T) {
 
 	second := &glyphUploadDriver{}
 	secondDevice := rendertest.Activate(t, second)
-	if handle := atlas.texture.RenderHandleFor(secondDevice); !handle.Valid() {
+	if handle, uploadErr := atlas.texture.RenderHandleFor(secondDevice); uploadErr != nil || !handle.Valid() {
 		t.Fatal("expected glyph atlas to upload to the replacement render device")
 	}
 	if second.createCalls != 1 {
@@ -255,6 +256,7 @@ func TestFontDisposeEvictsGlyphCachesAndDisposesAtlases(t *testing.T) {
 }
 
 type glyphUploadDriver struct {
+	updateErr     error
 	createdPixels []byte
 	createCalls   int
 	updateCalls   int
@@ -281,7 +283,7 @@ func (d *glyphUploadDriver) CreateTexture(descriptor render.TextureDescriptor, p
 func (d *glyphUploadDriver) UpdateTextures(updates []render.TextureUpdate) error {
 	d.updateCalls++
 	d.updateCount += len(updates)
-	return nil
+	return d.updateErr
 }
 func (d *glyphUploadDriver) DestroyTexture(render.TextureHandle) error {
 	d.destroyCalls++
@@ -377,5 +379,31 @@ func TestGrayGammaDoesNotMutateSharedRawMask(t *testing.T) {
 	}
 	if n := testing.AllocsPerRun(100, func() { cache.GlyphGrayAt('A', 1, 0, 511) }); n != 0 {
 		t.Fatalf("warm gray gamma allocations=%g", n)
+	}
+}
+
+func TestGlyphCacheRetriesOnlyFailedPages(t *testing.T) {
+	driver := &glyphUploadDriver{updateErr: errors.New("glyph upload failed")}
+	device := rendertest.Activate(t, driver)
+	cache := NewGlyphCache(nil, 0, 0)
+	defer cache.Dispose()
+	bitmap := image.NewAlpha(image.Rect(0, 0, 300, 300))
+	failed, _, _ := cache.allocate(bitmap)
+	other, _, _ := cache.allocate(bitmap)
+	if _, err := failed.texture.RenderHandleFor(device); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.FlushUploads(); !errors.Is(err, driver.updateErr) {
+		t.Fatalf("flush error = %v, want %v", err, driver.updateErr)
+	}
+	if !cache.pool.needsFlush.Load() || !failed.queued || len(failed.pending) != 1 || other.queued || len(other.pending) != 0 || len(cache.pool.dirtyPages) != 1 {
+		t.Fatal("unexpected pages retained for retry")
+	}
+	driver.updateErr = nil
+	if err := cache.FlushUploads(); err != nil {
+		t.Fatal(err)
+	}
+	if cache.pool.needsFlush.Load() || failed.queued || len(failed.pending) != 0 || len(cache.pool.dirtyPages) != 0 || driver.updateCalls != 2 {
+		t.Fatal("retry failed to drain the upload queue")
 	}
 }

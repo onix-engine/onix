@@ -10,7 +10,7 @@
 ## Builds and platforms
 
 - [Desktop builds and installers](platform/desktop-builds.md) · [Graphics backend selection](platform/desktop-builds.md#graphics-backends)
-- [Android builds](platform/android-builds.md) · [iOS host integration](../editor/templates/ios/host/README.md)
+- [Android builds](platform/android-builds.md) · [HarmonyOS builds](platform/harmonyos-builds.md) · [iOS host integration](../editor/templates/ios/host/README.md)
 - [Linux DRM/KMS direct display](platform/linux-drm.md)
 
 ## UI and HTML

@@ -8,7 +8,6 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/mgl32"
 )
 
@@ -30,7 +29,6 @@ type InputBlocker2D struct {
 	Height      float32
 	Receiver    ecs.Entity
 	Cursor      input.Cursor
-	InputFilter InputFilter
 	PassThrough bool
 }
 
@@ -120,6 +118,7 @@ type inputEventArena2D struct {
 
 type inputPickTarget2D struct {
 	layers    RenderLayers
+	scene     SceneLayer
 	receiver  ecs.Entity
 	sortIndex int
 	group     uint64
@@ -137,57 +136,54 @@ type inputPickTarget2D struct {
 	blocked   bool
 }
 
-type inputCamera2D struct {
-	layers     RenderLayers
-	camera     Camera
-	entity     ecs.Entity
-	projection Projection
-	transform  GlobalTransform
-	pipeline   CameraPipeline
-}
-
 // Resolve the captured target while collecting the frame's pick snapshot.
 // Multiple records can share an entity; capture uses the first visible record
-// in pick sort order, just as targetByEntity2D does.
+// in pick sort order.
 type inputCaptureLookup2D struct {
-	target          inputPickTarget2D
-	camera          inputCamera2D
-	entity          ecs.Entity
-	cameraEntity    ecs.Entity
-	defaultUICamera ecs.Entity
-	cameraFound     bool
-	targetFound     bool
+	camera       *ExtractedCamera
+	cameras      []ExtractedCamera
+	target       inputPickTarget2D
+	entity       ecs.Entity
+	cameraEntity ecs.Entity
 }
 
+// A fallback camera may represent several scenes. Match its scene as well as its entity.
 func (c *inputCaptureLookup2D) consider(target *inputPickTarget2D) {
-	if c == nil || !c.cameraFound || target.entity != c.entity || !inputTargetVisibleInCamera(target, c.camera, c.defaultUICamera) {
+	if target.entity != c.entity || c.camera != nil && compareInputPickTargetKeys2D(target, &c.target) >= 0 {
 		return
 	}
-	if !c.targetFound || compareInputPickTargetKeys2D(target, &c.target) < 0 {
-		c.target, c.targetFound = *target, true
+	for i := len(c.cameras) - 1; i >= 0; i-- {
+		camera := &c.cameras[i]
+		if camera.Entity == c.cameraEntity && target.visibleIn(camera) {
+			c.target, c.camera = *target, camera
+			return
+		}
 	}
 }
 
-func (c *inputCaptureLookup2D) resolve(cameras []inputCamera2D, defaultUICamera ecs.Entity, targets []inputPickTarget2D, entity, cameraEntity ecs.Entity, x, y float32) (inputPickTarget2D, float32, float32, bool) {
+func (c *inputCaptureLookup2D) find(targets inputPickList2D) {
+	for i := range targets {
+		c.consider(&targets[i])
+		if c.camera != nil {
+			return
+		}
+	}
+}
+
+func (c *inputCaptureLookup2D) resolve(targets inputPickList2D, entity, cameraEntity ecs.Entity, x, y float32) (inputPickTarget2D, float32, float32, bool) {
 	if entity != c.entity || cameraEntity != c.cameraEntity {
 		// A press or a synchronous callback can replace/remap the capture after
 		// collection. Resolve the new identity against the same frame snapshot.
-		return targetByEntity2D(cameras, defaultUICamera, targets, entity, cameraEntity, x, y)
+		*c = inputCaptureLookup2D{entity: entity, cameraEntity: cameraEntity, cameras: c.cameras}
+		c.find(targets)
 	}
-	if !c.targetFound {
+	if c.camera == nil {
 		return inputPickTarget2D{}, 0, 0, false
 	}
 	x, y, inViewport := inputCoordsForCamera2D(c.camera, c.target.ui, x, y)
 	target := c.target
-	target.camera = c.camera.entity
+	target.camera = c.camera.Entity
 	return target, x, y, inViewport
-}
-
-func compareInputCamera2D(a, b inputCamera2D) int {
-	if order := cmp.Compare(a.camera.Order, b.camera.Order); order != 0 {
-		return order
-	}
-	return cmp.Compare(a.entity, b.entity)
 }
 
 // Compare keys in place so sorting does not copy the transforms on each comparison.
@@ -200,6 +196,9 @@ func (list inputPickList2D) Less(i, j int) bool {
 func (list inputPickList2D) Swap(i, j int) { list[i], list[j] = list[j], list[i] }
 
 func compareInputPickTargetKeys2D(a, b *inputPickTarget2D) int {
+	if a.scene.Order != b.scene.Order {
+		return cmp.Compare(a.scene.Order, b.scene.Order)
+	}
 	if a.ui != b.ui {
 		if a.ui {
 			return 1
@@ -266,9 +265,9 @@ func dispatchInputEvents2D(context *ecs.SystemContext) error {
 		syncPointerCursor2D(world, inputState, tracker.cursorTarget)
 		return nil
 	}
-	cameras, targets, defaultUICamera := cache.cameras, cache.targets, cache.defaultUICamera
+	cameras, targets := cache.cameras, cache.targets
 	lookup := cache.lookup
-	hovered, hoverX, hoverY, hoverPicked := pickInputTarget2D(cameras, defaultUICamera, targets, pointer.X, pointer.Y)
+	hovered, hoverX, hoverY, hoverPicked := pickInputTarget2D(cameras, targets, pointer.X, pointer.Y)
 	tracker.cursorTarget = hovered.entity
 	syncPointerCursor2D(world, inputState, tracker.cursorTarget)
 	updateInputHover2D(world, tracker, pointer.Device, hovered, hoverX, hoverY, hoverPicked)
@@ -280,7 +279,7 @@ func dispatchInputEvents2D(context *ecs.SystemContext) error {
 	if pointer.Pressed {
 		pressed, pressX, pressY, pressPicked := hovered, hoverX, hoverY, hoverPicked
 		if pointer.PressX != pointer.X || pointer.PressY != pointer.Y {
-			pressed, pressX, pressY, pressPicked = pickInputTarget2D(cameras, defaultUICamera, targets, pointer.PressX, pointer.PressY)
+			pressed, pressX, pressY, pressPicked = pickInputTarget2D(cameras, targets, pointer.PressX, pointer.PressY)
 		}
 		tracker.active = pressed.entity
 		tracker.activeReceiver = pressed.receiver
@@ -295,7 +294,7 @@ func dispatchInputEvents2D(context *ecs.SystemContext) error {
 		}
 	}
 	if pointer.Down && tracker.hasActive && (pointer.DeltaX != 0 || pointer.DeltaY != 0) {
-		_, x, y, picked := lookup.resolve(cameras, defaultUICamera, targets, tracker.active, tracker.activeCamera, pointer.X, pointer.Y)
+		_, x, y, picked := lookup.resolve(targets, tracker.active, tracker.activeCamera, pointer.X, pointer.Y)
 		if picked {
 			event := pointerInputEvent(pointer.Device, tracker.activeReceiver, inputEventPath2D(world, tracker.activeReceiver), InputEventMove, x, y)
 			event.DeltaX, event.DeltaY = pointer.DeltaX, pointer.DeltaY
@@ -311,7 +310,7 @@ func dispatchInputEvents2D(context *ecs.SystemContext) error {
 	}
 	if pointer.Released {
 		if tracker.hasActive {
-			activeTarget, activeX, activeY, activePicked := lookup.resolve(cameras, defaultUICamera, targets, tracker.active, tracker.activeCamera, pointer.X, pointer.Y)
+			activeTarget, activeX, activeY, activePicked := lookup.resolve(targets, tracker.active, tracker.activeCamera, pointer.X, pointer.Y)
 			if activePicked {
 				DispatchInputEvent(world, pointerInputEvent(pointer.Device, tracker.activeReceiver, inputEventPath2D(world, tracker.activeReceiver), InputEventRelease, activeX, activeY))
 				if hoverPicked && hovered.entity == activeTarget.entity {
@@ -514,110 +513,54 @@ func inputEventPath2D(world *ecs.World, entity ecs.Entity) []ecs.Entity {
 	return path.Values[start:]
 }
 
-func collectInputCamerasInto2D(world *ecs.World, cameras []inputCamera2D, capture *inputCaptureLookup2D) ([]inputCamera2D, ecs.Entity) {
-	cameras = cameras[:0]
-	state, _ := world.GetResource[*RenderWorld]()
-	var defaultCamera inputCamera2D
-	var fallback inputCamera2D
-	for entity, access := range world.Query[Camera]().All {
-		if !IsActive(world, entity) {
-			continue
-		}
-		camera := access.Get()
-
-		if !camera.Active {
-			continue
-		}
-		projection, projectionOK := world.Get[Projection](entity)
-		transform, transformOK := world.Get[GlobalTransform](entity)
-		if !projectionOK || !transformOK {
-			continue
-		}
-		pipeline, _, found := cameraSettingsForEntity(state, world, entity)
-		if !found {
-			continue
-		}
-		candidate := inputCamera2D{
-			entity: entity, camera: camera, projection: projection, transform: transform,
-			pipeline: pipeline, layers: LayersForEntity(world, entity),
-		}
-		if camera.Fallback {
-			fallback = candidate
-			continue
-		}
-		cameras = append(cameras, candidate)
-		if pipeline == CameraPipeline2D && (defaultCamera.entity == 0 || compareInputCamera2D(candidate, defaultCamera) < 0) {
-			defaultCamera = candidate
-		}
-		if capture != nil && capture.cameraEntity == entity {
-			capture.camera, capture.cameraFound = candidate, true
-		}
-	}
-	if defaultCamera.entity == 0 && fallback.entity != 0 {
-		defaultCamera = fallback
-		cameras = append(cameras, fallback)
-		if capture != nil && capture.cameraEntity == fallback.entity {
-			capture.camera, capture.cameraFound = fallback, true
-		}
-	}
-	smallsort.InsertionSortFunc(cameras, compareInputCamera2D)
-	if capture != nil {
-		capture.defaultUICamera = defaultCamera.entity
-	}
-	return cameras, defaultCamera.entity
-}
-
 func (list *inputPickList2D) collect(world *ecs.World, capture *inputCaptureLookup2D) {
 	targets := (*list)[:0]
 	hierarchy := frameRenderHierarchy2DCachePtr(world)
-	targets = hierarchy.collectInputTargetsWithTransform2D[GlobalTransform](world, targets, false, capture)
-	targets = hierarchy.collectInputTargetsWithTransform2D[UIGlobalTransform](world, targets, true, capture)
-	targets = hierarchy.collectInputBlockersWithTransform2D[GlobalTransform](world, targets, false, capture)
-	targets = hierarchy.collectInputBlockersWithTransform2D[UIGlobalTransform](world, targets, true, capture)
+	targets = hierarchy.collectInput2D[InputTarget2D, GlobalTransform](world, targets, false, capture)
+	targets = hierarchy.collectInput2D[InputTarget2D, UIGlobalTransform](world, targets, true, capture)
+	targets = hierarchy.collectInput2D[InputBlocker2D, GlobalTransform](world, targets, false, capture)
+	targets = hierarchy.collectInput2D[InputBlocker2D, UIGlobalTransform](world, targets, true, capture)
 	*list = targets
 	sort.Sort(list)
 }
 
-func (hierarchy *renderHierarchy2DCache) collectInputTargetsWithTransform2D[T renderGlobalTransform2D](world *ecs.World, targets []inputPickTarget2D, ui bool, capture *inputCaptureLookup2D) []inputPickTarget2D {
-	for entity, access := range world.Query3[InputTarget2D, T, Visibility]().All {
-		if !IsActive(world, entity) {
-			continue
-		}
-		target := access.A.Ref()
-		transform := access.B.Ref()
-		visibility := access.C.Ref()
+type inputPickSource2D interface {
+	pickBounds(*ecs.World, ecs.Entity) (ecs.Entity, float32, float32)
+}
 
-		if !visibility.Visible || target.PassThrough || target.InputFilter == InputFilterIgnore ||
-			(target.Disabled && !target.AllowDisabledInput) {
+func (target InputTarget2D) pickBounds(world *ecs.World, entity ecs.Entity) (ecs.Entity, float32, float32) {
+	if target.PassThrough || target.InputFilter == InputFilterIgnore || target.Disabled && !target.AllowDisabledInput {
+		return 0, 0, 0
+	}
+	receiver := target.Receiver
+	if receiver == 0 {
+		receiver = entity
+	}
+	width, height := target.Width, target.Height
+	if width <= 0 || height <= 0 {
+		width, height = inputSpriteDimensions2D(world, entity)
+	}
+	return receiver, width, height
+}
+
+func (blocker InputBlocker2D) pickBounds(*ecs.World, ecs.Entity) (ecs.Entity, float32, float32) {
+	if blocker.PassThrough {
+		return 0, 0, 0
+	}
+	return blocker.Receiver, blocker.Width, blocker.Height
+}
+
+func (cache *renderHierarchy2DCache) collectInput2D[S inputPickSource2D, T renderGlobalTransform2D](world *ecs.World, targets []inputPickTarget2D, ui bool, capture *inputCaptureLookup2D) []inputPickTarget2D {
+	for entity, access := range world.Query3[S, T, Visibility]().All {
+		if !access.C.Ref().Visible || !cache.hierarchy.IsActive(entity) {
 			continue
 		}
-		width, height := inputDimensions2D(world, entity, target)
+		receiver, width, height := access.A.Get().pickBounds(world, entity)
 		if width <= 0 || height <= 0 {
 			continue
 		}
-		receiver := target.Receiver
-		if receiver == 0 {
-			receiver = entity
-		}
-		targets = hierarchy.appendInputTarget(world, targets, entity, receiver, width, height, ui, (*transform).renderMatrix2D(), (*transform).renderClip2D(), capture)
-	}
-	return targets
-}
-
-func (hierarchy *renderHierarchy2DCache) collectInputBlockersWithTransform2D[T renderGlobalTransform2D](world *ecs.World, targets []inputPickTarget2D, ui bool, capture *inputCaptureLookup2D) []inputPickTarget2D {
-	for entity, access := range world.Query3[InputBlocker2D, T, Visibility]().All {
-		if !IsActive(world, entity) {
-			continue
-		}
-		blocker := access.A.Ref()
 		transform := access.B.Ref()
-		visibility := access.C.Ref()
-
-		width, height := blocker.Width, blocker.Height
-		if !visibility.Visible || blocker.PassThrough || blocker.InputFilter != InputFilterStop || width <= 0 || height <= 0 {
-			continue
-		}
-		targets = hierarchy.appendInputTarget(world, targets, entity, blocker.Receiver, width, height, ui, (*transform).renderMatrix2D(), (*transform).renderClip2D(), capture)
+		targets = cache.appendInputTarget(world, targets, entity, receiver, width, height, ui, (*transform).renderMatrix2D(), (*transform).renderClip2D(), capture)
 	}
 	return targets
 }
@@ -628,7 +571,7 @@ func (hierarchy *renderHierarchy2DCache) appendInputTarget(world *ecs.World, tar
 		entity: entity, receiver: receiver, blocked: receiver == 0,
 		sequence: uint32(len(targets)), sortIndex: info.sortIndex, group: info.group,
 		depth: matrix[14], width: width, height: height, anchor: anchorForEntity2D(world, entity),
-		layers: info.layers, target: info.target, clip: clip, ui: ui,
+		layers: info.layers, scene: info.scene, target: info.target, clip: clip, ui: ui,
 	})
 	target := &targets[len(targets)-1]
 	target.prepare(matrix)
@@ -638,9 +581,9 @@ func (hierarchy *renderHierarchy2DCache) appendInputTarget(world *ecs.World, tar
 	return targets
 }
 
-func pickInputTarget2D(cameras []inputCamera2D, defaultUICamera ecs.Entity, targets []inputPickTarget2D, screenX, screenY float32) (inputPickTarget2D, float32, float32, bool) {
+func pickInputTarget2D(cameras []ExtractedCamera, targets []inputPickTarget2D, screenX, screenY float32) (inputPickTarget2D, float32, float32, bool) {
 	for cameraIndex := len(cameras) - 1; cameraIndex >= 0; cameraIndex-- {
-		camera := cameras[cameraIndex]
+		camera := &cameras[cameraIndex]
 		if _, _, inViewport := inputCoordsForCamera2D(camera, true, screenX, screenY); !inViewport {
 			continue
 		}
@@ -648,7 +591,7 @@ func pickInputTarget2D(cameras []inputCamera2D, defaultUICamera ecs.Entity, targ
 		worldCoordsReady, worldCoordsValid := false, false
 		for targetIndex := len(targets) - 1; targetIndex >= 0; targetIndex-- {
 			target := &targets[targetIndex]
-			if !inputTargetVisibleInCamera(target, camera, defaultUICamera) {
+			if !target.visibleIn(camera) {
 				continue
 			}
 			x, y := screenX, screenY
@@ -669,61 +612,26 @@ func pickInputTarget2D(cameras []inputCamera2D, defaultUICamera ecs.Entity, targ
 				return *target, x, y, false
 			}
 			picked := *target
-			picked.camera = camera.entity
+			picked.camera = camera.Entity
 			return picked, x, y, true
 		}
 	}
 	return inputPickTarget2D{}, 0, 0, false
 }
 
-func targetByEntity2D(cameras []inputCamera2D, defaultUICamera ecs.Entity, targets []inputPickTarget2D, entity, cameraEntity ecs.Entity, screenX, screenY float32) (inputPickTarget2D, float32, float32, bool) {
-	var camera inputCamera2D
-	foundCamera := false
-	for _, candidate := range cameras {
-		if candidate.entity == cameraEntity {
-			camera, foundCamera = candidate, true
-			break
-		}
-	}
-	if !foundCamera {
-		return inputPickTarget2D{}, 0, 0, false
-	}
-	for i := range targets {
-		target := &targets[i]
-		if target.entity != entity || !inputTargetVisibleInCamera(target, camera, defaultUICamera) {
-			continue
-		}
-		x, y, inViewport := inputCoordsForCamera2D(camera, target.ui, screenX, screenY)
-		picked := *target
-		picked.camera = camera.entity
-		return picked, x, y, inViewport
-	}
-	return inputPickTarget2D{}, 0, 0, false
+func (target *inputPickTarget2D) visibleIn(camera *ExtractedCamera) bool {
+	return camera.matches2D(target.scene.ID, target.layers, target.ui, target.target)
 }
 
-func inputTargetVisibleInCamera(target *inputPickTarget2D, camera inputCamera2D, defaultUICamera ecs.Entity) bool {
-	if !camera.layers.Intersects(target.layers) {
-		return false
-	}
-	if !target.ui {
-		return camera.pipeline == CameraPipeline2D
-	}
-	targetCamera := target.target
-	if targetCamera == 0 {
-		targetCamera = defaultUICamera
-	}
-	return targetCamera == camera.entity
-}
-
-func inputCoordsForCamera2D(camera inputCamera2D, ui bool, screenX, screenY float32) (float32, float32, bool) {
-	viewport := camera.camera.ResolvedViewport()
+func inputCoordsForCamera2D(camera *ExtractedCamera, ui bool, screenX, screenY float32) (float32, float32, bool) {
+	viewport := camera.Camera.ResolvedViewport()
 	if screenX < viewport.X || screenY < viewport.Y || screenX > viewport.X+viewport.Width || screenY > viewport.Y+viewport.Height {
 		return 0, 0, false
 	}
 	if ui {
 		return screenX, screenY, true
 	}
-	worldPoint, ok := camera.camera.ViewportToWorld2D(camera.transform, camera.projection, mgl32.Vec2{screenX, screenY})
+	worldPoint, ok := camera.Camera.ViewportToWorld2D(camera.Transform, camera.Projection, mgl32.Vec2{screenX, screenY})
 	if !ok {
 		return 0, 0, false
 	}
@@ -756,10 +664,7 @@ func inputTargetContains2D(target *inputPickTarget2D, x, y float32) bool {
 	return local.X() >= 0 && local.X() <= 1 && local.Y() >= 0 && local.Y() <= 1
 }
 
-func inputDimensions2D(world *ecs.World, entity ecs.Entity, target *InputTarget2D) (float32, float32) {
-	if target.Width > 0 && target.Height > 0 {
-		return target.Width, target.Height
-	}
+func inputSpriteDimensions2D(world *ecs.World, entity ecs.Entity) (float32, float32) {
 	var width, height float32
 	if sprite := world.GetRef[Sprite2D](entity); sprite != nil {
 		width, height = sprite.Size()

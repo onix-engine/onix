@@ -43,7 +43,7 @@ func TestCompactControlsCenterTextAcrossFonts(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					root, err := Build(document, styles, face, 400, 100)
+					root, err := BuildWithFonts(document, styles, face, nil, 400, 100)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -104,7 +104,7 @@ func TestTextBoxTrimmingPreservesBaselineSpacing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			root, err := Build(document, styles, face, 200, 200)
+			root, err := BuildWithFonts(document, styles, face, nil, 200, 200)
 			if err != nil {
 				t.Fatal(err)
 			}

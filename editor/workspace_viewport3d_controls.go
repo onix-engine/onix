@@ -293,7 +293,7 @@ func drawViewport3DIcon(c *graphics.Canvas2D, icon icons.Name, area rect, color 
 	}
 	c.BindTexture(icons.Texture(icon, 36, 36, graphics.White))
 	model := mgl32.Translate3D(area.X+(area.W-size)/2, area.Y+(area.H-size)/2, 0).Mul4(mgl32.Scale3D(size, size, 1))
-	c.DrawTintedMatrices(model, mgl32.Ident3(), color, 1)
+	c.DrawTintedMatrices(model, mgl32.Ident3(), color, 1, [4][4]float32{})
 }
 
 func (a *ModuleEditor) drawViewport3DControls(c *graphics.Canvas2D) {
@@ -375,7 +375,7 @@ func (a *ModuleEditor) drawViewport3DControls(c *graphics.Canvas2D) {
 				x := area.X + inset*.5 + float32(side)*(area.W-inset)
 				model := mgl32.Translate3D(x, area.Y+area.H*.5, 0).Mul4(mgl32.HomogRotate3DZ(angle)).
 					Mul4(mgl32.Translate3D(-7, -7, 0)).Mul4(mgl32.Scale3D(14, 14, 1))
-				c.DrawMatrices(model, mgl32.Ident3(), 1)
+				c.DrawTintedMatrices(model, mgl32.Ident3(), graphics.White, 1, [4][4]float32{})
 			}
 		} else {
 			inset = 4

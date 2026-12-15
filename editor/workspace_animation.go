@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/editor/resources/images/icons"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
@@ -838,7 +839,7 @@ func (a *ModuleEditor) editAnimation(edit func(*project.AnimationClipSpec, *proj
 	if err != nil {
 		return err
 	}
-	mod, err := decodeDocument[project.ModSpec](data)
+	mod, err := strictjson.Read[project.ModSpec](data)
 	if err != nil {
 		return err
 	}
@@ -947,7 +948,7 @@ func sampleFloatKey(segment []project.AnimationKeyframeSpec[float32], time float
 			Tween: key.EffectiveAnimationTween(scene.AnimationLinear), Curve: key.Curve,
 		}
 	}
-	value, _ := (scene.AnimationTrack[float32]{Keyframes: keys[:]}).Sample(time, func(a, b, t float32) float32 { return a + (b-a)*t })
+	value, _ := scene.SampleAnimationFloat(&scene.AnimationTrack[float32]{Keyframes: keys[:]}, time)
 	return value
 }
 
@@ -1309,13 +1310,8 @@ func (a *ModuleEditor) addAnimationTrack(clip *project.AnimationClipSpec, elemen
 	switch target {
 	case scene.AnimationTargetSpriteTexture:
 		value := project.TextureSpec{Color: "#ffffff"}
-		if sprite := element.Components.Sprite; sprite != nil {
-			if sprite.Color != "" {
-				value.Color = sprite.Color
-			}
-			if sprite.Texture != nil {
-				value = *sprite.Texture
-			}
+		if sprite := element.Components.Sprite; sprite != nil && sprite.Texture != nil {
+			value = *sprite.Texture
 		}
 		s.Kind, s.Track = "texture", len(clip.TextureTracks)
 		clip.TextureTracks = append(clip.TextureTracks, project.AnimationTrackSpec[project.TextureSpec]{Binding: binding, Keyframes: []project.AnimationKeyframeSpec[project.TextureSpec]{{Time: s.Time, Value: value, Tween: scene.AnimationStep}}})

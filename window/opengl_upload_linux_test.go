@@ -1,4 +1,4 @@
-//go:build linux && cgo && !android && !onix_drm
+//go:build linux && cgo && !android && !openharmony && !onix_drm
 
 package window
 
@@ -108,7 +108,7 @@ func TestNativeOpenGLStreamBatches(t *testing.T) {
 	defer driver.DestroyTexture(texture)
 	shaders := driver.(render.Material2DShaderDriver)
 	shader, err := shaders.CreateMaterial2DShader(render.ShaderDescriptor{
-		WebGL2FragmentSource: "#version 300 es\nprecision highp float; in vec4 _vs2fs_location1; out vec4 color; void main(){color=_vs2fs_location1;}",
+		Fragment: []byte("#version 300 es\nprecision highp float; in vec4 _vs2fs_location1; out vec4 color; void main(){color=_vs2fs_location1;}"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestNativeOpenGLStreamBatches(t *testing.T) {
 		if err := targets.EndRenderTarget(); err != nil {
 			t.Fatal(err)
 		}
-		if err := readback.ReadRenderTarget(target, render.RenderTargetRegion{X: 4, Y: 4, Width: 1, Height: 1}, pixel); err != nil {
+		if err := readback.ReadRenderTarget(target, render.TextureRegion{X: 4, Y: 4, Width: 1, Height: 1}, pixel); err != nil {
 			t.Fatal(err)
 		}
 		channel := 0

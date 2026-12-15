@@ -14,6 +14,7 @@ import (
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/text/piecetree"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -41,7 +42,7 @@ type workspaceViewport2D struct {
 	err              error
 	sceneTarget      editorRenderTarget
 	mods             map[project.ModID]workspace2DMod
-	textOriginals    map[ecs.Entity]string
+	textOriginals    map[ecs.Entity]piecetree.Snapshot
 	world            *ecs.World
 	local            project.ModID
 	clearColorSource string
@@ -50,6 +51,7 @@ type workspaceViewport2D struct {
 	retired          []*project.Resources
 	labels           [3]scene.Text2D
 	size             [2]int
+	element          int
 	sceneRoot        ecs.Entity
 	dragEntity       ecs.Entity
 	structure        uint64
@@ -105,12 +107,12 @@ func (v *workspaceViewport2D) previewText(field workspaceField, value string) bo
 			return false
 		}
 		if v.textOriginals == nil {
-			v.textOriginals = make(map[ecs.Entity]string)
+			v.textOriginals = make(map[ecs.Entity]piecetree.Snapshot)
 		}
 		if _, exists := v.textOriginals[entity]; !exists {
 			v.textOriginals[entity] = text.Value
 		}
-		text.Value = value
+		text.SetValue(value)
 	}
 	v.sceneTarget.renderedOn, v.target.renderedOn = nil, nil
 	return true
@@ -142,10 +144,6 @@ func (v *workspaceViewport2D) dispose() {
 	_ = v.target.disposeTarget()
 	_ = v.sceneTarget.disposeTarget()
 	*v = workspaceViewport2D{}
-}
-
-func (v *workspaceViewport2D) bottomLeft() bool {
-	return render.CurrentRendererInfo().RenderTargetBottomLeft
 }
 
 func (a *ModuleEditor) viewport2DSize() (int, int) {
@@ -297,20 +295,31 @@ func (v *workspaceViewport2D) spawnContent(resources *project.Resources, t proje
 	return entity, nil
 }
 
-func (row *workspace2DRow) bindViewportTracks[T scene.AnimationClipValue](owner ecs.Entity, tracks []scene.AnimationTrack[T]) ([]ecs.Entity, error) {
-	result := make([]ecs.Entity, len(tracks))
-	for i, track := range tracks {
-		result[i] = owner
-		if track.Binding.Path == "" {
-			continue
-		}
-		var found bool
-		result[i], found = row.targets[track.Binding.Path]
-		if !found {
-			return nil, fmt.Errorf("animation target %q is not private content", track.Binding.Path)
-		}
+// A track targeting a different branch remains in the shared clip. Bind only
+// tracks with a live target when previewing an isolated element.
+func (row *workspace2DRow) bindViewportTracks[T scene.AnimationClipValue](owner ecs.Entity, tracks []scene.AnimationTrack[T], isolated bool) ([]ecs.Entity, []scene.AnimationTrack[T], error) {
+	targets := make([]ecs.Entity, 0, len(tracks))
+	kept := tracks
+	if isolated {
+		kept = make([]scene.AnimationTrack[T], 0, len(tracks))
 	}
-	return result, nil
+	for i := range tracks {
+		entity := owner
+		if path := tracks[i].Binding.Path; path != "" {
+			entity = row.targets[path]
+			if entity == 0 {
+				if isolated {
+					continue
+				}
+				return nil, nil, fmt.Errorf("animation target %q is not private content", path)
+			}
+		}
+		if isolated {
+			kept = append(kept, tracks[i])
+		}
+		targets = append(targets, entity)
+	}
+	return targets, kept, nil
 }
 
 func (v *workspaceViewport2D) bindAnimator(entity ecs.Entity, row *workspace2DRow) error {
@@ -318,17 +327,24 @@ func (v *workspaceViewport2D) bindAnimator(entity ecs.Entity, row *workspace2DRo
 	if animator == nil || animator.Clip == nil {
 		return nil
 	}
-	floats, err := row.bindViewportTracks(entity, animator.Clip.FloatTracks)
+	clip, isolated := animator.Clip, v.element != 0
+	floats, floatTracks, err := row.bindViewportTracks(entity, clip.FloatTracks, isolated)
 	if err != nil {
 		return err
 	}
-	textures, err := row.bindViewportTracks(entity, animator.Clip.TextureTracks)
+	textures, textureTracks, err := row.bindViewportTracks(entity, clip.TextureTracks, isolated)
 	if err != nil {
 		return err
 	}
-	bools, err := row.bindViewportTracks(entity, animator.Clip.BoolTracks)
+	bools, boolTracks, err := row.bindViewportTracks(entity, clip.BoolTracks, isolated)
 	if err != nil {
 		return err
+	}
+	if len(floats) != len(clip.FloatTracks) || len(textures) != len(clip.TextureTracks) || len(bools) != len(clip.BoolTracks) {
+		animator.Clip = &scene.AnimationClip{Duration: clip.Duration, FloatTracks: floatTracks, TextureTracks: textureTracks, BoolTracks: boolTracks, Events: clip.Events}
+		if err := animator.Clip.Prepare(); err != nil {
+			return err
+		}
 	}
 	animator.BindTargets(entity, floats, textures, bools)
 	return nil
@@ -346,7 +362,9 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 		v.sceneTarget.renderedOn = nil
 		v.revision, v.dragVersion = a.Preview.Revision, a.canvasDrag.Version
 	}
-	if v.local != a.Local {
+	elementChanged := v.element != a.editingIndex
+	v.element = a.editingIndex
+	if v.local != a.Local || elementChanged {
 		v.offset, v.panning = mgl32.Vec2{}, false
 		if a.Local != "" {
 			a.zoom = 1
@@ -381,7 +399,7 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 	}
 	sceneTransform := project.ModTransform{Scale: [3]float32{1, 1, 1}}
 	if a.Local == "" {
-		sceneTransform = a.previewDocument().Scene().Plan.Transform
+		sceneTransform = a.previewDocument().Scene().Compiled.Transform
 	}
 	v.setPlacement(v.sceneRoot, sceneTransform)
 	v.worldSpace, v.animated = false, false
@@ -396,7 +414,7 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 		}
 		placement := project.ModTransform{Scale: [3]float32{1, 1, 1}}
 		if a.Local == "" {
-			placement = a.previewDocument().Scene().Plan.Instances[i].Placement
+			placement = a.previewDocument().Scene().Compiled.Instances[i].Placement
 		}
 		if a.canvasDrag.ID != "" && !a.canvasDrag.Definition && i == a.canvasDrag.Index {
 			placement.Position[0] += a.canvasDrag.Delta[0]
@@ -410,21 +428,21 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 				v.world.GetMut[scene.Parent](row.placement).Entity = parent
 			}
 		}
-		if row.id != item.ID || row.mod != item.Mod || row.contentRevision != item.ContentRevision {
+		if elementChanged || row.id != item.ID || row.mod != item.Mod || row.contentRevision != item.ContentRevision {
 			for j := len(row.parts) - 1; j >= 0; j-- {
 				v.world.Despawn(row.parts[j])
 			}
 			for _, entity := range row.slots {
 				v.world.Despawn(entity)
 			}
-			row.slots = nil
+			row.slots = row.slots[:0]
 			if row.root != 0 {
 				v.world.Despawn(row.root)
 			}
-			row.root, row.parts = 0, nil
+			row.root, row.id, row.parts = 0, "", row.parts[:0]
 			store, ok := v.mods[item.Mod]
 			if !ok || store.revision != item.ContentRevision {
-				resources, err := openWorkspaceModResources(a.Document, mod.Plan, editorResourceFeature{})
+				resources, err := openWorkspaceModResources(a.Document, mod.Compiled, editorResourceFeature{})
 				if err != nil {
 					return fmt.Errorf("2D preview %s: %w", item.Mod, err)
 				}
@@ -434,37 +452,56 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 				store = workspace2DMod{workspaceModResources: resources, revision: item.ContentRevision}
 				v.mods[item.Mod] = store
 			}
-			row.animated = viewport2DAnimated(mod.Spec.Components)
+			content, slots := store.compiled.Components, mod.Compiled.Slots
+			if v.element != 0 {
+				content, slots = project.ModComponents{}, nil
+			}
+			row.animated = viewport2DAnimated(content)
 			ui := mod.Spec.Space != project.CoordinateSpaceWorld
 			var err error
-			row.root, err = v.spawnContent(store.resources, mod.Plan.Transform, store.plan.Spec.Components, row.placement, 0, ui, item.Visible, item.Enabled)
+			row.root, err = v.spawnContent(store.resources, mod.Compiled.Transform, content, row.placement, 0, ui, item.Visible, item.Enabled)
 			if err != nil {
 				return fmt.Errorf("2D preview %s: %w", item.Mod, err)
 			}
-			row.parts = make([]ecs.Entity, len(mod.Plan.Elements))
-			row.selectedParts = make([]bool, len(mod.Plan.Elements))
-			row.targets = make(map[string]ecs.Entity, len(mod.Plan.Elements)+len(mod.Plan.Slots))
-			row.slots = make([]ecs.Entity, len(mod.Plan.Slots))
-			for j, slot := range mod.Plan.Slots {
+			n := len(mod.Compiled.Elements)
+			row.parts = slices.Grow(row.parts, n)[:n]
+			row.selectedParts = slices.Grow(row.selectedParts[:0], n)[:n]
+			row.slots = slices.Grow(row.slots, len(slots))[:len(slots)]
+			clear(row.parts)
+			clear(row.selectedParts)
+			clear(row.slots)
+			if row.targets == nil {
+				row.targets = make(map[string]ecs.Entity, n+len(slots))
+			} else {
+				clear(row.targets)
+			}
+			for j, slot := range slots {
 				row.slots[j], err = v.spawnContent(store.resources, slot.Placement, project.ModComponents{}, row.root, j+1, ui, item.Visible, item.Enabled)
 				if err != nil {
 					return err
 				}
 				row.targets[slot.Name] = row.slots[j]
 			}
-			for j, element := range mod.Plan.Elements {
-				row.animated = row.animated || viewport2DAnimated(element.Spec.Components)
-				partUI := ui
-				if element.Spec.Space != "" {
-					partUI = element.Spec.Space == project.CoordinateSpaceUI
+			// Parents precede children. Mark only the transform chain above the
+			// isolated root, then include descendants of the isolated root.
+			if v.element != 0 {
+				for p := mod.Compiled.Elements[v.element-1].Parent; p >= 0; p = mod.Compiled.Elements[p].Parent {
+					row.selectedParts[p] = true
 				}
+			}
+			for j, element := range mod.Compiled.Elements {
+				ancestor := row.selectedParts[j]
+				if v.element != 0 && !ancestor && j+1 != v.element && (element.Parent < 0 || row.parts[element.Parent] == 0 || row.selectedParts[element.Parent]) {
+					continue
+				}
+				partUI := element.Space == project.CoordinateSpaceUI
 				if partUI != ui {
 					if partUI && !v.world.Has[scene.UITransform](row.root) {
-						_ = v.world.Insert(row.root, viewportUITransform(mod.Plan.Transform))
+						_ = v.world.Insert(row.root, viewportUITransform(mod.Compiled.Transform))
 						_ = v.world.Insert(row.root, scene.UIGlobalTransform{Matrix: mgl32.Ident4()})
 					}
 					if !partUI && !v.world.Has[scene.Transform](row.root) {
-						_ = v.world.Insert(row.root, viewportWorldTransform(mod.Plan.Transform))
+						_ = v.world.Insert(row.root, viewportWorldTransform(mod.Compiled.Transform))
 						_ = v.world.Insert(row.root, scene.GlobalTransform{Matrix: mgl32.Ident4()})
 					}
 				}
@@ -472,27 +509,37 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 				if element.Parent >= 0 {
 					partParent = row.parts[element.Parent]
 				}
-				visible := item.Visible && (element.Spec.Visible == nil || *element.Spec.Visible)
-				row.parts[j], err = v.spawnContent(store.resources, element.Transform, store.plan.Elements[j].Spec.Components, partParent, j+len(row.slots)+1, partUI, visible, item.Enabled)
-				if err != nil {
-					return fmt.Errorf("2D preview %s/%s: %w", item.Mod, element.Spec.ID, err)
+				visible := item.Visible && element.Visible
+				content := store.compiled.Elements[j].Components
+				if ancestor {
+					content, visible = project.ModComponents{}, true
 				}
-				row.targets[element.Spec.ID] = row.parts[j]
+				row.animated = row.animated || viewport2DAnimated(content)
+				row.parts[j], err = v.spawnContent(store.resources, element.Transform, content, partParent, j+len(row.slots)+1, partUI, visible, item.Enabled)
+				if err != nil {
+					return fmt.Errorf("2D preview %s/%s: %w", item.Mod, element.ID, err)
+				}
+				if !ancestor {
+					row.targets[element.ID] = row.parts[j]
+				}
 			}
 			if err := v.bindAnimator(row.root, row); err != nil {
 				return err
 			}
 			for _, entity := range row.parts {
+				if entity == 0 {
+					continue
+				}
 				if err := v.bindAnimator(entity, row); err != nil {
 					return err
 				}
 			}
 			row.id, row.mod, row.contentRevision = item.ID, item.Mod, item.ContentRevision
-			row.transform = mod.Plan.Transform
+			row.transform = mod.Compiled.Transform
 		}
-		if row.transform != mod.Plan.Transform {
-			v.setContentTransform(row.root, mod.Plan.Transform)
-			row.transform = mod.Plan.Transform
+		if row.transform != mod.Compiled.Transform {
+			v.setContentTransform(row.root, mod.Compiled.Transform)
+			row.transform = mod.Compiled.Transform
 		}
 		changed := row.revision != item.Revision
 		if changed {
@@ -512,9 +559,12 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 			setViewport2DOrder(v.world, entity, drawOrder)
 		}
 		for j, entity := range row.parts {
+			if entity == 0 {
+				continue
+			}
 			if changed {
-				element := mod.Plan.Elements[j]
-				v.world.GetMut[scene.Visibility](entity).Visible = item.Visible && (element.Spec.Visible == nil || *element.Spec.Visible)
+				element := mod.Compiled.Elements[j]
+				v.world.GetMut[scene.Visibility](entity).Visible = item.Visible && (j+1 < v.element || element.Visible)
 				v.world.GetMut[scene.Activity](entity).Active = item.Enabled
 			}
 			drawOrder++
@@ -577,7 +627,13 @@ func (a *ModuleEditor) focusViewport2D() {
 		}
 	}
 	if !found {
-		return
+		if v.element == 0 || len(v.rows) == 0 {
+			return
+		}
+		content, found = a.viewport2DContentBounds(v.rows[0].parts[v.element-1], view, true)
+		if !found {
+			return
+		}
 	}
 	canvas := a.canvasBounds()
 	center := mgl32.Vec2{content.X + content.W/2 - v.frame.X, content.Y + content.H/2 - v.frame.Y}.Mul(1 / a.canvasScale)
@@ -836,48 +892,70 @@ func viewportAxisLabelPosition(origin, direction mgl32.Vec2, bounds rect) (mgl32
 	return origin.Add(direction.Mul(exit)), entry <= exit
 }
 
-func (a *ModuleEditor) pickViewport2DTarget(x, y float32) (string, string) {
+// A click picks the front visual. A drag can also start on any visible part
+// of the selected element, even if a different element covers it.
+func (a *ModuleEditor) pickViewport2DTarget(x, y float32) (id, element string, hitSelection bool) {
 	v := &a.viewport2D
 	bounds := a.canvasBounds()
 	if x < bounds.X || y < bounds.Y || x >= bounds.X+bounds.W || y >= bounds.Y+bounds.H {
-		return "", ""
+		return "", "", false
 	}
 	x, y = (x-bounds.X-v.frame.X)/max(.01, a.canvasScale), (y-bounds.Y-v.frame.Y)/max(.01, a.canvasScale)
 	if a.Local == "" && (x < 0 || y < 0 || x > float32(v.size[0]) || y > float32(v.size[1])) {
-		return "", ""
+		return "", "", false
 	}
-	worldPick, worldElement := "", ""
+	uiHit := false
 	for i := len(v.rows) - 1; i >= 0; i-- {
 		row := &v.rows[i]
+		var selected ecs.Entity
+		if a.Local != "" && a.Selected == a.editingModule.ID && a.selectedElement != "" {
+			selected = row.targets[a.selectedElement]
+		}
 		for j := len(row.parts); j >= 0; j-- {
 			entity := row.root
 			if j > 0 {
 				entity = row.parts[j-1]
 			}
-			if v.hitContent(entity, x, y) {
-				id, element := row.id, ""
+			if entity == 0 {
+				continue
+			}
+			hit, inSelection := v.hitContent(entity, selected, x, y)
+			hitSelection = hitSelection || inSelection
+			// Children follow their parent in the compiled scene. Once the scan reaches
+			// the selected element, no earlier part can belong to its subtree.
+			if hitSelection || entity == selected {
+				selected = 0
+			}
+			if hit && !uiHit {
+				uiHit = v.world.Has[scene.UITransform](entity)
+				if !uiHit && id != "" {
+					continue
+				}
+				id, element = row.id, ""
 				if a.Local != "" {
 					id = a.editingModule.ID
 					if j > 0 {
-						element = a.previewDocument().Mods[row.mod].Plan.Elements[j-1].Spec.ID
+						element = a.previewDocument().Mods[row.mod].Compiled.Elements[j-1].ID
 					}
 				}
-				if v.world.Has[scene.UITransform](entity) {
-					return id, element
-				}
-				if worldPick == "" {
-					worldPick, worldElement = id, element
-				}
+			}
+			if uiHit && selected == 0 {
+				return id, element, hitSelection
 			}
 		}
 	}
-	return worldPick, worldElement
+	return id, element, hitSelection
 }
 
-func (v *workspaceViewport2D) hitContent(entity ecs.Entity, x, y float32) bool {
-	if !viewportContentVisible(v.world, entity) {
-		return false
+func (v *workspaceViewport2D) hitContent(entity, selected ecs.Entity, x, y float32) (hit, inSelection bool) {
+	visible, inSelection := viewportContentVisibility(v.world, entity, selected)
+	if !visible || !v.contentContains(entity, x, y) {
+		return false, false
 	}
+	return true, inSelection
+}
+
+func (v *workspaceViewport2D) contentContains(entity ecs.Entity, x, y float32) bool {
 	matrix, ui := viewportContentMatrix(v.world, entity)
 	if ui {
 		if clip, ok := v.world.GetRef[scene.UIGlobalTransform](entity).ClipRect(); ok && !viewportContains(rect{X: clip.X, Y: clip.Y, W: clip.Width, H: clip.Height}, x, y) {

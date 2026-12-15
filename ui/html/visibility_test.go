@@ -21,7 +21,7 @@ func TestHTMLVisibilityControlAndEditableDescendants(t *testing.T) {
 			state := world.GetRef[htmlRenderState](owner)
 			seen := false
 			for _, entity := range state.Children {
-				if text, ok := world.Get[scene.Text2D](entity); ok && text.Value == "Visible" {
+				if text, ok := world.Get[scene.Text2D](entity); ok && text.Value.String() == "Visible" {
 					seen = true
 					if !scene.IsVisible(world, entity) {
 						t.Fatal("hidden control suppressed a visible descendant")
@@ -38,7 +38,7 @@ func TestHTMLVisibilityControlAndEditableDescendants(t *testing.T) {
 func TestHTMLVisibilityDefersPaintTexturesAndImages(t *testing.T) {
 	world, owner := incrementalHTMLFixture(t, `<style>.hidden{visibility:hidden}</style><div id="target" class="hidden" style="width:40px;height:40px;background:linear-gradient(red,blue);border:2px solid black;box-shadow:0 0 2px black"><img id="image" src="test.png" width="10" height="10"></div><div style="visibility:hidden;opacity:.5;width:20px;height:20px;background:red">Hidden group</div>`)
 	defer Dispose(world)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 10, 10)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 10)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	defer texture.Dispose()
 	world.InsertResource[ImageProvider](testHTMLImageProvider{texture: texture})
 	incrementalSync(t, world)
@@ -110,7 +110,7 @@ func TestHTMLVisibilityInlineFragmentsAndFocus(t *testing.T) {
 		computed := state.Styles[child.Node]
 		if text, ok := world.Get[scene.Text2D](entity); ok {
 			if !htmlStyleVisible(computed) {
-				t.Fatalf("hidden text emitted: %q", text.Value)
+				t.Fatalf("hidden text emitted: %q", text.Value.String())
 			}
 			seen = true
 			if route, ok := world.Get[FocusOwner](entity); ok && !scene.IsInteractive(world, route.Entity) {

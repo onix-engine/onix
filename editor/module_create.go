@@ -1,14 +1,14 @@
-//go:build !onix_release || !onix_no_project_source
-
-package project
+package editor
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
+	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/window"
 )
 
@@ -25,10 +25,10 @@ type CreateProjectOptions struct {
 	Height          int
 }
 
-// CreateProjectDirectory creates the module-system project entry.
+// CreateModuleProject creates the module-system project entry.
 // Existing entry files are never overwritten, including user main.go.
 // It returns the same compiled representation used by the authoring validator.
-func CreateProjectDirectory(directory string, options CreateProjectOptions) (*ProjectPlan, error) {
+func CreateModuleProject(directory string, options CreateProjectOptions) (*project.CompiledProject, error) {
 	if strings.TrimSpace(directory) == "" {
 		return nil, fmt.Errorf("project directory is required")
 	}
@@ -42,28 +42,31 @@ func CreateProjectDirectory(directory string, options CreateProjectOptions) (*Pr
 	if options.Title == "" {
 		options.Title = filepath.Base(absolute)
 	}
-	spec := ProjectSpec{
-		Entry:      SceneID(DefaultSceneFile),
-		Scenes:     []SceneID{SceneID(DefaultSceneFile)},
+	spec := project.ProjectSpec{
+		Entry:      project.SceneID(project.DefaultSceneFile),
+		Scenes:     []project.SceneID{project.SceneID(project.DefaultSceneFile)},
 		ClearColor: "#14161b",
-		Window:     WindowConfig{Width: options.Width, Height: options.Height, Title: options.Title},
-		Viewport:   SizeConfig{Width: options.Width, Height: options.Height, Mode: window.ViewportModeContain},
+		Window:     project.WindowConfig{Width: options.Width, Height: options.Height, Title: options.Title},
+		Viewport:   project.SizeConfig{Width: options.Width, Height: options.Height, Mode: window.ViewportModeContain},
 	}
-	if err := ValidateProjectSpec(spec); err != nil {
+	if err := project.ValidateProjectSpec(spec); err != nil {
 		return nil, err
 	}
 	manifest, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	files := []struct {
+	type entry struct {
 		name string
 		data []byte
-	}{
+	}
+	files := []entry{
 		{"resources/project.json", append(manifest, '\n')},
-		{ScenePath(SceneID(DefaultSceneFile)), []byte("{\n  \"modules\": []\n}\n")},
+		{project.ScenePath(project.SceneID(project.DefaultSceneFile)), []byte("{\n  \"modules\": []\n}\n")},
 		{"main.go", []byte(moduleProjectMain)},
-		{"onix_generated.go", []byte(moduleProjectRegistry)},
+		// Reserve generator destinations before writing any user files.
+		{"onix_generated.go", nil},
+		{"contracts/onix_generated.go", nil},
 	}
 	hasModule := false
 	for current := absolute; ; current = filepath.Dir(current) {
@@ -76,6 +79,18 @@ func CreateProjectDirectory(directory string, options CreateProjectOptions) (*Pr
 		}
 	}
 	if !hasModule {
+		if options.EngineDirectory == "" && options.EngineVersion == "" {
+			_, file, _, ok := runtime.Caller(0)
+			if ok {
+				root, err := findRepoRoot(filepath.Dir(file))
+				if name, _ := modulePath(root); err == nil && name == "github.com/onix-engine/onix" {
+					options.EngineDirectory = root
+				}
+			}
+			if options.EngineDirectory == "" {
+				return nil, fmt.Errorf("cannot locate local engine; specify an engine directory or version")
+			}
+		}
 		name := options.ModulePath
 		if name == "" {
 			name = "game.local/" + strings.Map(func(r rune) rune {
@@ -106,18 +121,12 @@ func CreateProjectDirectory(directory string, options CreateProjectOptions) (*Pr
 			}
 			text += fmt.Sprintf("\nreplace github.com/onix-engine/onix => %q\n", filepath.ToSlash(engine))
 			if sums, err := os.ReadFile(filepath.Join(engine, "go.sum")); err == nil {
-				files = append(files, struct {
-					name string
-					data []byte
-				}{"go.sum", sums})
+				files = append(files, entry{"go.sum", sums})
 			} else if !os.IsNotExist(err) {
 				return nil, err
 			}
 		}
-		files = append(files, struct {
-			name string
-			data []byte
-		}{"go.mod", []byte(text)})
+		files = append(files, entry{"go.mod", []byte(text)})
 	}
 	// Preflight every destination before writing any project file. Lstat also
 	// prevents replacing a dangling link at a reserved entry path.
@@ -129,7 +138,7 @@ func CreateProjectDirectory(directory string, options CreateProjectOptions) (*Pr
 			return nil, err
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(absolute, filepath.FromSlash(SceneDirectory)), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(absolute, filepath.FromSlash(project.SceneDirectory)), 0o755); err != nil {
 		return nil, err
 	}
 	created := make([]string, 0, len(files))
@@ -140,6 +149,9 @@ func CreateProjectDirectory(directory string, options CreateProjectOptions) (*Pr
 	}
 	for _, file := range files {
 		name := filepath.Join(absolute, filepath.FromSlash(file.name))
+		if file.data == nil {
+			continue
+		}
 		output, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			rollback()
@@ -157,12 +169,12 @@ func CreateProjectDirectory(directory string, options CreateProjectOptions) (*Pr
 			return nil, closeErr
 		}
 	}
-	plan, err := CompileProjectDirectory(absolute)
+	inputs, err := GenerateModuleProject(absolute)
 	if err != nil {
 		rollback()
 		return nil, err
 	}
-	return plan, nil
+	return inputs.CompiledProject, nil
 }
 
 // Generated behavior registration lives in a separate file; subsequent
@@ -175,7 +187,7 @@ import (
 )
 
 func main() {
-	plan, source, err := project.OpenModuleProject()
+	compiled, source, err := project.OpenModuleProject()
 	if err != nil {
 		panic(err)
 	}
@@ -183,30 +195,12 @@ func main() {
 	registry, err := OnixRegistry()
 	if err != nil { panic(err) }
 	if err := OnixInstallSystems(app); err != nil { panic(err) }
-	if err := OnixOpenWindow(app, plan.Spec, source); err != nil { panic(err) }
-	if _, err := app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(source)); err != nil {
+	if err := OnixOpenWindow(app, compiled.Spec, source); err != nil { panic(err) }
+	if _, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(source)); err != nil {
 		panic(err)
 	}
 	if err := app.Run(); err != nil {
 		panic(err)
 	}
 }
-`
-
-const moduleProjectRegistry = `// Code generated by Onix; DO NOT EDIT.
-package main
-
-import (
-	"io/fs"
-	"github.com/onix-engine/onix"
-	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/project"
-)
-
-type OnixContentProfile = module.BaseContent
-
-func OnixRegistry() (module.Registry, error) { return module.Registry{}, nil }
-func OnixInstallSystems(*onix.App) error { return nil }
-func OnixModuleOptions(source fs.FS) module.Options { return module.Options{Source: source} }
-func OnixOpenWindow(app *onix.App,spec project.ProjectSpec,source fs.FS) error { return app.OpenProjectWindow(spec) }
 `

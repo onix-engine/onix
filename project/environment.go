@@ -60,7 +60,7 @@ func (r *Resources) modEnvironment(spec *Camera3DSpec) (render3d.Environment, er
 	if e.Path == "" {
 		return render3d.Environment{Exposure: e.Exposure}, nil
 	}
-	path, err := ResolveResourcePath(r.baseDir, e.Path)
+	path, err := NormalizeLocalResourcePath(e.Path)
 	if err != nil {
 		return render3d.Environment{}, err
 	}
@@ -102,12 +102,8 @@ func (r *Resources) panoramaEnvironmentFromPath(path string) (environmentResourc
 		}
 		options := graphics.TextureOptions{Usage: graphics.ResourceUsageDefault}
 		resource := environmentResource{
-			atlas:    graphics.TextureFromOwnedNRGBA(images.Atlas, options),
-			panorama: graphics.TextureFromOwnedNRGBA(images.Panorama, options),
-		}
-		if err := errors.Join(resource.atlas.UploadError(), resource.panorama.UploadError()); err != nil {
-			_ = resource.dispose()
-			return environmentResource{}, err
+			atlas:    graphics.TextureFromOwnedImage(images.Atlas, options),
+			panorama: graphics.TextureFromOwnedImage(images.Panorama, options),
 		}
 		return resource, nil
 	}, environmentResource.dispose)

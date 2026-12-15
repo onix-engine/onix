@@ -26,10 +26,10 @@ func TextLineRange2D(text *Text2D, index int) (start, end int, rect TextRangeRec
 // MeasureTextMinimumWidth2D returns the widest unbreakable word in word-wrap
 // mode, or the widest explicit line in other wrap modes.
 func MeasureTextMinimumWidth2D(text *Text2D) (float32, bool) {
-	if text == nil || text.Text().TrimSpaceEmpty() || !text.ensureFace() {
+	if text == nil || text.Value.TrimSpaceEmpty() || !text.ensureFace() {
 		return 0, false
 	}
-	value := text.Text()
+	value := text.Value
 	objects := text.validInlineObjects()
 	advance := textAdvance2D{previous: -1}
 	minimum := float32(0)
@@ -84,7 +84,7 @@ func MeasureTextLineOffsets2D(text *Text2D, value string, offsets []int, widths 
 // MeasureTextRangeRects2D returns the ink and inline object bounds on each
 // visual line intersecting the half-open UTF-8 byte range.
 func MeasureTextRangeRects2D(text *Text2D, start, end int) ([]TextRangeRect2D, bool) {
-	if text == nil || start < 0 || start >= end || end > text.Text().Len() || !text.ensureLayout() {
+	if text == nil || start < 0 || start >= end || end > text.Value.Len() || !text.ensureLayout() {
 		return nil, false
 	}
 	glyph := sort.Search(len(text.glyphs), func(i int) bool { return int(text.glyphs[i].byteIndex) >= start })

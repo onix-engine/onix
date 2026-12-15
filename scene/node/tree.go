@@ -73,11 +73,6 @@ func (n *Node) KeepChildren(keep func(*Node) bool) {
 	n.Children = children
 }
 
-// ClearChildren detaches all direct children while retaining list capacity.
-func (n *Node) ClearChildren() {
-	n.KeepChildren(func(*Node) bool { return false })
-}
-
 // Within reports whether n is root or a descendant of root.
 func (n *Node) Within(root *Node) bool {
 	for ; n != nil; n = n.Parent {
@@ -86,4 +81,20 @@ func (n *Node) Within(root *Node) bool {
 		}
 	}
 	return false
+}
+
+// FindByID returns the first element with a nonempty ID in this subtree, in tree order.
+func (node *Node) FindByID(id string) *Node {
+	if node == nil || id == "" {
+		return nil
+	}
+	if node.Type == ElementNode && node.AttrValue("id") == id {
+		return node
+	}
+	for _, child := range node.Children {
+		if match := child.FindByID(id); match != nil {
+			return match
+		}
+	}
+	return nil
 }

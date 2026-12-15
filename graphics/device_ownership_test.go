@@ -21,15 +21,24 @@ func TestResourcesKeepResidencyAndDisposeOnTheirDevices(t *testing.T) {
 	}
 	defer second.Destroy()
 	first.Activate()
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), TextureOptions{Usage: ResourceUsageDefault})
 	mesh := CubeMesh(1)
-	firstTexture, firstMesh := texture.RenderHandleFor(first), mesh.RenderHandleFor(first)
+	firstTexture, err := texture.RenderHandleFor(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstMesh, err := mesh.RenderHandleFor(first)
+	if err != nil {
+		t.Fatal(err)
+	}
 	second.Activate()
 	texture.RenderHandleFor(second)
 	mesh.RenderHandleFor(second)
 	if allocations := testing.AllocsPerRun(100, func() {
 		first.Activate()
-		if texture.RenderHandleFor(first) != firstTexture || mesh.RenderHandleFor(first) != firstMesh {
+		tex, texErr := texture.RenderHandleFor(first)
+		m, meshErr := mesh.RenderHandleFor(first)
+		if texErr != nil || meshErr != nil || tex != firstTexture || m != firstMesh {
 			t.Fatal("first residency lost")
 		}
 		second.Activate()
@@ -60,6 +69,45 @@ func TestResourcesKeepResidencyAndDisposeOnTheirDevices(t *testing.T) {
 	}
 }
 
+func TestResourceHandlesComeFromTheRequestedDevice(t *testing.T) {
+	firstDriver, secondDriver := &uploadTestDriver{}, &uploadTestDriver{}
+	secondDriver.nextID, secondDriver.meshes, secondDriver.meshShaders = 10, 20, 30
+	first, _ := render.NewDevice(firstDriver)
+	second, _ := render.NewDevice(secondDriver)
+	defer first.Destroy()
+	defer second.Destroy()
+	texture := CreateEmptyTexture(2, 2, render.TextureFormatRGBA8, TextureOptions{Usage: ResourceUsageDefault})
+	mesh := CubeMesh(1)
+	shader, err := NewMeshShader(render.ShaderDescriptor{Vertex: []byte("test")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer texture.Dispose()
+	defer mesh.Dispose()
+	defer shader.Dispose()
+	check := func(device *render.Device, textureID, meshID, shaderID uint32) {
+		tex, texErr := texture.RenderHandleFor(device)
+		geo, geoErr := mesh.RenderHandleFor(device)
+		program, shaderErr := shader.RenderHandleFor(device)
+		if texErr != nil || geoErr != nil || shaderErr != nil {
+			t.Fatal(texErr, geoErr, shaderErr)
+		}
+		if tex.ID() != textureID || geo.ID() != meshID || program.ID() != shaderID {
+			t.Fatal("resource handle from a different device")
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		check(first, 1, 1, 1)
+		check(second, 11, 21, 31)
+		check(nil, 0, 0, 0)
+	}); n != 0 {
+		t.Fatalf("warm handle lookup allocated %g times", n)
+	}
+	first.Destroy()
+	check(first, 0, 0, 0)
+	check(second, 11, 21, 31)
+}
+
 func TestTextureUpdateUsesExistingResidenciesAndExplicitUpload(t *testing.T) {
 	firstDriver, secondDriver := &textureTestDriver{}, &textureTestDriver{}
 	first, err := render.NewDevice(firstDriver)
@@ -73,7 +121,7 @@ func TestTextureUpdateUsesExistingResidenciesAndExplicitUpload(t *testing.T) {
 	}
 	defer second.Destroy()
 	first.Activate()
-	texture := CreateEmptyTexture(8, 8, render.TextureFormatR8, ResourceUsageDefault)
+	texture := CreateEmptyTexture(8, 8, render.TextureFormatR8, TextureOptions{Usage: ResourceUsageDefault})
 	defer texture.Dispose()
 	texture.RenderHandleFor(first)
 	second.Activate()
@@ -103,15 +151,15 @@ func TestCanvasUsesOwningDeviceAfterAnotherIsActivated(t *testing.T) {
 	defer second.Destroy()
 	first.Activate()
 	canvas := NewCanvas2D(first, 20, 20)
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
+	shader, err := NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	second.Activate()
 	canvas.BindMaterial2D(shader)
 	canvas.BindTexture(texture)
-	canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	if err := canvas.FinishFrame(); err != nil {
 		t.Fatal(err)
 	}
@@ -133,16 +181,18 @@ func TestGPUOnlyAndExternalTexturesStayOnOwningDevice(t *testing.T) {
 	defer first.Destroy()
 	defer second.Destroy()
 	first.Activate()
-	texture := CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 2, 2)), false, ResourceUsageGPU)
-	if !texture.RenderHandleFor(first).Valid() {
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), TextureOptions{Usage: ResourceUsageGPU})
+	if gotHandle, uploadErr := texture.RenderHandleFor(first); uploadErr != nil || !gotHandle.Valid() {
 		t.Fatal("initial texture upload failed")
 	}
-	external, err := CreateTextureFromExternal(render.ExternalTextureDescriptor{Kind: render.ExternalTextureD3D11, Handle: 1, Width: 2, Height: 2, Format: render.ExternalTextureRGBA8})
+	external, err := CreateTextureFromExternal(first, render.ExternalTextureDescriptor{Kind: render.ExternalTextureD3D11, Handle: 1, Width: 2, Height: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
 	second.Activate()
-	if texture.RenderHandleFor(second).Valid() || texture.UploadError() == nil || external.RenderHandleFor(second).Valid() {
+	tex, te := texture.RenderHandleFor(second)
+	ext, ee := external.RenderHandleFor(second)
+	if tex.Valid() || te == nil || ext.Valid() || ee == nil {
 		t.Fatal("GPU-only texture used on foreign device")
 	}
 	texture.UpdateRegions([]TextureRegionUpdate{{Width: 1, Height: 1, Pixels: []byte{1, 2, 3, 4}}})

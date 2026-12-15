@@ -6,6 +6,7 @@ import (
 	"github.com/onix-engine/onix/examples/flappybird/contracts"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 type Mod struct {
@@ -81,8 +82,8 @@ func (m *Mod) OnFrame(c *module.Context, value contracts.FlappyFrame) error {
 		if !ok {
 			return module.ErrType
 		}
-		if text.Value != status {
-			text.Value = status
+		if snapshot := piecetree.FromString(status); !text.Value.Equal(snapshot) {
+			text.Value = snapshot
 			if err := c.Set(m.status, text); err != nil {
 				return err
 			}
@@ -93,7 +94,7 @@ func (m *Mod) OnFrame(c *module.Context, value contracts.FlappyFrame) error {
 		if !ok {
 			return module.ErrType
 		}
-		text.Value = "Score: " + strconv.FormatInt(int64(value.Score), 10)
+		text.SetValue("Score: " + strconv.FormatInt(int64(value.Score), 10))
 		if err := c.Set(m.score, text); err != nil {
 			return err
 		}

@@ -37,7 +37,11 @@ func (clr ColorRGBA) GoColor() color.RGBA {
 
 // Int32 converts the color to an integer.
 func (clr ColorRGBA) Int32() int {
-	return int(clr.R*255)<<24 | int(clr.G*255)<<16 | int(clr.B*255)<<8 | int(clr.A*255)
+	return packRGBA(clr.GoColor())
+}
+
+func packRGBA(c color.RGBA) int {
+	return int(c.R)<<24 | int(c.G)<<16 | int(c.B)<<8 | int(c.A)
 }
 
 // String converts the color to a string.

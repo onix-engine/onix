@@ -6,32 +6,32 @@ import "reflect"
 
 // Patch1 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch1[A any] struct{ plan *patchPlan }
+type Patch1[A any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch1[A any](removed ...ComponentType) Patch1[A] {
-	return Patch1[A]{plan: world.newPatch1Plan[A](removed)}
+	return Patch1[A]{binding: world.newPatch1Binding[A](removed)}
 }
 
-func (world *World) newPatch1Plan[A any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch1Binding[A any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [1]componentID{world.registerComponent[A]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch1[A]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch1[A]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch1[A]) Apply(entity Entity, a A) error {
-	return p.plan.apply1(entity, a)
+	return p.binding.apply1(entity, a)
 }
 
-func (p *patchPlan) apply1[A any](entity Entity, a A) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply1[A any](entity Entity, a A) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	p.finish(row)
@@ -40,7 +40,7 @@ func (p *patchPlan) apply1[A any](entity Entity, a A) error {
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch1[A]) Queue(commands *Commands, entity Entity, a A) {
-	commands.queuePatch(entity, p.plan, patchCommand1[A]{patch: p, a: a})
+	commands.queuePatch(entity, p.binding, patchCommand1[A]{patch: p, a: a})
 }
 
 type patchCommand1[A any] struct {
@@ -52,32 +52,32 @@ func (v patchCommand1[A]) apply(_ *World, entity Entity) error { return v.patch.
 
 // Patch2 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch2[A, B any] struct{ plan *patchPlan }
+type Patch2[A, B any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch2[A, B any](removed ...ComponentType) Patch2[A, B] {
-	return Patch2[A, B]{plan: world.newPatch2Plan[A, B](removed)}
+	return Patch2[A, B]{binding: world.newPatch2Binding[A, B](removed)}
 }
 
-func (world *World) newPatch2Plan[A, B any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch2Binding[A, B any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [2]componentID{world.registerComponent[A](), world.registerComponent[B]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch2[A, B]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch2[A, B]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch2[A, B]) Apply(entity Entity, a A, b B) error {
-	return p.plan.apply2(entity, a, b)
+	return p.binding.apply2(entity, a, b)
 }
 
-func (p *patchPlan) apply2[A, B any](entity Entity, a A, b B) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply2[A, B any](entity Entity, a A, b B) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -87,7 +87,7 @@ func (p *patchPlan) apply2[A, B any](entity Entity, a A, b B) error {
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch2[A, B]) Queue(commands *Commands, entity Entity, a A, b B) {
-	commands.queuePatch(entity, p.plan, patchCommand2[A, B]{patch: p, a: a, b: b})
+	commands.queuePatch(entity, p.binding, patchCommand2[A, B]{patch: p, a: a, b: b})
 }
 
 type patchCommand2[A, B any] struct {
@@ -102,46 +102,46 @@ func (v patchCommand2[A, B]) apply(_ *World, entity Entity) error {
 
 type patchCache2[A, B any] struct{}
 
-// Insert2 upserts values together, reusing a world-local patch plan.
+// Insert2 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert2[A, B any](entity Entity, a A, b B) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache2[A, B]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch2Plan[A, B](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch2Binding[A, B](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply2(entity, a, b)
+	return binding.apply2(entity, a, b)
 }
 
 // Patch3 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch3[A, B, C any] struct{ plan *patchPlan }
+type Patch3[A, B, C any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch3[A, B, C any](removed ...ComponentType) Patch3[A, B, C] {
-	return Patch3[A, B, C]{plan: world.newPatch3Plan[A, B, C](removed)}
+	return Patch3[A, B, C]{binding: world.newPatch3Binding[A, B, C](removed)}
 }
 
-func (world *World) newPatch3Plan[A, B, C any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch3Binding[A, B, C any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [3]componentID{world.registerComponent[A](), world.registerComponent[B](), world.registerComponent[C]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch3[A, B, C]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch3[A, B, C]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch3[A, B, C]) Apply(entity Entity, a A, b B, c C) error {
-	return p.plan.apply3(entity, a, b, c)
+	return p.binding.apply3(entity, a, b, c)
 }
 
-func (p *patchPlan) apply3[A, B, C any](entity Entity, a A, b B, c C) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply3[A, B, C any](entity Entity, a A, b B, c C) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -152,7 +152,7 @@ func (p *patchPlan) apply3[A, B, C any](entity Entity, a A, b B, c C) error {
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch3[A, B, C]) Queue(commands *Commands, entity Entity, a A, b B, c C) {
-	commands.queuePatch(entity, p.plan, patchCommand3[A, B, C]{patch: p, a: a, b: b, c: c})
+	commands.queuePatch(entity, p.binding, patchCommand3[A, B, C]{patch: p, a: a, b: b, c: c})
 }
 
 type patchCommand3[A, B, C any] struct {
@@ -168,46 +168,46 @@ func (v patchCommand3[A, B, C]) apply(_ *World, entity Entity) error {
 
 type patchCache3[A, B, C any] struct{}
 
-// Insert3 upserts values together, reusing a world-local patch plan.
+// Insert3 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert3[A, B, C any](entity Entity, a A, b B, c C) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache3[A, B, C]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch3Plan[A, B, C](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch3Binding[A, B, C](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply3(entity, a, b, c)
+	return binding.apply3(entity, a, b, c)
 }
 
 // Patch4 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch4[A, B, C, D any] struct{ plan *patchPlan }
+type Patch4[A, B, C, D any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch4[A, B, C, D any](removed ...ComponentType) Patch4[A, B, C, D] {
-	return Patch4[A, B, C, D]{plan: world.newPatch4Plan[A, B, C, D](removed)}
+	return Patch4[A, B, C, D]{binding: world.newPatch4Binding[A, B, C, D](removed)}
 }
 
-func (world *World) newPatch4Plan[A, B, C, D any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch4Binding[A, B, C, D any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [4]componentID{world.registerComponent[A](), world.registerComponent[B](), world.registerComponent[C](), world.registerComponent[D]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch4[A, B, C, D]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch4[A, B, C, D]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch4[A, B, C, D]) Apply(entity Entity, a A, b B, c C, d D) error {
-	return p.plan.apply4(entity, a, b, c, d)
+	return p.binding.apply4(entity, a, b, c, d)
 }
 
-func (p *patchPlan) apply4[A, B, C, D any](entity Entity, a A, b B, c C, d D) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply4[A, B, C, D any](entity Entity, a A, b B, c C, d D) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -219,7 +219,7 @@ func (p *patchPlan) apply4[A, B, C, D any](entity Entity, a A, b B, c C, d D) er
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch4[A, B, C, D]) Queue(commands *Commands, entity Entity, a A, b B, c C, d D) {
-	commands.queuePatch(entity, p.plan, patchCommand4[A, B, C, D]{patch: p, a: a, b: b, c: c, d: d})
+	commands.queuePatch(entity, p.binding, patchCommand4[A, B, C, D]{patch: p, a: a, b: b, c: c, d: d})
 }
 
 type patchCommand4[A, B, C, D any] struct {
@@ -236,46 +236,46 @@ func (v patchCommand4[A, B, C, D]) apply(_ *World, entity Entity) error {
 
 type patchCache4[A, B, C, D any] struct{}
 
-// Insert4 upserts values together, reusing a world-local patch plan.
+// Insert4 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert4[A, B, C, D any](entity Entity, a A, b B, c C, d D) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache4[A, B, C, D]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch4Plan[A, B, C, D](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch4Binding[A, B, C, D](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply4(entity, a, b, c, d)
+	return binding.apply4(entity, a, b, c, d)
 }
 
 // Patch5 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch5[A, B, C, D, E any] struct{ plan *patchPlan }
+type Patch5[A, B, C, D, E any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch5[A, B, C, D, E any](removed ...ComponentType) Patch5[A, B, C, D, E] {
-	return Patch5[A, B, C, D, E]{plan: world.newPatch5Plan[A, B, C, D, E](removed)}
+	return Patch5[A, B, C, D, E]{binding: world.newPatch5Binding[A, B, C, D, E](removed)}
 }
 
-func (world *World) newPatch5Plan[A, B, C, D, E any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch5Binding[A, B, C, D, E any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [5]componentID{world.registerComponent[A](), world.registerComponent[B](), world.registerComponent[C](), world.registerComponent[D](), world.registerComponent[E]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch5[A, B, C, D, E]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch5[A, B, C, D, E]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch5[A, B, C, D, E]) Apply(entity Entity, a A, b B, c C, d D, e E) error {
-	return p.plan.apply5(entity, a, b, c, d, e)
+	return p.binding.apply5(entity, a, b, c, d, e)
 }
 
-func (p *patchPlan) apply5[A, B, C, D, E any](entity Entity, a A, b B, c C, d D, e E) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply5[A, B, C, D, E any](entity Entity, a A, b B, c C, d D, e E) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -288,7 +288,7 @@ func (p *patchPlan) apply5[A, B, C, D, E any](entity Entity, a A, b B, c C, d D,
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch5[A, B, C, D, E]) Queue(commands *Commands, entity Entity, a A, b B, c C, d D, e E) {
-	commands.queuePatch(entity, p.plan, patchCommand5[A, B, C, D, E]{patch: p, a: a, b: b, c: c, d: d, e: e})
+	commands.queuePatch(entity, p.binding, patchCommand5[A, B, C, D, E]{patch: p, a: a, b: b, c: c, d: d, e: e})
 }
 
 type patchCommand5[A, B, C, D, E any] struct {
@@ -306,46 +306,46 @@ func (v patchCommand5[A, B, C, D, E]) apply(_ *World, entity Entity) error {
 
 type patchCache5[A, B, C, D, E any] struct{}
 
-// Insert5 upserts values together, reusing a world-local patch plan.
+// Insert5 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert5[A, B, C, D, E any](entity Entity, a A, b B, c C, d D, e E) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache5[A, B, C, D, E]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch5Plan[A, B, C, D, E](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch5Binding[A, B, C, D, E](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply5(entity, a, b, c, d, e)
+	return binding.apply5(entity, a, b, c, d, e)
 }
 
 // Patch6 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch6[A, B, C, D, E, F any] struct{ plan *patchPlan }
+type Patch6[A, B, C, D, E, F any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch6[A, B, C, D, E, F any](removed ...ComponentType) Patch6[A, B, C, D, E, F] {
-	return Patch6[A, B, C, D, E, F]{plan: world.newPatch6Plan[A, B, C, D, E, F](removed)}
+	return Patch6[A, B, C, D, E, F]{binding: world.newPatch6Binding[A, B, C, D, E, F](removed)}
 }
 
-func (world *World) newPatch6Plan[A, B, C, D, E, F any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch6Binding[A, B, C, D, E, F any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [6]componentID{world.registerComponent[A](), world.registerComponent[B](), world.registerComponent[C](), world.registerComponent[D](), world.registerComponent[E](), world.registerComponent[F]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch6[A, B, C, D, E, F]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch6[A, B, C, D, E, F]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch6[A, B, C, D, E, F]) Apply(entity Entity, a A, b B, c C, d D, e E, f F) error {
-	return p.plan.apply6(entity, a, b, c, d, e, f)
+	return p.binding.apply6(entity, a, b, c, d, e, f)
 }
 
-func (p *patchPlan) apply6[A, B, C, D, E, F any](entity Entity, a A, b B, c C, d D, e E, f F) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply6[A, B, C, D, E, F any](entity Entity, a A, b B, c C, d D, e E, f F) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -359,7 +359,7 @@ func (p *patchPlan) apply6[A, B, C, D, E, F any](entity Entity, a A, b B, c C, d
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch6[A, B, C, D, E, F]) Queue(commands *Commands, entity Entity, a A, b B, c C, d D, e E, f F) {
-	commands.queuePatch(entity, p.plan, patchCommand6[A, B, C, D, E, F]{patch: p, a: a, b: b, c: c, d: d, e: e, f: f})
+	commands.queuePatch(entity, p.binding, patchCommand6[A, B, C, D, E, F]{patch: p, a: a, b: b, c: c, d: d, e: e, f: f})
 }
 
 type patchCommand6[A, B, C, D, E, F any] struct {
@@ -378,46 +378,46 @@ func (v patchCommand6[A, B, C, D, E, F]) apply(_ *World, entity Entity) error {
 
 type patchCache6[A, B, C, D, E, F any] struct{}
 
-// Insert6 upserts values together, reusing a world-local patch plan.
+// Insert6 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert6[A, B, C, D, E, F any](entity Entity, a A, b B, c C, d D, e E, f F) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache6[A, B, C, D, E, F]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch6Plan[A, B, C, D, E, F](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch6Binding[A, B, C, D, E, F](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply6(entity, a, b, c, d, e, f)
+	return binding.apply6(entity, a, b, c, d, e, f)
 }
 
 // Patch7 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch7[A, B, C, D, E, F, G any] struct{ plan *patchPlan }
+type Patch7[A, B, C, D, E, F, G any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch7[A, B, C, D, E, F, G any](removed ...ComponentType) Patch7[A, B, C, D, E, F, G] {
-	return Patch7[A, B, C, D, E, F, G]{plan: world.newPatch7Plan[A, B, C, D, E, F, G](removed)}
+	return Patch7[A, B, C, D, E, F, G]{binding: world.newPatch7Binding[A, B, C, D, E, F, G](removed)}
 }
 
-func (world *World) newPatch7Plan[A, B, C, D, E, F, G any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch7Binding[A, B, C, D, E, F, G any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [7]componentID{world.registerComponent[A](), world.registerComponent[B](), world.registerComponent[C](), world.registerComponent[D](), world.registerComponent[E](), world.registerComponent[F](), world.registerComponent[G]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch7[A, B, C, D, E, F, G]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch7[A, B, C, D, E, F, G]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch7[A, B, C, D, E, F, G]) Apply(entity Entity, a A, b B, c C, d D, e E, f F, g G) error {
-	return p.plan.apply7(entity, a, b, c, d, e, f, g)
+	return p.binding.apply7(entity, a, b, c, d, e, f, g)
 }
 
-func (p *patchPlan) apply7[A, B, C, D, E, F, G any](entity Entity, a A, b B, c C, d D, e E, f F, g G) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply7[A, B, C, D, E, F, G any](entity Entity, a A, b B, c C, d D, e E, f F, g G) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -432,7 +432,7 @@ func (p *patchPlan) apply7[A, B, C, D, E, F, G any](entity Entity, a A, b B, c C
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch7[A, B, C, D, E, F, G]) Queue(commands *Commands, entity Entity, a A, b B, c C, d D, e E, f F, g G) {
-	commands.queuePatch(entity, p.plan, patchCommand7[A, B, C, D, E, F, G]{patch: p, a: a, b: b, c: c, d: d, e: e, f: f, g: g})
+	commands.queuePatch(entity, p.binding, patchCommand7[A, B, C, D, E, F, G]{patch: p, a: a, b: b, c: c, d: d, e: e, f: f, g: g})
 }
 
 type patchCommand7[A, B, C, D, E, F, G any] struct {
@@ -452,46 +452,46 @@ func (v patchCommand7[A, B, C, D, E, F, G]) apply(_ *World, entity Entity) error
 
 type patchCache7[A, B, C, D, E, F, G any] struct{}
 
-// Insert7 upserts values together, reusing a world-local patch plan.
+// Insert7 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert7[A, B, C, D, E, F, G any](entity Entity, a A, b B, c C, d D, e E, f F, g G) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache7[A, B, C, D, E, F, G]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch7Plan[A, B, C, D, E, F, G](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch7Binding[A, B, C, D, E, F, G](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply7(entity, a, b, c, d, e, f, g)
+	return binding.apply7(entity, a, b, c, d, e, f, g)
 }
 
 // Patch8 upserts typed values and removes other components in one migration.
 // Prepare once per world; copies share transitions. Inserted types take precedence over removals.
-type Patch8[A, B, C, D, E, F, G, H any] struct{ plan *patchPlan }
+type Patch8[A, B, C, D, E, F, G, H any] struct{ binding *patchBinding }
 
 func (world *World) NewPatch8[A, B, C, D, E, F, G, H any](removed ...ComponentType) Patch8[A, B, C, D, E, F, G, H] {
-	return Patch8[A, B, C, D, E, F, G, H]{plan: world.newPatch8Plan[A, B, C, D, E, F, G, H](removed)}
+	return Patch8[A, B, C, D, E, F, G, H]{binding: world.newPatch8Binding[A, B, C, D, E, F, G, H](removed)}
 }
 
-func (world *World) newPatch8Plan[A, B, C, D, E, F, G, H any](removed []ComponentType) *patchPlan {
+func (world *World) newPatch8Binding[A, B, C, D, E, F, G, H any](removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	ids := [8]componentID{world.registerComponent[A](), world.registerComponent[B](), world.registerComponent[C](), world.registerComponent[D](), world.registerComponent[E](), world.registerComponent[F](), world.registerComponent[G](), world.registerComponent[H]()}
-	return newPatchPlan(world, ids[:], removed)
+	return newPatchBinding(world, ids[:], removed)
 }
 
 // Reserve prepares populated or preallocated source tables and reserves their migration targets.
-func (p Patch8[A, B, C, D, E, F, G, H]) Reserve(capacity int) { p.plan.reserve(capacity) }
+func (p Patch8[A, B, C, D, E, F, G, H]) Reserve(capacity int) { p.binding.reserve(capacity) }
 
 // Apply preserves Added for replacements and both ticks for retained values.
 // Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.
 func (p Patch8[A, B, C, D, E, F, G, H]) Apply(entity Entity, a A, b B, c C, d D, e E, f F, g G, h H) error {
-	return p.plan.apply8(entity, a, b, c, d, e, f, g, h)
+	return p.binding.apply8(entity, a, b, c, d, e, f, g, h)
 }
 
-func (p *patchPlan) apply8[A, B, C, D, E, F, G, H any](entity Entity, a A, b B, c C, d D, e E, f F, g G, h H) error {
-	row, err := p.begin(entity)
-	if err != nil {
-		return err
+func (p *patchBinding) apply8[A, B, C, D, E, F, G, H any](entity Entity, a A, b B, c C, d D, e E, f F, g G, h H) error {
+	row := p.begin(entity)
+	if row.transition == nil {
+		return missingEntityError(entity)
 	}
 	row.writePatchColumn(0, a)
 	row.writePatchColumn(1, b)
@@ -507,7 +507,7 @@ func (p *patchPlan) apply8[A, B, C, D, E, F, G, H any](entity Entity, a A, b B, 
 
 // Queue copies typed values into reusable command storage for deferred application.
 func (p Patch8[A, B, C, D, E, F, G, H]) Queue(commands *Commands, entity Entity, a A, b B, c C, d D, e E, f F, g G, h H) {
-	commands.queuePatch(entity, p.plan, patchCommand8[A, B, C, D, E, F, G, H]{patch: p, a: a, b: b, c: c, d: d, e: e, f: f, g: g, h: h})
+	commands.queuePatch(entity, p.binding, patchCommand8[A, B, C, D, E, F, G, H]{patch: p, a: a, b: b, c: c, d: d, e: e, f: f, g: g, h: h})
 }
 
 type patchCommand8[A, B, C, D, E, F, G, H any] struct {
@@ -528,14 +528,14 @@ func (v patchCommand8[A, B, C, D, E, F, G, H]) apply(_ *World, entity Entity) er
 
 type patchCache8[A, B, C, D, E, F, G, H any] struct{}
 
-// Insert8 upserts values together, reusing a world-local patch plan.
+// Insert8 upserts values together, reusing a world-local patch binding.
 func (world *World) Insert8[A, B, C, D, E, F, G, H any](entity Entity, a A, b B, c C, d D, e E, f F, g G, h H) error {
 	requireWorld(world)
 	key := reflect.TypeFor[patchCache8[A, B, C, D, E, F, G, H]]()
-	plan, _ := world.frameScratch[key].(*patchPlan)
-	if plan == nil {
-		plan = world.newPatch8Plan[A, B, C, D, E, F, G, H](nil)
-		world.frameScratch[key] = plan
+	binding, _ := world.frameScratch[key].(*patchBinding)
+	if binding == nil {
+		binding = world.newPatch8Binding[A, B, C, D, E, F, G, H](nil)
+		world.frameScratch[key] = binding
 	}
-	return plan.apply8(entity, a, b, c, d, e, f, g, h)
+	return binding.apply8(entity, a, b, c, d, e, f, g, h)
 }

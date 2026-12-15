@@ -1,21 +1,23 @@
 package scene
 
 import (
-	"github.com/onix-engine/onix/ecs"
 	"testing"
+
+	"github.com/onix-engine/onix/ecs"
 )
 
 type webViewTestHandle struct {
-	navigate []string
-	html     []string
-	bounds   []WebViewBounds
-	visible  []bool
-	destroy  int
+	navigate    []string
+	navigateErr error
+	html        []string
+	bounds      []WebViewBounds
+	visible     []bool
+	destroy     int
 }
 
 func (h *webViewTestHandle) Navigate(url string) error {
 	h.navigate = append(h.navigate, url)
-	return nil
+	return h.navigateErr
 }
 
 func (h *webViewTestHandle) SetHTML(html string) error {
@@ -67,7 +69,7 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 	if err := world.Insert(entity, NewWebView("https://example.test")); err != nil {
 		t.Fatal(err)
 	}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.options) != 1 || len(backend.invoke) != 1 {
@@ -77,7 +79,7 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 	if events := reader.ReadInto(world, nil); len(events) != 0 {
 		t.Fatalf("events were delivered before the next sync: %#v", events)
 	}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	events := reader.ReadInto(world, nil)
@@ -87,7 +89,7 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 	if got := backend.options[0].URL; got != "https://example.test" {
 		t.Fatalf("url = %q", got)
 	}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.handle.navigate) != 0 {
@@ -97,7 +99,7 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 	value.URL = ""
 	value.HTML = "<strong>ready</strong>"
 	value.Bounds = WebViewBounds{X: 2, Y: 3, Width: 40, Height: 20}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.handle.html) != 1 || backend.handle.html[0] != value.HTML {
@@ -109,14 +111,14 @@ func TestWebViewRuntimeSynchronizesChangesAndDestroys(t *testing.T) {
 	if err := NavigateWebView(world, entity, "https://next.example"); err != nil {
 		t.Fatal(err)
 	}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.handle.navigate) != 1 || backend.handle.navigate[0] != "https://next.example" {
 		t.Fatalf("navigate calls = %v", backend.handle.navigate)
 	}
 	value.DevTools = true
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	if len(backend.options) != 2 || backend.options[1].DevTools != true || backend.handle.destroy != 1 {
@@ -143,14 +145,14 @@ func TestWebViewBindingUsesCurrentComponent(t *testing.T) {
 	if err := world.Insert(entity, value); err != nil {
 		t.Fatal(err)
 	}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	result, err := backend.invoke[0]("add", "ok")
 	if err != nil || result != "ok!" {
 		t.Fatalf("invoke = %q, %v", result, err)
 	}
-	if err := SyncWebViews(world); err != nil {
+	if err := WebViewSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
 	events := reader.ReadInto(world, nil)
@@ -169,11 +171,63 @@ func TestWebViewRuntimeUnavailableEmitsError(t *testing.T) {
 	if err := world.Insert(entity, NewWebView("https://example.test")); err != nil {
 		t.Fatal(err)
 	}
-	if err := SyncWebViews(world); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := WebViewSystem("").Run(world); err != nil {
+			t.Fatal(err)
+		}
 	}
 	events := (&ecs.MessageReader[WebViewEvent]{}).ReadInto(world, nil)
 	if len(events) != 1 || events[0].Entity != entity || events[0].Kind != WebViewEventError || events[0].Error != ErrWebViewUnavailable.Error() {
 		t.Fatalf("events = %#v", events)
+	}
+}
+
+func TestWebViewSwitchURLToHTMLAndBack(t *testing.T) {
+	w := ecs.NewWorld()
+	backend := &webViewTestBackend{}
+	w.InsertResource(NewWebViewRuntime(backend))
+	entity := w.Spawn(ecs.NewBundle(0))
+	const url = "https://example.test"
+	if err := w.Insert(entity, NewWebView(url)); err != nil {
+		t.Fatal(err)
+	}
+	sync := func() {
+		if err := WebViewSystem("").Run(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync()
+	*w.GetMut[WebView](entity) = NewWebViewHTML("<b>ok</b>")
+	sync()
+	sync()
+	*w.GetMut[WebView](entity) = NewWebView(url)
+	sync()
+	if len(backend.handle.html) != 1 || len(backend.handle.navigate) != 1 {
+		t.Errorf("SetHTML calls = %d, Navigate calls = %d, expected one each", len(backend.handle.html), len(backend.handle.navigate))
+	}
+}
+
+func TestWebViewRetriesOnlyFailedUpdates(t *testing.T) {
+	w := ecs.NewWorld()
+	backend := &webViewTestBackend{}
+	w.InsertResource(NewWebViewRuntime(backend))
+	spawner := w.NewSpawner1[WebView]()
+	entity := spawner.Spawn(NewWebViewHTML("initial"))
+	sync := func() {
+		if err := WebViewSystem("").Run(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync()
+	backend.handle.navigateErr = ErrWebViewUnavailable
+	view := w.GetMut[WebView](entity)
+	view.URL = "https://example.test"
+	view.Bounds = WebViewBounds{Width: 10, Height: 20}
+	sync()
+	backend.handle.navigateErr = nil
+	sync()
+	sync()
+	if len(backend.handle.navigate) != 2 || len(backend.handle.bounds) != 1 {
+		t.Fatal("incorrect retry", backend.handle)
 	}
 }

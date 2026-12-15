@@ -1,14 +1,16 @@
 # Onix
 
+[![观看 Onix 引擎宣传片（26 秒，MP4）](docs/media/onix-banner.webp)](docs/media/onix.mp4?raw=true)
+
 [English](README.md) · [支持的平台](#支持的平台) · [快速开始](#快速开始) · [示例](#示例) · [开发文档](docs/README.zh-CN.md) · [☆ 在 GitHub 上 Star](https://github.com/onix-engine/onix)
 
 Onix 是用 Go 编写的 2D/3D 游戏与交互应用引擎。用 Go 写玩法，用 HTML/CSS 制作菜单和 HUD，再通过项目编辑器或命令行把同一个项目打包到桌面、移动端、Web 和微信小游戏。
 
 ## 支持的平台
 
-| Windows | macOS | Linux | Android | iOS | Web | 微信小游戏 |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| <img src="editor/resources/images/icons/windows.svg" width="32" alt=""> | <img src="editor/resources/images/icons/macOS.svg" width="32" alt=""> | <img src="editor/resources/images/icons/linux.svg" width="32" alt=""> | <img src="editor/resources/images/icons/android.svg" width="32" alt=""> | <img src="editor/resources/images/icons/ios.svg" width="32" alt=""> | <img src="editor/resources/images/icons/web.svg" width="32" alt=""> | <img src="editor/resources/images/icons/wechat.svg" width="32" alt=""> |
+| Windows | macOS | Linux | Android | iOS | HarmonyOS | Web | 微信小游戏 |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| <img src="editor/resources/images/icons/windows.svg" width="32" alt=""> | <img src="editor/resources/images/icons/macOS.svg" width="32" alt=""> | <img src="editor/resources/images/icons/linux.svg" width="32" alt=""> | <img src="editor/resources/images/icons/android.svg" width="32" alt=""> | <img src="editor/resources/images/icons/ios.svg" width="32" alt=""> | <img src="editor/resources/images/icons/harmonyos.svg" width="32" alt=""> | <img src="editor/resources/images/icons/web.svg" width="32" alt=""> | <img src="editor/resources/images/icons/wechat.svg" width="32" alt=""> |
 
 ## 引擎特色
 
@@ -29,10 +31,11 @@ Onix 是用 Go 编写的 2D/3D 游戏与交互应用引擎。用 Go 写玩法，
 | Linux（`linux`） | 含可执行文件和资源的 `.tar.gz` 压缩包 | **OpenGL**、Vulkan | 在 Linux 上按构建机的 CPU 架构打包。 |
 | Android（`android`） | ARM64 APK | **Vulkan**、OpenGL ES | 需要 Android SDK、NDK、CMake 和 JDK 17+。发布前需用自己的密钥为 Release APK 签名。 |
 | iOS（`ios`） | ARM64 静态库（`libonix.a`）和 Swift 宿主文件 | **Metal** | 在 macOS 上构建，将生成文件加入 Xcode 应用目标，再通过 Xcode 归档和签名。 |
+| 鸿蒙（`harmonyos`） | HAP 或 DevEco Studio 工程 | **Vulkan**、WebGL 2 | 默认构建 ARM64 原生应用，需要鸿蒙命令行工具与支持 OpenHarmony 的 Go 1.27 工具链。WebGL 2 使用 ArkWeb。安装前需签名。 |
 | Web（`web`） | 包含 HTML、JavaScript 和 WebAssembly 的静态站点 | **WebGPU**、WebGL 2 | 将生成目录部署到 Web 服务器。WebGPU 需要 HTTPS 或 localhost。 |
 | 微信小游戏（`wechat`） | 含 WebAssembly 运行时的小游戏工程 | **WebGL 2** | 设置小游戏 AppID，在微信开发者工具中导入生成目录并上传。 |
 
-[桌面打包与交叉编译](docs/platform/desktop-builds.md) · [Android 工具链](docs/platform/android-builds.md) · [iOS 宿主集成](editor/templates/ios/host/README.md)
+[桌面打包与交叉编译](docs/platform/desktop-builds.md) · [Android 工具链](docs/platform/android-builds.md) · [鸿蒙构建](docs/platform/harmonyos-builds.md) · [iOS 宿主集成](editor/templates/ios/host/README.md)
 
 ## 快速开始
 
@@ -49,6 +52,10 @@ go run ./editor/cmd/onix ../my-game
 最后一条命令会打开新项目的编辑器。使用 **Play** 构建并运行项目，使用
 **Build Project** 打包项目。不带参数执行 `go run ./editor/cmd/onix`，
 则进入编辑器的新建／打开项目流程。
+
+在 **Debug → Build → HarmonyOS** 中保留默认的 **Vulkan · Native ARM64**，
+选择 **HAP → Build HAP** 直接打包，或选择 **DevEco Project → Export Project**
+导出工程。编辑器会自动识别[已配置或缓存的鸿蒙工具链](docs/platform/harmonyos-builds.md)。
 
 ## 示例
 
@@ -67,7 +74,7 @@ go run ./editor/cmd/onix ../my-game
 
 - **Go 1.27 或更高版本**及 Git。
 - **C/C++ 工具链**，原生构建需启用 CGO。Linux 需要 X11、Xext、Xrender、Xi、Wayland、wayland-cursor 和 xkbcommon 开发库，默认渲染后端还需要 OpenGL。macOS 需要 Xcode Command Line Tools。
-- 打包和交叉编译另需目标平台的工具。[桌面构建](docs/platform/desktop-builds.md) · [Android 构建](docs/platform/android-builds.md)
+- 打包和交叉编译另需目标平台的工具。[桌面构建](docs/platform/desktop-builds.md) · [Android 构建](docs/platform/android-builds.md) · [鸿蒙构建](docs/platform/harmonyos-builds.md)
 
 ## 常用命令
 
@@ -80,6 +87,8 @@ go run ./editor/cmd/onix ../my-game
 | 重新生成注册代码 | `go run ./editor/cmd/onix generate ../my-game` |
 | 在编辑器中打开项目 | `go run ./editor/cmd/onix ../my-game` |
 | 为宿主桌面平台构建发布版本 | `go run ./editor/cmd/onix build -mode release ../my-game` |
+| 构建鸿蒙原生 HAP | `go run ./editor/cmd/onix build -platform harmonyos -mode release ../my-game` |
+| 导出鸿蒙原生工程 | `go run ./editor/cmd/onix build -platform harmonyos -package project ../my-game` |
 | 构建 Web 发布版本 | `go run ./editor/cmd/onix build -platform web -mode release ../my-game` |
 
 `generate` 保留应用的 `main.go`。构建流程会收集、预处理资源，并将平台产物输出到

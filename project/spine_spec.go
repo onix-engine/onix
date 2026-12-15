@@ -2,9 +2,10 @@ package project
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 // SpineSpec groups the three files that form one Spine export.
@@ -15,7 +16,7 @@ type SpineSpec struct {
 	Texture  string `json:"texture"`
 }
 
-func (s SpineSpec) validate() error {
+func (s SpineSpec) Validate() error {
 	if strings.TrimSpace(s.ID) == "" {
 		return errors.New("spine id is required")
 	}
@@ -36,5 +37,3 @@ func (s SpineSpec) validate() error {
 	}
 	return nil
 }
-
-func (s SpineSpec) Validate() error { return s.validate() }

@@ -26,14 +26,10 @@ type buildIcon struct {
 	svg    []byte
 }
 
-func loadBuildIcon(projectDir string) (buildIcon, error) {
+func loadBuildIcon(projectDir, name string) (buildIcon, error) {
 	resourcesDir := filepath.Join(projectDir, "resources")
-	manifest, err := readOptionalJSONFile[project.ProjectSpec](filepath.Join(resourcesDir, projectFileName))
-	if err != nil {
-		return buildIcon{}, fmt.Errorf("read project icon configuration: %w", err)
-	}
 	var data []byte
-	name := strings.TrimSpace(manifest.Window.Icon)
+	var err error
 	if name == "" {
 		name = "editor/resources/images/logo.svg"
 		data, err = editorresources.LogoData()

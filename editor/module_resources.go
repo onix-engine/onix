@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -23,23 +24,19 @@ import (
 )
 
 type moduleAssetCollector struct {
-	directory string
-	files     map[string]resourceInput
-	owners    map[string]string
-	index     moduleOwnerIndex
-	kinds     map[string]string
-	queue     []string
+	moduleRoots
+	files  map[string]resourceInput
+	owners map[string]string
+	kinds  map[string]project.ResourceID
+	queue  []string
 }
 
 // collectModuleAssets collects declared resources and dependencies, once per
 // used definition across all registered scenes. No layout is imposed on modules.
-func collectModuleAssets(directory string, plan *project.ProjectPlan, profile project.RuntimeProfile, config resourcePackageConfig, omissions *buildOmissions) (map[string]resourceInput, error) {
-	directory, err := filepath.Abs(directory)
-	if err != nil {
-		return nil, err
-	}
-	c := moduleAssetCollector{directory: directory, index: newModuleOwnerIndex(plan), files: make(map[string]resourceInput), owners: make(map[string]string), kinds: make(map[string]string)}
-	if icon := plan.Spec.Window.Icon; icon != "" {
+func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config resourcePackageConfig, omissions *buildOmissions) (map[string]resourceInput, error) {
+	directory := roots.directory
+	c := moduleAssetCollector{moduleRoots: roots, files: make(map[string]resourceInput), owners: make(map[string]string), kinds: make(map[string]project.ResourceID)}
+	if icon := inputs.Spec.Window.Icon; icon != "" {
 		if !fs.ValidPath(icon) {
 			return nil, fmt.Errorf("invalid window icon %q", icon)
 		}
@@ -49,7 +46,7 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 		if err != nil {
 			return nil, err
 		}
-		relative, err := filepath.Rel(directory, real)
+		relative, err := filepath.Rel(roots.directory, real)
 		if err != nil || !pathWithinRoot(relative) {
 			return nil, fmt.Errorf("window icon escapes project")
 		}
@@ -61,57 +58,41 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			return nil, fmt.Errorf("window icon must be a file")
 		}
 		c.files[name] = resourceInput{source: absolute}
+		inputs.IncludeAssetExtension(strings.ToLower(path.Ext(name)))
 	}
 	var omitted *htmlFeatures
-	var usesHTML, nativeControls bool
+
 	if omissions != nil {
-		*omissions = buildOmissions{namedResources: project.AllNamedResources &^ profile.NamedResources}
+		*omissions = buildOmissions{namedResources: project.AllNamedResources &^ inputs.NamedResources}
 		omissions.dynamicPackages = config.DynamicPackages
 		omissions.omitMarkdownHighlighting = config.OmitMarkdownHighlighting
 		omitted = &omissions.html
-		engine := &plan.Spec.Engine
-		usesHTML = engine.HasFeature(project.FeatureUIHTML) || engine.HasResource(project.ResourceHTML)
-		for _, feature := range engine.Features {
-			switch feature {
-			case project.FeatureUIWidgets, project.FeatureUIControls, project.FeatureUITextInput, project.FeatureUIMarkdown:
-				nativeControls = true
-			}
-		}
 		if scene := config.StaticScene; scene != nil {
-			omissions.omitUltraHDR = !scene.UltraHDR && !config.DynamicPackages
+			omissions.omitUltraHDR = !scene.UltraHDR && !config.DynamicPackages && !inputs.UltraHDR
 			omissions.omitPNGGlyphs = scene.OmitPNGGlyphs && !config.DynamicPackages
-			omissions.renderOutputs = !scene.RenderOutputs && !engine.HasResource(project.ResourceFonts)
-			omissions.paintLists = !scene.PaintLists && !engine.HasFeature(project.FeatureUIHTML) && !engine.HasFeature(project.FeatureUIMarkdown)
+			omissions.omitCFFGlyphs = scene.OmitUnusedCFFGlyphs && !config.DynamicPackages
+			omissions.renderOutputs = !scene.RenderOutputs && !inputs.RenderOutputs
+			omissions.paintLists = !scene.PaintLists && !inputs.PaintLists
 			omissions.defaultSpriteLayers = scene.OmitUnusedSpriteLayers
 		}
 	}
-	for i, m := range plan.Mods {
-		if !profile.UsedMods[i] {
+	for i, m := range inputs.Mods {
+		if !inputs.UsedMods[i] {
 			continue
 		}
 		owner := string(m.ID)
-		if omissions != nil && omissions.renderOutputs {
-			for _, slot := range m.Slots {
-				if slot.Type == project.VisualValue {
-					omissions.renderOutputs = false
-					break
-				}
-			}
-		}
 		for _, r := range m.Resources {
-			if omissions != nil && r.Kind == "font" {
-				omissions.renderOutputs = false
+			name := path.Join(owner, r.Path)
+			if c.kinds[name] != "atlas" {
+				c.kinds[name] = r.Kind
 			}
-			if c.kinds[r.Path] != "atlas" {
-				c.kinds[r.Path] = r.Kind
-			}
-			if err := c.add(owner, r.Path); err != nil {
+			if err := c.add(owner, name); err != nil {
 				return nil, fmt.Errorf("%s/mod.json resources.%s: %w", owner, r.Name, err)
 			}
 			if config.PrecompileHTML && r.Kind == "html" {
-				input := c.files[r.Path]
+				input := c.files[name]
 				input.compileHTML = true
-				c.files[r.Path] = input
+				c.files[name] = input
 			}
 		}
 		texture := func(t *project.TextureSpec) error {
@@ -131,13 +112,6 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			return nil
 		}
 		content := func(components project.ModComponents) error {
-			if omissions != nil {
-				if components.HTML != nil {
-					usesHTML = true
-					omissions.paintLists = false
-				}
-				nativeControls = nativeControls || components.Layout != nil
-			}
 			if shader := components.Shader; shader != nil {
 				for _, p := range shader.SourcePaths() {
 					if p != "" {
@@ -180,10 +154,6 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			}
 			if camera := components.Camera; camera != nil && camera.Environment != nil && camera.Environment.Path != "" {
 				name := path.Join(owner, camera.Environment.Path)
-				if omissions != nil && omissions.omitUltraHDR {
-					ext := path.Ext(name)
-					omissions.omitUltraHDR = !strings.EqualFold(ext, ".jpg") && !strings.EqualFold(ext, ".jpeg")
-				}
 				if err := c.add(owner, name); err != nil {
 					return err
 				}
@@ -202,11 +172,11 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			}
 			return nil
 		}
-		if err := content(m.Spec.Components); err != nil {
+		if err := content(m.Components); err != nil {
 			return nil, err
 		}
 		for _, element := range m.Elements {
-			if err := content(element.Spec.Components); err != nil {
+			if err := content(element.Components); err != nil {
 				return nil, err
 			}
 		}
@@ -270,9 +240,9 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			}
 		}
 	}
-	if omitted != nil && config.StaticHTML {
+	if omitted != nil && config.StaticHTML && !config.DynamicPackages {
 		*omitted = allHTMLFeatures
-		if nativeControls {
+		if inputs.NativeControls {
 			*omitted &^= htmlTextEditing
 		}
 	}
@@ -281,8 +251,11 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 		// Spine export metadata and atlas region names are not file references;
 		// runtime dependencies are its explicitly declared atlas and texture.
 		extension := strings.ToLower(path.Ext(name))
+		if omissions != nil && omissions.omitCFFGlyphs && (c.kinds[name] == "font" || extension == ".ttf" || extension == ".otf" || extension == ".ttc" || extension == ".otc" || extension == ".woff2") {
+			omissions.omitCFFGlyphs = hasTrueTypeOutlines(c.files[name].source)
+		}
 		document := c.kinds[name] == "html" || extension == ".html" || extension == ".htm"
-		usesHTML = usesHTML || document
+		inputs.IncludeAssetExtension(extension)
 		inspect := omitted != nil && *omitted != 0 && (document || extension == ".css")
 		references := c.kinds[name] != "data" && c.kinds[name] != "spine" && (scannableResource(name) || document || extension == ".css")
 		if !inspect && !references {
@@ -321,12 +294,11 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			if !fs.ValidPath(resolved) || c.owner(resolved) != c.owners[name] {
 				return fmt.Errorf("%s: resource reference %q escapes module %q", name, reference, c.owners[name])
 			}
-			if _, err := os.Stat(filepath.Join(directory, filepath.FromSlash(resolved))); os.IsNotExist(err) {
+			err = c.add(c.owners[name], resolved)
+			if os.IsNotExist(err) {
 				return fmt.Errorf("%s: missing resource dependency %q", name, reference)
-			} else if err != nil {
-				return err
 			}
-			return c.add(c.owners[name], resolved)
+			return err
 		}
 		switch {
 		case c.kinds[name] == "atlas":
@@ -375,17 +347,16 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 			return nil, err
 		}
 	}
-	if plan.Spec.Window.Icon != "" {
-		p, err := project.NormalizeLocalResourcePath(plan.Spec.Window.Icon)
-		if err != nil {
-			return nil, err
-		}
-		name := path.Join("resources", p)
-		c.files[name] = resourceInput{source: filepath.Join(directory, filepath.FromSlash(name))}
-	}
 	// Fitted HTML images and authored control selections use sprite layers.
-	if omissions != nil && (nativeControls || usesHTML && omissions.html&htmlImageSize == 0) {
+	if omissions != nil && (inputs.NativeControls || inputs.UsesHTML && omissions.html&htmlImageSize == 0) {
 		omissions.defaultSpriteLayers = false
+	}
+	// Read-only HTML runs already carry glyph positions. Controls that edit
+	// their own text and authored Text2D components need independent layout.
+	if scene := config.StaticScene; omissions != nil && scene != nil && scene.OmitUnusedTextLayout {
+		const controls = htmlTextEditing | htmlSelect | htmlForms
+		omissions.omitTextLayout = inputs.UsesHTML && !inputs.NativeControls && inputs.Content&project.ModContentText == 0 &&
+			omissions.html&controls == controls && !scene.RenderOutputs
 	}
 	if omitted != nil && config.PrecompileHTML {
 		*omitted |= htmlSourceParser
@@ -394,22 +365,53 @@ func collectModuleAssets(directory string, plan *project.ProjectPlan, profile pr
 	return c.files, nil
 }
 
-func (c *moduleAssetCollector) owner(name string) string {
-	return c.index.owner(name)
-}
-
-type moduleOwnerIndex map[string]struct{}
-
-func newModuleOwnerIndex(plan *project.ProjectPlan) moduleOwnerIndex {
-	index := make(moduleOwnerIndex, len(plan.Mods))
-	for _, m := range plan.Mods {
-		index[string(m.ID)] = struct{}{}
+// Only a standalone SFNT with a glyf table proves that the CFF decoders
+// are unnecessary. Keep both for collections, wrappers and unknown formats.
+func hasTrueTypeOutlines(name string) bool {
+	file, err := os.Open(name)
+	if err != nil {
+		return false
 	}
-	return index
+	defer file.Close()
+	var header [1024]byte
+	n, _ := file.Read(header[:])
+	if n < 12 || string(header[:4]) != "\x00\x01\x00\x00" && string(header[:4]) != "true" {
+		return false
+	}
+	end := 12 + 16*int(binary.BigEndian.Uint16(header[4:6]))
+	if end > n {
+		return false
+	}
+	glyf := false
+	for i := 12; i < end; i += 16 {
+		switch string(header[i : i+4]) {
+		case "CFF ", "CFF2":
+			return false
+		case "glyf":
+			glyf = true
+		}
+	}
+	return glyf
 }
-func (index moduleOwnerIndex) owner(name string) string {
+
+// The owner index includes unused definitions so draft modules remain private.
+// Real paths are cached only for this build. Resolve each individual file.
+type moduleRoots struct {
+	modules   map[string]string
+	directory string
+}
+
+func newModuleRoots(directory string, compiled *project.CompiledProject) moduleRoots {
+	roots := moduleRoots{directory: directory, modules: make(map[string]string, len(compiled.Mods))}
+	for i := range compiled.Mods {
+		roots.modules[string(compiled.Mods[i].ID)] = ""
+	}
+	return roots
+}
+
+func (roots moduleRoots) owner(name string) string {
 	for name != "." {
-		if _, ok := index[name]; ok {
+		if _, ok := roots.modules[name]; ok {
 			return name
 		}
 		parent := path.Dir(name)
@@ -432,15 +434,15 @@ func (c *moduleAssetCollector) add(owner, name string) error {
 	if err != nil {
 		return err
 	}
-	realOwner, err := filepath.EvalSymlinks(filepath.Join(c.directory, filepath.FromSlash(owner)))
-	if err != nil {
-		return err
+	realOwner := c.modules[owner]
+	if realOwner == "" {
+		realOwner, err = filepath.EvalSymlinks(filepath.Join(c.directory, filepath.FromSlash(owner)))
+		if err != nil {
+			return err
+		}
+		c.modules[owner] = realOwner
 	}
-	realProject, err := filepath.EvalSymlinks(c.directory)
-	if err != nil {
-		return err
-	}
-	projectRelative, err := filepath.Rel(realProject, real)
+	projectRelative, err := filepath.Rel(c.directory, real)
 	if err != nil || !filepath.IsLocal(projectRelative) || c.owner(filepath.ToSlash(projectRelative)) != owner {
 		return fmt.Errorf("%s: symlink escapes module %q", name, owner)
 	}
@@ -460,9 +462,6 @@ func (c *moduleAssetCollector) add(owner, name string) error {
 }
 
 func partitionModuleAssets(files map[string]resourceInput, config resourcePackageConfig) (map[string]map[string]resourceInput, map[string]resourcePackageRule, error) {
-	if err := validateResourcePackageConfig(config); err != nil {
-		return nil, nil, err
-	}
 	rules := make(map[string]resourcePackageRule, len(config.Packages))
 	compiled := make([]compiledPackageRule, 0, len(config.Packages))
 	for _, r := range config.Packages {
@@ -484,7 +483,7 @@ func partitionModuleAssets(files map[string]resourceInput, config resourcePackag
 			}
 		}
 		owner := resource.BasePackage
-		if name != project.ModulePlanFile {
+		if name != project.CompiledProjectFile {
 			parts := strings.Split(name, "/")
 			for _, r := range compiled {
 				if matchesAny(r.include, parts) && !matchesAny(r.exclude, parts) {
@@ -508,36 +507,63 @@ func partitionModuleAssets(files map[string]resourceInput, config resourcePackag
 	return groups, rules, nil
 }
 
-func writeModuleResourcePackages(root, directory, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
-	defer debug.FreeOSMemory()
-	reportBuildActivity(options.Progress, "Collecting module resources...", 0)
-	plan, err := project.CompileProjectDirectory(directory)
+// Each invocation owns its build inputs and asset map. Packaging consumes
+// the map and may replace authored shaders with target-specific compiled stages.
+type moduleBuild struct {
+	inputs *project.BuildInputs
+	files  map[string]resourceInput
+	moduleRoots
+	config  resourcePackageConfig
+	omitted buildOmissions
+}
+
+func collectModuleBuild(directory string, mode BuildMode) (*moduleBuild, error) {
+	directory, err := filepath.Abs(directory)
 	if err != nil {
-		return resource.Catalog{}, nil, err
+		return nil, err
+	}
+	directory, err = filepath.EvalSymlinks(directory)
+	if err != nil {
+		return nil, err
+	}
+	inputs, err := project.CompileBuildInputs(os.DirFS(directory), ".")
+	if err != nil {
+		return nil, err
 	}
 	config, err := loadResourcePackageConfig(directory)
 	if err != nil {
-		return resource.Catalog{}, nil, err
+		return nil, err
 	}
+	if err := validateResourcePackageConfig(config); err != nil {
+		return nil, err
+	}
+	build := &moduleBuild{moduleRoots: newModuleRoots(directory, inputs.CompiledProject), inputs: inputs, config: config}
 	var omitted *buildOmissions
-	if options.Mode == BuildModeRelease {
-		omitted = options.omitted
+	if mode == BuildModeRelease {
+		omitted = &build.omitted
 	} else {
-		if options.omitted != nil {
-			*options.omitted = buildOmissions{}
-		}
-		config.PrecompileHTML = false
-		config.OmitHTMLSource = false
+		build.config.PrecompileHTML = false
+		build.config.OmitHTMLSource = false
 	}
-	files, err := collectModuleAssets(directory, plan, plan.RuntimeProfile(), config, omitted)
+	build.files, err = build.collectModuleAssets(inputs, build.config, omitted)
+	if err != nil {
+		return nil, err
+	}
+	return build, nil
+}
+
+func (build *moduleBuild) writePackages(root, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
+	defer debug.FreeOSMemory()
+	directory, inputs, files, config := build.directory, build.inputs.PackageInputs(), build.files, build.config
+	build.files = nil
+	if options.omitted != nil {
+		*options.omitted = build.omitted
+	}
+	data, err := project.MarshalCompiledProject(inputs.CompiledProject)
 	if err != nil {
 		return resource.Catalog{}, nil, err
 	}
-	data, err := project.MarshalModulePlan(plan)
-	if err != nil {
-		return resource.Catalog{}, nil, err
-	}
-	files[project.ModulePlanFile] = memoryResourceInput(data)
+	files[project.CompiledProjectFile] = memoryResourceInput(data)
 	digests := loadResourceDigestCache(directory)
 	fingerprint, err := fingerprintResourceBuild(files, config, options, digests)
 	digests.save()
@@ -562,18 +588,18 @@ func writeModuleResourcePackages(root, directory, output string, options resourc
 	defer os.RemoveAll(temporary)
 	context := resourcePreprocessContext{Root: root, ProjectDir: directory, TempDir: temporary, Options: options, Config: config}
 	target := textureTargetForBuildPlatform(options.Platform)
-	icon := path.Join("resources", plan.Spec.Window.Icon)
-	if plan.Spec.Engine.TextureCompression && target != TextureTargetSource && !target.Encodable() {
+	icon := path.Join("resources", inputs.Spec.Window.Icon)
+	if inputs.Spec.Engine.TextureCompression && target != TextureTargetSource && !target.Encodable() {
 		return resource.Catalog{}, nil, fmt.Errorf("texture compression %s is unavailable for %s", target, options.Platform)
 	}
 	reportBuildActivity(options.Progress, "Compiling module resources...", .2)
-	if err := preprocessModuleContent(context, plan, groups); err != nil {
+	if err := preprocessModuleContent(context, inputs, groups); err != nil {
 		return resource.Catalog{}, nil, err
 	}
-	if plan.Spec.Engine.TextureCompression && target.Encodable() {
+	if inputs.Spec.Engine.TextureCompression && target.Encodable() {
 		for _, group := range groups {
 			for name, input := range group {
-				if input.preserveTexture || name == icon || textureCompressionExcluded(plan.Spec.Engine.TextureCompressionExcludes, name) || !compressibleTextureSource(name) {
+				if input.preserveTexture || name == icon || textureCompressionExcluded(inputs.Spec.Engine.TextureCompressionExcludes, name) || !compressibleTextureSource(name) {
 					continue
 				}
 				if options.Progress != nil {
@@ -670,7 +696,7 @@ func writeModuleResourcePackages(root, directory, output string, options resourc
 
 var moduleHTMLAssetReference = regexp.MustCompile(`(?i)(?:src|href|poster)\s*=\s*["']([^"']+)["']|url\(\s*["']?([^"')\s]+)["']?\s*\)`)
 
-func preprocessModuleContent(context resourcePreprocessContext, plan *project.ProjectPlan, groups map[string]map[string]resourceInput) error {
+func preprocessModuleContent(context resourcePreprocessContext, inputs *project.PackageInputs, groups map[string]map[string]resourceInput) error {
 	compiler := context.Options.ShaderCompiler
 	if compiler == nil {
 		compiler = NagaShaderCompiler{}
@@ -679,48 +705,47 @@ func preprocessModuleContent(context resourcePreprocessContext, plan *project.Pr
 	if err != nil && context.Options.Platform != "" {
 		return err
 	}
-	options := project.PreprocessOptions{ShaderTarget: shaderTargetForBackend(backend), ShaderCompiler: compiler}
+	options := project.PreprocessOptions{ShaderTarget: project.ShaderTargetForBackend(backend), ShaderCompiler: compiler}
 	if context.Options.Progress != nil {
 		options.Progress = func(module, asset string, completed, total int) {
 			context.Options.Progress(BuildProgress{Message: fmt.Sprintf("Compiling module %s / %s (%d/%d)", module, asset, completed, total), Value: .2 + .3*float32(completed)/float32(max(1, total)), Indeterminate: asset != "ready"})
 		}
 	}
 	target := textureTargetForBuildPlatform(context.Options.Platform)
-	if plan.Spec.Engine.TextureCompression && target.Encodable() {
+	if inputs.Spec.Engine.TextureCompression && target.Encodable() {
 		options.TextureEncoder = func(data []byte, mime string, opts graphics.TextureOptions) ([]byte, error) {
 			return packEmbeddedTextureSource(data, mime, target, opts)
 		}
 	}
-	files, err := project.PreprocessModuleAssets(os.DirFS(context.ProjectDir), plan, options)
+	files, err := project.PreprocessModuleAssets(os.DirFS(context.ProjectDir), inputs, options)
 	if err != nil {
 		return err
 	}
-	for pass := range 2 {
-		for _, file := range files {
-			generated := file.SourcePath != ""
-			if generated != (pass == 0) {
-				continue
+	// Each preprocessor emits generated stages before removing their source,
+	// so the owning package is still available when a stage is inserted.
+	for _, file := range files {
+		input := resourceInput{}
+		if !file.Remove {
+			input, err = context.store(file.Path, file.Data)
+			if err != nil {
+				return err
 			}
-			input := resourceInput{}
-			if !file.Remove {
-				input, err = context.store(file.Path, file.Data)
-				if err != nil {
-					return err
-				}
-			}
-			if updateGroupedResource(groups, file.Path, input, file.Remove) {
-				continue
-			}
-			if generated && addGeneratedResource(groups, file.SourcePath, file.Path, input) {
-				continue
-			}
-			return fmt.Errorf("module asset %q was not collected", file.Path)
 		}
+		if updateGroupedResource(groups, file.Path, input, file.Remove) {
+			continue
+		}
+		if file.SourcePath != "" && addGeneratedResource(groups, file.SourcePath, file.Path, input) {
+			continue
+		}
+		return fmt.Errorf("module asset %q was not collected", file.Path)
 	}
-	data, err := project.MarshalModulePlan(plan)
+	if !inputs.HasShaderSources {
+		return nil
+	}
+	data, err := project.MarshalCompiledProject(inputs.CompiledProject)
 	if err != nil {
 		return err
 	}
-	groups[resource.BasePackage][project.ModulePlanFile] = memoryResourceInput(data)
+	groups[resource.BasePackage][project.CompiledProjectFile] = memoryResourceInput(data)
 	return nil
 }

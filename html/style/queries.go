@@ -186,7 +186,10 @@ func compileQueryCondition(condition css.RuleCondition) compiledCondition {
 	switch condition.Kind {
 	case css.RuleConditionMedia:
 		compiled := compiledCondition{kind: css.RuleConditionMedia}
-		for _, alternative := range splitTopLevelQueryList(condition.Prelude) {
+		for alternative := range css.Values(condition.Prelude, css.Commas) {
+			if alternative == "" {
+				continue
+			}
 			compiled.media = append(compiled.media, compileQueryAlternative(alternative))
 		}
 		return compiled

@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/internal/sha256"
 	"github.com/onix-engine/onix/scene"
 	onixtext "github.com/onix-engine/onix/text"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 type fontResource struct {
@@ -113,7 +114,7 @@ func (f *FontService) Render(c *Context, request Request[TextRenderRequest, Text
 				return request.Fail(c, err)
 			}
 		}
-		text := scene.Text2D{Value: value.Text, Font: shared.font, FontSize: value.Size, DPI: 72,
+		text := scene.Text2D{Value: piecetree.FromString(value.Text), Font: shared.font, FontSize: value.Size, DPI: 72,
 			Color: graphics.ColorRGBA{R: value.Color[0], G: value.Color[1], B: value.Color[2], A: value.Color[3]}, Alpha: 1,
 			WrapWidth: value.Width, TextAlignment: value.Alignment}
 		handle, err := c.runtime.outputs.TextBox(text, scene.Size2D{Width: value.Width, Height: value.Height}, shared.releaseOutput)

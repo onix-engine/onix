@@ -1,4 +1,4 @@
-//go:build js && wasm && !wechat && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
+//go:build js && wasm && !wechat && !harmonyos && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
 
 package render
 
@@ -97,6 +97,8 @@ type webGPUTexture struct {
 	bindGroups [webGPUFramesInFlight]webGPUTextureBindGroup
 	format     TextureFormat
 }
+
+func (m *webGPUMesh) indexLimit() int { return m.indexCount }
 
 type webGPUMesh struct {
 	deformationBuffer js.Value
@@ -619,7 +621,7 @@ func (d *webGPUDriver) writeTextureLevels(texture *webGPUTexture, descriptor Tex
 
 func (d *webGPUDriver) writeTexture(texture *webGPUTexture, region TextureRegion, pixels []byte) error {
 	bytesPerPixel := texture.format.TexelBytes()
-	if bytesPerPixel == 0 || region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0 || len(pixels) != region.Width*region.Height*bytesPerPixel {
+	if !region.validBytes(bytesPerPixel, len(pixels)) {
 		return errors.New("render: invalid WebGPU texture update")
 	}
 	data := copyBytesToJS(&d.textureData, &d.textureDataRetention, pixels)
@@ -631,6 +633,7 @@ func (d *webGPUDriver) writeTexture(texture *webGPUTexture, region TextureRegion
 }
 
 func (d *webGPUDriver) UpdateTextures(updates []TextureUpdate) error {
+	var uploadBytes uint64
 	for _, update := range updates {
 		texture, ok := d.textures.Get(update.Texture)
 		if !ok {
@@ -639,10 +642,9 @@ func (d *webGPUDriver) UpdateTextures(updates []TextureUpdate) error {
 		if err := d.writeTexture(texture, update.Region, update.Pixels); err != nil {
 			return err
 		}
+		uploadBytes += uint64(len(update.Pixels))
 	}
-	if len(updates) != 0 {
-		d.recordTextureUpdates(updates)
-	}
+	d.recordTextureUploadStatistics(len(updates), uploadBytes)
 	return nil
 }
 
@@ -760,23 +762,19 @@ func (d *webGPUDriver) releaseReadback() {
 	d.readbackRetention = scratchRetention{}
 }
 
-func (d *webGPUDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
+func (d *webGPUDriver) ReadRenderTarget(handle RenderTargetHandle, region TextureRegion, destination []byte) error {
 	target, ok := d.targets.Get(handle)
-	if d.frameActive || d.activeTarget.Valid() || !ok || target == nil || target.descriptor.ColorFormat == RenderTargetDepth {
+	if d.frameActive || d.activeTarget.Valid() || !ok || target == nil {
 		return errors.New("render: invalid WebGPU render target readback " + handle.String())
+	}
+	if err := target.descriptor.validateReadback(region, len(destination)); err != nil {
+		return err
 	}
 	texture := d.textureForDraw(target.color)
 	if texture == nil || !texture.value.Truthy() {
 		return errors.New("render: WebGPU render target color texture is unavailable")
 	}
-	if region.Width <= 0 || region.Height <= 0 || region.X < 0 || region.Y < 0 ||
-		region.X > target.descriptor.Width-region.Width || region.Y > target.descriptor.Height-region.Height {
-		return errors.New("render: invalid WebGPU readback region")
-	}
 	rowBytes := region.Width * target.descriptor.ColorFormat.TexelBytes()
-	if len(destination)/region.Height < rowBytes {
-		return errors.New("render: WebGPU readback destination too small")
-	}
 	bytesPerRow := align(rowBytes, 256)
 	required := bytesPerRow * region.Height
 	// A mapAsync can yield to a second read or an idle trim. Each pending
@@ -937,24 +935,9 @@ func (d *webGPUDriver) DrawSprites(batch SpriteBatch) error {
 	d.frame.Call("setBlendConstant", d.blendConstant)
 	scratch := spriteUploadBuffers.get()
 	defer spriteUploadBuffers.put(scratch)
-	scratch.data = scratch.data[:0]
-	var sprites uint64
-	for _, draw := range batch.Draws {
-		sprites += uint64(draw.InstanceCount)
-		if draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
-			return errors.New("render: invalid WebGPU sprite draw range")
-		}
-		for slot := range SpriteTextureSlots {
-			if _, ok := d.textures.Get(draw.TextureAt(slot)); !ok {
-				return errors.New("render: invalid WebGPU texture handle " + draw.TextureAt(slot).String())
-			}
-		}
-		if draw.Shader.Valid() {
-			if _, ok := d.material2DShaders.Get(draw.Shader); !ok {
-				return errors.New("render: invalid WebGPU Material2D shader handle " + draw.Shader.String())
-			}
-		}
-		scratch.data = appendSpriteDrawInstances(scratch.data, batch.Instances, draw)
+	sprites, err := packSpriteBatch(scratch, &batch, &d.textures, &d.material2DShaders)
+	if err != nil {
+		return err
 	}
 	instanceOffset, uniformOffsets := d.uploadSprite2D(batch.Projection, scratch.data, batch.Draws)
 	frame := &d.frames[d.frameIndex]
@@ -965,11 +948,7 @@ func (d *webGPUDriver) DrawSprites(batch SpriteBatch) error {
 	for index, draw := range batch.Draws {
 		program := d.programs[PipelineSprite]
 		if draw.Shader.Valid() {
-			var ok bool
-			program, ok = d.material2DShaders.Get(draw.Shader)
-			if !ok {
-				return errors.New("render: invalid WebGPU Material2D shader handle " + draw.Shader.String())
-			}
+			program, _ = d.material2DShaders.Get(draw.Shader)
 		}
 		texture, _ := d.textures.Get(draw.Texture)
 		pipeline, err := d.pipeline(program, d.blendOrDefault())
@@ -1078,10 +1057,6 @@ func (d *webGPUDriver) DestroyMesh(handle MeshHandle) error {
 	return nil
 }
 
-func (d *webGPUDriver) DrawMeshes(batch MeshBatch3D) error {
-	return d.drawMeshes(batch, false)
-}
-
 func (d *webGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
@@ -1093,25 +1068,8 @@ func (d *webGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	if d.scissorEmpty || d.viewportEmpty {
 		return nil
 	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
-	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return errors.New("render: incomplete WebGPU dynamic picking mesh data")
-	}
-	for _, draw := range batch.Draws {
-		indexCount := len(batch.Indices)
-		if draw.Mesh.Valid() {
-			mesh, exists := d.meshes.Get(draw.Mesh)
-			if !exists {
-				return errors.New("render: invalid WebGPU picking mesh handle " + draw.Mesh.String())
-			}
-			indexCount = mesh.indexCount
-		} else if !dynamic {
-			return errors.New("render: WebGPU picking draw has no geometry")
-		}
-		if draw.IndexCount == 0 || uint64(draw.FirstIndex)+uint64(draw.IndexCount) > uint64(indexCount) ||
-			draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
-			return errors.New("render: invalid WebGPU picking draw range")
-		}
+	if _, err := validateMeshBatch(&batch, true, &d.meshes, &d.textures, &d.meshShaders); err != nil {
+		return err
 	}
 	if !d.pickingPipeline.Truthy() {
 		if err := d.createPickingPipeline(); err != nil {
@@ -1137,11 +1095,8 @@ func (d *webGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	return nil
 }
 
-func (d *webGPUDriver) DrawMeshesDeformed(batch MeshBatch3D) error {
-	return d.drawMeshes(batch, true)
-}
-
-func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error {
+func (d *webGPUDriver) DrawMeshes(batch MeshBatch3D) error {
+	gpuDeformation := len(batch.Deformations) != 0
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
@@ -1151,47 +1106,11 @@ func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error 
 	if d.scissorEmpty || d.viewportEmpty {
 		return nil
 	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
-	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return errors.New("render: incomplete WebGPU dynamic mesh data")
-	}
-	var counts meshDrawStatistics
-	for _, draw := range batch.Draws {
-		counts.add(draw)
-		indexCount := len(batch.Indices)
-		if draw.Mesh.Valid() {
-			mesh, ok := d.meshes.Get(draw.Mesh)
-			if !ok {
-				return errors.New("render: invalid WebGPU mesh handle " + draw.Mesh.String())
-			}
-			indexCount = mesh.indexCount
-		} else if !dynamic {
-			return errors.New("render: WebGPU mesh draw has no geometry")
-		}
-		if draw.IndexCount == 0 || uint64(draw.FirstIndex)+uint64(draw.IndexCount) > uint64(indexCount) || draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) || draw.AlphaMode > 2 || draw.BlendMode > MeshBlendScreen {
-			return errors.New("render: invalid WebGPU mesh draw range")
-		}
-		if _, ok := d.textures.Get(draw.Texture); !ok {
-			return errors.New("render: invalid WebGPU texture handle " + draw.Texture.String())
-		}
-		if draw.NormalTexture.Valid() {
-			if _, ok := d.textures.Get(draw.NormalTexture); !ok {
-				return errors.New("render: invalid WebGPU normal texture handle " + draw.NormalTexture.String())
-			}
-		}
-		if draw.MetallicRoughnessTexture.Valid() {
-			if _, ok := d.textures.Get(draw.MetallicRoughnessTexture); !ok {
-				return errors.New("render: invalid WebGPU metallic roughness texture handle " + draw.MetallicRoughnessTexture.String())
-			}
-		}
-		if draw.Shader.Valid() {
-			if _, ok := d.meshShaders.Get(draw.Shader); !ok {
-				return errors.New("render: invalid WebGPU mesh shader handle " + draw.Shader.String())
-			}
-		}
+	counts, err := validateMeshBatch(&batch, false, &d.meshes, &d.textures, &d.meshShaders)
+	if err != nil {
+		return err
 	}
 	if gpuDeformation {
-		var err error
 		d.deformationWords = (&d.deformationWordsRetention).resetScratch(d.deformationWords)
 		d.deformationWords, err = packMeshDeformations(d.deformationWords, batch, d)
 		if err != nil {
@@ -1201,16 +1120,11 @@ func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error 
 	d.requireSurfaceDepth()
 	vertexOffset, indexOffset, instanceOffset, uniformOffset := d.uploadMesh(batch, gpuDeformation)
 	frame := &d.frames[d.frameIndex]
-	if dynamic {
-		d.frame.Call("setVertexBuffer", 0, frame.buffer.value, vertexOffset)
-		d.frame.Call("setIndexBuffer", frame.buffer.value, "uint32", indexOffset)
-	}
 	d.frame.Call("setVertexBuffer", 1, frame.buffer.value, instanceOffset)
-	transparent := false
-	blendMode := MeshBlendMode(^uint32(0))
 	for _, draw := range batch.Draws {
+		var mesh *webGPUMesh
 		if draw.Mesh.Valid() {
-			mesh, _ := d.meshes.Get(draw.Mesh)
+			mesh, _ = d.meshes.Get(draw.Mesh)
 			d.frame.Call("setVertexBuffer", 0, mesh.vertexBuffer)
 			d.frame.Call("setIndexBuffer", mesh.indexBuffer, mesh.indexFormat)
 		} else {
@@ -1233,45 +1147,36 @@ func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error 
 				d.meshBuiltins[variant] = program
 			}
 		}
-		isTransparent := draw.AlphaMode == 2
-		if isTransparent != transparent {
-			transparent = isTransparent
-		}
-		if isTransparent {
-			blendMode = draw.BlendMode
-		}
-		pipeline, err := d.meshPipeline(program, boolInt(isTransparent), blendModeOrNormal(blendMode))
+		pipeline, err := d.meshPipeline(program, boolInt(draw.AlphaMode == 2), draw.BlendMode)
 		if err != nil {
 			return err
 		}
 		d.frame.Call("setPipeline", pipeline)
-		normal := d.textureForDraw(draw.Texture)
+		base := d.textureForDraw(draw.Texture)
+		normal := base
 		if draw.NormalTexture.Valid() {
 			normal = d.textureForDraw(draw.NormalTexture)
 		}
-		metallicRoughness := d.textureForDraw(draw.Texture)
+		metallicRoughness := base
 		if draw.MetallicRoughnessTexture.Valid() {
 			metallicRoughness = d.textureForDraw(draw.MetallicRoughnessTexture)
 		}
 		drawUniformOffset := uniformOffset
-		if gpuDeformation && draw.DeformationIndex != 0 {
+		var deformationMesh *webGPUMesh
+		if draw.DeformationIndex != 0 {
 			drawUniformOffset = d.deformationUniforms[draw.DeformationIndex-1]
+			deformationMesh = mesh
 		}
 		var extra [MeshExtraTextureSlots]*webGPUTexture
 		for slot, handle := range draw.ExtraTextures(&batch.Lighting) {
-			extra[slot] = d.textureForDraw(draw.Texture)
+			extra[slot] = base
 			if handle.Valid() {
-				if _, ok := d.textures.Get(handle); !ok {
+				if extra[slot] = d.textureForDraw(handle); extra[slot] == nil {
 					return errors.New("render: invalid surface texture " + handle.String())
 				}
-				extra[slot] = d.textureForDraw(handle)
 			}
 		}
-		d.setMeshTextureBindGroup(d.textureForDraw(draw.Texture), normal, metallicRoughness, extra, drawUniformOffset)
-		var deformationMesh *webGPUMesh
-		if gpuDeformation && draw.DeformationIndex != 0 {
-			deformationMesh, _ = d.meshes.Get(draw.Mesh)
-		}
+		d.setMeshTextureBindGroup(base, normal, metallicRoughness, extra, drawUniformOffset)
 		d.setMeshDataBindGroup(deformationMesh)
 		d.frame.Call("drawIndexed", draw.IndexCount, draw.InstanceCount, draw.FirstIndex, draw.BaseVertex, draw.FirstInstance)
 	}
@@ -1281,16 +1186,10 @@ func (d *webGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error 
 }
 
 func (d *webGPUDriver) CreateMaterial2DShader(descriptor ShaderDescriptor) (Material2DShaderHandle, error) {
-	if err := validateWebGPUShader(descriptor, "Material2D"); err != nil {
+	if err := descriptor.Validate(); err != nil {
 		return Material2DShaderHandle{}, err
 	}
-	vertex, fragment := descriptor.WebGPUVertexSource, descriptor.WebGPUFragmentSource
-	if vertex == "" {
-		vertex = webGPUSpriteVertex
-	}
-	if fragment == "" {
-		fragment = webGPUSpriteFragment
-	}
+	vertex, fragment := descriptor.sources(webGPUSpriteVertex, webGPUSpriteFragment)
 	shader, err := d.newShader(PipelineSprite, vertex, fragment)
 	if err != nil {
 		return Material2DShaderHandle{}, err
@@ -1309,10 +1208,10 @@ func (d *webGPUDriver) DestroyMaterial2DShader(handle Material2DShaderHandle) er
 }
 
 func (d *webGPUDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	if err := validateWebGPUShader(descriptor, "mesh"); err != nil {
+	if err := descriptor.Validate(); err != nil {
 		return MeshShaderHandle{}, err
 	}
-	shader, err := d.newMeshShader(descriptor.WebGPUVertexSource, descriptor.WebGPUFragmentSource)
+	shader, err := d.newMeshShader(descriptor.sources("", ""))
 	if err != nil {
 		return MeshShaderHandle{}, err
 	}
@@ -1322,16 +1221,6 @@ func (d *webGPUDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShader
 func (d *webGPUDriver) DestroyMeshShader(handle MeshShaderHandle) error {
 	if _, ok := d.meshShaders.Remove(handle); !ok {
 		return errors.New("render: invalid WebGPU mesh shader handle " + handle.String())
-	}
-	return nil
-}
-
-func validateWebGPUShader(descriptor ShaderDescriptor, label string) error {
-	if err := descriptor.Validate(); err != nil {
-		return err
-	}
-	if descriptor.WebGPUVertexSource == "" && descriptor.WebGPUFragmentSource == "" {
-		return errors.New("render: " + label + " shader has no WebGPU source")
 	}
 	return nil
 }
@@ -1980,13 +1869,6 @@ func meshBlend(mode MeshBlendMode) BlendState {
 		source = BlendDstColor
 	}
 	return BlendState{RGB: Blend{Src: source, Dst: destination}, Alpha: Blend{Src: source, Dst: destination}}
-}
-
-func blendModeOrNormal(mode MeshBlendMode) MeshBlendMode {
-	if mode > MeshBlendScreen {
-		return MeshBlendNormal
-	}
-	return mode
 }
 
 func webGPUBlendSupported(blend BlendState) bool {

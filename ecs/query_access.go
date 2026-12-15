@@ -9,6 +9,14 @@ type ComponentAccess[T any] struct {
 	rowTick uint64
 }
 
+// Direct access has no iteration tick. Mut obtains one only on a write.
+func (column *typedColumn[T]) access(row uint32) ComponentAccess[T] {
+	if column == nil {
+		return ComponentAccess[T]{}
+	}
+	return ComponentAccess[T]{value: &column.values[row], state: &column.state, rowTick: uint64(row)}
+}
+
 func (a ComponentAccess[T]) Get() T {
 	return *a.value
 }
@@ -29,7 +37,6 @@ func CommitComponent[T comparable](access ComponentAccess[T], value T) bool {
 	if access.value == nil || *access.value == value {
 		return false
 	}
-	*access.value = value
-	access.state.markChanged(int(uint32(access.rowTick)), Tick(access.rowTick>>32))
+	*access.Mut() = value
 	return true
 }

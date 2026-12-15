@@ -77,7 +77,7 @@ func (p *Parser) Reset() {
 func (p *Parser) Parse(input string) (*uinode.Node, error) {
 	root, err := p.ParseTree(input)
 	if err == nil {
-		element.InitializeElementStates(root)
+		element.InitializeDocument(root, nil, nil)
 	}
 	return root, err
 }

@@ -48,7 +48,7 @@ func TestRetainedGridWarmResizeDoesNotAllocate(t *testing.T) {
 
 func TestGridAutoTracksStretchFreeSpace(t *testing.T) {
 	root, styles, face := retainedFixture(t, `<div id="grid" style="display:grid;grid-template-columns:1fr;grid-template-rows:auto auto;align-content:stretch;width:150px;height:80px"><div id="first" style="height:20px"></div><div id="second" style="height:10px"></div></div>`)
-	laidOut, err := Build(root, styles, face, 320, 200)
+	laidOut, err := BuildWithFonts(root, styles, face, nil, 320, 200)
 	if err != nil {
 		t.Fatal(err)
 	}

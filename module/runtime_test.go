@@ -13,7 +13,7 @@ import (
 	"github.com/onix-engine/onix/scene"
 )
 
-func compileFixture(t testing.TB, files map[string]string) (*project.ProjectPlan, fstest.MapFS) {
+func compileFixture(t testing.TB, files map[string]string) (*project.CompiledProject, fstest.MapFS) {
 	t.Helper()
 	if _, ok := files["resources/project.json"]; !ok {
 		files["resources/project.json"] = `{"entry":"main.json","scenes":["main.json"]}`
@@ -22,21 +22,21 @@ func compileFixture(t testing.TB, files map[string]string) (*project.ProjectPlan
 	for name, data := range files {
 		source[name] = &fstest.MapFile{Data: []byte(data)}
 	}
-	plan, err := project.CompileProject(source, ".")
+	compiled, err := project.CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return plan, source
+	return compiled, source
 }
 
-func newFixture(t testing.TB, plan *project.ProjectPlan, registry Registry, options Options) *Runtime {
+func newFixture(t testing.TB, compiled *project.CompiledProject, registry Registry, options Options) *Runtime {
 	t.Helper()
-	return newFixtureWith[FullContent](t, plan, registry, options)
+	return newFixtureWith[FullContent](t, compiled, registry, options)
 }
 
-func newFixtureWith[P ContentProfile](t testing.TB, plan *project.ProjectPlan, registry Registry, options Options) *Runtime {
+func newFixtureWith[P ContentProfile](t testing.TB, compiled *project.CompiledProject, registry Registry, options Options) *Runtime {
 	t.Helper()
-	r, err := New[P](ecs.NewWorld(), plan, registry, options)
+	r, err := New[P](ecs.NewWorld(), compiled, registry, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func must(t testing.TB, err error) {
 func TestIndependentStatePlacementAndOwnedEntities(t *testing.T) {
 	for _, space := range []string{"ui", "world"} {
 		t.Run(space, func(t *testing.T) {
-			plan, source := compileFixture(t, map[string]string{
+			compiled, source := compileFixture(t, map[string]string{
 				"resources/scenes/main.json": `{"transform":{"position":[100,0]},"modules":[{"id":"a","mod":"box","placement":{"position":[10,0]},"children":[{"id":"child","mod":"box","placement":{"position":[20,0]}}]},{"id":"b","mod":"box","placement":{"position":[30,0]}}]}`,
 				"box/mod.json":               `{"space":"` + space + `","transform":{"position":[2,0]},"slots":{"text":{"type":"string","default":"original"},"style":{"type":"Style","default":{"size":12}}},"resources":{"data":{"kind":"data","path":"private.json"}}}`,
 				"box/private.json":           `{"value":1}`,
@@ -76,8 +76,8 @@ func TestIndependentStatePlacementAndOwnedEntities(t *testing.T) {
 				},
 				Update: func(_ *Context, s *state, _ Tick) error { s.count++; return nil },
 			}))
-			r := newFixture(t, plan, registry, Options{Source: source})
-			s, err := r.MountEntry()
+			r := newFixture(t, compiled, registry, Options{Source: source})
+			s, err := r.Manager().StartEntry()
 			must(t, err)
 			must(t, r.Update(1.0/60))
 			if states[0] == states[1] || states[0].count != 1 || states[2].count != 1 {
@@ -125,7 +125,7 @@ func TestIndependentStatePlacementAndOwnedEntities(t *testing.T) {
 					}
 				}
 			}
-			if a.definition.Transform.Position[0] != 2 || s.plan.Instances[0].Placement.Position[0] != 10 {
+			if a.definition.Transform.Position[0] != 2 || s.compiled.Instances[0].Placement.Position[0] != 10 {
 				t.Fatal("runtime rewrote authored coordinates")
 			}
 			if _, ok := a.Get[scene.Visibility](b.Root()); ok {
@@ -189,7 +189,7 @@ type requestFixtureState struct {
 
 func setupRequests(t testing.TB, options Options, echo bool) *requestFixtureState {
 	t.Helper()
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"server","mod":"service"},{"id":"a","mod":"client"},{"id":"b","mod":"client"}]}`,
 		"service/mod.json":           `{}`,
 		"client/mod.json":            `{"slots":{"text":{"type":"string","default":"text"}}}`,
@@ -215,9 +215,9 @@ func setupRequests(t testing.TB, options Options, echo bool) *requestFixtureStat
 		f.contexts = append(f.contexts, c)
 		return nil
 	}}))
-	f.runtime = newFixture(t, plan, registry, options)
+	f.runtime = newFixture(t, compiled, registry, options)
 	var err error
-	f.scene, err = f.runtime.MountEntry()
+	f.scene, err = f.runtime.Manager().StartEntry()
 	must(t, err)
 	return f
 }
@@ -344,7 +344,7 @@ func TestDestroyCancelsRequestsAndNewSceneRejectsOldAddresses(t *testing.T) {
 		t.Fatal("disposed receiver replied")
 	}
 	must(t, f.scene.Dispose())
-	fresh, err := f.runtime.MountEntry()
+	fresh, err := f.runtime.Manager().StartEntry()
 	must(t, err)
 	if fresh.Generation() == generation {
 		t.Fatal("scene identity reused")
@@ -370,7 +370,7 @@ func TestDestroyCancelsRequestsAndNewSceneRejectsOldAddresses(t *testing.T) {
 }
 
 func TestDisposalAndPrivateStructuralChangesWaitForBoundary(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"test"},{"id":"b","mod":"test"}]}`,
 		"test/mod.json":              `{}`,
 	})
@@ -404,8 +404,8 @@ func TestDisposalAndPrivateStructuralChangesWaitForBoundary(t *testing.T) {
 		},
 		Destroy: func(c *Context, _ *Signal) error { log = append(log, c.name+".destroy"); return nil },
 	}))
-	r = newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r = newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	emit, err := s.modules[0].BindEmitter[Signal]("go")
 	must(t, err)
@@ -429,13 +429,13 @@ func TestDisposalAndPrivateStructuralChangesWaitForBoundary(t *testing.T) {
 }
 
 func TestSlotsCopyQueuedStructuresAndRejectInvalidWrites(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"],"types":{"Style":{"fields":{"size":"int"}}}}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"},{"id":"b","mod":"box"}]}`,
 		"box/mod.json":               `{"slots":{"style":{"type":"Style","default":{"size":12}},"locked":{"type":"int","writable":false}}}`,
 	})
-	r := newFixture(t, plan, Registry{}, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, Registry{}, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	w, err := s.SlotWriter("a", "style")
 	must(t, err)
@@ -470,7 +470,7 @@ func TestSlotsCopyQueuedStructuresAndRejectInvalidWrites(t *testing.T) {
 }
 
 func TestMountFailureRollsBackOwnershipAndQueuedStartup(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 		"box/mod.json":               `{}`,
 	})
@@ -492,15 +492,15 @@ func TestMountFailureRollsBackOwnershipAndQueuedStartup(t *testing.T) {
 			return nil
 		}, Destroy: func(*Context, *Signal) error { destroyed++; return nil },
 	}))
-	r := newFixture(t, plan, registry, Options{EventCapacity: 1})
-	if _, err := r.MountEntry(); !errors.Is(err, ErrInvalid) {
+	r := newFixture(t, compiled, registry, Options{EventCapacity: 1})
+	if _, err := r.Manager().StartEntry(); !errors.Is(err, ErrInvalid) {
 		t.Fatal("installation failure was ignored")
 	}
 	if r.world.EntityCount() != 0 || r.Queued() != 0 || r.Pending() != 0 || destroyed != 1 {
 		t.Fatal("failed mount leaked state")
 	}
 	fail = false
-	_, err := r.MountEntry()
+	_, err := r.Manager().StartEntry()
 	must(t, err)
 	must(t, r.Dispatch())
 	if r.Queued() != 0 {
@@ -509,7 +509,7 @@ func TestMountFailureRollsBackOwnershipAndQueuedStartup(t *testing.T) {
 }
 
 func TestOwnedQueryDefersPrivateSubtreeDeletionAndDestroyIsIdempotent(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`, "box/mod.json": `{}`})
+	compiled, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`, "box/mod.json": `{}`})
 	registry := Registry{}
 	var c *Context
 	destroyed := 0
@@ -517,8 +517,8 @@ func TestOwnedQueryDefersPrivateSubtreeDeletionAndDestroyIsIdempotent(t *testing
 		Install: func(context *Context, _ *Signal) error { c = context; return nil },
 		Destroy: func(c *Context, _ *Signal) error { destroyed++; return c.Dispose() },
 	}))
-	r := newFixture(t, plan, registry, Options{})
-	_, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	_, err := r.Manager().StartEntry()
 	must(t, err)
 	parent, err := c.Spawn(Entity{})
 	must(t, err)
@@ -552,9 +552,9 @@ func TestOwnedQueryDefersPrivateSubtreeDeletionAndDestroyIsIdempotent(t *testing
 func TestPainterOrderSurvivesEntityReuseAndPrivateContent(t *testing.T) {
 	for _, space := range []string{"ui", "world"} {
 		t.Run(space, func(t *testing.T) {
-			plan, _ := compileFixture(t, map[string]string{
+			compiled, _ := compileFixture(t, map[string]string{
 				"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"},{"id":"b","mod":"box"}]}`,
-				"box/mod.json":               `{"space":"` + space + `","components":{"sprite":{"color":"#ff0000","size":[10,10]}}}`,
+				"box/mod.json":               `{"space":"` + space + `","components":{"size":[10,10],"sprite":{"texture":{"color":"#ff0000"}}}}`,
 			})
 			registry := Registry{}
 			var private Entity
@@ -566,18 +566,18 @@ func TestPainterOrderSurvivesEntityReuseAndPrivateContent(t *testing.T) {
 				}
 				return nil
 			}}))
-			r := newFixture(t, plan, registry, Options{})
+			r := newFixture(t, compiled, registry, Options{})
 			dummies := make([]ecs.Entity, 32)
 			for i := range dummies {
 				dummies[i] = r.world.Spawn(ecs.NewBundle(0))
 			}
-			old, err := r.MountEntry()
+			old, err := r.Manager().StartEntry()
 			must(t, err)
 			must(t, old.Dispose())
 			for _, entity := range dummies {
 				r.world.Despawn(entity)
 			}
-			s, err := r.MountEntry()
+			s, err := r.Manager().StartEntry()
 			must(t, err)
 			if s.modules[0].root.PickingID() < s.modules[1].root.PickingID() {
 				t.Fatal("fixture did not exercise reversed ECS slot reuse")
@@ -600,7 +600,7 @@ func TestPainterOrderSurvivesEntityReuseAndPrivateContent(t *testing.T) {
 }
 
 func TestStructuralCommandCapacityReportsOverflow(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 		"box/mod.json":               `{}`,
 	})
@@ -622,8 +622,8 @@ func TestStructuralCommandCapacityReportsOverflow(t *testing.T) {
 			return nil
 		})
 	}}))
-	r := newFixture(t, plan, registry, Options{CommandCapacity: 1})
-	_, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{CommandCapacity: 1})
+	_, err := r.Manager().StartEntry()
 	must(t, err)
 	must(t, emit.EmitTo("a", Signal{}))
 	must(t, r.Dispatch())

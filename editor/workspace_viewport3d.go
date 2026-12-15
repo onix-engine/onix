@@ -63,6 +63,7 @@ type workspaceViewport3D struct {
 	rows        []workspace3DRow
 	rendered    viewport3DFrame
 	view        editorViewport3D
+	element     int
 	structure   uint64
 	generation  uint64
 	revision    uint64
@@ -131,7 +132,8 @@ func (a *ModuleEditor) syncViewport3D() (resultErr error) {
 		}
 	}
 	graphics.BindFrame(v.world, graphics.CanvasFor(a.world))
-	if !initialized && v.revision == a.Preview.Revision && v.structure == a.Preview.structure && v.dragVersion == a.canvasDrag.Version {
+	elementChanged := v.element != a.editingIndex
+	if !initialized && !elementChanged && v.revision == a.Preview.Revision && v.structure == a.Preview.structure && v.dragVersion == a.canvasDrag.Version {
 		return v.err
 	}
 	if v.structure != a.Preview.structure || len(v.rows) != len(a.Preview.Items) {
@@ -148,31 +150,29 @@ func (a *ModuleEditor) syncViewport3D() (resultErr error) {
 		if row.id != item.ID || row.mod != item.Mod || row.revision != item.ContentRevision {
 			v.removeRow(row)
 			if mod.Spec.Space == project.CoordinateSpaceWorld {
-				row.parts = make([]workspace3DPart, len(mod.Plan.Elements)+1)
+				row.parts = make([]workspace3DPart, len(mod.Compiled.Elements)+1)
 				root, err := a.spawnViewport3DContent(item.Mod, item.ContentRevision, -1, mod.Spec.Components)
 				if err != nil {
 					return fmt.Errorf("3D preview %s: %w", item.Mod, err)
 				}
 				row.parts[0] = workspace3DPart{entity: root, matrix: mgl32.Ident4(), visible: true, cameraSpec: mod.Spec.Components.Camera, cameraID: item.ID, helper: viewport3DHasHelpers(mod.Spec.Components)}
 				v.measurePart(&row.parts[0])
-				for i, element := range mod.Plan.Elements {
+				for i, element := range mod.Compiled.Elements {
 					part := &row.parts[i+1]
 					part.matrix = previewTransformMatrix(element.Transform, project.CoordinateSpaceWorld)
-					part.visible = element.Spec.Visible == nil || *element.Spec.Visible
 					if element.Parent >= 0 {
 						parent := &row.parts[element.Parent+1]
 						part.matrix = parent.matrix.Mul4(part.matrix)
-						part.visible = part.visible && parent.visible
 					}
-					if element.Spec.Space != project.CoordinateSpaceUI {
-						part.helper = viewport3DHasHelpers(element.Spec.Components)
-						part.cameraSpec = element.Spec.Components.Camera
+					if element.Space != project.CoordinateSpaceUI {
+						part.helper = viewport3DHasHelpers(element.Components)
+						part.cameraSpec = element.Components.Camera
 						if part.cameraSpec != nil {
-							part.cameraID = item.ID + "/" + element.Spec.ID
+							part.cameraID = item.ID + "/" + element.ID
 						}
-						part.entity, err = a.spawnViewport3DContent(item.Mod, item.ContentRevision, i, element.Spec.Components)
+						part.entity, err = a.spawnViewport3DContent(item.Mod, item.ContentRevision, i, element.Components)
 						if err != nil {
-							return fmt.Errorf("3D preview %s/%s: %w", item.Mod, element.Spec.ID, err)
+							return fmt.Errorf("3D preview %s/%s: %w", item.Mod, element.ID, err)
 						}
 						v.measurePart(part)
 					}
@@ -180,17 +180,23 @@ func (a *ModuleEditor) syncViewport3D() (resultErr error) {
 			}
 			row.id, row.mod, row.revision = item.ID, item.Mod, item.ContentRevision
 		}
+		drag := &a.canvasDrag
+		dragging := drag.ID != "" && drag.ThreeD && index == drag.Index
 		for i := range row.parts {
 			part := &row.parts[i]
-			part.selected = a.canvasDrag.ID != "" && a.canvasDrag.ThreeD && index == a.canvasDrag.Index && (a.canvasDrag.Element == "" || i > 0 && mod.Plan.Elements[i-1].Spec.ID == a.canvasDrag.Element)
-			if i > 0 && mod.Plan.Elements[i-1].Parent >= 0 {
-				part.selected = part.selected || row.parts[mod.Plan.Elements[i-1].Parent+1].selected
+			if i == 0 {
+				part.visible = a.editingIndex == 0
+				part.selected = dragging && drag.Element == ""
+			} else {
+				element := &mod.Compiled.Elements[i-1]
+				parent := &row.parts[element.Parent+1]
+				part.visible = (i == a.editingIndex || parent.visible) && element.Visible
+				part.selected = parent.selected || dragging && element.ID == drag.Element
 			}
 			if part.entity == 0 {
 				continue
 			}
 			matrix, visible := item.Content.Mul4(part.matrix), item.Visible && part.visible
-			drag := &a.canvasDrag
 			if part.selected || drag.ID != "" && drag.ThreeD && !drag.Definition && index > drag.Index && index < drag.End {
 				matrix = drag.gizmo.delta.Mul4(matrix)
 			}
@@ -219,10 +225,10 @@ func (a *ModuleEditor) syncViewport3D() (resultErr error) {
 	v.retired = v.retired[:0]
 	v.revision = a.Preview.Revision
 	v.dragVersion = a.canvasDrag.Version
-	if initialized || v.local != a.Local {
-		a.focusViewport3D()
+	if initialized || v.local != a.Local || elementChanged {
+		a.frameViewport3D(a.editingElement)
 	}
-	v.local = a.Local
+	v.local, v.element = a.Local, a.editingIndex
 	return nil
 }
 
@@ -232,7 +238,7 @@ func (a *ModuleEditor) viewport3DResources(id project.ModID, revision uint64) (*
 	if ok && store.revision == revision {
 		return store.resources, nil
 	}
-	resources, err := openWorkspaceModResources(a.Document, a.previewDocument().Mods[id].Plan, project.ImageFeature[editorImageDecoder]{})
+	resources, err := openWorkspaceModResources(a.Document, a.previewDocument().Mods[id].Compiled, project.ImageFeature[editorImageDecoder]{})
 	if err != nil {
 		return nil, err
 	}
@@ -258,9 +264,9 @@ func (a *ModuleEditor) spawnViewport3DContent(id project.ModID, revision uint64,
 		return 0, err
 	}
 	if element >= 0 {
-		content = a.viewport3D.mods[id].plan.Elements[element].Spec.Components
+		content = a.viewport3D.mods[id].compiled.Elements[element].Components
 	} else {
-		content = a.viewport3D.mods[id].plan.Spec.Components
+		content = a.viewport3D.mods[id].compiled.Components
 	}
 	bundle, err := resources.ModContent(project.ModComponents{Model: content.Model, Shader: content.Shader, AmbientLight: content.AmbientLight, DirectionalLight: content.DirectionalLight, PointLight: content.PointLight, SpotLight: content.SpotLight, AreaLight: content.AreaLight})
 	if err != nil {
@@ -272,6 +278,10 @@ func (a *ModuleEditor) spawnViewport3DContent(id project.ModID, revision uint64,
 }
 
 func (a *ModuleEditor) focusViewport3D() {
+	a.frameViewport3D(a.selectedElement)
+}
+
+func (a *ModuleEditor) frameViewport3D(element string) {
 	v := &a.viewport3D
 	if v.world == nil {
 		return
@@ -292,9 +302,9 @@ func (a *ModuleEditor) focusViewport3D() {
 		mod := a.previewDocument().Mods[row.mod]
 		for i := range row.parts {
 			part := &row.parts[i]
-			part.selected = a.selectedElement == "" || i > 0 && mod.Plan.Elements[i-1].Spec.ID == a.selectedElement
-			if i > 0 && mod.Plan.Elements[i-1].Parent >= 0 {
-				part.selected = part.selected || row.parts[mod.Plan.Elements[i-1].Parent+1].selected
+			part.selected = element == "" || i > 0 && mod.Compiled.Elements[i-1].ID == element
+			if i > 0 && mod.Compiled.Elements[i-1].Parent >= 0 {
+				part.selected = part.selected || row.parts[mod.Compiled.Elements[i-1].Parent+1].selected
 			}
 			if !part.selected {
 				continue
@@ -440,8 +450,8 @@ func (a *ModuleEditor) pickViewport3DTarget(x, y float32) (string, string) {
 			if primary {
 				part.selected = a.selectedElement == ""
 				if i > 0 && !part.selected {
-					element := a.previewDocument().Mods[row.mod].Plan.Elements[i-1]
-					part.selected = element.Spec.ID == a.selectedElement || element.Parent >= 0 && row.parts[element.Parent+1].selected
+					element := a.previewDocument().Mods[row.mod].Compiled.Elements[i-1]
+					part.selected = element.ID == a.selectedElement || element.Parent >= 0 && row.parts[element.Parent+1].selected
 				}
 			}
 			mesh, meshOK := v.world.Get[render3d.Mesh](part.entity)
@@ -479,7 +489,7 @@ func (a *ModuleEditor) pickViewport3DTarget(x, y float32) (string, string) {
 	row := &v.rows[selectedRow]
 	if a.Local != "" {
 		if selectedPart > 0 {
-			return a.editingModule.ID, a.previewDocument().Mods[row.mod].Plan.Elements[selectedPart-1].Spec.ID
+			return a.editingModule.ID, a.previewDocument().Mods[row.mod].Compiled.Elements[selectedPart-1].ID
 		}
 		return a.editingModule.ID, ""
 	}

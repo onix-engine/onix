@@ -1,4 +1,4 @@
-//go:build cgo && (onix_opengl || (linux && !android && !onix_vulkan)) && !ios && (windows || linux || darwin || android)
+//go:build cgo && (onix_opengl || (linux && !android && !openharmony && !onix_vulkan)) && !ios && (windows || linux || darwin || android)
 
 package render
 
@@ -200,7 +200,7 @@ static GLuint onix_gl_update_textures(const OnixGLESTextureUpdate *updates, size
 
 static void onix_gl_use_program(GLuint program, GLint texture, GLint normal_texture, GLint metallic_roughness_texture,
 	const GLint *extra_textures, size_t extra_count, const GLint *additional_textures, size_t additional_count,
-	GLint generated_texture_v, GLint generated_texture_f, int set_additional, int generated) {
+	int set_additional) {
 	glUseProgram(program);
 	if (texture >= 0) glUniform1i(texture, 0);
 	if (normal_texture >= 0) glUniform1i(normal_texture, 1);
@@ -213,18 +213,10 @@ static void onix_gl_use_program(GLuint program, GLint texture, GLint normal_text
 			if (additional_textures[slot] >= 0) glUniform1i(additional_textures[slot], (GLint)(1 + slot));
 		}
 	}
-	if (generated) {
-		if (generated_texture_v >= 0) glUniform1i(generated_texture_v, 0);
-		if (generated_texture_f >= 0) glUniform1i(generated_texture_f, 0);
-	}
 }
 
-static void onix_gl_set_projection(GLint projection, GLint generated_v, GLint generated_f, const GLfloat *value, int generated) {
-	if (projection >= 0) glUniformMatrix4fv(projection, 1, GL_FALSE, value);
-	if (generated) {
-		if (generated_v >= 0) glUniformMatrix4fv(generated_v, 1, GL_FALSE, value);
-		if (generated_f >= 0) glUniformMatrix4fv(generated_f, 1, GL_FALSE, value);
-	}
+static void onix_gl_set_projection(GLint projection, const GLfloat *value) {
+ if (projection>=0) glUniformMatrix4fv(projection,1,GL_FALSE,value);
 }
 
 typedef struct {
@@ -489,24 +481,6 @@ import (
 //go:embed shaders/gles_sprite.frag
 var glesSpriteFragment string
 
-//go:embed shaders/gles_shape.frag
-var glesShapeFragment string
-
-//go:embed shaders/gles_mesh.compact.vert
-var glesMeshVertex string
-
-//go:embed shaders/gles_mesh.frag
-var glesMeshFragment string
-
-//go:embed shaders/gles_mesh_unlit.frag
-var glesMeshUnlitFragment string
-
-//go:embed shaders/gles_mesh_depth.frag
-var glesMeshDepthFragment string
-
-//go:embed shaders/gles_mesh_basic.frag
-var glesMeshBasicFragment string
-
 const glesFramesInFlight = 3
 
 type glesProgram struct {
@@ -522,11 +496,7 @@ type glesProgram struct {
 	value            C.GLuint
 
 	projection                  C.GLint
-	generatedProjectionV        C.GLint
-	generatedProjectionF        C.GLint
 	texture                     C.GLint
-	generatedTextureV           C.GLint
-	generatedTextureF           C.GLint
 	normalTexture               C.GLint
 	metallicRoughnessTexture    C.GLint
 	additionalTextures          [SpriteTextureSlots - 1]C.GLint
@@ -544,7 +514,6 @@ type glesProgram struct {
 	lightMeta                   C.GLint
 	projectionValue             [16]float32
 	projectionSet               bool
-	generatedWGSL               bool
 }
 
 type glesTexture struct {
@@ -559,6 +528,8 @@ type glesRenderTarget struct {
 	color       TextureHandle
 	descriptor  RenderTargetDescriptor
 }
+
+func (m glesMesh) indexLimit() int { return m.indexCount }
 
 type glesMesh struct {
 	indexStride  uint32
@@ -588,13 +559,13 @@ type openGLESDriver struct {
 	updates           []C.OnixGLESTextureUpdate
 	pickingDraws      []C.OnixGLESPickingDraw
 	meshDraws         []C.OnixGLESMeshDraw
-	uploads           [glesFramesInFlight]C.OnixGLUploadPool
 	meshes            GenerationPool[MeshResource, glesMesh]
 	material2DShaders GenerationPool[Material2DShaderResource, *glesProgram]
 	meshShaders       GenerationPool[MeshShaderResource, *glesProgram]
 	textures          GenerationPool[TextureResource, glesTexture]
 	targets           GenerationPool[RenderTargetResource, *glesRenderTarget]
 	textureUpload     nativeTextureUpload
+	uploads           [glesFramesInFlight]C.OnixGLUploadPool
 	driverStatistics
 	meshDrawsRetention    scratchRetention
 	meshGeometry          glesMeshGeometry
@@ -646,7 +617,7 @@ func initializeGLDriver(driver *openGLESDriver) (Driver, error) {
 		{spriteMultiVertexGLSL, spriteMultiFragmentGLSL},
 		{glesShapeVertex, glesShapeFragment},
 	} {
-		program, err := createGLESProgram(sources[0], sources[1], false)
+		program, err := createGLESProgram(sources[0], sources[1])
 		if err != nil {
 			driver.Destroy()
 			return nil, err
@@ -871,7 +842,7 @@ func (d *openGLESDriver) UpdateTextures(updates []TextureUpdate) error {
 		texture, ok := d.textures.Get(update.Texture)
 		region := update.Region
 		texelBytes := texture.format.TexelBytes()
-		if !ok || texelBytes == 0 || region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0 || len(update.Pixels) != region.Width*region.Height*texelBytes {
+		if !ok || !region.validBytes(texelBytes, len(update.Pixels)) {
 			return errors.New("render: invalid OpenGL ES texture update")
 		}
 		format := C.GLenum(C.GL_RGBA)
@@ -1003,10 +974,13 @@ func (d *openGLESDriver) EndRenderTarget() error {
 	return glError("end render target")
 }
 
-func (d *openGLESDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
+func (d *openGLESDriver) ReadRenderTarget(handle RenderTargetHandle, region TextureRegion, destination []byte) error {
 	target, ok := d.targets.Get(handle)
-	if !ok || target == nil || target.descriptor.ColorFormat == RenderTargetDepth || d.activeTarget.Valid() {
+	if !ok || target == nil || d.activeTarget.Valid() {
 		return errors.New("render: invalid OpenGL ES render target readback " + handle.String())
+	}
+	if err := target.descriptor.validateReadback(region, len(destination)); err != nil {
+		return err
 	}
 	format, pixelType := C.GLenum(C.GL_RGBA), C.GLenum(C.GL_UNSIGNED_BYTE)
 	if target.descriptor.ColorFormat == RenderTargetUint32 {
@@ -1131,24 +1105,9 @@ func (d *openGLESDriver) DrawSprites(batch SpriteBatch) error {
 	}
 	scratch := spriteUploadBuffers.get()
 	defer spriteUploadBuffers.put(scratch)
-	scratch.data = scratch.data[:0]
-	var sprites uint64
-	for _, draw := range batch.Draws {
-		sprites += uint64(draw.InstanceCount)
-		if draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
-			return errors.New("render: invalid OpenGL ES sprite draw range")
-		}
-		for slot := range SpriteTextureSlots {
-			if _, ok := d.textures.Get(draw.TextureAt(slot)); !ok {
-				return errors.New("render: invalid OpenGL ES texture handle " + draw.TextureAt(slot).String())
-			}
-		}
-		if draw.Shader.Valid() {
-			if _, ok := d.material2DShaders.Get(draw.Shader); !ok {
-				return errors.New("render: invalid OpenGL ES Material2D shader handle " + draw.Shader.String())
-			}
-		}
-		scratch.data = appendSpriteDrawInstances(scratch.data, batch.Instances, draw)
+	sprites, err := packSpriteBatch(scratch, &batch, &d.textures, &d.material2DShaders)
+	if err != nil {
+		return err
 	}
 	d.setDepthEnabled(false)
 	d.setBlendEnabled(true)
@@ -1200,7 +1159,7 @@ func (d *openGLESDriver) DrawSprites(batch SpriteBatch) error {
 }
 
 func (d *openGLESDriver) CreateMaterial2DShader(descriptor ShaderDescriptor) (Material2DShaderHandle, error) {
-	return createGLESShader(descriptor, glesSpriteVertex, glesSpriteFragment, "Material2D", &d.material2DShaders)
+	return createGLESShader(descriptor, glesSpriteVertex, glesSpriteFragment, &d.material2DShaders)
 }
 
 func (d *openGLESDriver) DestroyMaterial2DShader(handle Material2DShaderHandle) error {
@@ -1273,7 +1232,8 @@ func (d *openGLESDriver) DrawMeshes(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	if err := d.validateMeshBatch(batch, false); err != nil {
+	counts, err := validateMeshBatch(&batch, false, &d.meshes, &d.textures, &d.meshShaders)
+	if err != nil {
 		return err
 	}
 	if !d.activeTarget.Valid() {
@@ -1298,7 +1258,6 @@ func (d *openGLESDriver) DrawMeshes(batch MeshBatch3D) error {
 	boundMesh := MeshHandle{}
 	var currentVertexBuffer, currentIndexBuffer C.GLuint
 	var indexStride uint32
-	var counts meshDrawStatistics
 	d.meshDraws = (&d.meshDrawsRetention).resetScratch(d.meshDraws)
 	flush := func(program *glesProgram, vertexBuffer, indexBuffer C.GLuint) {
 		if len(d.meshDraws) == 0 {
@@ -1311,7 +1270,6 @@ func (d *openGLESDriver) DrawMeshes(batch MeshBatch3D) error {
 	}
 	var currentDrawProgram *glesProgram
 	for _, draw := range batch.Draws {
-		counts.add(draw)
 		if !boundGeometry || draw.Mesh != boundMesh {
 			flush(currentDrawProgram, currentVertexBuffer, currentIndexBuffer)
 			indexStride = 4
@@ -1333,8 +1291,8 @@ func (d *openGLESDriver) DrawMeshes(batch MeshBatch3D) error {
 				program = &d.meshBuiltins[variant-1]
 			}
 			if program.value == 0 {
-				source := [meshVariantCount]string{glesMeshFragment, glesMeshUnlitFragment, glesMeshDepthFragment, glesMeshBasicFragment}[variant]
-				compiled, err := createGLESProgram(glesMeshVertex, source, false)
+				source := glMeshFragment(variant)
+				compiled, err := createGLESProgram(glesMeshVertex, source)
 				if err != nil {
 					return err
 				}
@@ -1409,11 +1367,15 @@ func (d *openGLESDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	if err := d.validateMeshBatch(batch, true); err != nil {
+	target, ok := d.targets.Get(d.activeTarget)
+	if !ok || target == nil || target.descriptor.ColorFormat != RenderTargetUint32 {
+		return errors.New("render: OpenGL ES mesh picking requires an active R32Uint target")
+	}
+	if _, err := validateMeshBatch(&batch, true, &d.meshes, &d.textures, &d.meshShaders); err != nil {
 		return err
 	}
 	if d.pickingProgram.value == 0 {
-		program, err := createGLESProgram(glesPickingVertex, glesPickingFragment, false)
+		program, err := createGLESProgram(glesPickingVertex, glesPickingFragment)
 		if err != nil {
 			return err
 		}
@@ -1465,58 +1427,6 @@ func (d *openGLESDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	return glError("draw mesh picking")
 }
 
-func (d *openGLESDriver) validateMeshBatch(batch MeshBatch3D, picking bool) error {
-	target, targetOK := d.targets.Get(d.activeTarget)
-	if picking && (!targetOK || target == nil || target.descriptor.ColorFormat != RenderTargetUint32) {
-		return errors.New("render: OpenGL ES mesh picking requires an active R32Uint target")
-	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
-	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return errors.New("render: incomplete OpenGL ES dynamic mesh data")
-	}
-	for _, draw := range batch.Draws {
-		indexCount := len(batch.Indices)
-		if draw.Mesh.Valid() {
-			mesh, ok := d.meshes.Get(draw.Mesh)
-			if !ok {
-				return errors.New("render: invalid OpenGL ES mesh handle " + draw.Mesh.String())
-			}
-			indexCount = mesh.indexCount
-		} else if !dynamic {
-			return errors.New("render: OpenGL ES mesh draw has no geometry")
-		}
-		if draw.IndexCount == 0 || uint64(draw.FirstIndex)+uint64(draw.IndexCount) > uint64(indexCount) ||
-			draw.BaseVertex != 0 || draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
-			return errors.New("render: invalid OpenGL ES mesh draw range")
-		}
-		if picking {
-			continue
-		}
-		if draw.AlphaMode > 2 || draw.BlendMode > MeshBlendScreen {
-			return errors.New("render: invalid OpenGL ES mesh material")
-		}
-		if _, ok := d.textures.Get(draw.Texture); !ok {
-			return errors.New("render: invalid OpenGL ES texture handle " + draw.Texture.String())
-		}
-		if draw.NormalTexture.Valid() {
-			if _, ok := d.textures.Get(draw.NormalTexture); !ok {
-				return errors.New("render: invalid OpenGL ES normal texture handle " + draw.NormalTexture.String())
-			}
-		}
-		if draw.MetallicRoughnessTexture.Valid() {
-			if _, ok := d.textures.Get(draw.MetallicRoughnessTexture); !ok {
-				return errors.New("render: invalid OpenGL ES metallic roughness texture handle " + draw.MetallicRoughnessTexture.String())
-			}
-		}
-		if draw.Shader.Valid() {
-			if _, ok := d.meshShaders.Get(draw.Shader); !ok {
-				return errors.New("render: invalid OpenGL ES mesh shader handle " + draw.Shader.String())
-			}
-		}
-	}
-	return nil
-}
-
 func (d *openGLESDriver) uploadMeshBatch(batch MeshBatch3D) error {
 	// Typed pointers describe the pointer-free upload data even when the
 	// backing arrays are fields in a Go object that also contains pointers.
@@ -1547,7 +1457,7 @@ func (d *openGLESDriver) setMeshUniforms(program *glesProgram, batch MeshBatch3D
 }
 
 func (d *openGLESDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	return createGLESShader(descriptor, glesMeshVertex, glesMeshFragment, "mesh", &d.meshShaders)
+	return createGLESShader(descriptor, glesMeshVertex, glesMeshFragment, &d.meshShaders)
 }
 
 func (d *openGLESDriver) DestroyMeshShader(handle MeshShaderHandle) error {
@@ -1785,7 +1695,7 @@ func (d *openGLESDriver) useProgram(program *glesProgram) {
 	C.onix_gl_use_program(
 		program.value, program.texture, program.normalTexture, program.metallicRoughnessTexture,
 		&program.extraTextures[0], C.size_t(len(program.extraTextures)), &program.additionalTextures[0], C.size_t(len(program.additionalTextures)),
-		program.generatedTextureV, program.generatedTextureF, C.int(boolInt(program == &d.programs[PipelineSprite])), C.int(boolInt(program.generatedWGSL)),
+		C.int(boolInt(program == &d.programs[PipelineSprite])),
 	)
 }
 
@@ -1821,7 +1731,7 @@ func (d *openGLESDriver) setProjection(program *glesProgram, projection [16]floa
 		return
 	}
 	program.projectionValue = projection
-	C.onix_gl_set_projection(program.projection, program.generatedProjectionV, program.generatedProjectionF, (*C.GLfloat)(unsafe.Pointer(&program.projectionValue[0])), C.int(boolInt(program.generatedWGSL)))
+	C.onix_gl_set_projection(program.projection, (*C.GLfloat)(unsafe.Pointer(&program.projectionValue[0])))
 	program.projectionSet = true
 }
 
@@ -1891,22 +1801,12 @@ func (d *openGLESDriver) deleteMesh(mesh glesMesh) {
 	}
 }
 
-func createGLESShader[R ShaderResource](descriptor ShaderDescriptor, defaultVertex, defaultFragment, kind string, pool *GenerationPool[R, *glesProgram]) (Handle[R], error) {
+func createGLESShader[R ShaderResource](descriptor ShaderDescriptor, defaultVertex, defaultFragment string, pool *GenerationPool[R, *glesProgram]) (Handle[R], error) {
 	if err := descriptor.Validate(); err != nil {
 		return Handle[R]{}, err
 	}
-	if descriptor.WebGL2VertexSource == "" && descriptor.WebGL2FragmentSource == "" {
-		return Handle[R]{}, errors.New("render: " + kind + " shader has no GLSL ES source")
-	}
-	vertex := descriptor.WebGL2VertexSource
-	if vertex == "" {
-		vertex = defaultVertex
-	}
-	fragment := descriptor.WebGL2FragmentSource
-	if fragment == "" {
-		fragment = defaultFragment
-	}
-	program, err := createGLESProgram(vertex, fragment, descriptor.WebGL2Generated)
+	vertex, fragment := descriptor.sources(defaultVertex, defaultFragment)
+	program, err := createGLESProgram(vertex, fragment)
 	if err != nil {
 		return Handle[R]{}, err
 	}
@@ -1925,7 +1825,7 @@ func (driver *openGLESDriver) destroyGLESShader[R ShaderResource](handle Handle[
 	return glError("destroy " + kind + " shader")
 }
 
-func createGLESProgram(vertexSource, fragmentSource string, generatedWGSL bool) (*glesProgram, error) {
+func createGLESProgram(vertexSource, fragmentSource string) (*glesProgram, error) {
 	vertex, err := compileGLESShader(C.GL_VERTEX_SHADER, vertexSource)
 	if err != nil {
 		return nil, err
@@ -1962,11 +1862,7 @@ func createGLESProgram(vertexSource, fragmentSource string, generatedWGSL bool) 
 		renderParams:                glesUniformLocation(value, "renderParams"),
 		value:                       value,
 		projection:                  glesUniformLocation(value, "projection"),
-		generatedProjectionV:        glesUniformLocation(value, "_immediates_binding_vs.projection"),
-		generatedProjectionF:        glesUniformLocation(value, "_immediates_binding_fs.projection"),
 		texture:                     glesUniformLocation(value, "tex"),
-		generatedTextureV:           glesUniformLocation(value, "_group_0_binding_1_vs"),
-		generatedTextureF:           glesUniformLocation(value, "_group_0_binding_1_fs"),
 		normalTexture:               glesUniformLocation(value, "normalTex"),
 		metallicRoughnessTexture:    glesUniformLocation(value, "metallicRoughnessTex"),
 		additionalTextures:          [SpriteTextureSlots - 1]C.GLint{glesUniformLocation(value, "tex1"), glesUniformLocation(value, "tex2"), glesUniformLocation(value, "tex3")},
@@ -1982,7 +1878,6 @@ func createGLESProgram(vertexSource, fragmentSource string, generatedWGSL bool) 
 		lightUp:                     glesUniformLocation(value, "lightUp"),
 		lightCount:                  glesUniformLocation(value, "lightCount"),
 		lightMeta:                   glesUniformLocation(value, "lightMeta"),
-		generatedWGSL:               generatedWGSL,
 	}
 	if err := glError("create shader program"); err != nil {
 		deleteGLESProgram(program)

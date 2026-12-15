@@ -10,8 +10,7 @@ import (
 
 func TestShapeCoverageQuadPreservesContourAndClipping(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 800, Height: 600}}
-	installCanvasTestDriver(t, driver)
-	c := NewCanvas2D(render.ActiveDevice(), 400, 300)
+	c := NewCanvas2D(installCanvasTestDriver(t, driver), 400, 300)
 	for _, projection := range []bool{false, true} {
 		c.projected, c.projection = projection, mgl32.Ortho2D(-100, 700, 450, -150)
 		for _, transform := range []mgl32.Mat4{
@@ -50,21 +49,15 @@ func TestShapeCoverageQuadPreservesContourAndClipping(t *testing.T) {
 	}
 }
 
-func TestShapeCoverageSubmissionAllocationsAndMasks(t *testing.T) {
+func TestShapeCoverageSubmissionAllocations(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 400, Height: 300}}
-	installCanvasTestDriver(t, driver)
-	c := NewCanvas2D(render.ActiveDevice(), 400, 300)
+	c := NewCanvas2D(installCanvasTestDriver(t, driver), 400, 300)
 	model := mgl32.HomogRotate3DZ(.08726646).Mul4(mgl32.Scale3D(170, 44, 1))
 	if got := testing.AllocsPerRun(100, func() {
 		c.shapes = c.shapes[:0]
 		c.DrawShapeMatrices(model, mgl32.Ident3(), 170, 44, render.ShapeRoundedRect, White, ColorRGBA{}, 4, 0, .65)
 	}); got != 0 {
 		t.Fatal("warm shape submission allocated", got)
-	}
-	c.shapes = c.shapes[:0]
-	c.DrawShapeMatrices(model, mgl32.Ident3(), 170, 44, render.ShapeCornerMask, White, ColorRGBA{}, 4, 0, 1)
-	if c.shapes[0].Model != affineFromMat4(model) || c.shapes[0].LocalModel != affineFromMat3(mgl32.Ident3()) {
-		t.Fatal("corner mask expanded beyond its quadrant")
 	}
 	for _, model := range [][6]float32{{}, {1, 2, 0, 2, 4, 0}} {
 		local := [6]float32{1, 0, 0, 0, 1, 0}

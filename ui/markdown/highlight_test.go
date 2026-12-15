@@ -48,7 +48,7 @@ func TestMarkdownCodeBlockRendersHighlightedText(t *testing.T) {
 
 		parent, parentOK := world.Get[scene.Parent](entity)
 		if parentOK && parent.Entity == owner {
-			rendered.WriteString(text.Value)
+			rendered.WriteString(text.Value.String())
 		}
 	}
 	if !strings.Contains(rendered.String(), "entity") || !strings.Contains(rendered.String(), "Spawn") {

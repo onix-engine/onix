@@ -105,11 +105,6 @@ func packMeshDeformations[S meshDeformationSource](dst []uint32, batch MeshBatch
 		header := [...]uint32{layout.skinOffset, layout.morphOffset, jointOffset, weightOffset, layout.vertexCount, layout.targetCount, uint32(len(value.JointMatrices)), uint32(len(value.MorphWeights))}
 		copy(dst[index*meshDeformationHeaderWords:], header[:])
 	}
-	for drawIndex, draw := range batch.Draws {
-		if draw.DeformationIndex > uint32(len(batch.Deformations)) || draw.DeformationIndex != 0 && draw.Mesh != batch.Deformations[draw.DeformationIndex-1].Mesh {
-			return dst[:0], errors.New("draw " + strconv.Itoa(drawIndex) + " deformation does not match its mesh")
-		}
-	}
 	return dst, nil
 }
 

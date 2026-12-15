@@ -24,8 +24,6 @@ type retainedEntity2D struct {
 	nineSlices            []NineSlice2D
 	sprites               []Sprite2D
 	texts                 []textPaint2D
-	renderLayers          RenderLayers
-	renderScene           SceneLayer
 	first                 int
 	previousSprites       int
 	renderParent          ecs.Entity
@@ -34,7 +32,6 @@ type retainedEntity2D struct {
 	renderPreviousSibling ecs.Entity
 	count                 int
 	id                    uint64
-	renderTarget          ecs.Entity
 	matrix                mgl32.Mat4
 	clip                  clipRect2D
 	mixedCamera           bool
@@ -152,12 +149,10 @@ func (tree *renderTree2D) itemForPart(part renderPart2D) *renderItem2D {
 func (node *retainedEntity2D) captureCamera(world *ecs.World, entity ecs.Entity, items []renderItem2D) {
 	node.mixedCamera = false
 	if node.first < 0 {
-		node.renderLayers = RenderLayers{}
 		node.paintList = nil
 		return
 	}
 	first := &items[node.first]
-	node.renderLayers, node.renderScene, node.renderTarget = first.layers, first.scene, first.target
 	if paintListsEnabled2D {
 		binding := world.GetRef[*UIPaintList2D](entity)
 		if binding != nil && *binding != nil {
@@ -187,14 +182,14 @@ func sameRenderCamera2D(a, b *renderItem2D) bool {
 
 type cameraRenderPositions2DScratch struct{}
 
-func (tree *renderTree2D) visiblePositions(world *ecs.World, camera ExtractedCamera, defaultUICamera ecs.Entity) []uint32 {
+func (tree *renderTree2D) visiblePositions(world *ecs.World, camera ExtractedCamera) []uint32 {
 	visible := world.FrameScratch[visibleRenderItems2DScratch, uint32]()
-	visible.Values = tree.appendVisiblePositions(world, camera, defaultUICamera, visible.Values)
+	visible.Values = tree.appendVisiblePositions(world, camera, visible.Values)
 	visible.ReleaseUnused()
 	return visible.Values
 }
 
-func (tree *renderTree2D) appendVisiblePositions(world *ecs.World, camera ExtractedCamera, defaultUICamera ecs.Entity, dst []uint32) []uint32 {
+func (tree *renderTree2D) appendVisiblePositions(world *ecs.World, camera ExtractedCamera, dst []uint32) []uint32 {
 	// Nodes can emit parts that interleave with other nodes in painter order.
 	// Resolve routing per node, then use a bitset to emit in that order.
 	mask := world.FrameScratch[cameraRenderPositions2DScratch, uint64]()
@@ -204,11 +199,11 @@ func (tree *renderTree2D) appendVisiblePositions(world *ecs.World, camera Extrac
 		if node.first < 0 {
 			continue
 		}
-		if !node.mixedCamera && !matchesRenderCamera2D(node.renderScene.ID, node.renderLayers, tree.items[node.first].ui, node.renderTarget, camera, defaultUICamera) {
+		if !node.mixedCamera && !tree.items[node.first].visibleIn(&camera) {
 			continue
 		}
 		for position := range node.positions {
-			if !node.mixedCamera || renderItemForCamera2D(&tree.items[position], camera, defaultUICamera) {
+			if !node.mixedCamera || tree.items[position].visibleIn(&camera) {
 				mask.Values[position/64] |= uint64(1) << (position % 64)
 			}
 		}
@@ -441,8 +436,8 @@ var baseRetainedInputs2D = [baseRenderInputCount2D]renderInput2D{
 	retainedInput2D[Sprite2D](renderNodeDirtyContent2D), retainedInput2D[Text2D](renderNodeDirtyContent2D),
 	retainedInput2D[GlobalTransform](renderNodeDirtyGeometry2D), retainedInput2D[UIGlobalTransform](renderNodeDirtyGeometry2D),
 	retainedInput2D[Visibility](renderNodeDirtyVisibility2D), retainedInput2D[Anchor](renderNodeDirtyContent2D),
-	retainedInput2D[Size2D](renderNodeDirtyContent2D), retainedInput2D[UIBackground2D](renderNodeDirtyContent2D),
-	retainedInput2D[UIImage2D](renderNodeDirtyContent2D), retainedInput2D[UIBorder2D](renderNodeDirtyContent2D),
+	retainedInput2D[Size2D](renderNodeDirtyContent2D), retainedInput2D[UIShape2D[UIBackground]](renderNodeDirtyContent2D),
+	retainedInput2D[UIImage2D](renderNodeDirtyContent2D), retainedInput2D[UIShape2D[UIBorder]](renderNodeDirtyContent2D),
 	retainedInput2D[Shader[graphics.Material2DShader]](renderNodeDirtyContent2D),
 	retainedInput2D[UIPaint2D](renderNodeDirtyContent2D),
 	retainedInput2D[UIVisualRects2D](renderNodeDirtyContent2D),
@@ -674,11 +669,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	width, height := c.Size()
 	scope, scopeVersion := world.QueryScopeKey()
 	full := !cache.initialized || cache.structures != structures || cache.registry != state.registry2D || cache.width != width || cache.height != height || cache.rasterScale != c.RasterScale() || cache.device != c.Device() || cache.queryScope != scope || cache.scopeVersion != scopeVersion || (renderOutputsEnabled2D && cache.outputRevision != renderOutputRevision2D)
-	materialStructure := uint64(0)
-	for _, material := range state.materials2D {
-		materialStructure += material.structure(world)
-	}
-	full = full || cache.materialStructure != materialStructure
+	full = full || cache.materialStructure != state.materialStructure(world)
 	writes := uint64(0)
 	propertiesOnly := true
 	inputsChanged := versions != cache.versions
@@ -1019,10 +1010,7 @@ func (cache *renderTree2D) capture(c *graphics.Canvas2D, world *ecs.World, state
 	if renderOutputsEnabled2D {
 		cache.outputRevision = renderOutputRevision2D
 	}
-	cache.materialStructure = 0
-	for _, material := range state.materials2D {
-		cache.materialStructure += material.structure(world)
-	}
+	cache.materialStructure = state.materialStructure(world)
 	cache.nodeMapRetention.Record(len(cache.nodes))
 	cache.textureMapRetention.Record(len(cache.textures))
 	cache.lastRun, cache.initialized = world.ChangeTick(), true

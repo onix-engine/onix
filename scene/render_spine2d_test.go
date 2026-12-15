@@ -1,6 +1,7 @@
 package scene
 
 import (
+	_ "embed"
 	"image"
 	"testing"
 
@@ -12,6 +13,10 @@ import (
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/spine"
 )
+
+//go:generate go run ./testdata/spine_batch.go
+//go:embed testdata/spine_batch.ir
+var spineBatchIR []byte
 
 type spineBatchTestDriver struct {
 	canvasTestDriver
@@ -32,11 +37,9 @@ func TestSpineSharedBatchRollsBackCulledDrawsAndReclaimsCapacity(t *testing.T) {
 	device := rendertest.Activate(t, driver)
 	canvas := graphics.NewCanvas2D(device, 100, 80)
 	t.Cleanup(func() { _ = canvas.FinishFrame() })
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 10, 10)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 10)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
-	skeleton := []byte(`{"bones":[{"name":"root"}],"slots":[{"name":"slot","bone":"root","attachment":"region"}],"skins":{"default":{"slot":{"region":{"width":10,"height":10}}}}}`)
-	atlas := []byte("page.png\nsize: 10, 10\nregion\n  rotate: false\n  xy: 0, 0\n  size: 10, 10\n  orig: 10, 10\n  offset: 0, 0\n")
-	resource, err := spine.Load(skeleton, atlas, texture)
+	resource, err := spine.Load(spineBatchIR, nil, texture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +64,7 @@ func TestSpineSharedBatchRollsBackCulledDrawsAndReclaimsCapacity(t *testing.T) {
 		if len(batch.Vertices) != (count-1)*4 || len(batch.Indices) != (count-1)*6 || len(batch.Draws) != 1 || batch.Draws[0].IndexCount != uint32(len(batch.Indices)) || len(batch.Instances) != 1 {
 			t.Fatalf("culled append corrupted the visible draw range: vertices=%d indices=%d draws=%v", len(batch.Vertices), len(batch.Indices), batch.Draws)
 		}
-		if other.nextID != 0 || !batch.Draws[0].Texture.Valid() || batch.Draws[0].Texture != texture.RenderHandleFor(device) {
+		if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || other.nextID != 0 || !batch.Draws[0].Texture.Valid() || batch.Draws[0].Texture != gotHandle {
 			t.Fatal("Spine draw did not use the canvas device for its texture")
 		}
 		for _, index := range batch.Indices {

@@ -14,7 +14,7 @@ func TestAppNewHTMLDescendantsApplyScrollInSameFrame(t *testing.T) {
 	if err := app.InstallSystems[UIHTML](); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[module.FullContent](appModulePlan(t, `{}`), module.Registry{}, module.Options{}); err != nil {
+	if _, err := app.LoadModules[module.FullContent](appModuleFixture(t, `{}`), module.Registry{}, module.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	surface := html.New(`<div id="scroll" style="height:80px;overflow:auto"><div style="height:120px"></div><button id="child" hidden style="height:30px;overflow:hidden">child</button><div style="height:300px"></div></div>`)
@@ -44,7 +44,7 @@ func TestAppNewHTMLDescendantsApplyScrollInSameFrame(t *testing.T) {
 	}
 	found := false
 	for entity, access := range app.World.Query[scene.Text2D]().All {
-		if access.Ref().Value != "child" {
+		if access.Ref().Value.String() != "child" {
 			continue
 		}
 		found = true

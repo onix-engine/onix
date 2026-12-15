@@ -102,7 +102,7 @@ func TestBrowserSpriteMultiTexturePixels(t *testing.T) {
 		expected := [8][4]byte{{255, 0, 0, 255}, {0, 128, 0, 128}, {0, 0, 255, 255}, {128, 0, 128, 128}, {127, 128, 0, 255}, {}, {128, 128, 128, 128}, {255, 0, 0, 255}}
 		for index, want := range expected {
 			var pixel [4]byte
-			if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, RenderTargetRegion{X: index%4*4 + 2, Y: index/4*8 + 4, Width: 1, Height: 1}, pixel[:]); err != nil {
+			if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, TextureRegion{X: index%4*4 + 2, Y: index/4*8 + 4, Width: 1, Height: 1}, pixel[:]); err != nil {
 				t.Fatal(err)
 			}
 			for channel := range pixel {

@@ -20,7 +20,7 @@ func meshAttachmentUVs(r atlasRegion, textureWidth, textureHeight int, input []f
 }
 
 func TestAppendMeshBatchIntoPreservesGeometryAndMergesPlayers(t *testing.T) {
-	texture := graphics.CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 10, 10)), false, graphics.ResourceUsageCPU)
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 10)), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	skeleton := []byte(`{"bones":[{"name":"root"}],"slots":[{"name":"slot","bone":"root","attachment":"region","color":"804020cc","dark":"123456"}],"skins":{"default":{"slot":{"region":{"width":10,"height":10}}}}}`)
 	atlas := []byte("page.png\nsize: 10, 10\nregion\n  rotate: false\n  xy: 0, 0\n  size: 10, 10\n  orig: 10, 10\n  offset: 0, 0\n")
@@ -33,9 +33,9 @@ func TestAppendMeshBatchIntoPreservesGeometryAndMergesPlayers(t *testing.T) {
 	projection := mgl32.Ortho2D(0, 100, 100, 0)
 	model := mgl32.Translate3D(17, 29, 2).Mul4(mgl32.HomogRotate3DZ(.4)).Mul4(mgl32.Scale3D(2, 3, 1))
 	var local, shared render.MeshBatch3D
-	minX, minY, maxX, maxY, valid := player.MeshBatchInto(nil, &local, projection, model)
-	x0, y0, x1, y1, appended := player.AppendMeshBatchInto(nil, &shared, projection, model)
-	if !valid || !appended || [4]float32{minX, minY, maxX, maxY} != [4]float32{x0, y0, x1, y1} {
+	minX, minY, maxX, maxY, valid, err := player.MeshBatchInto(nil, &local, projection, model)
+	x0, y0, x1, y1, appended, err2 := player.AppendMeshBatchInto(nil, &shared, projection, model)
+	if err != nil || err2 != nil || !valid || !appended || [4]float32{minX, minY, maxX, maxY} != [4]float32{x0, y0, x1, y1} {
 		t.Fatal("shared submission changed local culling bounds")
 	}
 	if len(shared.Vertices) != 4 || len(shared.Instances) != 1 || shared.Instances[0].Model != [16]float32(mgl32.Ident4()) || shared.ViewProjection != local.ViewProjection || !slices.Equal(shared.Indices, local.Indices) {
@@ -83,7 +83,7 @@ func TestPackRGBPreservesEightBitChannels(t *testing.T) {
 }
 
 func TestLoadPreservesExplicitZeroScale(t *testing.T) {
-	texture := graphics.CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 1, 1)), false, graphics.ResourceUsageCPU)
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	skeleton := []byte(`{
 		"bones": [{"name":"root","scaleX":0,"scaleY":0}],
 		"slots": [{"name":"slot","bone":"root","attachment":"region"}],
@@ -105,7 +105,7 @@ func TestLoadPreservesExplicitZeroScale(t *testing.T) {
 }
 
 func TestAnimationBoundsCoverCompleteAnimationWithoutChangingPose(t *testing.T) {
-	texture := graphics.CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 10, 10)), false, graphics.ResourceUsageCPU)
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 10)), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	skeleton := []byte(`{
 		"bones": [{"name":"root"}],
 		"slots": [{"name":"slot","bone":"root","attachment":"region"}],
@@ -123,13 +123,18 @@ func TestAnimationBoundsCoverCompleteAnimationWithoutChangingPose(t *testing.T) 
 	}
 	player.Update(.5)
 	beforeTime := player.time
-	before := player.MeshBatch(nil, mgl32.Ident4(), mgl32.Ident4()).Vertices
+	batch, err := player.MeshBatch(nil, mgl32.Ident4(), mgl32.Ident4())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := batch.Vertices
 
 	minX, minY, maxX, maxY, ok := player.AnimationBounds()
 	if !ok || math.Abs(float64(minX+5)) > 1e-5 || math.Abs(float64(maxX-105)) > 1e-5 || math.Abs(float64(minY+5)) > 1e-5 || math.Abs(float64(maxY-5)) > 1e-5 {
 		t.Fatalf("animation bounds = (%v,%v)-(%v,%v), want (-5,-5)-(105,5)", minX, minY, maxX, maxY)
 	}
-	if player.time != beforeTime || !slices.Equal(before, player.MeshBatch(nil, mgl32.Ident4(), mgl32.Ident4()).Vertices) {
+	batch, err = player.MeshBatch(nil, mgl32.Ident4(), mgl32.Ident4())
+	if err != nil || player.time != beforeTime || !slices.Equal(before, batch.Vertices) {
 		t.Fatal("calculating animation bounds changed the player's current pose")
 	}
 	if len(player.bounds) != 1 {
@@ -138,7 +143,7 @@ func TestAnimationBoundsCoverCompleteAnimationWithoutChangingPose(t *testing.T) 
 }
 
 func TestRegionAttachmentGeometryMatchesSpineRuntime(t *testing.T) {
-	texture := graphics.CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 100, 200)), false, graphics.ResourceUsageCPU)
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 100, 200)), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	resource := &Resource{
 		Texture: texture,
 		bones:   []boneData{{parent: -1, scaleX: 1, scaleY: 1}},

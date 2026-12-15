@@ -43,7 +43,7 @@ func TestRetainedDynamicNodesReleasedAfterRemoval(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			world, canvas, _, _ := incrementalRenderFixture(t, 100, false)
 			RegisterTilemapRenderer2D(world)
-			texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+			texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 			t.Cleanup(func() { _ = texture.Dispose() })
 			spawner := world.NewSpawner3[Tilemap2D, UIGlobalTransform, Visibility]()
 			cache := world.ScopeValue[renderTree2D, renderTree2D]()

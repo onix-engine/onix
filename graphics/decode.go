@@ -7,47 +7,59 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
-// TextureFromImage converts a decoded image into a texture.
+// TextureFromImage takes a snapshot, converting to the requested alpha mode.
 func TextureFromImage(src image.Image, options TextureOptions) *Texture {
-	return decodedTexture(src, options)
+	return textureFromImage(src, options, false)
 }
 
-// TextureFromOwnedDecodedImage takes ownership of a decoder's image buffer.
-// RGBA and NRGBA images use their pixels in place when tightly packed; other
-// image formats are converted into the texture's RGBA storage.
-func TextureFromOwnedDecodedImage(src image.Image, options TextureOptions) *Texture {
-	switch image := src.(type) {
+// TextureFromOwnedImage takes ownership of a decoded image. Tightly packed
+// RGBA and NRGBA buffers are converted in place when the alpha mode changes.
+func TextureFromOwnedImage(src image.Image, options TextureOptions) *Texture {
+	return textureFromImage(src, options, true)
+}
+
+// TextureFromSharedImage borrows raw RGBA bytes already in the selected alpha
+// mode. Synchronize writes with rendering and call UpdateRegions after edits.
+// Images with padding or surrounding pixels are packed into a separate buffer.
+func TextureFromSharedImage(src *image.RGBA, options TextureOptions) *Texture {
+	if src == nil {
+		return newTexture(0, 0, render.TextureFormatRGBA8, nil, options)
+	}
+	return rgbaTexture(src.Rect, src.Stride, src.Pix, options, true, options.PremultiplyAlpha)
+}
+
+func textureFromImage(src image.Image, options TextureOptions, owned bool) *Texture {
+	switch im := src.(type) {
 	case *image.RGBA:
-		return TextureFromOwnedImage(image, options)
+		if im != nil {
+			return rgbaTexture(im.Rect, im.Stride, im.Pix, options, owned, true)
+		}
 	case *image.NRGBA:
-		return TextureFromOwnedNRGBA(image, options)
+		if im != nil {
+			return rgbaTexture(im.Rect, im.Stride, im.Pix, options, owned, false)
+		}
+	case nil:
 	default:
-		return decodedTexture(src, options)
+		dst := decodedRGBA(src, options.PremultiplyAlpha)
+		return newTexture(dst.Rect.Dx(), dst.Rect.Dy(), render.TextureFormatRGBA8, dst.Pix, options)
 	}
+	return newTexture(0, 0, render.TextureFormatRGBA8, nil, options)
 }
 
-// TextureFromOwnedImage transfers an RGBA image buffer into a texture.
-func TextureFromOwnedImage(src *image.RGBA, options TextureOptions) *Texture {
-	if src == nil {
-		return createTextureByOwnedImageWithUsage(nil, options.Mipmap, options.Usage)
+func rgbaTexture(bounds image.Rectangle, stride int, source []byte, options TextureOptions, reusePixels, premultiplied bool) *Texture {
+	width, height := bounds.Dx(), bounds.Dy()
+	size := render.TextureFormatRGBA8.LevelSize(width, height)
+	if size == 0 || stride < width*4 || len(source) < width*4 || height-1 > (len(source)-width*4)/stride {
+		return newTexture(0, 0, render.TextureFormatRGBA8, nil, options)
 	}
-	if !options.PremultiplyAlpha {
-		unpremultiplyRGBAInPlace(src.Pix, src.Rect, src.Stride)
+	pixels := source
+	if !reusePixels || stride != width*4 || len(source) != size {
+		pixels = make([]byte, size)
+	} else if premultiplied == options.PremultiplyAlpha {
+		return newTexture(width, height, render.TextureFormatRGBA8, pixels, options)
 	}
-	texture := createTextureByOwnedImageWithUsage(src, options.Mipmap, ResourceUsageCPU)
-	return finishDecodedTexture(texture, options)
-}
-
-// TextureFromOwnedNRGBA transfers a straight-alpha NRGBA buffer into a texture.
-func TextureFromOwnedNRGBA(src *image.NRGBA, options TextureOptions) *Texture {
-	if src == nil {
-		return &Texture{batchKey: nextTextureBatchKey(), usage: options.Usage}
-	}
-	if options.PremultiplyAlpha {
-		premultiplyNRGBAInPlace(src.Pix, src.Rect, src.Stride)
-	}
-	texture := createTextureByOwnedPixels(src.Rect, src.Stride, src.Pix, options.Mipmap, ResourceUsageCPU)
-	return finishDecodedTexture(texture, options)
+	convertPixels(pixels, source, width, height, stride, premultiplied, options.PremultiplyAlpha)
+	return newTexture(width, height, render.TextureFormatRGBA8, pixels, options)
 }
 
 // StraightRGBA8 copies a decoded image into a straight-alpha RGBA8 buffer.
@@ -57,19 +69,14 @@ func StraightRGBA8(src image.Image) *image.RGBA {
 	return decodedRGBA(src, false)
 }
 
-func decodedTexture(src image.Image, options TextureOptions) *Texture {
-	texture := createTextureByOwnedImageWithUsage(decodedRGBA(src, options.PremultiplyAlpha), options.Mipmap, ResourceUsageCPU)
-	return finishDecodedTexture(texture, options)
-}
-
 func decodedRGBA(src image.Image, premultipliedAlpha bool) *image.RGBA {
 	bounds := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
 	switch source := src.(type) {
 	case *image.NRGBA:
-		convertNRGBA(dst, source, premultipliedAlpha)
+		convertPixels(dst.Pix, source.Pix, bounds.Dx(), bounds.Dy(), source.Stride, false, premultipliedAlpha)
 	case *image.RGBA:
-		convertRGBA(dst, source, premultipliedAlpha)
+		convertPixels(dst.Pix, source.Pix, bounds.Dx(), bounds.Dy(), source.Stride, true, premultipliedAlpha)
 	case *image.Gray16:
 		convertGray16(dst, source)
 	case *image.Paletted:
@@ -82,38 +89,34 @@ func decodedRGBA(src image.Image, premultipliedAlpha bool) *image.RGBA {
 	return dst
 }
 
-func convertNRGBA(dst *image.RGBA, src *image.NRGBA, premultiply bool) {
-	bounds := src.Bounds()
-	for y := range bounds.Dy() {
-		source := src.Pix[src.PixOffset(bounds.Min.X, bounds.Min.Y+y):]
-		target := dst.Pix[y*dst.Stride:]
-		for x := range bounds.Dx() {
-			offset := x * 4
-			writeNRGBA(target[offset:], color.NRGBA{R: source[offset], G: source[offset+1], B: source[offset+2], A: source[offset+3]}, premultiply)
-		}
+func convertPixels(dst, src []byte, width, height, stride int, fromPremultiplied, toPremultiplied bool) {
+	rowSize := width * 4
+	if fromPremultiplied == toPremultiplied && rowSize == stride {
+		copy(dst, src)
+		return
 	}
-}
-
-func convertRGBA(dst *image.RGBA, src *image.RGBA, premultiply bool) {
-	bounds := src.Bounds()
-	for y := range bounds.Dy() {
-		source := src.Pix[src.PixOffset(bounds.Min.X, bounds.Min.Y+y):]
-		target := dst.Pix[y*dst.Stride:]
-		for x := range bounds.Dx() {
-			offset := x * 4
-			a := source[offset+3]
-			if premultiply || a == 255 {
-				copy(target[offset:offset+4], source[offset:offset+4])
+	for y := range height {
+		source := src[y*stride : y*stride+rowSize]
+		target := dst[y*rowSize : (y+1)*rowSize]
+		if fromPremultiplied == toPremultiplied {
+			copy(target, source)
+			continue
+		}
+		for x := range width {
+			i := x * 4
+			r, g, b, a := source[i], source[i+1], source[i+2], source[i+3]
+			if toPremultiplied {
+				writeNRGBA(target[i:], color.NRGBA{R: r, G: g, B: b, A: a}, true)
 				continue
 			}
 			if a == 0 {
-				clear(target[offset : offset+4])
+				clear(target[i : i+4])
 				continue
 			}
-			target[offset] = unpremultiply(source[offset], a)
-			target[offset+1] = unpremultiply(source[offset+1], a)
-			target[offset+2] = unpremultiply(source[offset+2], a)
-			target[offset+3] = a
+			if a != 255 {
+				r, g, b = unpremultiply(r, a), unpremultiply(g, a), unpremultiply(b, a)
+			}
+			target[i], target[i+1], target[i+2], target[i+3] = r, g, b, a
 		}
 	}
 }
@@ -181,47 +184,4 @@ func writeNRGBA(target []byte, clr color.NRGBA, premultiply bool) {
 
 func unpremultiply(value, alpha uint8) uint8 {
 	return uint8(min(255, (uint32(value)*255+uint32(alpha)/2)/uint32(alpha)))
-}
-
-func premultiplyNRGBAInPlace(pixels []byte, bounds image.Rectangle, stride int) {
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		row := pixels[(y-bounds.Min.Y)*stride:]
-		for x := range bounds.Dx() {
-			offset := x * 4
-			alpha := uint16(row[offset+3])
-			row[offset] = uint8((uint16(row[offset])*alpha + 127) / 255)
-			row[offset+1] = uint8((uint16(row[offset+1])*alpha + 127) / 255)
-			row[offset+2] = uint8((uint16(row[offset+2])*alpha + 127) / 255)
-		}
-	}
-}
-
-func unpremultiplyRGBAInPlace(pixels []byte, bounds image.Rectangle, stride int) {
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		row := pixels[(y-bounds.Min.Y)*stride:]
-		for x := range bounds.Dx() {
-			offset := x * 4
-			alpha := row[offset+3]
-			if alpha == 255 {
-				continue
-			}
-			if alpha == 0 {
-				clear(row[offset : offset+4])
-				continue
-			}
-			row[offset] = unpremultiply(row[offset], alpha)
-			row[offset+1] = unpremultiply(row[offset+1], alpha)
-			row[offset+2] = unpremultiply(row[offset+2], alpha)
-		}
-	}
-}
-
-func finishDecodedTexture(texture *Texture, options TextureOptions) *Texture {
-	if options.SRGB {
-		texture.format = render.TextureFormatSRGBA8
-	}
-	texture.premultipliedAlpha = options.PremultiplyAlpha
-	texture.usage = options.Usage
-	texture.wrapU, texture.wrapV = options.WrapU, options.WrapV
-	return texture
 }

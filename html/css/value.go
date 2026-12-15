@@ -2,6 +2,7 @@ package css
 
 import (
 	"errors"
+	"iter"
 	"strings"
 )
 
@@ -54,4 +55,77 @@ func StripComments(input string) (string, error) {
 	}
 	builder.WriteString(input[writeStart:])
 	return builder.String(), nil
+}
+
+type ValueSeparator uint8
+
+const (
+	Commas ValueSeparator = iota
+	Whitespace
+	WhitespaceOrSlash
+)
+
+// Values yields borrowed top-level CSS components. Comma lists preserve empty
+// entries for validation. In a background shorthand the slash is its own token.
+func Values(input string, separator ValueSeparator) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		start, end, depth := 0, 0, 0
+		var comma bool
+		var quote byte
+		for i := 0; i < len(input); i++ {
+			c := input[i]
+			if c == '\\' {
+				if i+1 < len(input) {
+					i++
+				}
+			} else if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+			} else {
+				switch c {
+				case '"', '\'':
+					quote = c
+				case '(', '[', '{':
+					depth++
+				case ')', ']', '}':
+					if depth > 0 {
+						depth--
+					}
+				}
+			}
+			if depth == 0 && quote == 0 {
+				if separator == Commas {
+					if asciiWhitespace(c) {
+						if start == i {
+							start, end = i+1, i+1
+						}
+						continue
+					}
+					if c == ',' {
+						comma = true
+						if !yield(input[start:end]) {
+							return
+						}
+						start = i + 1
+					}
+				} else {
+					slash := separator == WhitespaceOrSlash && c == '/'
+					if slash || asciiWhitespace(c) {
+						if start < i && !yield(input[start:i]) {
+							return
+						}
+						if slash && !yield("/") {
+							return
+						}
+						start = i + 1
+					}
+				}
+			}
+			end = i + 1
+		}
+		if start < end || comma {
+			yield(input[start:end])
+		}
+	}
 }

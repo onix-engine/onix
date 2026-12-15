@@ -5,22 +5,14 @@ import (
 
 	"github.com/onix-engine/onix/audio"
 	"github.com/onix-engine/onix/graphics"
-	graphicsgif "github.com/onix-engine/onix/graphics/codec/gif"
-	graphicsjpeg "github.com/onix-engine/onix/graphics/codec/jpeg"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 	graphicssvg "github.com/onix-engine/onix/graphics/codec/svg"
 )
 
 type testResourceFeature struct{}
 
 func (testResourceFeature) ConfigureResources(context ResourceLoadContext, entries ResourceEntries) error {
-	context.SetImageDecoder(graphics.ImageDecoderSet[
-		graphicssvg.Decoder,
-		graphicsgif.Decoder,
-		graphicsjpeg.Decoder,
-		graphicspng.Decoder,
-		graphics.NoImageDecoder,
-	]{})
+	context.SetImageDecoder(testResourceFeature{})
 	for _, entry := range entries.Audio {
 		if _, err := audio.FormatFromPath(entry.Path); err != nil {
 			return err
@@ -39,4 +31,12 @@ func (testResourceFeature) ConfigureResources(context ResourceLoadContext, entri
 		}
 	}
 	return nil
+}
+
+func (testResourceFeature) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	extension := graphics.ImageExtension(name)
+	if extension == graphicssvg.Extension {
+		return graphicssvg.DecodeScaled[graphicssvg.DoubleRasterScale](data, options)
+	}
+	return imagecodec.DecodeRaster(data, extension, options)
 }

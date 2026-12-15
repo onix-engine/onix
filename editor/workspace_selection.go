@@ -20,17 +20,23 @@ func viewportContentMatrix(world *ecs.World, entity ecs.Entity) (mgl32.Mat4, boo
 }
 
 func viewportContentVisible(world *ecs.World, entity ecs.Entity) bool {
+	visible, _ := viewportContentVisibility(world, entity, 0)
+	return visible
+}
+
+func viewportContentVisibility(world *ecs.World, entity, selected ecs.Entity) (visible, inSelection bool) {
 	for entity != 0 {
 		if visible := world.GetRef[scene.Visibility](entity); visible != nil && !visible.Visible {
-			return false
+			return false, false
 		}
+		inSelection = inSelection || entity == selected
 		parent := world.GetRef[scene.Parent](entity)
 		if parent == nil {
 			break
 		}
 		entity = parent.Entity
 	}
-	return true
+	return true, inSelection
 }
 
 // The same live geometry is used for picking and selection overlays. Entities
@@ -136,9 +142,9 @@ func (a *ModuleEditor) viewport2DSelectionBounds(index int, view mgl32.Mat4) (re
 			}
 		}
 		for j, entity := range row.parts {
-			element := &mod.Plan.Elements[j]
-			selected := a.selectedElement == "" || element.Spec.ID == a.selectedElement
-			if element.Spec.ID == a.selectedElement {
+			element := &mod.Compiled.Elements[j]
+			selected := a.selectedElement == "" || element.ID == a.selectedElement
+			if element.ID == a.selectedElement {
 				target = entity
 			}
 			if element.Parent >= 0 {
@@ -186,8 +192,13 @@ func (a *ModuleEditor) pressViewport2D(x, y float32) {
 	if a.Document == nil || a.viewport2D.world == nil || a.hasDrafts() || a.modalVisible() || a.workspaceMenuOpen() {
 		return
 	}
-	id, element := a.pickViewport2DTarget(x, y)
-	// Geometry wins over an existing selection; its border remains a drag target.
+	id, element, hitSelection := a.pickViewport2DTarget(x, y)
+	if hitSelection {
+		a.beginCanvasDrag(id, a.selectedElement, x, y)
+		a.canvasDrag.ClickElement = element
+		return
+	}
+	// The selection border remains a drag target over empty space.
 	if id == "" && a.Selected != "" && a.selectedResource == "" && a.selectedSlot == "" {
 		view, canvas := a.viewport2DView(), a.canvasBounds()
 		for i, row := range a.viewport2D.rows {

@@ -8,7 +8,7 @@ import (
 
 func BenchmarkCommandBatch(b *testing.B) {
 	const count = 1000
-	for _, mode := range []string{"Insert", "Spawn", "RemovePrepared"} {
+	for _, mode := range []string{"Insert", "Spawn", "PreparedRemoval"} {
 		b.Run(mode, func(b *testing.B) {
 			world := NewWorld()
 			spawner := world.NewSpawner2[testPosition, testVelocity]()
@@ -34,9 +34,9 @@ func BenchmarkCommandBatch(b *testing.B) {
 						commands.Insert(entities[i], testPosition{X: float32(i)})
 					case "Spawn":
 						entities[i] = commands.SpawnPrepared(prepared)
-					case "RemovePrepared":
+					case "PreparedRemoval":
 						entities[i] = spawner.Spawn(testPosition{}, testVelocity{})
-						commands.RemovePrepared(entities[i], removal)
+						removal.Queue(commands, entities[i])
 					}
 				}
 				if err := world.FlushCommands(); err != nil {

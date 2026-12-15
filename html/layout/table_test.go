@@ -23,7 +23,7 @@ func tableFixture(t *testing.T, source, cssSource string) (*uinode.Node, style.M
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 320, 200)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 320, 200)
 	if err != nil {
 		t.Fatal(err)
 	}

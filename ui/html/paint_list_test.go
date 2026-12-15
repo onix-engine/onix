@@ -32,7 +32,6 @@ func (d *paintListDriver) DrawSprites(batch render.SpriteBatch) error {
 func bindPaintListCanvas(t testing.TB, world *ecs.World) (*graphics.Canvas2D, *paintListDriver) {
 	t.Helper()
 	driver := &paintListDriver{}
-	previous := render.ActiveDevice()
 	device, err := render.NewDevice(driver)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +44,6 @@ func bindPaintListCanvas(t testing.TB, world *ecs.World) (*graphics.Canvas2D, *p
 	t.Cleanup(func() {
 		_ = canvas.FinishFrame()
 		device.Destroy()
-		previous.Activate()
 	})
 	return canvas, driver
 }

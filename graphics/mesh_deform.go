@@ -12,14 +12,11 @@ import (
 // DeformVertices applies morph targets and linear-blend skinning into dst.
 // Reusing dst with enough capacity makes subsequent calls allocation-free.
 func (m *Mesh) DeformVertices(dst []render.Vertex3D, morphWeights []float32, jointMatrices []mgl32.Mat4) ([]render.Vertex3D, error) {
-	if m == nil || m.disposed {
-		return nil, errors.New("graphics: mesh is unavailable")
+	if err := m.validateDeformation(); err != nil {
+		return nil, err
 	}
 	if len(morphWeights) > len(m.MorphTargets) {
 		return nil, errors.New("graphics: " + strconv.Itoa(len(morphWeights)) + " morph weights exceed " + strconv.Itoa(len(m.MorphTargets)) + " targets")
-	}
-	if len(m.Skin) != 0 && len(m.Skin) != len(m.Vertices) {
-		return nil, errors.New("graphics: skin vertex count does not match mesh")
 	}
 	if cap(dst) < len(m.Vertices) {
 		dst = make([]render.Vertex3D, len(m.Vertices))
@@ -35,8 +32,8 @@ func (m *Mesh) DeformVertices(dst []render.Vertex3D, morphWeights []float32, joi
 			return nil, errors.New("graphics: morph weight " + strconv.Itoa(targetIndex) + " is not finite")
 		}
 		target := m.MorphTargets[targetIndex]
-		if len(target.PositionDelta) != len(dst) || len(target.NormalDelta) != 0 && len(target.NormalDelta) != len(dst) || len(target.TangentDelta) != 0 && len(target.TangentDelta) != len(dst) {
-			return nil, errors.New("graphics: morph target " + strconv.Itoa(targetIndex) + " does not match mesh vertices")
+		if err := target.validate(targetIndex, len(dst)); err != nil {
+			return nil, err
 		}
 		for vertex := range dst {
 			for component := range 3 {

@@ -7,6 +7,6 @@ import (
 	"io/fs"
 )
 
-func openModuleAuthoringProject() (*ProjectPlan, fs.FS, error) {
+func openModuleAuthoringProject() (*CompiledProject, fs.FS, error) {
 	return nil, nil, errors.New("release module projects require a mounted binary resource package")
 }

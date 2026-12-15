@@ -62,8 +62,8 @@ func renderCamera3D(canvas *graphics.Canvas2D, state *World, view *renderView3D)
 		}
 		state.fxaaMesh = mesh
 	}
-	handle := state.fxaaMesh.RenderHandleFor(canvas.Device())
-	if err := state.fxaaMesh.UploadError(); err != nil {
+	handle, err := state.fxaaMesh.RenderHandleFor(canvas.Device())
+	if err != nil {
 		return err
 	}
 	s := view.fxaa
@@ -77,7 +77,7 @@ func renderCamera3D(canvas *graphics.Canvas2D, state *World, view *renderView3D)
 	if !frame.Clear.ClearColor {
 		view.frame.Clear.Color = render.Color{}
 	}
-	err := render3DView(canvas, state, view)
+	err = render3DView(canvas, state, view)
 	view.frame = frame
 	if err != nil {
 		return err

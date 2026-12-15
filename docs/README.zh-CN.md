@@ -10,7 +10,7 @@
 ## 构建与平台
 
 - [桌面构建与安装包](platform/desktop-builds.md) · [图形后端选择](platform/desktop-builds.md#graphics-backends)
-- [Android 构建](platform/android-builds.md) · [iOS 宿主集成](../editor/templates/ios/host/README.md)
+- [Android 构建](platform/android-builds.md) · [鸿蒙构建](platform/harmonyos-builds.md) · [iOS 宿主集成](../editor/templates/ios/host/README.md)
 - [Linux DRM/KMS 直接显示](platform/linux-drm.md)
 
 ## 界面与 HTML

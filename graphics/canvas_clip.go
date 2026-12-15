@@ -8,10 +8,10 @@ type clipRect struct {
 }
 
 func intersectClipRect(a, b clipRect) clipRect {
-	x0 := maxFloat32(a.x, b.x)
-	y0 := maxFloat32(a.y, b.y)
-	x1 := minFloat32(a.x+a.w, b.x+b.w)
-	y1 := minFloat32(a.y+a.h, b.y+b.h)
+	x0 := max(a.x, b.x)
+	y0 := max(a.y, b.y)
+	x1 := min(a.x+a.w, b.x+b.w)
+	y1 := min(a.y+a.h, b.y+b.h)
 	if x1 < x0 {
 		x1 = x0
 	}
@@ -19,18 +19,4 @@ func intersectClipRect(a, b clipRect) clipRect {
 		y1 = y0
 	}
 	return clipRect{x: x0, y: y0, w: x1 - x0, h: y1 - y0}
-}
-
-func maxFloat32(a, b float32) float32 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func minFloat32(a, b float32) float32 {
-	if a < b {
-		return a
-	}
-	return b
 }

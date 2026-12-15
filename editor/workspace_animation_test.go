@@ -436,10 +436,10 @@ func TestWorkspaceAnimationEasingPresetsAndCustomCurve(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := loaded.Mods["button"].Spec.Elements[0].Components.Animation.Clip.FloatTracks[0].Keyframes
-	value, _ := (scene.AnimationTrack[float32]{Keyframes: []scene.AnimationKeyframe[float32]{
+	value, _ := scene.SampleAnimationFloat(&scene.AnimationTrack[float32]{Keyframes: []scene.AnimationKeyframe[float32]{
 		{Time: keys[0].Time, Value: keys[0].Value, Tween: keys[0].Tween, Curve: keys[0].Curve},
 		{Time: keys[1].Time, Value: keys[1].Value},
-	}}).Sample(.5, func(a, b, progress float32) float32 { return a + (b-a)*progress })
+	}}, .5)
 	if keys[0].Tween != scene.AnimationEaseOutBounce || abs(value-80.5625) > 1e-5 {
 		t.Fatalf("saved preset did not play correctly: tween=%s value=%g", keys[0].Tween, value)
 	}

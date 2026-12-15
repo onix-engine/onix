@@ -135,7 +135,7 @@ func (runtime *Runtime3D) syncBodies(world *ecs.World, entities []ecs.Entity) er
 			if component.Type != BodyDynamic || position != component.lastPosition || rotation != component.lastRotation {
 				runtime.Simulation.setPose(state, position, rotation)
 			}
-			runtime.Simulation.setBodyType(state, component.Type)
+			component.body.setBodyType(state, component.Type)
 			state.mass = component.Mass
 			state.gravityScale = component.GravityScale
 			state.linearDamping, state.angularDamping = component.LinearDamping, component.AngularDamping
@@ -193,7 +193,7 @@ func (runtime *Runtime3D) syncECSColliders3D[S Shape3D](world *ecs.World) {
 			state = runtime.Simulation.colliderState3D(collider.handle.id)
 			state.managed = true
 		} else {
-			boundsChanged := state.setColliderShape3D(collider.Shape)
+			boundsChanged := runtime.Simulation.setColliderShape3D(state, collider.Shape)
 			filter := collider.Filter.normalized()
 			if boundsChanged || state.sensor != collider.Sensor || state.filter != filter {
 				runtime.Simulation.markProxy(index, boundsChanged)

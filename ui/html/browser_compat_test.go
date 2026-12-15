@@ -219,7 +219,7 @@ func TestHTMLBrowserWorkbenchImages(t *testing.T) {
 	html.Width, html.Height, html.Font = 1200, 650, notosanssc.NotoSansSCRegular
 	bundle.Put(html)
 	owner := world.Spawn(bundle)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 24, 24)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 24, 24)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	world.InsertResource[ImageProvider](testHTMLImageProvider{texture: texture})
 	if err := Sync(world); err != nil {
@@ -424,7 +424,7 @@ func TestHTMLTextOpacityAndLCDMutation(t *testing.T) {
 			c := access.A.Get()
 			text := access.B.Get()
 
-			if c.Owner == owner && text.Value == "Alpha" {
+			if c.Owner == owner && text.Value.String() == "Alpha" {
 				found = true
 				if text.Alpha != alpha || text.LCD != lcd {
 					t.Errorf("paint alpha=%g LCD=%v, want %g %v", text.Alpha, text.LCD, alpha, lcd)

@@ -46,8 +46,8 @@ func TestHTMLNodeSelectionRefreshesSelectorAndLabel(t *testing.T) {
 			want = "B"
 		}
 		for _, access := range world.Query2[htmlui.ControlText, scene.Text2D]().All {
-			if access.A.Get().Control == control && access.B.Get().Value != want {
-				t.Fatal("control label retained previous selection", access.B.Get().Value)
+			if access.A.Get().Control == control && access.B.Get().Value.String() != want {
+				t.Fatal("control label retained previous selection", access.B.Get().Value.String())
 			}
 		}
 	}

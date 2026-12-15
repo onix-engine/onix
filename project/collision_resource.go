@@ -34,7 +34,7 @@ type CollisionPieceSpec struct {
 }
 
 func normalizeCollisionResourcePath(value string) (string, error) {
-	normalized, err := NormalizeResourcePath(value)
+	normalized, err := NormalizeLocalResourcePath(value)
 	if err != nil {
 		return "", err
 	}
@@ -176,11 +176,7 @@ func (r *Resources) loadCollisionResource(path string, expected enginephysics.Co
 	if err != nil {
 		return enginephysics.CookedCollision{}, err
 	}
-	resolved, err := ResolveResourcePath(r.baseDir, normalized)
-	if err != nil {
-		return enginephysics.CookedCollision{}, err
-	}
-	spec, err := readJSON[CollisionResourceSpec](r.source, resolved)
+	spec, err := readJSON[CollisionResourceSpec](r.source, normalized)
 	if err != nil {
 		return enginephysics.CookedCollision{}, errutil.Wrap("read collision resource "+strconv.Quote(path)+": ", err)
 	}

@@ -46,14 +46,13 @@ func TestCanvasRasterScaleDefaultsAndNormalizes(t *testing.T) {
 
 func TestDrawAffineMatchesMatrixEntry(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver),
 		width: 320, height: 240,
 		viewMatrix: mgl32.Ident4(),
 		blend:      render.PremultipliedAlphaBlend,
 		instances:  make([]render.Instance2D, 0, 2),
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	view := mgl32.Translate3D(17, -11, 0).Mul4(mgl32.HomogRotate3DZ(0.31)).Mul4(mgl32.Scale3D(1.25, 0.8, 1))
 	model := mgl32.Translate3D(-5, 13, 0).Mul4(mgl32.HomogRotate3DZ(-0.22)).Mul4(mgl32.Scale3D(3, 2, 1))
 	textureModel := mgl32.Translate2D(0.125, 0.25).Mul3(mgl32.Scale2D(0.5, 0.75))
@@ -61,8 +60,8 @@ func TestDrawAffineMatchesMatrixEntry(t *testing.T) {
 
 	context.SetViewMatrix(view)
 	context.BindTexture(texture)
-	context.DrawTintedMatrices(model, textureModel, tint, 0.6)
-	context.DrawTintedAffine(affineFromMat4(model), affineFromMat3(textureModel), tint, 0.6)
+	context.DrawTintedMatrices(model, textureModel, tint, 0.6, [4][4]float32{})
+	context.DrawTintedAffine(affineFromMat4(model), affineFromMat3(textureModel), tint, 0.6, [4][4]float32{})
 
 	if len(context.instances) != 2 {
 		t.Fatalf("sprite instances = %d, want 2", len(context.instances))
@@ -121,8 +120,7 @@ func TestApplyViewAffineBatchMatchesGo(t *testing.T) {
 
 func TestClipRectMapsLogicalCoordinatesIntoRenderViewport(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{X: 100, Y: 50, Width: 800, Height: 600}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(), width: 400, height: 300}
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver), width: 400, height: 300}
 
 	context.PushClipRect(10.25, 20.25, 30.25, 40.25)
 
@@ -135,8 +133,7 @@ func TestClipRectMapsLogicalCoordinatesIntoRenderViewport(t *testing.T) {
 func TestFinishFrameReturnsAndClearsDriverError(t *testing.T) {
 	want := errors.New("begin failed")
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}, beginErr: want}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240}
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver), width: 320, height: 240}
 
 	context.ClearColor(ColorRGBA{})
 	if got := context.FinishFrame(); !errors.Is(got, want) {
@@ -147,10 +144,34 @@ func TestFinishFrameReturnsAndClearsDriverError(t *testing.T) {
 	}
 }
 
+func TestFinishFrameDropsFailedBatchAndRetriesTexture(t *testing.T) {
+	driver := &canvasTestDriver{textureErr: errors.New("texture upload failed")}
+	canvas := NewCanvas2D(installCanvasTestDriver(t, driver), 32, 32)
+	texture := CreateTextureR8(1, 1, []byte{255}, TextureOptions{Usage: ResourceUsageGPU})
+	defer texture.Dispose()
+	canvas.BindTexture(texture)
+	draw := func() error {
+		canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
+		return canvas.FinishFrame()
+	}
+	if err := draw(); !errors.Is(err, driver.textureErr) {
+		t.Fatalf("frame error = %v, want %v", err, driver.textureErr)
+	}
+	if driver.submits != 0 || len(canvas.instances) != 0 || len(canvas.draws) != 0 || canvas.drawStart != 0 {
+		t.Fatal("failed frame submitted or retained its batch")
+	}
+	driver.textureErr = nil
+	if err := draw(); err != nil {
+		t.Fatal(err)
+	}
+	if driver.submits != 1 || len(driver.spriteBatches[0].Instances) != 1 {
+		t.Fatal("retry must submit exactly one fresh sprite")
+	}
+}
+
 func TestTextureChangeSharesSpriteDraw(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver),
 		width:      320,
 		height:     240,
 		viewMatrix: mgl32.Ident4(),
@@ -158,13 +179,13 @@ func TestTextureChangeSharesSpriteDraw(t *testing.T) {
 		instances:  make([]render.Instance2D, 0, 2),
 		draws:      make([]render.SpriteDraw, 0, 2),
 	}
-	first := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	second := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	first := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
+	second := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 
 	context.BindTexture(first)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	context.BindTexture(second)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	if err := context.FinishFrame(); err != nil {
 		t.Fatalf("finish frame: %v", err)
 	}
@@ -173,15 +194,16 @@ func TestTextureChangeSharesSpriteDraw(t *testing.T) {
 		t.Fatalf("unexpected sprite batches: %+v", driver.spriteBatches)
 	}
 	draw := driver.spriteBatches[0].Draws[0]
-	if draw.TextureAt(0) != first.RenderHandleFor(context.Device()) || draw.TextureAt(1) != second.RenderHandleFor(context.Device()) || draw.InstanceCount != 2 {
+	a, ae := first.RenderHandleFor(context.Device())
+	b, be := second.RenderHandleFor(context.Device())
+	if ae != nil || be != nil || draw.TextureAt(0) != a || draw.TextureAt(1) != b || draw.InstanceCount != 2 {
 		t.Fatalf("unexpected texture slots: %+v", draw)
 	}
 }
 
 func TestDifferentTintsShareOneSpriteDraw(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver),
 		width: 320, height: 240,
 		viewMatrix: mgl32.Ident4(),
 		blend:      render.PremultipliedAlphaBlend,
@@ -191,8 +213,8 @@ func TestDifferentTintsShareOneSpriteDraw(t *testing.T) {
 	blue := ColorFromRGBA(0, 0, 255, 255)
 
 	context.BindTexture(texture)
-	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), red, 1)
-	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), blue, 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), red, 1, [4][4]float32{})
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), blue, 1, [4][4]float32{})
 	if err := context.FinishFrame(); err != nil {
 		t.Fatal(err)
 	}
@@ -208,20 +230,19 @@ func TestDifferentTintsShareOneSpriteDraw(t *testing.T) {
 
 func TestProjectionChangeFlushesSpriteBatch(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver),
 		width:      320,
 		height:     240,
 		viewMatrix: mgl32.Ident4(),
 		blend:      render.PremultipliedAlphaBlend,
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	worldProjection := mgl32.Ortho(-160, 160, -120, 120, -1000, 1000)
 
 	context.BindTexture(texture)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	context.SetProjectionMatrix(worldProjection)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	if err := context.FinishFrame(); err != nil {
 		t.Fatalf("finish frame: %v", err)
 	}
@@ -239,20 +260,19 @@ func TestProjectionChangeFlushesSpriteBatch(t *testing.T) {
 
 func TestViewChangeFlushesSpriteBatch(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver),
 		width:      320,
 		height:     240,
 		viewMatrix: mgl32.Ident4(),
 		blend:      render.PremultipliedAlphaBlend,
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	translated := mgl32.Translate3D(40, -25, 0)
 
 	context.BindTexture(texture)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	context.SetViewMatrix(translated)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	if err := context.FinishFrame(); err != nil {
 		t.Fatalf("finish frame: %v", err)
 	}
@@ -270,21 +290,18 @@ func TestViewChangeFlushesSpriteBatch(t *testing.T) {
 
 func TestMaterial2DShaderChangeSplitsBatchAndPreservesParameters(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
+	shader, err := NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatalf("create Material2D shader: %v", err)
 	}
 
 	context.BindTexture(texture)
 	context.BindMaterial2D(shader)
-	context.SetMaterial2DParameters([4][4]float32{{0.75}})
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{{0.75}})
 	context.BindMaterial2D(nil)
-	context.SetMaterial2DParameters([4][4]float32{})
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	if err := context.FinishFrame(); err != nil {
 		t.Fatalf("finish frame: %v", err)
 	}
@@ -301,38 +318,49 @@ func TestMaterial2DShaderChangeSplitsBatchAndPreservesParameters(t *testing.T) {
 	}
 }
 
-func TestBindingSameMaterial2DShaderUploadsToReplacementRenderer(t *testing.T) {
+func TestMaterial2DShaderUploadsOnlyWhenDrawnOnEachDevice(t *testing.T) {
 	first := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, first)
-	context := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
-	shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	context := &Canvas2D{device: installCanvasTestDriver(t, first), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
+	shader, err := NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatalf("create Material2D shader: %v", err)
 	}
-	context.BindMaterial2D(shader)
-
+	defer shader.Dispose()
+	texture := CreateTextureR8(1, 1, []byte{255}, TextureOptions{Usage: ResourceUsageDefault})
+	defer texture.Dispose()
+	draw := func(driver *canvasTestDriver) {
+		context.BindMaterial2D(shader)
+		context.BindMaterial2D(shader)
+		if driver.nextShaderID != 0 {
+			t.Fatal("binding an unused shader triggered an upload")
+		}
+		context.BindTexture(texture)
+		context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
+		if err := context.FinishFrame(); err != nil {
+			t.Fatal(err)
+		}
+		if driver.nextShaderID != 1 || len(driver.spriteBatches) != 1 || !driver.spriteBatches[0].Draws[0].Shader.Valid() {
+			t.Fatal("draw did not use the shader on its own device")
+		}
+	}
+	draw(first)
 	context.device.Destroy()
 	second := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	rendertest.Activate(t, second)
-	context = NewCanvas2D(render.ActiveDevice(), 320, 240)
-	context.BindMaterial2D(shader)
-	if second.nextShaderID != 1 {
-		t.Fatalf("replacement renderer shader uploads = %d, want 1", second.nextShaderID)
-	}
+	context = NewCanvas2D(rendertest.Activate(t, second), 320, 240)
+	draw(second)
 }
 
 func TestShapePipelinePreservesSubmissionOrder(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-	installCanvasTestDriver(t, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: installCanvasTestDriver(t, driver),
 		width: 320, height: 240,
 		viewMatrix: mgl32.Ident4(),
 		blend:      render.PremultipliedAlphaBlend,
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 
 	context.BindTexture(texture)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	context.DrawShapeMatrices(
 		mgl32.Ident4(), mgl32.Ident3(), 20, 10,
 		render.ShapeRoundedRect,
@@ -340,7 +368,7 @@ func TestShapePipelinePreservesSubmissionOrder(t *testing.T) {
 		4, 0, 1,
 	)
 	context.BindTexture(texture)
-	context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	if err := context.FinishFrame(); err != nil {
 		t.Fatalf("finish frame: %v", err)
 	}
@@ -359,21 +387,20 @@ func TestShapePipelinePreservesSubmissionOrder(t *testing.T) {
 func BenchmarkCanvasSpritePacket1000(b *testing.B) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 1920, Height: 1080}, discardBatches: true}
 
-	rendertest.Activate(b, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: rendertest.Activate(b, driver),
 		width: 1920, height: 1080,
 		viewMatrix: mgl32.Ident4(),
 		blend:      render.PremultipliedAlphaBlend,
 		instances:  make([]render.Instance2D, 0, 1000),
 		draws:      make([]render.SpriteDraw, 0, 1),
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	context.BindTexture(texture)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		for range 1000 {
-			context.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+			context.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 		}
 		if err := context.FinishFrame(); err != nil {
 			b.Fatal(err)
@@ -384,8 +411,7 @@ func BenchmarkCanvasSpritePacket1000(b *testing.B) {
 func BenchmarkCanvasSpriteAffinePacket1000(b *testing.B) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 1920, Height: 1080}, discardBatches: true}
 
-	rendertest.Activate(b, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: rendertest.Activate(b, driver),
 		width:      1920,
 		height:     1080,
 		viewMatrix: mgl32.Ident4(),
@@ -393,7 +419,7 @@ func BenchmarkCanvasSpriteAffinePacket1000(b *testing.B) {
 		instances:  make([]render.Instance2D, 0, 1000),
 		draws:      make([]render.SpriteDraw, 0, 1),
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	context.BindTexture(texture)
 	model := affineFromMat4(mgl32.Ident4())
 	textureModel := affineFromMat3(mgl32.Ident3())
@@ -401,7 +427,7 @@ func BenchmarkCanvasSpriteAffinePacket1000(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		for range 1000 {
-			context.DrawAffine(model, textureModel, 1)
+			context.DrawTintedAffine(model, textureModel, White, 1, [4][4]float32{})
 		}
 		if err := context.FinishFrame(); err != nil {
 			b.Fatal(err)
@@ -412,8 +438,7 @@ func BenchmarkCanvasSpriteAffinePacket1000(b *testing.B) {
 func BenchmarkCanvasSpritePreparedMatrices1000(b *testing.B) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 1920, Height: 1080}, discardBatches: true}
 
-	rendertest.Activate(b, driver)
-	context := &Canvas2D{device: render.ActiveDevice(),
+	context := &Canvas2D{device: rendertest.Activate(b, driver),
 		width:      1920,
 		height:     1080,
 		viewMatrix: mgl32.Ident4(),
@@ -421,7 +446,7 @@ func BenchmarkCanvasSpritePreparedMatrices1000(b *testing.B) {
 		instances:  make([]render.Instance2D, 0, 1000),
 		draws:      make([]render.SpriteDraw, 0, 1),
 	}
-	texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	context.BindTexture(texture)
 	model := mgl32.Ident4()
 	textureModel := mgl32.Ident3()
@@ -429,7 +454,7 @@ func BenchmarkCanvasSpritePreparedMatrices1000(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		for range 1000 {
-			context.DrawMatrices(model, textureModel, 1)
+			context.DrawTintedMatrices(model, textureModel, White, 1, [4][4]float32{})
 		}
 		if err := context.FinishFrame(); err != nil {
 			b.Fatal(err)
@@ -461,14 +486,15 @@ func benchmarkApplyViewAffineBatch1000(
 	}
 }
 
-func installCanvasTestDriver(t *testing.T, driver render.Driver) {
+func installCanvasTestDriver(t *testing.T, driver render.Driver) *render.Device {
 	t.Helper()
 
-	rendertest.Activate(t, driver)
+	return rendertest.Activate(t, driver)
 }
 
 type canvasTestDriver struct {
 	beginErr        error
+	textureErr      error
 	scissor         *render.Rect
 	spriteBatches   []render.SpriteBatch
 	textures        []render.TextureHandle
@@ -489,6 +515,9 @@ func (d *canvasTestDriver) SetViewport(viewport render.Rect)  { d.viewport = vie
 func (d *canvasTestDriver) Viewport() render.Rect             { return d.viewport }
 func (d *canvasTestDriver) SetBlend(render.BlendState) error  { return nil }
 func (d *canvasTestDriver) CreateTexture(descriptor render.TextureDescriptor, pixels []byte) (render.TextureHandle, error) {
+	if d.textureErr != nil {
+		return render.TextureHandle{}, d.textureErr
+	}
 	if err := descriptor.Validate(pixels); err != nil {
 		return render.TextureHandle{}, err
 	}

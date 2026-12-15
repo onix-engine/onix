@@ -71,6 +71,8 @@ func TestSpriteTrail2DSamplesMovementCapsHistoryAndExpires(t *testing.T) {
 
 func TestSpriteTrail2DHiddenEntityAgesWithoutSampling(t *testing.T) {
 	world := ecs.NewWorld()
+	clock := &Time{Delta: 10 * time.Millisecond}
+	world.InsertResource(clock)
 	trail := NewSpriteTrail2D()
 	trail.Lifetime = 0.05
 	trail.Interval = 0
@@ -88,9 +90,7 @@ func TestSpriteTrail2DHiddenEntityAgesWithoutSampling(t *testing.T) {
 
 	visibility := world.GetMut[Visibility](entity)
 	visibility.Visible = false
-	clock := NewTime()
 	clock.Set(100*time.Millisecond, 0, 1)
-	world.InsertResource(clock)
 	if err := update.Run(world); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +102,7 @@ func TestSpriteTrail2DHiddenEntityAgesWithoutSampling(t *testing.T) {
 
 func TestSpriteTrail2DRenderItemsPrecedeSourceAndSnapshotState(t *testing.T) {
 	world := ecs.NewWorld()
+	world.InsertResource(&Time{Delta: 10 * time.Millisecond})
 	RegisterSpriteRenderer2D(world)
 	RegisterSpriteTrailRenderer2D(world)
 	trail := NewSpriteTrail2D()

@@ -15,18 +15,20 @@ func BenchmarkCompactTextureUpload(b *testing.B) {
 				b.Fatal(err)
 			}
 			defer device.Destroy()
-			texture := CreateEmptyTexture(1024, 1024, format, ResourceUsageDefault)
+			texture := CreateEmptyTexture(1024, 1024, format, TextureOptions{Usage: ResourceUsageDefault})
 			defer texture.Dispose()
 			texture.pix = []byte{173}
-			texture.RenderHandleFor(device)
+			if _, err := texture.RenderHandleFor(device); err != nil {
+				b.Fatal(err)
+			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
 				if err := texture.destroyHandle(); err != nil {
 					b.Fatal(err)
 				}
-				if !texture.RenderHandleFor(device).Valid() {
-					b.Fatal(texture.UploadError())
+				if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() {
+					b.Fatal(uploadErr)
 				}
 			}
 		})

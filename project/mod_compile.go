@@ -5,12 +5,9 @@ package project
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/token"
-	"hash"
-	"io"
 	"io/fs"
 	"maps"
 	"math"
@@ -19,60 +16,84 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/resource"
+	"github.com/onix-engine/onix/scene"
 )
 
+// Only scene-addressable slots and physics validation survive compilation.
 type modIndices struct {
 	slots   map[string]uint32
-	models  map[string]ModelSpec
-	spines  map[string]SpineSpec
 	physics bool
 }
 
-type modCompiler struct {
-	source fs.FS
-	hasher hash.Hash
-	mods   map[ModID]uint32
-	cache  *CompileCache
-	files  map[string]struct{}
-	index  []modIndices
-	buffer []byte
-	plan   ProjectPlan
+type modValidation struct {
+	resources map[string]ModResourceSpec
+	elements  map[string]int32
+	models    map[string]*ModelSpec
+	spines    map[string]*SpineSpec
+	claims    map[scene.AnimationBinding]string
+	modIndices
+	inputs modAssetInputs
 }
 
-// CompileCache retains immutable module plans between authoring transactions.
+type modCompiler struct {
+	source        fs.FS
+	mods          map[ModID]uint32
+	cache         *CompileCache
+	files         map[string]struct{}
+	build         *BuildInputs
+	index         []modIndices
+	collectAssets bool
+}
+
+// CompileCache retains immutable compiled modules between authoring transactions.
 // Scenes are always rebuilt so changed slots, types and hierarchy are validated.
 // A cache belongs to one sequential compilation owner.
 type CompileCache struct {
-	types map[ValueType]ValueSchema
-	mods  map[ModID]cachedModPlan
+	scenes  map[SceneID]SceneSpec
+	types   map[ValueType]ValueSchema
+	mods    map[ModID]cachedMod
+	scratch bytes.Buffer
 }
 
-type cachedModPlan struct {
-	index  modIndices
-	files  []string
-	plan   ModPlan
-	digest [sha256.Size]byte
+// ModSpec and SceneSpec expose the authoring documents until the next Compile.
+func (cache *CompileCache) ModSpec(id ModID) ModSpec       { return cache.mods[id].spec }
+func (cache *CompileCache) SceneSpec(id SceneID) SceneSpec { return cache.scenes[id] }
+
+type cachedMod struct {
+	spec     ModSpec
+	index    modIndices
+	files    []string
+	compiled CompiledMod
+	digest   [sha256.Size]byte
 }
 
-func (cache *CompileCache) Compile(source fs.FS, root string, definitions []ModID) (*ProjectPlan, error) {
-	return compileProjectDefinitions(source, root, definitions, cache)
+func (cache *CompileCache) Compile(source fs.FS, root string, definitions []ModID) (*CompiledProject, error) {
+	build, err := compileBuildInputs(source, root, definitions, cache, false)
+	if err != nil {
+		return nil, err
+	}
+	return build.CompiledProject, nil
 }
 
 // CompileProject reads project, scene, and module documents.
-// Compilation owns allocations; the resulting plans use indices and typed data.
-func CompileProject(source fs.FS, root string) (*ProjectPlan, error) {
-	return compileProjectDefinitions(source, root, nil, nil)
+// The compiled project uses indices and typed values at runtime.
+func CompileProject(source fs.FS, root string) (*CompiledProject, error) {
+	build, err := compileBuildInputs(source, root, nil, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	return build.CompiledProject, nil
 }
 
-// CompileProjectDefinitions also validates definitions already opened by an
-// authoring tool, even when a nested definition has no remaining scene instance.
-func CompileProjectDefinitions(source fs.FS, root string, definitions []ModID) (*ProjectPlan, error) {
-	return compileProjectDefinitions(source, root, definitions, nil)
+// CompileBuildInputs compiles the project and collects inputs for code generation and packaging.
+func CompileBuildInputs(source fs.FS, root string) (*BuildInputs, error) {
+	return compileBuildInputs(source, root, nil, nil, true)
 }
 
-func compileProjectDefinitions(source fs.FS, root string, definitions []ModID, cache *CompileCache) (*ProjectPlan, error) {
+func compileBuildInputs(source fs.FS, root string, definitions []ModID, cache *CompileCache, collectAssets bool) (*BuildInputs, error) {
 	if source == nil {
 		return nil, fmt.Errorf("project source is nil")
 	}
@@ -90,22 +111,22 @@ func compileProjectDefinitions(source fs.FS, root string, definitions []ModID, c
 	if err != nil {
 		return nil, err
 	}
-	spec.Scenes, err = discoverScenes(source, spec.Scenes)
+	entry, err := validateProjectSpec(&spec, source)
 	if err != nil {
-		return nil, err
-	}
-	if err := ValidateProjectSpec(spec); err != nil {
 		return nil, fmt.Errorf("resources/project.json: %w", err)
 	}
 	if cache != nil {
 		if cache.mods == nil {
-			cache.mods = make(map[ModID]cachedModPlan)
+			cache.mods = make(map[ModID]cachedMod)
+			cache.scenes = make(map[SceneID]SceneSpec)
 		} else if !maps.EqualFunc(cache.types, spec.Types, func(a, b ValueSchema) bool { return maps.Equal(a.Fields, b.Fields) }) {
 			clear(cache.mods)
 		}
 		cache.types = spec.Types
+		clear(cache.scenes)
 	}
-	compiler := modCompiler{source: source, plan: ProjectPlan{Spec: spec}, mods: make(map[ModID]uint32), cache: cache}
+	compiled := &CompiledProject{Spec: spec, Entry: entry, Scenes: make([]CompiledScene, 0, len(spec.Scenes))}
+	compiler := modCompiler{source: source, build: &BuildInputs{CompiledProject: compiled}, mods: make(map[ModID]uint32), cache: cache, collectAssets: collectAssets}
 	// Only mod.json identifies a module. Folder names such as resources, images,
 	// or contracts have no special meaning to the module discovery process.
 	entries, err := fs.ReadDir(source, ".")
@@ -132,7 +153,7 @@ func compileProjectDefinitions(source fs.FS, root string, definitions []ModID, c
 			return nil, err
 		}
 	}
-	for index, id := range spec.Scenes {
+	for _, id := range spec.Scenes {
 		scene, err := readModJSON[SceneSpec](source, ScenePath(id))
 		if err != nil {
 			return nil, err
@@ -140,14 +161,14 @@ func compileProjectDefinitions(source fs.FS, root string, definitions []ModID, c
 		if scene.Modules == nil {
 			return nil, fmt.Errorf("%s: modules must be a JSON array", id)
 		}
-		compiled, err := compiler.compileScene(id, scene)
+		compiledScene, err := compiler.compileScene(id, scene)
 		if err != nil {
 			return nil, err
 		}
-		compiler.plan.Scenes = append(compiler.plan.Scenes, compiled)
-		if id == spec.Entry {
-			compiler.plan.Entry = uint32(index)
+		if cache != nil {
+			cache.scenes[id] = scene
 		}
+		compiler.build.Scenes = append(compiler.build.Scenes, compiledScene)
 	}
 	if cache != nil {
 		for id := range cache.mods {
@@ -156,50 +177,90 @@ func compileProjectDefinitions(source fs.FS, root string, definitions []ModID, c
 			}
 		}
 	}
-	return &compiler.plan, nil
-}
-
-func CompileProjectDirectory(directory string) (*ProjectPlan, error) {
-	return CompileProject(os.DirFS(directory), ".")
+	compiler.build.resolveProfile()
+	return compiler.build, nil
 }
 
 func ValidateProjectSpec(spec ProjectSpec) error {
+	_, err := validateProjectSpec(&spec, nil)
+	return err
+}
+
+// With a source, append discovered scenes after the explicit order. Without
+// one, the supplied scene list is the complete registry.
+func validateProjectSpec(spec *ProjectSpec, source fs.FS) (uint32, error) {
 	if err := spec.Engine.Validate(); err != nil {
-		return fmt.Errorf("engine: %w", err)
-	}
-	seen := make(map[SceneID]struct{}, len(spec.Scenes))
-	for index, id := range spec.Scenes {
-		if err := validateSceneFile(id); err != nil {
-			return fmt.Errorf("scenes[%d]: %w", index, err)
-		}
-		if _, exists := seen[id]; exists {
-			return fmt.Errorf("scenes[%d]: duplicate scene %q", index, id)
-		}
-		seen[id] = struct{}{}
+		return 0, fmt.Errorf("engine: %w", err)
 	}
 	if err := validateSceneFile(spec.Entry); err != nil {
-		return fmt.Errorf("entry: %w", err)
+		return 0, fmt.Errorf("entry: %w", err)
 	}
-	if _, exists := seen[spec.Entry]; !exists {
-		return fmt.Errorf("entry scene %q is not registered in scenes", spec.Entry)
+	entry := -1
+	ordered := make(map[SceneID]bool, len(spec.Scenes))
+	for index, id := range spec.Scenes {
+		if err := validateSceneFile(id); err != nil {
+			return 0, fmt.Errorf("scenes[%d]: %w", index, err)
+		}
+		if _, exists := ordered[id]; exists {
+			return 0, fmt.Errorf("scenes[%d]: duplicate scene %q", index, id)
+		}
+		ordered[id] = false
+		if id == spec.Entry {
+			entry = index
+		}
+	}
+	if source != nil {
+		entries, err := fs.ReadDir(source, SceneDirectory)
+		if err != nil {
+			return 0, fmt.Errorf("discover scenes: %w", err)
+		}
+		missing := len(ordered)
+		for _, file := range entries {
+			if file.IsDir() || !strings.HasSuffix(file.Name(), ".json") {
+				continue
+			}
+			id := SceneID(file.Name())
+			if _, exists := ordered[id]; exists {
+				ordered[id] = true
+				missing--
+				continue
+			}
+			if err := validateSceneFile(id); err != nil {
+				return 0, fmt.Errorf("scenes[%d]: %w", len(spec.Scenes), err)
+			}
+			if id == spec.Entry {
+				entry = len(spec.Scenes)
+			}
+			spec.Scenes = append(spec.Scenes, id)
+		}
+		if missing != 0 {
+			for _, id := range spec.Scenes[:len(ordered)] {
+				if !ordered[id] {
+					return 0, fmt.Errorf("scene file %q does not exist", ScenePath(id))
+				}
+			}
+		}
+	}
+	if entry < 0 {
+		return 0, fmt.Errorf("entry scene %q is not registered in scenes", spec.Entry)
 	}
 	if spec.ClearColor != "" {
-		if _, err := parseColorValue(spec.ClearColor, 1); err != nil {
-			return fmt.Errorf("clearColor: %w", err)
+		if _, err := ParseColor(spec.ClearColor, 1); err != nil {
+			return 0, fmt.Errorf("clearColor: %w", err)
 		}
 	}
 	if spec.Window.Width < 0 || spec.Window.Height < 0 || spec.Viewport.Width < 0 || spec.Viewport.Height < 0 {
-		return fmt.Errorf("window and viewport dimensions cannot be negative")
+		return 0, fmt.Errorf("window and viewport dimensions cannot be negative")
 	}
 	for _, name := range sortedModKeys(spec.Types) {
-		if !token.IsIdentifier(string(name)) || isModValueType(name) || isModProtocolType(name) {
-			return fmt.Errorf("types.%s: expected a non-reserved Go type name", name)
+		if !token.IsIdentifier(string(name)) || name.Reserved() {
+			return 0, fmt.Errorf("types.%s: expected a non-reserved Go type name", name)
 		}
 		if _, err := compileSlotValue(name, nil, spec.Types, 0); err != nil {
-			return fmt.Errorf("types.%s: %w", name, err)
+			return 0, fmt.Errorf("types.%s: %w", name, err)
 		}
 	}
-	return nil
+	return uint32(entry), nil
 }
 
 func validateSceneFile(id SceneID) error {
@@ -210,42 +271,6 @@ func validateSceneFile(id SceneID) error {
 	return nil
 }
 
-func discoverScenes(source fs.FS, ordered []SceneID) ([]SceneID, error) {
-	entries, err := fs.ReadDir(source, SceneDirectory)
-	if err != nil {
-		return nil, fmt.Errorf("discover scenes: %w", err)
-	}
-	indices := make(map[SceneID]int, len(ordered))
-	result := make([]SceneID, len(ordered), len(ordered)+len(entries))
-	copy(result, ordered)
-	for index, id := range ordered {
-		if err := validateSceneFile(id); err != nil {
-			return nil, err
-		}
-		if _, exists := indices[id]; exists {
-			return nil, fmt.Errorf("duplicate scene %q", id)
-		}
-		indices[id] = index + 1
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		id := SceneID(entry.Name())
-		if _, exists := indices[id]; exists {
-			indices[id] = 0
-		} else {
-			result = append(result, id)
-		}
-	}
-	for _, id := range ordered {
-		if indices[id] != 0 {
-			return nil, fmt.Errorf("scene file %q does not exist", ScenePath(id))
-		}
-	}
-	return result, nil
-}
-
 func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 	if _, err := NormalizeModPath(id); err != nil {
 		return 0, err
@@ -254,39 +279,29 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 		return index, nil
 	}
 	file := path.Join(string(id), ModFileName)
-	var digest [sha256.Size]byte
-	if compiler.cache != nil {
-		if cached, ok := compiler.cache.mods[id]; ok {
-			var err error
-			digest, err = compiler.modDigest(file)
-			if err != nil {
-				return 0, fmt.Errorf("%s: %w", file, err)
-			}
-			if cached.digest == digest {
-				for _, name := range cached.files {
-					info, err := fs.Stat(compiler.source, name)
-					if err != nil {
-						return 0, fmt.Errorf("%s: %s: %w", file, name, err)
-					}
-					if info.IsDir() {
-						return 0, fmt.Errorf("%s: %s must be a file", file, name)
-					}
-				}
-				return compiler.addMod(cached.plan, cached.index), nil
-			}
-		}
-	}
-	data, err := fs.ReadFile(compiler.source, file)
+	data, err := compiler.readModule(file)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", file, err)
 	}
+	var digest [sha256.Size]byte
 	if compiler.cache != nil {
-		// Hash exactly the bytes being compiled, including after a cache miss.
 		digest = sha256.Sum256(data)
+		if cached, ok := compiler.cache.mods[id]; ok && cached.digest == digest {
+			for _, name := range cached.files {
+				info, err := fs.Stat(compiler.source, name)
+				if err != nil {
+					return 0, fmt.Errorf("%s: %s: %w", file, name, err)
+				}
+				if info.IsDir() {
+					return 0, fmt.Errorf("%s: %s must be a file", file, name)
+				}
+			}
+			return compiler.addMod(cached.compiled, cached.index), nil
+		}
 		compiler.files = make(map[string]struct{})
 	}
 	var spec ModSpec
-	if err := decodeModJSON(data, &spec); err != nil {
+	if err := strictjson.Decode(data, &spec); err != nil {
 		return 0, fmt.Errorf("%s: %w", file, err)
 	}
 	space := spec.Space
@@ -300,29 +315,33 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s: transform: %w", file, err)
 	}
-	plan := ModPlan{ID: id, Spec: spec, Transform: transform}
+	compiled := CompiledMod{ID: id, Components: spec.Components, Behavior: spec.Behavior, Space: space, Transform: transform}
 	if len(spec.Elements) != 0 {
-		plan.Elements = make([]ModElementPlan, 0, len(spec.Elements))
+		compiled.Elements = make([]CompiledModElement, 0, len(spec.Elements))
 	}
 	if len(spec.Slots) != 0 {
-		plan.Slots = make([]SlotPlan, 0, len(spec.Slots))
+		compiled.Slots = make([]CompiledSlot, 0, len(spec.Slots))
 	}
 	if len(spec.Resources) != 0 {
-		plan.Resources = make([]ModResourcePlan, 0, len(spec.Resources))
+		compiled.Resources = make([]CompiledModResource, 0, len(spec.Resources))
 	}
-	indices := modIndices{slots: make(map[string]uint32, len(spec.Slots)), models: map[string]ModelSpec{}, spines: map[string]SpineSpec{}}
+	indices := modValidation{
+		modIndices: modIndices{slots: make(map[string]uint32, len(spec.Slots))},
+		resources:  spec.Resources,
+		elements:   make(map[string]int32, len(spec.Elements)),
+		models:     map[string]*ModelSpec{},
+		spines:     map[string]*SpineSpec{},
+	}
 	indices.physics = spec.Components.RigidBody2D != nil || spec.Components.RigidBody3D != nil
-	animated := spec.Components.Animation != nil
 	for _, name := range sortedModKeys(spec.Resources) {
 		resource := spec.Resources[name]
 		if !validModName(name) || !validModResourceKind(resource.Kind) {
 			return 0, fmt.Errorf("%s: resources.%s: invalid resource name or kind %q", file, name, resource.Kind)
 		}
-		resolved, err := compiler.resourceFile(id, resource.Path)
-		if err != nil {
+		if err := compiler.resourceFile(id, resource.Path); err != nil {
 			return 0, fmt.Errorf("%s: resources.%s.path: %w", file, name, err)
 		}
-		plan.Resources = append(plan.Resources, ModResourcePlan{Name: name, Kind: resource.Kind, Path: resolved})
+		compiled.Resources = append(compiled.Resources, CompiledModResource{Name: name, Kind: resource.Kind, Path: resource.Path})
 	}
 	for _, name := range sortedModKeys(spec.Slots) {
 		slot := spec.Slots[name]
@@ -332,7 +351,7 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 		if slot.Type == "" {
 			return 0, fmt.Errorf("%s: slots.%s.type: a value type is required", file, name)
 		}
-		value, err := compileSlotValue(slot.Type, slot.Default, compiler.plan.Spec.Types, 0)
+		value, err := compileSlotValue(slot.Type, slot.Default, compiler.build.Spec.Types, 0)
 		if err != nil {
 			return 0, fmt.Errorf("%s: slots.%s.default: %w", file, name, err)
 		}
@@ -340,38 +359,33 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("%s: slots.%s.placement: %w", file, name, err)
 		}
-		indices.slots[name] = uint32(len(plan.Slots))
-		plan.Slots = append(plan.Slots, SlotPlan{Name: name, Type: slot.Type, Default: value, Writable: slot.Writable == nil || *slot.Writable, Placement: placement})
+		indices.slots[name] = uint32(len(compiled.Slots))
+		compiled.Slots = append(compiled.Slots, CompiledSlot{Name: name, Type: slot.Type, Default: value, Writable: slot.Writable == nil || *slot.Writable, Placement: placement})
 	}
 	if spec.Behavior != "" {
 		if !token.IsIdentifier(spec.Behavior) || !ast.IsExported(spec.Behavior) {
 			return 0, fmt.Errorf("%s: behavior must name an exported Go type", file)
 		}
-		if _, err := compiler.resourceFile(id, "mod.go"); err != nil {
+		if err := compiler.resourceFile(id, "mod.go"); err != nil {
 			return 0, fmt.Errorf("%s: behavior: %w", file, err)
 		}
 	}
-	private := make(map[string]uint32, len(spec.Elements)+len(indices.slots))
-	parents := make(map[string]int32, len(spec.Elements))
-	for name, index := range indices.slots {
-		private[name] = index
-	}
 	for i, element := range spec.Elements {
 		indices.physics = indices.physics || element.Components.RigidBody2D != nil || element.Components.RigidBody3D != nil
-		animated = animated || element.Components.Animation != nil
 		if element.Space != "" && element.Space != CoordinateSpaceWorld && element.Space != CoordinateSpaceUI {
 			return 0, fmt.Errorf("%s: element %s: invalid coordinate space", file, element.ID)
 		}
 		if !validModName(element.ID) {
 			return 0, fmt.Errorf("%s: elements[%d]: invalid private id", file, i)
 		}
-		if _, exists := private[element.ID]; exists {
+		_, slot := indices.slots[element.ID]
+		if _, exists := indices.elements[element.ID]; exists || slot {
 			return 0, fmt.Errorf("%s: duplicate private id %q", file, element.ID)
 		}
 		parent := int32(-1)
 		if element.Parent != "" {
 			var found bool
-			parent, found = parents[element.Parent]
+			parent, found = indices.elements[element.Parent]
 			if !found {
 				return 0, fmt.Errorf("%s: element %s parent %q must precede its child", file, element.ID, element.Parent)
 			}
@@ -380,90 +394,104 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("%s: element %s: %w", file, element.ID, err)
 		}
-		private[element.ID] = uint32(i)
-		parents[element.ID] = int32(i)
-		plan.Elements = append(plan.Elements, ModElementPlan{Spec: element, Parent: parent, Transform: transform})
+		indices.elements[element.ID] = int32(i)
+		elementSpace := element.Space
+		if elementSpace == "" {
+			elementSpace = space
+		}
+		compiled.Elements = append(compiled.Elements, CompiledModElement{
+			ID: element.ID, Space: elementSpace, Components: element.Components, Parent: parent,
+			Transform: transform, Visible: element.Visible == nil || *element.Visible,
+		})
 	}
 	// Resolve animation targets against the complete private namespace, including
 	// forward targets. No scene instance or foreign module can be addressed.
-	indices.slots = private
-	if plan.Spec.Components.Shader != nil {
+	if compiled.Components.Shader != nil {
 		return 0, fmt.Errorf("%s: shader must be attached to an element", file)
 	}
-	if err := compiler.validateContent(id, plan.Spec.Components, &plan, indices); err != nil {
+	if err := compiler.validateContent(&compiled, &indices, "", compiled.Space, compiled.Components); err != nil {
 		return 0, fmt.Errorf("%s: components: %w", file, err)
 	}
-	for _, element := range plan.Elements {
-		if err := compiler.validateContent(id, element.Spec.Components, &plan, indices); err != nil {
-			return 0, fmt.Errorf("%s: element %s: %w", file, element.Spec.ID, err)
+	for i := range compiled.Elements {
+		element := &compiled.Elements[i]
+		if shader := element.Components.Shader; compiler.collectAssets && shader != nil && shader.SourcePaths() != [2]string{} {
+			indices.inputs.shaders = append(indices.inputs.shaders, i)
 		}
-	}
-	if animated {
-		if err := validateModAnimationTargets(&plan); err != nil {
-			return 0, fmt.Errorf("%s: %w", file, err)
+		if err := compiler.validateContent(&compiled, &indices, element.ID, element.Space, element.Components); err != nil {
+			return 0, fmt.Errorf("%s: element %s: %w", file, element.ID, err)
 		}
 	}
 	if indices.physics {
-		if err := validateModPhysicsTransforms(&plan, mgl32.Ident4()); err != nil {
+		if err := validateModPhysicsTransforms(&compiled, mgl32.Ident4()); err != nil {
 			return 0, fmt.Errorf("%s: %w", file, err)
 		}
 	}
+	if inputs := indices.inputs; len(inputs.models)+len(inputs.spines)+len(inputs.shaders) != 0 {
+		if compiler.build.inputs == nil {
+			compiler.build.inputs = make(map[ModID]modAssetInputs)
+		}
+		compiler.build.inputs[id] = inputs
+	}
 	if compiler.cache != nil {
-		compiler.cache.mods[id] = cachedModPlan{digest: digest, plan: plan, index: indices, files: sortedModKeys(compiler.files)}
+		compiler.cache.mods[id] = cachedMod{spec: spec, digest: digest, compiled: compiled, index: indices.modIndices, files: sortedModKeys(compiler.files)}
 		compiler.files = nil
 	}
-	return compiler.addMod(plan, indices), nil
+	return compiler.addMod(compiled, indices.modIndices), nil
 }
 
-func (compiler *modCompiler) modDigest(name string) (digest [sha256.Size]byte, err error) {
+// The digest and decoder must see the same snapshot, including on a cache miss.
+// Decoding finishes before the next module can reuse the scratch space.
+func (compiler *modCompiler) readModule(name string) ([]byte, error) {
+	if compiler.cache == nil {
+		return fs.ReadFile(compiler.source, name)
+	}
 	file, err := compiler.source.Open(name)
 	if err != nil {
-		return digest, err
+		return nil, err
 	}
 	defer file.Close()
-	if compiler.hasher == nil {
-		compiler.hasher = sha256.New()
+	if view, ok := file.(interface{ ReadOnlyBytes() []byte }); ok {
+		return view.ReadOnlyBytes(), nil
 	}
-	compiler.hasher.Reset()
-	if writer, ok := file.(io.WriterTo); ok {
-		_, err = writer.WriteTo(compiler.hasher)
-	} else {
-		if compiler.buffer == nil {
-			compiler.buffer = make([]byte, 32*1024)
-		}
-		_, err = io.CopyBuffer(compiler.hasher, file, compiler.buffer)
+	buffer := &compiler.cache.scratch
+	buffer.Reset()
+	_, err = buffer.ReadFrom(file)
+	data := buffer.Bytes()
+	if buffer.Cap() > 1<<20 {
+		*buffer = bytes.Buffer{}
 	}
-	compiler.hasher.Sum(digest[:0])
-	return digest, err
+	return data, err
 }
 
-func (compiler *modCompiler) addMod(plan ModPlan, indices modIndices) uint32 {
-	index := uint32(len(compiler.plan.Mods))
-	compiler.plan.Mods = append(compiler.plan.Mods, plan)
+func (compiler *modCompiler) addMod(compiled CompiledMod, indices modIndices) uint32 {
+	index := uint32(len(compiler.build.Mods))
+	compiler.build.Mods = append(compiler.build.Mods, compiled)
+	compiler.build.UsedMods = append(compiler.build.UsedMods, false)
 	compiler.index = append(compiler.index, indices)
-	compiler.mods[plan.ID] = index
+	compiler.mods[compiled.ID] = index
 	return index
 }
 
-func (compiler *modCompiler) resourceFile(id ModID, file string) (string, error) {
+func (compiler *modCompiler) resourceFile(id ModID, file string) error {
 	resolved, err := ResolveModResourcePath(id, file)
 	if err != nil {
-		return "", err
+		return err
 	}
 	info, err := fs.Stat(compiler.source, resolved)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", resolved, err)
+		return fmt.Errorf("%s: %w", resolved, err)
 	}
 	if info.IsDir() {
-		return "", fmt.Errorf("%s must be a file", resolved)
+		return fmt.Errorf("%s must be a file", resolved)
 	}
 	if compiler.files != nil {
 		compiler.files[resolved] = struct{}{}
 	}
-	return resolved, nil
+	return nil
 }
 
-func (compiler *modCompiler) validateContent(id ModID, components ModComponents, plan *ModPlan, indices modIndices) error {
+func (compiler *modCompiler) validateContent(compiled *CompiledMod, indices *modValidation, owner string, space CoordinateSpace, components ModComponents) error {
+	id := compiled.ID
 	if components.RigidBody2D != nil && components.RigidBody3D != nil {
 		return fmt.Errorf("an element cannot contain both 2D and 3D rigid bodies")
 	}
@@ -481,15 +509,13 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 	}
 	if shader := components.Shader; shader != nil {
-		if shader.SourcePaths() != ([2]string{}) {
-			if err := shader.wgslSources().Validate(); err != nil {
-				return err
+		for _, p := range shader.SourcePaths() {
+			if p != "" && strings.TrimSpace(p) == "" {
+				return fmt.Errorf("WGSL source path cannot be blank")
 			}
-			for _, p := range shader.SourcePaths() {
-				if p != "" {
-					if _, err := compiler.resourceFile(id, p); err != nil {
-						return err
-					}
+			if p != "" {
+				if err := compiler.resourceFile(id, p); err != nil {
+					return err
 				}
 			}
 		}
@@ -508,17 +534,6 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 	}
 	if sprite := components.Sprite; sprite != nil {
-		if len(sprite.Size) != 0 && (len(sprite.Size) != 2 || !finiteModValues(sprite.Size) || sprite.Size[0] < 0 || sprite.Size[1] < 0) {
-			return fmt.Errorf("sprite.size must contain two finite non-negative numbers")
-		}
-		if sprite.Color != "" && sprite.Texture != nil {
-			return fmt.Errorf("sprite cannot declare both color and texture")
-		}
-		if sprite.Color != "" {
-			if _, err := parseColorValue(sprite.Color, 1); err != nil {
-				return fmt.Errorf("sprite.color: %w", err)
-			}
-		}
 		if err := compiler.validateTexture(id, sprite.Texture); err != nil {
 			return fmt.Errorf("sprite.texture: %w", err)
 		}
@@ -527,16 +542,16 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 	}
 	if html := components.HTML; html != nil {
-		resource, exists := plan.Spec.Resources[html.Resource]
-		if !exists || resource.Kind != "html" {
+		resource, exists := indices.resources[html.Resource]
+		if !exists || resource.Kind != ResourceHTML {
 			return fmt.Errorf("html.resource %q must be declared by this module", html.Resource)
 		}
 		for _, name := range []string{html.Font, html.BoldFont} {
 			if name == "" {
 				continue
 			}
-			font, ok := plan.Spec.Resources[name]
-			if !ok || font.Kind != "font" {
+			font, ok := indices.resources[name]
+			if !ok || font.Kind != ResourceFont {
 				return fmt.Errorf("html.font %q must be privately declared", html.Font)
 			}
 		}
@@ -550,11 +565,11 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 		selected := make(map[string]struct{}, len(e.Particles))
 		for _, name := range e.Particles {
-			index, found := indices.slots[name]
-			if !found || int(index) >= len(plan.Elements) || plan.Elements[index].Spec.ID != name {
+			index, found := indices.elements[name]
+			if !found {
 				return fmt.Errorf("emitter references unknown particle element %q", name)
 			}
-			element := &plan.Elements[index].Spec
+			element := &compiled.Elements[index]
 			if element.Components.Particle == nil {
 				return fmt.Errorf("emitter particle element %q has no particle component", name)
 			}
@@ -572,7 +587,7 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 			return fmt.Errorf("tilemap dimensions must be positive")
 		}
 		if t.Tileset != "" {
-			if _, err := compiler.resourceFile(id, t.Tileset); err != nil {
+			if err := compiler.resourceFile(id, t.Tileset); err != nil {
 				return err
 			}
 		}
@@ -581,37 +596,49 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 	}
 	if m := components.Model; m != nil {
-		if previous, ok := indices.models[m.ID]; ok && !equalModelSpec(previous, *m) {
-			return fmt.Errorf("conflicting private model id %q", m.ID)
-		}
-		indices.models[m.ID] = *m
-		if err := m.Validate(); err != nil {
-			return err
-		}
-		for _, p := range []string{m.Path, m.AnimationPath, m.CollisionPath} {
-			if p != "" {
-				if _, err := compiler.resourceFile(id, p); err != nil {
-					return err
+		if previous := indices.models[m.ID]; previous != nil {
+			if !equalModelSpec(*previous, *m) {
+				return fmt.Errorf("conflicting private model id %q", m.ID)
+			}
+		} else {
+			if err := m.Validate(); err != nil {
+				return err
+			}
+			for _, p := range [...]string{m.Path, m.AnimationPath, m.CollisionPath} {
+				if p != "" {
+					if err := compiler.resourceFile(id, p); err != nil {
+						return err
+					}
 				}
+			}
+			indices.models[m.ID] = m
+			if compiler.collectAssets {
+				indices.inputs.models = append(indices.inputs.models, *m)
 			}
 		}
 	}
 	if s := components.Spine; s != nil {
-		if previous, ok := indices.spines[s.Source.ID]; ok && previous != s.Source {
-			return fmt.Errorf("conflicting private spine id %q", s.Source.ID)
-		}
-		indices.spines[s.Source.ID] = s.Source
-		if err := s.Source.Validate(); err != nil {
-			return err
-		}
-		for _, p := range []string{s.Source.Skeleton, s.Source.Atlas, s.Source.Texture} {
-			if _, err := compiler.resourceFile(id, p); err != nil {
+		if previous := indices.spines[s.Source.ID]; previous != nil {
+			if *previous != s.Source {
+				return fmt.Errorf("conflicting private spine id %q", s.Source.ID)
+			}
+		} else {
+			if err := s.Source.Validate(); err != nil {
 				return err
+			}
+			for _, p := range [...]string{s.Source.Skeleton, s.Source.Atlas, s.Source.Texture} {
+				if err := compiler.resourceFile(id, p); err != nil {
+					return err
+				}
+			}
+			indices.spines[s.Source.ID] = &s.Source
+			if compiler.collectAssets {
+				indices.inputs.spines = append(indices.inputs.spines, s.Source)
 			}
 		}
 	}
 	if components.Model != nil || components.Camera != nil || components.Camera2D != nil || components.AmbientLight != nil || components.DirectionalLight != nil || components.PointLight != nil || components.SpotLight != nil || components.AreaLight != nil || components.RigidBody2D != nil || components.RigidBody3D != nil {
-		if effectiveModSpace(plan.Spec.Space) != CoordinateSpaceWorld {
+		if space != CoordinateSpaceWorld {
 			return fmt.Errorf("camera, lighting and physics require world space")
 		}
 	}
@@ -629,7 +656,7 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 	}
 	if camera := components.Camera; camera != nil && camera.Environment != nil && camera.Environment.Path != "" {
-		if _, err := compiler.resourceFile(id, camera.Environment.Path); err != nil {
+		if err := compiler.resourceFile(id, camera.Environment.Path); err != nil {
 			return err
 		}
 	}
@@ -668,8 +695,8 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		}
 	}
 	if text := components.Text; text != nil && text.Font != "" {
-		resource, exists := plan.Spec.Resources[text.Font]
-		if !exists || resource.Kind != "font" {
+		resource, exists := indices.resources[text.Font]
+		if !exists || resource.Kind != ResourceFont {
 			return fmt.Errorf("text.font %q must be a font declared by this module", text.Font)
 		}
 	}
@@ -677,16 +704,10 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 		if err := animation.Clip.Validate(); err != nil {
 			return fmt.Errorf("animation.clip: %w", err)
 		}
-		if err := validateModAnimationPaths(animation.Clip.FloatTracks, indices.slots); err != nil {
-			return err
-		}
-		if err := validateModAnimationPaths(animation.Clip.BoolTracks, indices.slots); err != nil {
+		if err := indices.validateAnimation(compiled, owner, animation); err != nil {
 			return err
 		}
 		for index := range animation.Clip.TextureTracks {
-			if err := validateModAnimationPath(animation.Clip.TextureTracks[index].Binding.Path, indices.slots); err != nil {
-				return err
-			}
 			for frame, key := range animation.Clip.TextureTracks[index].Keyframes {
 				texture := key.Value
 				if err := compiler.validateTexture(id, &texture); err != nil {
@@ -694,25 +715,6 @@ func (compiler *modCompiler) validateContent(id ModID, components ModComponents,
 				}
 			}
 		}
-	}
-	return nil
-}
-
-func validateModAnimationPaths[T AnimationSpecValue](tracks []AnimationTrackSpec[T], slots map[string]uint32) error {
-	for _, track := range tracks {
-		if err := validateModAnimationPath(track.Binding.Path, slots); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateModAnimationPath(binding string, slots map[string]uint32) error {
-	if binding == "" {
-		return nil
-	}
-	if _, exists := slots[binding]; !exists {
-		return fmt.Errorf("animation binding %q must target this module or one of its declared slots", binding)
 	}
 	return nil
 }
@@ -725,9 +727,13 @@ func (compiler *modCompiler) validateTexture(id ModID, texture *TextureSpec) err
 	if err := value.validate(true); err != nil {
 		return err
 	}
+	if value.Color != "" {
+		_, err := ParseColor(value.Color, 1)
+		return err
+	}
 	for _, file := range [...]string{texture.Image, texture.Atlas} {
 		if file != "" {
-			if _, err := compiler.resourceFile(id, file); err != nil {
+			if err := compiler.resourceFile(id, file); err != nil {
 				return err
 			}
 		}
@@ -735,25 +741,20 @@ func (compiler *modCompiler) validateTexture(id ModID, texture *TextureSpec) err
 	return nil
 }
 
-func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (ScenePlan, error) {
-	plan := ScenePlan{ID: id, Spec: spec}
-	switch spec.ExitPolicy {
-	case "", SceneExitDestroy, SceneExitRetain:
-	default:
-		return plan, fmt.Errorf("%s: exitPolicy: expected destroy or retain, got %q", id, spec.ExitPolicy)
-	}
+func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (CompiledScene, error) {
+	compiled := CompiledScene{ID: id, Behavior: spec.Behavior, ExitPolicy: spec.ExitPolicy}
 	var err error
 	if spec.Behavior != "" {
 		if !token.IsIdentifier(spec.Behavior) || !ast.IsExported(spec.Behavior) {
-			return plan, fmt.Errorf("%s: behavior must name an exported Go type", id)
+			return compiled, fmt.Errorf("%s: behavior must name an exported Go type", id)
 		}
 		if _, err := fs.Stat(compiler.source, strings.TrimSuffix(string(id), ".json")+".go"); err != nil {
-			return plan, fmt.Errorf("%s: behavior: %w", id, err)
+			return compiled, fmt.Errorf("%s: behavior: %w", id, err)
 		}
 	}
-	plan.Transform, err = compileModTransform(spec.Transform)
+	compiled.Transform, err = compileModTransform(spec.Transform)
 	if err != nil {
-		return plan, fmt.Errorf("%s: transform: %w", id, err)
+		return compiled, fmt.Errorf("%s: transform: %w", id, err)
 	}
 	instances := make(map[string]int32)
 	var appendInstances func([]ModInstanceSpec, int32, string, mgl32.Mat4) error
@@ -775,8 +776,9 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (ScenePlan
 			if err != nil {
 				return fmt.Errorf("%s.placement: %w", location, err)
 			}
-			definition := &compiler.plan.Mods[mod]
-			if parent >= 0 && effectiveModSpace(definition.Spec.Space) != effectiveModSpace(compiler.plan.Mods[plan.Instances[parent].Mod].Spec.Space) {
+			compiler.build.UsedMods[mod] = true
+			definition := &compiler.build.Mods[mod]
+			if parent >= 0 && definition.Space != compiler.build.Mods[compiled.Instances[parent].Mod].Space {
 				return fmt.Errorf("%s.mod: parent and child coordinate spaces differ", location)
 			}
 			slots := make([]SlotValue, len(definition.Slots))
@@ -785,7 +787,7 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (ScenePlan
 				if !exists {
 					return fmt.Errorf("%s.slots.%s: slot is not declared by module %q", location, name, instance.Mod)
 				}
-				value, err := compileSlotValue(definition.Slots[slotIndex].Type, data, compiler.plan.Spec.Types, 0)
+				value, err := compileSlotValue(definition.Slots[slotIndex].Type, data, compiler.build.Spec.Types, 0)
 				if err != nil {
 					return fmt.Errorf("%s.slots.%s: %w", location, name, err)
 				}
@@ -802,19 +804,19 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (ScenePlan
 					return fmt.Errorf("%s: instance %s: %w", id, instance.ID, err)
 				}
 			}
-			current := int32(len(plan.Instances))
+			current := int32(len(compiled.Instances))
 			instances[instance.ID] = current
-			plan.Instances = append(plan.Instances, ModInstancePlan{ID: instance.ID, Mod: mod, Parent: parent, Placement: placement, Slots: slots, Enabled: instance.Enabled == nil || *instance.Enabled, Visible: instance.Visible == nil || *instance.Visible})
+			compiled.Instances = append(compiled.Instances, CompiledModInstance{ID: instance.ID, Mod: mod, Parent: parent, Placement: placement, Slots: slots, Enabled: instance.Enabled == nil || *instance.Enabled, Visible: instance.Visible == nil || *instance.Visible})
 			if err := appendInstances(instance.Children, current, location+".children", matrix); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := appendInstances(spec.Modules, -1, string(id)+": modules", modWorldMatrix(plan.Transform)); err != nil {
-		return plan, err
+	if err := appendInstances(spec.Modules, -1, string(id)+": modules", modWorldMatrix(compiled.Transform)); err != nil {
+		return compiled, err
 	}
-	return plan, nil
+	return compiled, nil
 }
 
 func compileModTransform(spec ModTransformSpec) (ModTransform, error) {
@@ -844,9 +846,9 @@ func validModName(name string) bool {
 	return name != "" && name == strings.TrimSpace(name) && !strings.ContainsAny(name, "/\\:.")
 }
 
-func validModResourceKind(kind string) bool {
+func validModResourceKind(kind ResourceID) bool {
 	switch kind {
-	case "image", "atlas", "font", "audio", "video", "animation", "model", "spine", "shader", "html", "tilemap", "data":
+	case "image", "atlas", ResourceFont, ResourceAudio, ResourceVideo, "animation", "model", "spine", "shader", ResourceHTML, "tilemap", "data":
 		return true
 	}
 	return false
@@ -867,26 +869,8 @@ func readModJSON[T any](source fs.FS, name string) (T, error) {
 	if err != nil {
 		return result, fmt.Errorf("%s: %w", name, err)
 	}
-	if err := decodeModJSON(data, &result); err != nil {
+	if err := strictjson.Decode(data, &result); err != nil {
 		return result, fmt.Errorf("%s: %w", name, err)
 	}
 	return result, nil
-}
-
-func decodeModJSON(data []byte, result any) error {
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return fmt.Errorf("null is not a valid configuration value")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(result); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("multiple JSON values are not allowed")
-		}
-		return err
-	}
-	return nil
 }

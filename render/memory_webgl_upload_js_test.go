@@ -1,4 +1,4 @@
-//go:build js && wasm && (wechat || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
+//go:build js && wasm && (wechat || harmonyos || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
 
 package render
 
@@ -41,6 +41,23 @@ func newWebGLUploadDriver() (webGL2Driver, js.Value) {
 	d.programs[PipelineShape] = webGLProgram{value: webGLObject(), projectionSet: true}
 	d.shapeGeometry[0] = webGLGeometry{vao: webGLObject(), instanceBuffer: webGLObject()}
 	return d, mock.Get("stats")
+}
+
+func TestWebGLTextureUpdatesRejectNegativeOriginsAtEveryBatchSize(t *testing.T) {
+	d, _ := newWebGLUploadDriver()
+	texture := d.insertTexture(webGLTexture{value: webGLObject(), format: TextureFormatRGBA8})
+	for _, count := range []int{1, 8, 513} {
+		updates := make([]TextureUpdate, count)
+		for i := range updates {
+			updates[i] = TextureUpdate{Texture: texture, Region: TextureRegion{Width: 1, Height: 1}, Pixels: make([]byte, 4)}
+		}
+		for _, region := range []TextureRegion{{X: -1, Width: 1, Height: 1}, {Y: -1, Width: 1, Height: 1}} {
+			updates[0].Region = region
+			if d.UpdateTextures(updates) == nil {
+				t.Errorf("batch of %d accepted %+v", count, region)
+			}
+		}
+	}
 }
 
 func BenchmarkWebGLDynamicMeshUploads(b *testing.B) {
@@ -302,14 +319,14 @@ func TestWebGLCompressedTextureRangesAndReadbackReuse(t *testing.T) {
 	d.gl.Set("pixelStorei", js.Global().Get("Function").New(""))
 	d.gl.Set("bindFramebuffer", js.Global().Get("Function").New(""))
 	destination := bytes.Repeat([]byte{0xee}, 20)
-	if err := d.ReadRenderTarget(handle, RenderTargetRegion{Width: 2, Height: 2}, destination[:16]); err != nil {
+	if err := d.ReadRenderTarget(handle, TextureRegion{Width: 2, Height: 2}, destination[:16]); err != nil {
 		t.Fatal(err)
 	}
 	if want := []byte{9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 3, 4, 5, 6, 7, 8, 0xee, 0xee, 0xee, 0xee}; !bytes.Equal(destination, want) {
 		t.Fatalf("readback changed row order or wrote beyond destination: %v", destination)
 	}
 	warm := d.readbackBytes
-	if err := d.ReadRenderTarget(handle, RenderTargetRegion{Width: 1, Height: 1}, destination[:4]); err != nil {
+	if err := d.ReadRenderTarget(handle, TextureRegion{Width: 1, Height: 1}, destination[:4]); err != nil {
 		t.Fatal(err)
 	}
 	if !d.readbackBytes.Equal(warm) || !bytes.Equal(destination[:4], []byte{1, 2, 3, 4}) || destination[4] != 13 {

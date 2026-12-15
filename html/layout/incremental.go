@@ -159,7 +159,11 @@ func (cache *Cache) Update(root *uinode.Node, styles style.Map, face, boldFace *
 			cache.nodes = make(map[*uinode.Node]*Box)
 		}
 		cache.generation++
-		cache.Root = cache.reconcile(root, nil, 0, styles, force)
+		cache.Work.TopologyVisited++
+		cache.Root = nil
+		if computed := styles[root]; nodeCreatesBox(root, computed, styles) {
+			cache.Root = cache.reconcile(root, computed, nil, 0, styles, force)
+		}
 		for node, box := range cache.nodes {
 			if box.reflow.generation != cache.generation {
 				cache.Removed = append(cache.Removed, box)
@@ -256,11 +260,7 @@ func styleInstance(styles style.Map, node *uinode.Node, current *style.ComputedS
 	return current
 }
 
-func (cache *Cache) reconcile(node *uinode.Node, parent *Box, index int, styles style.Map, force bool) *Box {
-	cache.Work.TopologyVisited++
-	if !nodeCreatesBox(node, styles) {
-		return nil
-	}
+func (cache *Cache) reconcile(node *uinode.Node, computed *style.ComputedStyle, parent *Box, index int, styles style.Map, force bool) *Box {
 	box := cache.nodes[node]
 	if box == nil {
 		cache.nextID++
@@ -268,7 +268,6 @@ func (cache *Cache) reconcile(node *uinode.Node, parent *Box, index int, styles 
 		cache.nodes[node] = box
 		cache.Work.Created++
 	}
-	computed := styles[node]
 	parentChanged := box.Parent != parent
 	box.Parent = parent
 	if parentChanged {
@@ -287,11 +286,23 @@ func (cache *Cache) reconcile(node *uinode.Node, parent *Box, index int, styles 
 	// Positioned descendants need their containing block to be recomputed;
 	// ordinary flow and flex descendants can restore a measured translation.
 	box.reflow.placementReusable = !isAbsolutePositioned(box) && !isRelativePositioned(box)
-	childIndex := 0
 	box.hasFloats = false
-	for _, childNode := range node.Children {
-		children, shiftable = cache.reconcileLayoutChild(childNode, box, old, children, &childIndex, shiftable, styles, force)
-	}
+	plainFlow := len(node.Children) >= 8 && (node.Type == uinode.DocumentNode || box.Style.Display == style.Keyword("block") && !element.IsWidgetControl(node))
+	visited := walkLayoutChildren(node, styles, func(childNode *uinode.Node, childStyle *style.ComputedStyle) {
+		index := len(children)
+		child := cache.reconcile(childNode, childStyle, box, index, styles, force)
+		if index >= len(old) || old[index] != child {
+			cache.markLayoutDirty(box)
+		}
+		if plainFlow && (index >= len(node.Children) || childNode != node.Children[index] || childStyle.Display != style.Keyword("block") || isAbsolutePositioned(child)) {
+			plainFlow = false
+		}
+		children = append(children, child)
+		box.reflow.placementReusable = box.reflow.placementReusable && child.reflow.placementReusable
+		box.trackChildFloats(child)
+		shiftable = shiftable && child.reflow.shiftable
+	})
+	cache.Work.TopologyVisited += visited
 	if len(children) != len(old) {
 		cache.markLayoutDirty(box)
 	}
@@ -299,45 +310,10 @@ func (cache *Cache) reconcile(node *uinode.Node, parent *Box, index int, styles 
 		clear(old[len(children):])
 	}
 	box.Children = children
-	if isFlexContainer(box) {
-		slices.SortStableFunc(box.Children, compareFlexOrder)
-	}
-	box.reflow.plainFlow = len(children) >= 8 && len(children) == len(node.Children) && (node.Type == uinode.DocumentNode || box.Style.Display == style.Keyword("block") && !element.IsWidgetControl(node))
-	if box.reflow.plainFlow {
-		for i, child := range children {
-			if child.Node != node.Children[i] || child.Style.Display != style.Keyword("block") || isAbsolutePositioned(child) {
-				box.reflow.plainFlow = false
-				break
-			}
-		}
-	}
+	box.sortFlexChildren()
+	box.reflow.plainFlow = plainFlow && len(children) == len(node.Children)
 	box.reflow.shiftable = shiftable
 	return box
-}
-
-func (cache *Cache) reconcileLayoutChild(node *uinode.Node, parent *Box, old, children []*Box, childIndex *int, shiftable bool, styles style.Map, force bool) ([]*Box, bool) {
-	computed, ok := styles.Get(node)
-	if !ok {
-		return children, shiftable
-	}
-	if flattensLayoutChildren(node, computed, styles) {
-		for _, child := range node.Children {
-			children, shiftable = cache.reconcileLayoutChild(child, parent, old, children, childIndex, shiftable, styles, force)
-		}
-		return children, shiftable
-	}
-	child := cache.reconcile(node, parent, *childIndex, styles, force)
-	*childIndex = *childIndex + 1
-	if child == nil {
-		return children, shiftable
-	}
-	if len(children) >= len(old) || old[len(children)] != child {
-		cache.markLayoutDirty(parent)
-	}
-	children = append(children, child)
-	parent.reflow.placementReusable = parent.reflow.placementReusable && child.reflow.placementReusable
-	parent.trackChildFloats(child)
-	return children, shiftable && child.reflow.shiftable
 }
 
 func (cache *Cache) markLayoutDirty(box *Box) {
@@ -447,7 +423,7 @@ func reflowUnchangedBlockFlow(box *Box, face *font.Face, styles style.Map, ctx *
 		previous := child.FlowMarginBox
 		marginBottom := child.Margin.Bottom
 		// A changed top margin can change the collapse at this boundary.
-		if child.Margin.Top != resolveLength(child.Style.Margin.Top, child.reflow.containing.Width) {
+		if child.Margin.Top != style.ResolveLength(child.Style.Margin.Top, child.reflow.containing.Width) {
 			return false
 		}
 		layoutBlock(child, child.reflow.containing, child.reflow.absolute, face, styles, ctx)

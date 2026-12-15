@@ -1,5 +1,10 @@
 package render
 
+import (
+	"math"
+	"math/bits"
+)
+
 // TextureFormat identifies the texel layout used by a sampled texture.
 // RGBA8 remains the zero value so existing descriptors keep their behavior.
 type TextureFormat uint8
@@ -173,15 +178,27 @@ func (f TextureFormat) GLCompressedInternalFormat() (int, bool) {
 	}
 }
 
-// LevelSize reports the encoded byte size of one mip level. Dimensions that are
-// not a whole number of blocks round up, matching every native API.
+// LevelSize reports the encoded size of one level, or zero for invalid or
+// unrepresentable dimensions. Partial blocks round up.
 func (f TextureFormat) LevelSize(width, height int) int {
-	block := f.Block()
-	if block.Bytes == 0 || width <= 0 || height <= 0 {
+	return f.Block().levelSize(width, height)
+}
+
+func (b TextureBlock) levelSize(width, height int) int {
+	if b.Bytes == 0 || !validTextureSize(width, height) {
 		return 0
 	}
-	blocks := ((width + block.Width - 1) / block.Width) * ((height + block.Height - 1) / block.Height)
-	return blocks * block.Bytes
+	// Round up without adding to a potentially maximal dimension.
+	if b.Width > 1 {
+		width = 1 + (width-1)/b.Width
+		height = 1 + (height-1)/b.Height
+	}
+	hi, blocks := bits.Mul(uint(width), uint(height))
+	carry, size := bits.Mul(blocks, uint(b.Bytes))
+	if hi != 0 || carry != 0 || size > math.MaxInt {
+		return 0
+	}
+	return int(size)
 }
 
 // MipLevels reports how many levels a full chain down to 1x1 contains.
@@ -189,21 +206,39 @@ func MipLevels(width, height int) int {
 	if width <= 0 || height <= 0 {
 		return 0
 	}
-	levels := 1
-	for width > 1 || height > 1 {
-		width, height = max(1, width/2), max(1, height/2)
-		levels++
-	}
-	return levels
+	return bits.Len(uint(max(width, height)))
 }
 
 // ChainSize reports the encoded byte size of a full or partial mip chain.
-// Levels above the natural depth are clamped.
+// Excess levels are clamped and invalid or overflowing layouts return zero.
 func (f TextureFormat) ChainSize(width, height, levels int) int {
-	levels = min(max(levels, 1), MipLevels(width, height))
+	return f.Block().walkMipChain(width, height, levels, nil)
+}
+
+// PayloadSize includes the optional ASTC chain stored after the BC chain.
+// Both formats use the same 4x4 block grid, so count their bytes together.
+func (f TextureFormat) PayloadSize(width, height, levels int, hasASTCVariant bool) int {
+	block := f.Block()
+	if hasASTCVariant {
+		if !f.WebVariantBase() {
+			return 0
+		}
+		block.Bytes += TextureFormatASTC4x4.Block().Bytes
+	}
+	return block.walkMipChain(width, height, levels, nil)
+}
+
+func (b TextureBlock) walkMipChain(width, height, levels int, yield func(int, TextureLevel) bool) int {
 	total := 0
-	for range levels {
-		total += f.LevelSize(width, height)
+	for level := range min(max(levels, 1), MipLevels(width, height)) {
+		size := b.levelSize(width, height)
+		if size == 0 || size > math.MaxInt-total {
+			return 0
+		}
+		if yield != nil && !yield(level, TextureLevel{Width: width, Height: height, Offset: total, Bytes: size}) {
+			return 0
+		}
+		total += size
 		width, height = max(1, width/2), max(1, height/2)
 	}
 	return total

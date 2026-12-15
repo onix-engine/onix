@@ -26,14 +26,14 @@ func (s *TextureSpec) validate(allowSlice bool) error {
 		return errors.New("requires exactly one of image, atlas, or color")
 	}
 	if image {
-		normalized, err := NormalizeResourcePath(s.Image)
+		normalized, err := NormalizeLocalResourcePath(s.Image)
 		if err != nil {
 			return errutil.Wrap("image: ", err)
 		}
 		s.Image = normalized
 	}
 	if atlas {
-		normalized, err := NormalizeResourcePath(s.Atlas)
+		normalized, err := NormalizeLocalResourcePath(s.Atlas)
 		if err != nil {
 			return errutil.Wrap("atlas: ", err)
 		}

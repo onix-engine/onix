@@ -17,8 +17,7 @@ import (
 
 // Load the real project and generated registry without opening an editor/window.
 func TestProjectInputAndLayout(t *testing.T) {
-	source := os.DirFS(".")
-	plan, err := project.CompileProject(source, ".")
+	compiled, source, err := project.OpenModuleProject()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +26,7 @@ func TestProjectInputAndLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	world := ecs.NewWorld()
-	runtime, err := module.New[OnixContentProfile](world, plan, registry, OnixModuleOptions(source))
+	runtime, err := module.New[OnixContentProfile](world, compiled, registry, OnixModuleOptions(source))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +91,10 @@ func TestProjectInputAndLayout(t *testing.T) {
 		}
 		for _, access := range world.Query[scene.Text2D]().All {
 			text := access.Ref()
-			record(text.Value, text.FontSize)
+			if text.Value.Len() != 0 && len(text.Prelayout.Glyphs) == 0 {
+				t.Fatalf("text %q requires general layout in a prelayout-only project", text.Value.String())
+			}
+			record(text.Value.String(), text.FontSize)
 		}
 		if list, ok := world.Get[*scene.UIPaintList2D](page); ok {
 			for box := range list.Boxes {

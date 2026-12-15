@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/mgl32"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -83,14 +84,15 @@ func (state *htmlRenderState) animationVisualValue(node *uinode.Node) htmlAnimat
 			result.Foreground = animation.Current.Colors[style.AnimationForeground].Resolve(inherited.Foreground)
 		} else {
 			result.Opacity *= computed.Opacity.Number
-			if !computed.ColorInherited {
+			if htmlfeatures.Motion && !computed.ColorInherited {
 				result.Foreground = style.ColorForAnimation(computed.Color).Resolve(inherited.Foreground)
 			}
 		}
-		local, transformed := state.animationLocalTransform(current, computed, animation)
-		result.Transformed = transformed
-		if transformed {
-			result.Transform.append(local)
+		if htmlfeatures.Transform || htmlfeatures.Motion {
+			if local, transformed := state.animationLocalTransform(current, computed, animation); transformed {
+				result.Transformed = true
+				result.Transform.append(local)
+			}
 		}
 		return result
 	})

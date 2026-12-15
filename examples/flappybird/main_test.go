@@ -25,7 +25,7 @@ type flappyFixture struct {
 
 func loadFlappy(t *testing.T) flappyFixture {
 	t.Helper()
-	plan, err := project.CompileProjectDirectory(".")
+	compiled, err := project.CompileProject(os.DirFS("."), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func loadFlappy(t *testing.T) flappyFixture {
 	if err := OnixInstallSystems(app); err != nil {
 		t.Fatal(err)
 	}
-	entry, err := app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(os.DirFS(".")))
+	entry, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(os.DirFS(".")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,18 +177,8 @@ func TestFlappyModuleInputAppliesOnceAcrossFixedTicks(t *testing.T) {
 
 func TestFlappyBirdStartSlotAndRepeatedInstancesAreIndependent(t *testing.T) {
 	f := loadFlappy(t)
-	second, err := f.runtime.MountEntry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = second.Dispose() })
-	f.dispatch(t)
-	var secondBird ecs.Entity
-	for entity, name := range f.app.World.Query[scene.Name]().All {
-		if name.Get().Value == "bird" && entity != f.elements["bird"] {
-			secondBird = entity
-		}
-	}
+	second := loadFlappy(t)
+	second.dispatch(t)
 	writer, err := f.entry.SlotWriter("simulation", "birdStart")
 	if err != nil {
 		t.Fatal(err)
@@ -202,8 +192,8 @@ func TestFlappyBirdStartSlotAndRepeatedInstancesAreIndependent(t *testing.T) {
 	if f.position("bird") != [2]float32{410, 590} {
 		t.Fatal("slot did not reset owned simulation", f.position("bird"))
 	}
-	other, _ := f.app.World.Get[scene.UITransform](secondBird)
-	if secondBird == 0 || other.Translation.X.Value != 375 || other.Translation.Y.Value != 470 {
+	other, ok := second.app.World.Get[scene.UITransform](second.elements["bird"])
+	if !ok || other.Translation.X.Value != 375 || other.Translation.Y.Value != 470 {
 		t.Fatal("slot leaked into another scene instance")
 	}
 }

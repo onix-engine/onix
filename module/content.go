@@ -60,7 +60,7 @@ type privateResources struct {
 	refs  int
 }
 
-func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.ModComponents, parent ecs.Entity, order int, ui bool) (ecs.Entity, error) {
+func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.ModComponents, parent ecs.Entity, order int, ui, visible bool) (ecs.Entity, error) {
 	if c.resources == nil {
 		shared := r.contentResources[c.definition.ID]
 		if shared == nil {
@@ -74,7 +74,7 @@ func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.
 		shared.refs++
 		c.resources = shared
 	}
-	b := transformBundle(t, ui, parent, order, c.visible, c.enabled, spec.Anchor)
+	b := transformBundle(t, ui, parent, order, visible, c.enabled, spec.Anchor)
 	prepared := false
 	if p := r.preparedContent; p != nil && p.index < len(p.items) {
 		item := &p.items[p.index]
@@ -94,12 +94,12 @@ func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.
 }
 
 func (r *Runtime) installContent(c *Context) error {
-	if err := r.bindContent(c, c.root, "", c.definition.Spec.Components); err != nil {
+	if err := r.bindContent(c, c.root, "", c.definition.Components); err != nil {
 		return err
 	}
 	for _, element := range c.definition.Elements {
-		if err := r.bindContent(c, c.elements[element.Spec.ID], element.Spec.ID, element.Spec.Components); err != nil {
-			return errutil.Wrap("element "+element.Spec.ID+": ", err)
+		if err := r.bindContent(c, c.elements[element.ID], element.ID, element.Components); err != nil {
+			return errutil.Wrap("element "+element.ID+": ", err)
 		}
 	}
 	return nil
@@ -116,7 +116,7 @@ func (r *Runtime) bindContent(c *Context, entity ecs.Entity, name string, compon
 		}
 	}
 	if components.Material != nil {
-		scene.RenderWorldFor(r.world).RegisterMaterial2D[project.ModMaterial2D]()
+		r.content.registerMaterial(r.world)
 	}
 	if spec := components.Input; spec != nil && spec.Pointer {
 		width, height := float32(0), float32(0)
@@ -158,31 +158,40 @@ func (c *Context) bindAnimation(entity ecs.Entity) error {
 	return nil
 }
 
-func (c *Context) bindPrivateTracks[T any](owner ecs.Entity, tracks []scene.AnimationTrack[T]) ([]ecs.Entity, error) {
+func (c *Context) bindPrivateTracks[T scene.AnimationClipValue](owner ecs.Entity, tracks []scene.AnimationTrack[T]) ([]ecs.Entity, error) {
 	result := make([]ecs.Entity, len(tracks))
-	for i, track := range tracks {
-		e := owner
-		if track.Binding.Path != "" {
-			e = c.elements[track.Binding.Path]
-			if e == 0 {
-				return nil, errors.New("animation target " + strconv.Quote(track.Binding.Path) + " is not private content")
-			}
+	for i := range tracks {
+		target, err := c.animationTarget(owner, tracks[i].Binding)
+		if err != nil {
+			return nil, err
 		}
-		switch track.Binding.Target {
-		case scene.AnimationTargetSpriteTexture, scene.AnimationTargetSpriteAlpha:
-			if !c.runtime.world.Has[scene.Sprite2D](e) {
-				return nil, errors.New("animation target " + strconv.Quote(track.Binding.Path) + " has no sprite")
-			}
-		case scene.AnimationTargetVisibility:
-			if !c.runtime.world.Has[scene.Visibility](e) {
-				return nil, ErrType
-			}
-		default:
-			if !c.runtime.world.Has[scene.UITransform](e) && !c.runtime.world.Has[scene.Transform](e) {
-				return nil, ErrType
-			}
-		}
-		result[i] = e
+		result[i] = target
 	}
 	return result, nil
+}
+
+func (c *Context) animationTarget(owner ecs.Entity, binding scene.AnimationBinding) (ecs.Entity, error) {
+	e := owner
+	if binding.Path != "" {
+		e = c.elements[binding.Path]
+		if e == 0 {
+			return 0, errors.New("animation target " + strconv.Quote(binding.Path) + " is not private content")
+		}
+	}
+	w := c.runtime.world
+	switch binding.Target {
+	case scene.AnimationTargetSpriteTexture, scene.AnimationTargetSpriteAlpha:
+		if !w.Has[scene.Sprite2D](e) {
+			return 0, errors.New("animation target " + strconv.Quote(binding.Path) + " has no sprite")
+		}
+	case scene.AnimationTargetVisibility:
+		if !w.Has[scene.Visibility](e) {
+			return 0, ErrType
+		}
+	default:
+		if !w.Has[scene.UITransform](e) && !w.Has[scene.Transform](e) {
+			return 0, ErrType
+		}
+	}
+	return e, nil
 }

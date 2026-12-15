@@ -6,17 +6,21 @@ package-boundary contracts. Performance expectations are summarized in the
 
 ## Access and iteration
 
-Optional pointer access returns *T and uses nil for absence: GetRef/GetMut and Slot
-variants need no redundant bool. Value Get keeps (T,bool), since zero is valid.
-World.MustMut/EntitySlot.MustMut express installation-verified invariants and diagnose entity/type.
-Resources retain presence booleans because a stored nil pointer can be present.
-Cache entity slots for repeated component access. Generation and world checks reject stale or foreign slots.
+`GetRef`, `GetMut`, `GetResourceRef` and `GetResourceMut` return `*T`. A nil
+result means the component or resource is absent. A stored nil pointer has
+a valid address. Value reads (`Get`, `GetResource`) return `(T, bool)`.
+`World.MustMut` diagnoses a missing component with its entity and type.
+Keep entity handles with their originating world. For repeated lookups, cache
+`BindComponent[T]()` and borrow a fresh `Row(entity)` after structural changes.
 
 Use typed query views with `.All` for iteration. `Get` copies a value, `Ref`
 borrows a read-only reference by convention, and `Mut` marks the component
 changed. `CommitComponent` compares comparable values before writing. Borrow
 access only within iteration and use commands for structural changes. `In`
-borrows an ordered list of checked entity handles.
+borrows an ordered list of checked entity handles. Both `QueryEntities` and
+`ChangedEntities` return `EntityQuery`, supporting `In` and `Unscoped`.
+`QueryScopeKey` returns the active scope and its membership revision.
+The second result of `ComponentRevision[T]()` tracks storage changes.
 
 MessageReader.All borrows pointers for normal range control flow, advancing the cursor
 before body entry. Early exit preserves unread messages; copying remains explicit.
@@ -53,7 +57,7 @@ partial components/routes; Update errors release queries. Never retain borrowed 
 
 Use SetIfChanged for optional comparable values. SetText/SetPosition/SetSize compare
 only target fields, preserving noncomparable text layout caches and unrelated transforms;
-do not use reflect.DeepEqual or overwrite cached components. Cache validated Slots at
+do not use reflect.DeepEqual or overwrite cached components. Cache entity handles at
 installation and compare presentation state before formatting strings. Force initial
 application and preserve time-dependent updates. Missing-versus-unchanged semantics
 must remain explicit when absence is an error.
@@ -78,13 +82,16 @@ transforms; reject duplicate fixed component types. Avoid creating a new factory
 spawn or variadic any hot APIs. Dynamic loading can use Bundle; repeated static content
 uses PreparedBundle and typed spawners, installing final structure in one operation.
 
-PrepareRemoval caches old-to-target archetypes. Process old columns once, cleaning
-removed components and copying retained values, then update entity/swapped-row metadata.
-Removing K components separately from M repeatedly moves (M-1)+(M-2)+...+(M-K)
-columns; one plan processes the old set once. Extend to Patch1..8 mixed writes/removals
-with typed command streams. Preserve Added/Changed ticks, cleanup hooks, generations,
-World isolation and released-payload cleanup. One migration does not promise rollback
-of hook effects or external resources. Active queries queue rather than mutate storage.
+`PrepareRemoval` and `NewPatch1` through `NewPatch8` use the same world-bound
+patch binding. Use `Apply` for immediate changes or `Queue(world.Commands(), entity, ...)`
+during iteration. A pure removal returns false for stale entities or absent
+components and preserves the change clock. Cleanup hooks see the complete source
+row before migration. Retained components keep their Added and Changed ticks.
+
+`FlushCommands` processes the queue in order, including commands appended by
+builders and cleanup hooks. Recursive flushes panic. On error or panic, pending
+commands release their reservations and payloads. Completed operations and
+external effects of hooks remain visible.
 
 ## Package boundaries
 

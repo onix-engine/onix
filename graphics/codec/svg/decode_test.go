@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
@@ -26,7 +27,7 @@ func TestScaledDecoderSelectsResolutionFromIntrinsicSize(t *testing.T) {
 		{"viewbox", `<svg viewBox="0 0 30 20"><circle cx="15" cy="10" r="8"/></svg>`, 30, 20, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			texture, err := (ScaledDecoder[sizeRasterScale]{}).DecodeImage([]byte(test.source), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
+			texture, err := DecodeScaled[sizeRasterScale]([]byte(test.source), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -40,7 +41,7 @@ func TestScaledDecoderSelectsResolutionFromIntrinsicSize(t *testing.T) {
 }
 
 func TestDefaultDecoderRetainsResolutionAndFiltersMinification(t *testing.T) {
-	texture, err := (Decoder{}).DecodeImage([]byte(`<svg width="16" height="12"><circle cx="8" cy="6" r="5"/></svg>`), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
+	texture, err := DecodeScaled[DoubleRasterScale]([]byte(`<svg width="16" height="12"><circle cx="8" cy="6" r="5"/></svg>`), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +54,8 @@ func TestDefaultDecoderRetainsResolutionAndFiltersMinification(t *testing.T) {
 	}
 }
 
-func TestDecodeAtScaleKeepsLogicalSize(t *testing.T) {
-	texture, err := DecodeAtScale([]byte(`<svg width="20" height="10"><rect width="20" height="10" fill="#fff"/></svg>`), 2, graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
+func TestDecodeScaledKeepsLogicalSize(t *testing.T) {
+	texture, err := DecodeScaled[DoubleRasterScale]([]byte(`<svg width="20" height="10"><rect width="20" height="10" fill="#fff"/></svg>`), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	if err != nil {
 		t.Fatalf("decode scaled svg: %v", err)
 	}
@@ -72,8 +73,33 @@ func TestDecodeAtScaleKeepsLogicalSize(t *testing.T) {
 	}
 }
 
-func TestDecodeAtScaleRejectsInvalidScale(t *testing.T) {
-	if _, err := DecodeAtScale([]byte(`<svg width="1" height="1"/>`), 0, graphics.TextureOptions{}); err == nil {
+type fixedRasterScale int
+
+func (s fixedRasterScale) SVGTextureRasterScale(_, _ int) int { return int(s) }
+
+func TestRenderScaledUsesRuntimeSelector(t *testing.T) {
+	document, err := onixsvg.Decode(strings.NewReader(`<svg viewBox="0 0 12 8"><rect width="12" height="8"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scale := range []int{1, 3, 2} {
+		texture, err := RenderScaled(document, fixedRasterScale(scale), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer texture.Dispose()
+		if texture.Width != 12*scale || texture.Height != 8*scale ||
+			texture.LogicalWidth() != 12 || texture.LogicalHeight() != 8 || !texture.Mipmapped() {
+			t.Fatalf("scale %d: physical=%dx%d logical=%dx%d mipmaps=%v", scale, texture.Width, texture.Height, texture.LogicalWidth(), texture.LogicalHeight(), texture.Mipmapped())
+		}
+	}
+	if _, err := RenderScaled(nil, fixedRasterScale(1), graphics.TextureOptions{}); err == nil {
+		t.Fatal("accepted a nil document")
+	}
+}
+
+func TestDecodeScaledRejectsInvalidScale(t *testing.T) {
+	if _, err := DecodeScaled[fixedRasterScale]([]byte(`<svg width="1" height="1"/>`), graphics.TextureOptions{}); err == nil {
 		t.Fatal("expected invalid raster scale to fail")
 	}
 }

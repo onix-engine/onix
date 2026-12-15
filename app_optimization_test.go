@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -108,5 +109,34 @@ func TestRenderSynchronizationOrderAcrossInstallationOrders(t *testing.T) {
 		if world < 0 || ui <= world || cameras <= ui {
 			t.Fatalf("renderer first=%v, order=%v", rendererFirst, order)
 		}
+	}
+}
+
+func TestModuleAndUIShareRenderTransform(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		app := NewApp()
+		install := func() {
+			if err := app.InstallSystems[UIHTML](); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if first {
+			install()
+		}
+		if _, err := app.LoadModules[module.BaseContent](appModuleFixture(t, "{}"), module.Registry{}, module.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		if !first {
+			install()
+		}
+		order, err := app.Schedule(StageRender).Order()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ui := slices.Index(order, "sync_render_ui_transform")
+		if ui <= slices.Index(order, "sync_render_transform") || ui >= slices.Index(order, "extract_cameras") || slices.Contains(order, "sync_module_render_ui_transform") {
+			t.Fatal(order)
+		}
+		app.Destroy()
 	}
 }

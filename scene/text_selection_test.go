@@ -14,8 +14,8 @@ func TestTextSelectionRectsMatchMeasuredEndpoints(t *testing.T) {
 		for _, spacing := range []float32{0, 1.25, -1} {
 			value := piecetree.FromString("AV中文🙂\talpha beta\r\nnext\n\nlast line")
 			value = value.Replace(0, 0, "prefix ")
-			text := NewText2D("")
-			text.Source, text.Font = value, notosanssc.NotoSansSCRegular
+			text := NewText2D(value)
+			text.Font = notosanssc.NotoSansSCRegular
 			text.WrapMode, text.WrapWidth, text.TabWidth, text.LetterSpacing = mode, 90, 37, spacing
 			if !text.ensureMeasuredLayout() {
 				t.Fatal("layout")
@@ -56,8 +56,8 @@ func TestTextSelectionRectsMatchMeasuredEndpoints(t *testing.T) {
 func TestTextSelectionViewportAndWarmAllocations(t *testing.T) {
 	value := piecetree.FromString(strings.Repeat("AV中文🙂\r\n", 10000))
 	value = value.Replace(0, 0, "first\n")
-	text := NewText2D("")
-	text.Source, text.Font = value, notosanssc.NotoSansSCRegular
+	text := NewText2D(value)
+	text.Font = notosanssc.NotoSansSCRegular
 	if !text.ensureMeasuredLayout() {
 		t.Fatal("layout")
 	}
@@ -89,7 +89,7 @@ func TestTextSelectionKeepsInlineObjectsAtomic(t *testing.T) {
 		t.Fatal("inline object layout")
 	}
 	count := 0
-	for rect := range TextSelectionRects2D(&text, text.Text(), 5, 6, 0, 0) {
+	for rect := range TextSelectionRects2D(&text, text.Value, 5, 6, 0, 0) {
 		if rect.X != left || rect.Width != text.InlineObjects[0].Width {
 			t.Fatalf("selection split an atomic object: %+v; object=%+v", rect, text.InlineObjects[0])
 		}

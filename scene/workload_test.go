@@ -122,3 +122,38 @@ func TestTaskCountReusesSemanticCache(t *testing.T) {
 		t.Fatal("semantic write failed to invalidate task count")
 	}
 }
+
+func TestIdleSystemsPreserveComponentRevisions(t *testing.T) {
+	w := ecs.NewWorld()
+	animator := NewAnimator(&AnimationClip{Duration: 1}, true)
+	animator.Pause()
+	emitter := NewParticleEmitter2D()
+	emitter.Loop, emitter.Rate = true, 60
+	spawner := w.NewSpawner4[Animator, ParticleEmitter2D, SpriteTrail2D, Sprite2D]()
+	entity := spawner.Spawn(animator, emitter, NewSpriteTrail2D(), NewSprite2D())
+	system := UpdateWorldAnimatorSystem("")
+	if err := system.Run(w); err != nil {
+		t.Fatal(err)
+	}
+	versions := func() [3]uint64 {
+		return [3]uint64{componentValueVersion[Animator](w), componentValueVersion[ParticleEmitter2D](w), componentValueVersion[SpriteTrail2D](w)}
+	}
+	before := versions()
+	for _, clock := range []*Time{nil, {}, {Delta: -time.Second}} {
+		if clock != nil {
+			w.InsertResource(clock)
+		}
+		for _, update := range []ecs.SystemConfig{system, UpdateParticleEmitter2DSystem(""), UpdateSpriteTrail2DSystem("")} {
+			if err := update.Run(w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if versions() != before || len(w.GetRef[ParticleEmitter2D](entity).particles) != 0 || w.GetRef[SpriteTrail2D](entity).elapsed != 0 {
+			t.Fatal("idle frame changed an animator, emitter or trail")
+		}
+	}
+	w.InsertResource(&Time{Delta: time.Second})
+	if err := system.Run(w); err != nil || versions() != before {
+		t.Fatal("paused animator was rewritten", err)
+	}
+}

@@ -30,7 +30,7 @@ type spineFixture struct {
 
 func loadSpine(t *testing.T) spineFixture {
 	t.Helper()
-	plan, err := project.CompileProjectDirectory(".")
+	compiled, err := project.CompileProject(os.DirFS("."), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,8 +39,11 @@ func loadSpine(t *testing.T) spineFixture {
 		t.Fatal(err)
 	}
 	app := onix.NewApp()
+	if err := OnixInstallSystems(app); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(app.Destroy)
-	entry, err := app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(os.DirFS(".")))
+	entry, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(os.DirFS(".")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +119,7 @@ func TestSpineModuleLoadsAndFitsAllExportsAndAnimations(t *testing.T) {
 				}
 				f.assertSelected(t, index)
 				component.Player.Update(.25)
-				if len(component.Player.MeshBatch(graphics.DeviceFor(f.app.World), mgl32.Ident4(), mgl32.Ident4()).Draws) == 0 {
+				if batch, err := component.Player.MeshBatch(graphics.DeviceFor(f.app.World), mgl32.Ident4(), mgl32.Ident4()); err != nil || len(batch.Draws) == 0 {
 					t.Fatal("animation produced no mesh")
 				}
 			}
@@ -194,21 +197,11 @@ func TestSpineSelectorEventsAreBufferedAndWarmSelectionDoesNotAllocate(t *testin
 
 func TestSpineReusableInstancesKeepPlayersAndSlotsIndependent(t *testing.T) {
 	f := loadSpine(t)
-	second, err := f.runtime.MountEntry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = second.Dispose() })
-	f.dispatch(t)
-	var other ecs.Entity
-	for entity, name := range f.app.World.Query[scene.Name]().All {
-		if name.Get().Value == "coin" && entity != f.items[0] {
-			other = entity
-		}
-	}
+	second := loadSpine(t)
+	second.dispatch(t)
 	firstPlayer, _ := f.app.World.Get[scene.Spine2D](f.items[0])
-	otherPlayer, _ := f.app.World.Get[scene.Spine2D](other)
-	if other == 0 || firstPlayer.Player == otherPlayer.Player {
+	otherPlayer, ok := second.app.World.Get[scene.Spine2D](second.items[0])
+	if !ok || firstPlayer.Player == otherPlayer.Player {
 		t.Fatal("reused definition shared player state")
 	}
 	resource, err := f.entry.SlotWriter("gallery", "resource")
@@ -220,7 +213,7 @@ func TestSpineReusableInstancesKeepPlayersAndSlotsIndependent(t *testing.T) {
 	}
 	f.dispatch(t)
 	f.assertSelected(t, 2)
-	visible, _ := f.app.World.Get[scene.Visibility](other)
+	visible, _ := second.app.World.Get[scene.Visibility](second.items[0])
 	if !visible.Visible {
 		t.Fatal("slot update changed another instance")
 	}

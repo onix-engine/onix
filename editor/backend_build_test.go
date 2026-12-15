@@ -32,7 +32,7 @@ func TestBackendBuildFlagsAndShaderTargets(t *testing.T) {
 						t.Fatalf("%s/%s: incorrect backend tags %v", platform, backend, tags)
 					}
 				}
-				if target := shaderTargetForBackend(backend); target == project.ShaderTargetAll {
+				if target := project.ShaderTargetForBackend(backend); target == project.ShaderTargetInvalid {
 					t.Fatalf("%s/%s compiles all shader targets", platform, backend)
 				}
 			}

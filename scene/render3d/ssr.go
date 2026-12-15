@@ -55,28 +55,17 @@ type screenReflection3D struct {
 }
 
 func setupViewSSR3D(view *renderView3D, settings SSRSettings) error {
-	view.reflectionActive = false
-	if view.frame.Mode != render.RenderViewLit {
-		return nil
-	}
-	if err := settings.Validate(); err != nil {
-		return err
-	}
 	if !settings.Enabled || settings.Strength == 0 {
 		if s := view.reflection; s != nil {
-			if err := s.depth.frame.Target.Dispose(); err != nil {
-				return err
-			}
-			if err := s.radiance.frame.Target.Dispose(); err != nil {
-				return err
-			}
 			view.reflection = nil
+			return disposeTargets3D(s.depth.frame.Target, s.radiance.frame.Target)
 		}
 		return nil
 	}
 	matrix := view.frame.Camera.screenProjection
-	if determinant := matrix.Det(); math.IsNaN(float64(determinant)) || math.IsInf(float64(determinant), 0) || determinant == 0 {
-		return errors.New("ecs: SSR requires an invertible camera projection")
+	inverse, err := view.inverseProjection(matrix)
+	if err != nil {
+		return err
 	}
 	width, height := max(1, int(view.frame.Viewport.Width)), max(1, int(view.frame.Viewport.Height))
 	colorWidth := width
@@ -85,31 +74,26 @@ func setupViewSSR3D(view *renderView3D, settings SSRSettings) error {
 		// exact per-pixel SSAO without an additional fragment sampler.
 		colorWidth *= 2
 	}
-	if view.reflection == nil {
-		depth, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: width, Height: height, ColorFormat: render.RenderTargetDepth, Depth: true})
-		if err != nil {
-			return err
-		}
-		color, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: colorWidth, Height: height, Depth: true})
-		if err != nil {
-			_ = depth.Dispose()
-			return err
-		}
-		s := &screenReflection3D{}
-		for _, pass := range [...]*renderView3D{&s.depth, &s.radiance, &s.occlusion, &s.resolve} {
-			pass.geometry = make(map[meshGeometryKey3D]meshGeometry3D)
-		}
-		s.depth.frame.Target = depth
-		s.radiance.frame.Target = color
-		view.reflection = s
-	}
 	s := view.reflection
-	s.projection, s.inverse = matrix, matrix.Inv()
+	if s == nil {
+		s = &screenReflection3D{}
+		s.occlusion.geometry = make(map[meshGeometryKey3D]meshGeometry3D)
+		s.resolve.geometry = make(map[meshGeometryKey3D]meshGeometry3D)
+	}
+	if err := s.depth.ensureTarget(width, height, render.RenderTargetDepth); err != nil {
+		return err
+	}
+	if err := s.radiance.ensureTarget(colorWidth, height, render.RenderTargetRGBA8); err != nil {
+		if view.reflection == nil {
+			_ = s.depth.frame.Target.Dispose()
+		}
+		return err
+	}
+	view.reflection = s
+	s.projection, s.inverse = matrix, inverse
 	forward := cameraForwardFromInverse3D(s.inverse)
 	view.lighting.CameraForward = [4]float32{forward.X(), forward.Y(), forward.Z(), 0}
 	s.settings, s.saveOcclusion = settings, view.occlusionActive
-	s.depth.frame.Target.Resize(width, height)
-	s.radiance.frame.Target.Resize(colorWidth, height)
 	view.reflectionActive = true
 	return nil
 }

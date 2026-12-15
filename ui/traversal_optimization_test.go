@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"testing"
+
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/scene"
-	"testing"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func BenchmarkTraversalTextFieldCaches(b *testing.B) {
@@ -40,6 +42,7 @@ func BenchmarkTraversalMenuMetrics(b *testing.B) {
 
 func BenchmarkTraversalValueSurfaces(b *testing.B) {
 	world := ecs.NewWorld()
+	RegisterRuntimeFeature[AllWidgets](world)
 	owners := world.NewSpawner1[TextField]()
 	values := world.NewSpawner2[Relation[scene.Text2D], Part[ValuePart]]()
 	for range 300 {
@@ -52,11 +55,12 @@ func BenchmarkTraversalValueSurfaces(b *testing.B) {
 		bundle.Put(Part[CaretPart]{})
 		world.Spawn(bundle)
 	}
-	syncSurfaceElements(world, &Skin{}, syncMetrics{})
+	skin := &Skin{}
+	syncSurfaceElements(world, skin, syncMetrics{})
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		syncSurfaceElements(world, &Skin{}, syncMetrics{})
+		syncSurfaceElements(world, skin, syncMetrics{})
 	}
 }
 
@@ -119,7 +123,7 @@ func TestTraversalMenuMetricsSharedLabelsAndChanges(t *testing.T) {
 	owner := owners.Spawn(Menu{}, ContextMenu{}, Selector{})
 	items := world.NewSpawner3[Item[Menu], Item[ContextMenu], Item[Selector]]()
 	item := items.Spawn(Item[Menu]{Owner: owner}, Item[ContextMenu]{Owner: owner}, Item[Selector]{Owner: owner})
-	text := scene.Text2D{Value: "Shared menu item", Font: theme.Font, FontSize: 16}
+	text := scene.Text2D{Value: piecetree.FromString("Shared menu item"), Font: theme.Font, FontSize: 16}
 	labels := world.NewSpawner3[Relation[scene.Text2D], scene.Text2D, Part[ItemPart]]()
 	label := labels.Spawn(Relation[scene.Text2D]{Owner: item}, text, Part[ItemPart]{})
 	expected, _, ok := scene.MeasureTextValue2D(&text, text.Value)

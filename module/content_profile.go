@@ -6,6 +6,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 	"github.com/onix-engine/onix/ui"
 	"github.com/onix-engine/onix/ui/html"
@@ -18,17 +19,19 @@ type ContentProfile interface {
 }
 
 type contentSupport struct {
-	collision2D   *collisionBridge
-	collision3D   *collisionBridge
-	bindAnimation func(*Context, ecs.Entity) error
-	append        func(*project.Resources, *ecs.Bundle, project.ModComponents) error
-	syncHTML      func(*ecs.World) error
-	layout        func(*ecs.World) error
-	deform        func(*ecs.World) error
-	release       func(*ecs.World, ecs.Entity)
-	controlID     func(*ecs.World, ecs.Entity) string
-	queueUploads  func(*graphics.UploadQueue, *ecs.World, ecs.Entity)
-	features      project.ModContentFeatures
+	collision2D      *collisionBridge
+	collision3D      *collisionBridge
+	registerText     func(*ecs.World)
+	registerMaterial func(*ecs.World)
+	bindAnimation    func(*Context, ecs.Entity) error
+	append           func(*project.Resources, *ecs.Bundle, project.ModComponents) error
+	syncHTML         func(*ecs.World) error
+	layout           func(*ecs.World) error
+	deform           func(*ecs.World) error
+	release          func(*ecs.World, ecs.Entity)
+	controlID        func(*ecs.World, ecs.Entity) string
+	queueUploads     func(*graphics.UploadQueue, *ecs.World, ecs.Entity)
+	features         project.ModContentFeatures
 }
 
 // BaseContent constructs dimensions and supports pointer input and 2D uploads.
@@ -51,7 +54,22 @@ type ContentWriter func(*project.Resources, *ecs.Bundle, project.ModComponents) 
 func (Selected2D[W]) contentSupport() contentSupport {
 	var writer W
 	features, appendContent := writer.Content2D()
-	return contentSupport{features: features, append: appendContent, queueUploads: project.Queue2DEntityUploads}
+	return contentSupport{features: features, append: appendContent, queueUploads: project.Queue2DEntityUploads}.with2D()
+}
+
+// Keep the material reader and glyph layout out of profiles without 2D content.
+func (s contentSupport) with2D() contentSupport {
+	if s.features&project.ModContentText != 0 {
+		s.registerText = scene.RegisterTextLayout2D
+	}
+	if s.features&project.ModContentMaterial != 0 {
+		s.registerMaterial = registerModMaterial2D
+	}
+	return s
+}
+
+func registerModMaterial2D(world *ecs.World) {
+	scene.RenderWorldFor(world).RegisterMaterial2D[project.ModMaterial2D]()
 }
 
 // Render2D supports sprites, text, cameras, materials and pointer input.
@@ -61,7 +79,7 @@ type Render2D struct{}
 type FullContent struct{}
 
 func (Render2D) contentSupport() contentSupport {
-	return contentSupport{features: project.ModContent2D, append: (*project.Resources).AppendModContent2D, queueUploads: project.Queue2DEntityUploads}
+	return contentSupport{features: project.ModContent2D, append: (*project.Resources).AppendModContent2D, queueUploads: project.Queue2DEntityUploads}.with2D()
 }
 
 func (FullContent) contentSupport() contentSupport {
@@ -76,7 +94,7 @@ func (FullContent) contentSupport() contentSupport {
 			return control.ID
 		},
 		queueUploads: project.QueueEntityUploads,
-	}
+	}.with2D()
 }
 
 func (r *Runtime) releaseContent(entity ecs.Entity) {
@@ -121,6 +139,9 @@ func (base contentSupport) with(extra contentSupport) contentSupport {
 	}
 	if extra.bindAnimation != nil {
 		base.bindAnimation = extra.bindAnimation
+	}
+	if extra.registerText != nil {
+		base.registerText = extra.registerText
 	}
 	if extra.syncHTML != nil {
 		base.syncHTML = extra.syncHTML
@@ -179,7 +200,7 @@ func (TrailsContent) contentFeature() contentSupport {
 type HTMLContent struct{}
 
 func (HTMLContent) contentFeature() contentSupport {
-	return contentSupport{features: project.ModContentHTML, append: (*project.Resources).AppendModContentHTML, syncHTML: ui.SyncHTML, layout: ui.UpdateLayout, release: html.Release, controlID: func(w *ecs.World, e ecs.Entity) string { c, _ := w.Get[html.Control](e); return c.ID }}
+	return contentSupport{features: project.ModContentHTML, registerText: scene.RegisterTextLayout2D, append: (*project.Resources).AppendModContentHTML, syncHTML: ui.SyncHTML, layout: ui.UpdateLayout, release: html.Release, controlID: func(w *ecs.World, e ecs.Entity) string { c, _ := w.Get[html.Control](e); return c.ID }}
 }
 
 type ParticlesContent struct{}

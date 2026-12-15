@@ -7,8 +7,7 @@ import (
 type TokenType int
 
 const (
-	TokenError TokenType = iota
-	TokenEOF
+	TokenEOF TokenType = iota
 	TokenText
 	TokenStartTag
 	TokenEndTag
@@ -34,7 +33,7 @@ func NewTokenizer(input string) *Tokenizer {
 	return t
 }
 
-func (t *Tokenizer) Next() (Token, error) {
+func (t *Tokenizer) Next() Token {
 	p := &t.parser
 	for {
 		kind := p.scanner.scan()
@@ -44,6 +43,6 @@ func (t *Tokenizer) Next() (Token, error) {
 		source := p.token(kind)
 		token := Token{Type: kind, Data: source.Data}
 		token.SetAttributes(source.Attr...)
-		return token, nil
+		return token
 	}
 }

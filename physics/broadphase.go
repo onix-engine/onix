@@ -134,12 +134,13 @@ func (grid *spatialGrid[C]) insertEntry(index, first int, cell C) int {
 // Both solvers index static solids separately from other colliders.
 // The 2D world uses a single Z plane.
 type broadphaseIndex struct {
-	proxies      []broadphaseProxy
-	dirtyProxies []int
-	pairs        []colliderPair
-	large        []int
-	grid         spatialGrid[collisionCell3D]
-	gridCellSize float64
+	proxies                  []broadphaseProxy
+	dirtyProxies             []int
+	pairs                    []colliderPair
+	large                    []int
+	grid                     spatialGrid[collisionCell3D]
+	gridCellSize             float64
+	contactsDirty, hasSolids bool
 }
 
 func (world *broadphaseIndex) reserve(count int) {
@@ -202,6 +203,8 @@ func (world *broadphaseIndex) rebuild(cellSize float64, alive func(int) bool, up
 	if len(world.dirtyProxies) == 0 {
 		return
 	}
+	// Even movement within the same grid cell can change a contact.
+	world.contactsDirty = true
 	world.grid.reserve(len(world.proxies))
 	for _, index := range world.dirtyProxies {
 		update(index, cellSize)
@@ -276,10 +279,12 @@ func (world *World) setPose(body *bodyState, position Vector, rotation float64) 
 	}
 }
 
-func (world *World) setBodyType(body *bodyState, value BodyType) {
+func (handle Body) setBodyType(body *bodyState, value BodyType) {
 	if body.bodyType != value {
+		index, _ := splitID(uint64(handle.id))
+		handle.world.moving.set(index, value)
 		body.bodyType = value
-		world.markBody(body, false)
+		handle.world.markBody(body, false)
 	}
 }
 

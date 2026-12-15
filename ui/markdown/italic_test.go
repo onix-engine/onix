@@ -22,10 +22,10 @@ func TestMarkdownItalicAndBoldItalic(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if text.Value == "italic" {
+		if text.Value.String() == "italic" {
 			italic = text.Font == style.Font.Italic()
 		}
-		if text.Value == "both" {
+		if text.Value.String() == "both" {
 			both = text.Font == style.BoldFont.Italic()
 		}
 	}

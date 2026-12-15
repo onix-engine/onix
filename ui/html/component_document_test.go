@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/html/parse"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -54,15 +55,15 @@ func TestHTMLComponentDocumentTemplateSharesCompilationAndClonesInstances(t *tes
 	}
 	a, _ := world.Get[htmlComponentInstance](first)
 	b, _ := world.Get[htmlComponentInstance](second)
-	if a.Refs["label"] == b.Refs["label"] || a.Refs["label"] == root.Children[0] || htmlNodeText(a.Refs["label"]) != "first" || htmlNodeText(b.Refs["label"]) != "second" {
+	if a.Refs["label"] == b.Refs["label"] || a.Refs["label"] == root.Children[0] || a.Refs["label"].TextContent() != "first" || b.Refs["label"].TextContent() != "second" {
 		t.Fatal("mounts shared mutable nodes or text")
 	}
 	class, _ := root.Children[0].Attr("class")
-	if class != "" || htmlNodeText(root.Children[0]) != "original" {
+	if class != "" || root.Children[0].TextContent() != "original" {
 		t.Fatal("rendering mutated the retained template")
 	}
 	class, _ = a.Refs["label"].Attr("class")
-	if !htmlClassContains(class, definition.runtime.scopeClass) {
+	if !css.HasClassToken(class, definition.runtime.scopeClass) {
 		t.Fatal("document template mount lost its CSS scope")
 	}
 }

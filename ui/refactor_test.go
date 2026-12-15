@@ -50,7 +50,7 @@ func TestTextareaScrollMeasurementsRefreshBetweenSyncPhases(t *testing.T) {
 	textEntity, _ := FindPart[ValuePart, scene.Text2D](world, owner)
 	for _, value := range []string{"short", strings.Repeat("long text ", 40), "short"} {
 		text := world.GetMut[scene.Text2D](textEntity)
-		text.Value = value
+		text.SetValue(value)
 		syncSurfaceElements(world, &Skin{}, syncMetrics{})
 		size, _ := world.Get[scene.Size2D](track)
 		if (size.Width > 0) != (len(value) > 5) {
@@ -71,7 +71,7 @@ func TestTextControlSpawnPreservesPasswordStyleAndBodyDefaults(t *testing.T) {
 		}
 		target, _ := world.Get[scene.InputTarget2D](entity)
 		body, _ := FindPart[BodyPart, SurfaceStyle](world, entity)
-		background, _ := world.Get[scene.UIBackground2D](body)
+		background, _ := world.Get[scene.UIShape2D[scene.UIBackground]](body)
 		image, _ := world.Get[scene.UIImage2D](body)
 		if !target.Disabled || background.Shape.Radius != 8 || image != scene.NewUIImage2D(nil) {
 			t.Fatal("spawned body lost radius, image defaults or disabled state")
@@ -97,10 +97,11 @@ func BenchmarkRefactorTextareaScrollParts(b *testing.B) {
 	for range 100 {
 		SpawnTextarea(world, TextOptions{Width: 120, Height: 60, Value: "text"})
 	}
-	syncSurfaceElements(world, &Skin{}, syncMetrics{})
+	skin := &Skin{}
+	syncSurfaceElements(world, skin, syncMetrics{})
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		syncSurfaceElements(world, &Skin{}, syncMetrics{})
+		syncSurfaceElements(world, skin, syncMetrics{})
 	}
 }

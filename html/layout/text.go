@@ -217,7 +217,7 @@ func layoutText(options TextLayoutOptions) ([]TextFragment, []ImageFragment, []C
 	}
 
 	containerStyle, _ := options.StyleMap.Get(options.Node)
-	firstLineIndent := resolveLength(containerStyle.TextIndent, options.Width)
+	firstLineIndent := style.ResolveLength(containerStyle.TextIndent, options.Width)
 	if firstLineIndent < 0 {
 		firstLineIndent = 0
 	}
@@ -741,7 +741,7 @@ func layoutTextFlowBox(child *Box, originX, width, flowHeight float64, absoluteC
 		ctx.uncached++
 		defer func() { ctx.uncached-- }()
 	}
-	childMarginTop := resolveLength(child.Style.Margin.Top, width)
+	childMarginTop := style.ResolveLength(child.Style.Margin.Top, width)
 	if child.Style.Margin.Top.Kind == style.ValueAuto {
 		childMarginTop = 0
 	}
@@ -948,33 +948,33 @@ func syntheticControlText(node *uinode.Node) (controlText, bool) {
 
 	switch node.Data {
 	case "button":
-		return controlText{Text: strings.TrimSpace(descendantText(node))}, true
+		return controlText{Text: strings.TrimSpace(node.TextContent())}, true
 	case "input":
-		if isCheckboxInputNode(node) {
-			if _, checked := node.Attr("checked"); checked {
+		if element.HasInputType(node, "checkbox") {
+			if element.IsChecked(node) {
 				return controlText{Text: "✓"}, true
 			}
 			return controlText{}, true
 		}
-		if isRadioInputNode(node) {
+		if element.HasInputType(node, "radio") {
 			return controlText{}, true
 		}
-		if isHiddenInputNode(node) {
+		if element.HasInputType(node, "hidden") {
 			return controlText{}, true
 		}
-		if isButtonInputNode(node) {
+		if element.IsButtonInput(node) {
 			if value, ok := node.Attr("value"); ok && strings.TrimSpace(value) != "" {
 				return controlText{Text: value}, true
 			}
-			if isInputTypeNode(node, "submit") {
+			if element.HasInputType(node, "submit") {
 				return controlText{Text: "Submit"}, true
 			}
-			if isInputTypeNode(node, "reset") {
+			if element.HasInputType(node, "reset") {
 				return controlText{Text: "Reset"}, true
 			}
 			return controlText{}, true
 		}
-		if isPasswordInputNode(node) {
+		if element.HasInputType(node, "password") {
 			if value, ok := node.Attr("value"); ok && value != "" {
 				return controlText{Text: strings.Repeat("•", utf8.RuneCountInString(value))}, true
 			}
@@ -993,7 +993,7 @@ func syntheticControlText(node *uinode.Node) (controlText, bool) {
 	case "select":
 		return controlText{Text: selectedOptionText(node)}, true
 	case "textarea":
-		text := descendantText(node)
+		text := node.TextContent()
 		if text != "" {
 			return controlText{Text: text, PreserveWhitespace: true}, true
 		}
@@ -1018,7 +1018,7 @@ func layoutControlImageFragments(node *uinode.Node, content Rect, line int, styl
 	}
 	gap := 0.0
 	if isFlex {
-		gap = resolveLength(computed.ColumnGap, content.Width)
+		gap = style.ResolveLength(computed.ColumnGap, content.Width)
 		if gap < 0 {
 			gap = 0
 		}
@@ -1216,7 +1216,7 @@ func layoutControlTextFragments(node *uinode.Node, computed *style.ComputedStyle
 	}
 	totalWidth := 0.0
 	availableWidth := content.Width
-	indent := resolveLength(computed.TextIndent, content.Width)
+	indent := style.ResolveLength(computed.TextIndent, content.Width)
 	if indent < 0 {
 		indent = 0
 	}
@@ -1321,110 +1321,16 @@ func selectedOptionText(node *uinode.Node) string {
 	if !htmlfeatures.Select {
 		return ""
 	}
-	if selected := selectedOption(node); selected != nil {
-		return strings.TrimSpace(descendantText(selected))
-	}
-	return ""
-}
-
-// Render live selectedness, including an empty or disabled selected option.
-// The DOM owns default selection and dirtyness; layout must not pick a fallback.
-func selectedOption(node *uinode.Node) *uinode.Node {
-	if node == nil {
-		return nil
-	}
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
+	// Never substitute a default for an empty or disabled live selection.
+	var text string
+	element.WalkSelectOptions(node, func(option *uinode.Node, _ bool) bool {
+		if !element.IsChecked(option) {
+			return true
 		}
-		if child.Data == "option" {
-			if element.IsChecked(child) {
-				return child
-			}
-			continue
-		}
-		if selected := selectedOption(child); selected != nil {
-			return selected
-		}
-	}
-	return nil
-}
-
-func descendantText(node *uinode.Node) string {
-	if node == nil {
-		return ""
-	}
-	if node.Type == uinode.TextNode {
-		return node.Data
-	}
-	var first string
-	var builder strings.Builder
-	appendDescendantText(&builder, &first, node)
-	if builder.Len() == 0 {
-		return first
-	}
-	return builder.String()
-}
-
-func appendDescendantText(builder *strings.Builder, first *string, node *uinode.Node) {
-	if node == nil {
-		return
-	}
-	if node.Type == uinode.TextNode {
-		if node.Data == "" {
-			return
-		}
-		// Borrow the first immutable text string, even through nested wrappers.
-		// Allocate owned storage only when another nonempty text node appears.
-		if *first == "" {
-			*first = node.Data
-			return
-		}
-		if builder.Len() == 0 {
-			builder.Grow(len(*first) + len(node.Data))
-			builder.WriteString(*first)
-		}
-		builder.WriteString(node.Data)
-		return
-	}
-	for _, child := range node.Children {
-		appendDescendantText(builder, first, child)
-	}
-}
-
-func isCheckboxInputNode(node *uinode.Node) bool {
-	return isInputTypeNode(node, "checkbox")
-}
-
-func isRadioInputNode(node *uinode.Node) bool {
-	return isInputTypeNode(node, "radio")
-}
-
-func isPasswordInputNode(node *uinode.Node) bool {
-	return isInputTypeNode(node, "password")
-}
-
-func isButtonInputNode(node *uinode.Node) bool {
-	return isInputTypeNode(node, "button") || isInputTypeNode(node, "submit") || isInputTypeNode(node, "reset")
-}
-
-func isHiddenInputNode(node *uinode.Node) bool {
-	return isInputTypeNode(node, "hidden")
-}
-
-func isChoiceInputNode(node *uinode.Node) bool {
-	return isCheckboxInputNode(node) || isRadioInputNode(node)
-}
-
-func isTextInputNode(node *uinode.Node) bool {
-	if node == nil || node.Type != uinode.ElementNode || node.Data != "input" {
+		text = strings.TrimSpace(option.TextContent())
 		return false
-	}
-	return !isChoiceInputNode(node) && !isButtonInputNode(node) && !isHiddenInputNode(node)
-}
-
-func isInputTypeNode(node *uinode.Node, inputType string) bool {
-	return element.HasInputType(node, inputType)
+	})
+	return text
 }
 
 func whiteSpaceMode(computed *style.ComputedStyle, preserveWhitespace bool) string {
@@ -1744,7 +1650,7 @@ func constrainedInlineImageSize(node *uinode.Node, computed *style.ComputedStyle
 	if width <= 0 || !style.IsLength(computed.MaxWidth) {
 		return width, height
 	}
-	usedWidth := min(width, max(resolveLength(computed.MaxWidth, containingWidth), 0))
+	usedWidth := min(width, max(style.ResolveLength(computed.MaxWidth, containingWidth), 0))
 	if usedWidth < width && computed.Height.Kind == style.ValueAuto {
 		height *= usedWidth / width
 	}
@@ -1794,10 +1700,10 @@ func resolveImageSize(node *uinode.Node, usedWidth, usedHeight style.Value, intr
 	width := resolveImageDimensionAttr(node, "width")
 	height := resolveImageDimensionAttr(node, "height")
 	if style.IsLength(usedWidth) {
-		width = resolveLength(usedWidth, widthBase)
+		width = style.ResolveLength(usedWidth, widthBase)
 	}
 	if style.IsLength(usedHeight) {
-		height = resolveLength(usedHeight, heightBase)
+		height = style.ResolveLength(usedHeight, heightBase)
 	}
 	if width <= 0 {
 		width = intrinsicWidth

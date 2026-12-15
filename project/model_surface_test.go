@@ -153,7 +153,7 @@ func TestPreprocessAdvancedSurfaceTexturesSharesEncodedImages(t *testing.T) {
 		"resources/data.png":   {Data: []byte("data")},
 	}
 	calls := 0
-	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "layers", Path: "resources/model.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
+	files, err := preprocessModelResources(source, []ModelSpec{{ID: "layers", Path: "resources/model.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
 		calls++
 		if (string(data) == "color") != options.SRGB {
 			t.Fatal("incorrect surface color space", string(data), options)

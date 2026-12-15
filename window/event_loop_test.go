@@ -1,4 +1,4 @@
-//go:build cgo && (windows || (darwin && !ios) || (linux && !android && !onix_drm))
+//go:build cgo && (windows || (darwin && !ios) || (linux && !android && !openharmony && !onix_drm))
 
 package window
 

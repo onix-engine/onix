@@ -1,4 +1,4 @@
-//go:build android || ios || js || (linux && onix_drm)
+//go:build android || ios || openharmony || js || (linux && onix_drm)
 
 package window
 

@@ -5,7 +5,6 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
-	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -35,7 +34,7 @@ func preview3DCameraTransformAround(target mgl32.Vec3, yaw, pitch, distance floa
 
 // Map the attachment's texture origin into the editor's top-left canvas space.
 func drawPreview3DColorTexture(c *graphics.Canvas2D, texture *graphics.Texture, bounds rect, radius float32) {
-	if c == nil || texture == nil || !texture.Valid() {
+	if c == nil || texture == nil || !texture.ValidFor(c.Device()) {
 		return
 	}
 	c.BindTexture(texture)
@@ -45,7 +44,7 @@ func drawPreview3DColorTexture(c *graphics.Canvas2D, texture *graphics.Texture, 
 		custom[2] = [4]float32{bounds.X, bounds.Y, bounds.X + bounds.W, bounds.Y + bounds.H}
 		custom[3] = [4]float32{min(radius, min(bounds.W, bounds.H)/2), 1}
 	}
-	c.DrawTintedMatricesCustom(model, preview3DColorTextureMatrix(texture, render.CurrentRendererInfo().RenderTargetBottomLeft), graphics.White, 1, custom)
+	c.DrawTintedMatrices(model, preview3DColorTextureMatrix(texture, c.Device().RendererInfo().RenderTargetBottomLeft), graphics.White, 1, custom)
 }
 
 // Only GL attachments need V reversed. Vulkan, Metal and WebGPU attachments

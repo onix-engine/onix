@@ -20,7 +20,7 @@ func TestInputPickCacheRefresh(t *testing.T) {
 		t.Fatal("initial pick snapshot missing")
 	}
 	generation := cache.generation
-	if cache.refresh(world, entity, camera) || cache.generation != generation || !cache.lookup.targetFound {
+	if cache.refresh(world, entity, camera) || cache.generation != generation || cache.lookup.camera == nil {
 		t.Fatal("capture lookup rebuilt unchanged geometry or missed the target")
 	}
 	// Access to unrelated state does not require another geometry snapshot.
@@ -38,11 +38,11 @@ func TestInputPickCacheRefresh(t *testing.T) {
 		t.Fatal("same-tick target movement did not refresh geometry")
 	}
 	world.GetMut[GlobalTransform](camera).Matrix[12] = 100
-	if !cache.refresh(world, entity, camera) || cache.cameras[0].transform.Matrix[12] != 100 {
+	if !cache.refresh(world, entity, camera) || cache.cameras[0].Transform.Matrix[12] != 100 {
 		t.Fatal("same-tick camera movement did not refresh geometry")
 	}
 	world.GetMut[Activity](parent).Active = false
-	if !cache.refresh(world, entity, camera) || len(cache.targets) != 0 || cache.lookup.targetFound {
+	if !cache.refresh(world, entity, camera) || len(cache.targets) != 0 || cache.lookup.camera != nil {
 		t.Fatal("inactive parent retained an input target")
 	}
 	world.GetMut[Activity](parent).Active = true

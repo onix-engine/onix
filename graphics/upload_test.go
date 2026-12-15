@@ -19,7 +19,7 @@ func TestUploadQueueDeduplicatesAndBudgetsExplicitDevice(t *testing.T) {
 	second.Activate()
 	var queue UploadQueue
 	for range 3 {
-		texture := CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+		texture := TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), TextureOptions{Usage: ResourceUsageDefault})
 		defer texture.Dispose()
 		queue.AddTexture(texture)
 		queue.AddTexture(NewSubTexture(texture, 1, 1, 0, 0, .5, .5, 0))
@@ -98,16 +98,16 @@ func TestUploadQueuePreservesFailureAndCanRetry(t *testing.T) {
 
 func TestCPUPreparationDoesNotInvokeActiveDriver(t *testing.T) {
 	driver := &uploadTestDriver{}
-	rendertest.Activate(t, driver)
-	texture := CreateEmptyTexture(2, 2, render.TextureFormatR8, ResourceUsageCPU|ResourceUsageGPU)
+	device := rendertest.Activate(t, driver)
+	texture := CreateEmptyTexture(2, 2, render.TextureFormatR8, TextureOptions{Usage: ResourceUsageCPU | ResourceUsageGPU})
 	defer texture.Dispose()
 	texture.UpdateRegions([]TextureRegionUpdate{{Width: 1, Height: 1, Pixels: []byte{17}}})
-	shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	shader, err := NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer shader.Dispose()
-	meshShader, err := NewMeshShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	meshShader, err := NewMeshShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,8 +122,23 @@ func TestCPUPreparationDoesNotInvokeActiveDriver(t *testing.T) {
 	queue.AddMaterial2DShader(shader)
 	queue.AddMeshShader(meshShader)
 	queue.AddMesh(mesh)
-	if ready, err := queue.Advance(render.ActiveDevice(), UploadBudget{Time: time.Second}); !ready || err != nil {
+	if ready, err := queue.Advance(device, UploadBudget{Time: time.Second}); !ready || err != nil {
 		t.Fatal("prepared resource upload failed", err)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		queue.Reset()
+		queue.AddTexture(texture)
+		queue.AddMesh(mesh)
+		queue.AddMaterial2DShader(shader)
+		queue.AddMeshShader(meshShader)
+		if ready, err := queue.Advance(device, UploadBudget{Time: time.Second}); !ready || err != nil {
+			t.Fatal("reused upload queue failed", err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("warm mixed upload queue allocated %g times", allocs)
+	}
+	if driver.nextID != 1 || driver.nextShaderID != 1 || driver.meshes != 1 || driver.meshShaders != 1 {
+		t.Fatal("queue reset uploaded already resident resources")
 	}
 }
 

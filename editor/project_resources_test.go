@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/graphics/codec/ontex"
 )
 
 func TestEditorImageDecoderLoadsSVG(t *testing.T) {
@@ -15,4 +16,16 @@ func TestEditorImageDecoderLoadsSVG(t *testing.T) {
 	if texture.Width != 16 || texture.Height != 16 || !texture.Valid() {
 		t.Fatalf("SVG texture = %#v", texture)
 	}
+}
+
+func TestEditorImageDecoderPrefersPackagedTextureToSVG(t *testing.T) {
+	data, err := ontex.Encode(make([]byte, 4*4*4), 4, 4, ontex.EncodeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	texture, err := (editorImageDecoder{}).DecodeImage(data, "icon.SVG", graphics.TextureOptions{})
+	if err != nil || !texture.Format().Compressed() {
+		t.Fatalf("expected packaged texture under SVG name, got %v", err)
+	}
+	defer texture.Dispose()
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/mgl32"
-	"github.com/onix-engine/onix/render"
 )
 
 func memoryTestFont(t *testing.T) *Font {
@@ -212,13 +211,13 @@ func TestGlyphAtlasLifetimeIncludesPendingCanvasDraws(t *testing.T) {
 	value := memoryTestFont(t)
 	cache := value.GlyphCache(16, 72)
 	cache.pool.byteLimit = defaultGlyphAtlasSize * defaultGlyphAtlasSize
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 100, 100)
+	canvas := graphics.NewCanvas2D(device, 100, 100)
 	texture := func() *graphics.Texture {
 		glyph := cache.Glyph('A')
 		cache.FlushUploads()
 		glyph.page.texture.RenderHandleFor(device)
 		canvas.BindTexture(glyph.page.texture)
-		canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+		canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), graphics.White, 1, [4][4]float32{})
 		glyph.KeepAlive(canvas)
 		return glyph.page.texture
 	}()

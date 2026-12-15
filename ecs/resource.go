@@ -12,104 +12,82 @@ type resourceSlot[T any] struct {
 }
 
 func (world *World) InsertResource[T any](resource T) {
-	requireWorld(world)
+	slot := world.resourceSlotFor[T]()
 	world.mutationVersion++
-	typ := reflect.TypeFor[T]()
 	tick := world.mutationTick()
-	if value, ok := world.resources[typ]; ok {
-		slot, ok := value.(*resourceSlot[T])
-		if !ok {
-			panic("ecs: resource storage type mismatch")
-		}
-		slot.value = resource
-		slot.changed = tick
-		return
+	if slot == nil {
+		slot = &resourceSlot[T]{added: tick}
+		world.resources[reflect.TypeFor[T]()] = slot
 	}
-	world.resources[typ] = &resourceSlot[T]{value: resource, added: tick, changed: tick}
+	slot.value = resource
+	slot.changed = tick
 }
 
-func (world *World) GetResource[T any]() (T, bool) {
-	var zero T
-	requireWorld(world)
-	slot, ok := world.resourceSlotFor[T]()
-	if !ok {
-		return zero, false
+func (world *World) GetResource[T any]() (value T, ok bool) {
+	if ref := world.GetResourceRef[T](); ref != nil {
+		return *ref, true
 	}
-	return slot.value, true
+	return
 }
 
 // GetResourceRef borrows the resource for reading without marking it changed.
 func (world *World) GetResourceRef[T any]() *T {
-	requireWorld(world)
-	slot, ok := world.resourceSlotFor[T]()
-	if !ok {
-		return nil
+	if slot := world.resourceSlotFor[T](); slot != nil {
+		return &slot.value
 	}
-	return &slot.value
+	return nil
 }
 
 // ResourceChangeTick returns the last write tick, or zero for a missing resource.
 func (world *World) ResourceChangeTick[T any]() Tick {
-	requireWorld(world)
-	if slot, ok := world.resourceSlotFor[T](); ok {
+	if slot := world.resourceSlotFor[T](); slot != nil {
 		return slot.changed
 	}
 	return 0
 }
 
-func (world *World) GetResourceMut[T any]() (*T, bool) {
-	requireWorld(world)
-	slot, ok := world.resourceSlotFor[T]()
-	if !ok {
-		return nil, false
+// GetResourceMut marks an existing resource changed and returns its address.
+// Only a missing resource returns nil, even when T itself is a pointer.
+func (world *World) GetResourceMut[T any]() *T {
+	slot := world.resourceSlotFor[T]()
+	if slot == nil {
+		return nil
 	}
 	slot.changed = world.mutationTick()
 	world.mutationVersion++
-	return &slot.value, true
+	return &slot.value
 }
 
-func (world *World) RemoveResource[T any]() (T, bool) {
-	var zero T
-	requireWorld(world)
-	typ := reflect.TypeFor[T]()
-	value, ok := world.resources[typ]
-	if !ok {
-		return zero, false
+func (world *World) RemoveResource[T any]() (value T, ok bool) {
+	if slot := world.resourceSlotFor[T](); slot != nil {
+		delete(world.resources, reflect.TypeFor[T]())
+		world.mutationVersion++
+		return slot.value, true
 	}
-	delete(world.resources, typ)
-	world.mutationVersion++
-	slot, ok := value.(*resourceSlot[T])
-	if !ok {
-		panic("ecs: resource storage type mismatch")
-	}
-	return slot.value, true
+	return
 }
 
 func (context *SystemContext) ResourceAdded[T any]() bool {
-	slot, ok := context.contextResourceSlot[T]()
-	return ok && tickInRange(slot.added, context.lastRun, context.thisRun)
+	slot := context.contextResourceSlot[T]()
+	return slot != nil && tickInRange(slot.added, context.lastRun, context.thisRun)
 }
 
 func (context *SystemContext) ResourceChanged[T any]() bool {
-	slot, ok := context.contextResourceSlot[T]()
-	return ok && tickInRange(slot.changed, context.lastRun, context.thisRun)
+	slot := context.contextResourceSlot[T]()
+	return slot != nil && tickInRange(slot.changed, context.lastRun, context.thisRun)
 }
 
-func (world *World) resourceSlotFor[T any]() (*resourceSlot[T], bool) {
-	value, ok := world.resources[reflect.TypeFor[T]()]
-	if !ok {
-		return nil, false
+func (world *World) resourceSlotFor[T any]() *resourceSlot[T] {
+	requireWorld(world)
+	if value, ok := world.resources[reflect.TypeFor[T]()]; ok {
+		return value.(*resourceSlot[T])
 	}
-	slot, ok := value.(*resourceSlot[T])
-	if !ok {
-		panic("ecs: resource storage type mismatch")
-	}
-	return slot, true
+	return nil
 }
 
-func (context *SystemContext) contextResourceSlot[T any]() (*resourceSlot[T], bool) {
+func (context *SystemContext) contextResourceSlot[T any]() *resourceSlot[T] {
 	if context == nil || context.World == nil {
-		return nil, false
+		return nil
 	}
 	return context.World.resourceSlotFor[T]()
 }

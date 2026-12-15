@@ -22,7 +22,7 @@ func setupFonts(t testing.TB, options Options) *fontFixture {
 	t.Helper()
 	data, err := os.ReadFile("../testdata/fonts/Noto_Sans_SC/static/NotoSansSC-Regular.ttf")
 	must(t, err)
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"fa","mod":"font"},{"id":"fb","mod":"font"},{"id":"a","mod":"client"},{"id":"b","mod":"client"}]}`,
 		"font/mod.json":              `{"resources":{"regular":{"kind":"font","path":"private.ttf"}}}`,
 		"font/private.ttf":           string(data),
@@ -58,7 +58,7 @@ func setupFonts(t testing.TB, options Options) *fontFixture {
 		return err
 	}}))
 	options.Source = source
-	f.r = newFixture(t, plan, registry, options)
+	f.r = newFixture(t, compiled, registry, options)
 	_, err = f.r.Manager().StartEntry()
 	must(t, err)
 	return f

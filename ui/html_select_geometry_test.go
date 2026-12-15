@@ -84,7 +84,7 @@ func TestHTMLSelectLongLabelClipsBeforeArrowAndFitsPopup(t *testing.T) {
 				if arrowX < 0 || clip == nil || clip.Width <= 0 || x+clip.Width > arrowX-4 {
 					t.Fatalf("select label overlaps arrow: x=%v clip=%+v arrow=%v", x, clip, arrowX)
 				}
-				if text := access.B.Ref(); text.Value != label || text.MaxWidth != 0 || text.WrapWidth != 0 {
+				if text := access.B.Ref(); text.Value.String() != label || text.MaxWidth != 0 || text.WrapWidth != 0 {
 					t.Fatal("select label must clip without ellipsis or wrapping")
 				}
 				foundLabel = true
@@ -159,7 +159,7 @@ func TestHTMLSelectAutoWidthFitsLongestOptionAndTransparentRoundedPopup(t *testi
 		t.Fatalf("transparent select popup lost its rounded bounds: %+v", clip)
 	}
 	panel := findSurfacePart[SelectorPanelPart](world, runtime.list)
-	background := world.GetRef[scene.UIBackground2D](panel)
+	background := world.GetRef[scene.UIShape2D[scene.UIBackground]](panel)
 	border := selectorBorderFragment(t, world, panel)
 	if background == nil || background.Shape.Radius != 6 || border.Shape.Radius != 6 {
 		t.Fatalf("popup surfaces lost their radius: background=%+v border=%+v", background, border)
@@ -283,7 +283,7 @@ func TestHTMLSelectRebindsDisabledOptionsOutsideInitialViewport(t *testing.T) {
 		if item.Index != 95 {
 			continue
 		}
-		if !item.Disabled || !world.GetRef[scene.InputTarget2D](row.item).Disabled || world.GetRef[scene.Text2D](row.text).Value != "Unavailable" {
+		if !item.Disabled || !world.GetRef[scene.InputTarget2D](row.item).Disabled || world.GetRef[scene.Text2D](row.text).Value.String() != "Unavailable" {
 			t.Fatal("recycled HTML row lost its disabled option or label")
 		}
 		return

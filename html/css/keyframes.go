@@ -51,10 +51,7 @@ func parseKeyframes(tokenizer *Tokenizer, prelude string, conditions []RuleCondi
 		if end != TokenLBrace {
 			continue
 		}
-		declarations, err := parseDeclarations(tokenizer)
-		if err != nil {
-			return result, err
-		}
+		declarations := parseDeclarations(tokenizer)
 		frame := Keyframe{Declarations: declarations}
 		valid := true
 		for _, selector := range strings.Split(selectors, ",") {

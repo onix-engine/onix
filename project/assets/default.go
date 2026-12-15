@@ -4,23 +4,13 @@ import (
 	"github.com/onix-engine/onix/audio/codec"
 	"github.com/onix-engine/onix/font"
 	fontwoff2 "github.com/onix-engine/onix/font/codec/woff2"
-	"github.com/onix-engine/onix/graphics"
-	graphicsgif "github.com/onix-engine/onix/graphics/codec/gif"
-	graphicsjpeg "github.com/onix-engine/onix/graphics/codec/jpeg"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
-	graphicswebp "github.com/onix-engine/onix/graphics/codec/webp"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 )
 
 // DefaultResourceFeature is the standard decoder bundle used by projects
 // whose resource packages use the built-in asset formats.
 type DefaultResourceFeature = Feature[
-	graphics.ImageDecoderSet[
-		graphicsgif.Decoder,
-		graphicsjpeg.Decoder,
-		graphicspng.Decoder,
-		graphicswebp.Decoder,
-		graphics.NoImageDecoder,
-	],
+	imagecodec.RasterDecoder,
 	font.DecoderSet[font.SFNTDecoder, fontwoff2.Decoder],
 	codec.DefaultDecoder,
 ]

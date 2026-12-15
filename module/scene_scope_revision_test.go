@@ -8,8 +8,8 @@ import (
 )
 
 func TestScopeVersionsTrackMembershipInsteadOfStorage(t *testing.T) {
-	plan, registry, probe := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, probe := managerFixture(t)
+	r := newFixture(t, compiled, registry, Options{})
 	_, err := r.Manager().StartEntry()
 	must(t, err)
 	s := r.world.NewSpawner1[scene.Parent]()
@@ -43,8 +43,8 @@ func TestScopeVersionsTrackMembershipInsteadOfStorage(t *testing.T) {
 }
 
 func BenchmarkScopeUnrelatedMigration(b *testing.B) {
-	plan, _ := compileFixture(b, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
-	r := newFixture(b, plan, Registry{}, Options{})
+	compiled, _ := compileFixture(b, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
+	r := newFixture(b, compiled, Registry{}, Options{})
 	_, err := r.Manager().StartEntry()
 	must(b, err)
 	s := r.world.NewSpawner1[scene.Parent]()

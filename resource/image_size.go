@@ -33,7 +33,7 @@ func Size(name string) (float64, float64, error) {
 	if filepath.IsAbs(name) {
 		file, err = os.Open(name)
 	} else {
-		source, _, ok := Default()
+		source, ok := Default()
 		if !ok {
 			return 0, 0, errors.New("resource: default source is not configured")
 		}

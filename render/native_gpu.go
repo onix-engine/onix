@@ -1,4 +1,4 @@
-//go:build cgo && ((windows && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu && !onix_webgl) || ((onix_vulkan || android) && (windows || linux || android || (darwin && !ios)) && !onix_directx && !onix_metal && !onix_opengl && !onix_webgpu && !onix_webgl))
+//go:build cgo && ((windows && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu && !onix_webgl) || ((onix_vulkan || android || openharmony) && (windows || linux || android || (darwin && !ios)) && !onix_directx && !onix_metal && !onix_opengl && !onix_webgpu && !onix_webgl))
 
 package render
 
@@ -33,14 +33,12 @@ import "C"
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
 	"unsafe"
 )
 
 type nativeGPUDriver struct {
 	native     *C.OnixGPUDriver
 	deviceName string
-	updates    []C.OnixGPUTextureUpdate
 	nativeDrawState
 	driverStatistics
 	spritePush C.OnixGPUSpritePush
@@ -50,7 +48,6 @@ type nativeGPUDriver struct {
 	height     int
 	nativeRasterState
 
-	updateRetention     scratchRetention
 	meshShadersBound    bool
 	pickingShadersBound bool
 }
@@ -102,8 +99,7 @@ func (d *nativeGPUDriver) BufferMemoryStatistics() BufferMemoryStatistics {
 		StagingBytes:       uint64(memory.staging),
 		ReadbackBytes:      uint64(memory.readback),
 		NativeScratchBytes: uint64(memory.scratch),
-		ScratchBytes: sliceCapacityBytes(d.draws) + sliceCapacityBytes(d.draws3D) +
-			sliceCapacityBytes(d.deformationWords) + sliceCapacityBytes(d.updates),
+		ScratchBytes:       d.scratchBytes(),
 	}
 }
 
@@ -111,6 +107,7 @@ func (d *nativeGPUDriver) TrimIdleBuffers() error {
 	if C.onix_gpu_trim_idle(d.native) == 0 {
 		return nativeGPUError("trim idle buffers")
 	}
+	d.releaseScratch()
 	return nil
 }
 
@@ -123,7 +120,6 @@ func (d *nativeGPUDriver) BeginFrame(clear Color) error {
 	if C.onix_gpu_begin_frame(d.native, &values[0]) == 0 {
 		return nativeGPUError("begin frame")
 	}
-	d.updates = (&d.updateRetention).trimScratch(d.updates, 32)
 	d.trimScratch()
 	d.beginFrameStatistics(d.width, d.height)
 	return nil
@@ -169,12 +165,7 @@ func (d *nativeGPUDriver) CreateTexture(descriptor TextureDescriptor, pixels []b
 	// A compressed payload already carries its chain because the device cannot
 	// generate mips for block data; an uncompressed payload carries the base
 	// level and the driver blits the rest of the chain from it.
-	levels := 1
-	if descriptor.Format.Compressed() {
-		levels = descriptor.MipLevels()
-	} else if descriptor.Filter == TextureFilterLinearMipmapLinear {
-		levels = MipLevels(descriptor.Width, descriptor.Height)
-	}
+	levels := descriptor.nativeMipLevels()
 	handle := C.onix_gpu_create_texture_with_format(
 		d.native,
 		C.uint32_t(descriptor.Width),
@@ -204,7 +195,7 @@ func (d *nativeGPUDriver) CreateExternalTexture(descriptor ExternalTextureDescri
 		}
 		return d.textures.Insert(uint32(handle)), nil
 	}
-	if descriptor.Kind != ExternalTextureD3D11 || descriptor.Format != ExternalTextureBGRA8 {
+	if descriptor.Kind != ExternalTextureD3D11 {
 		return TextureHandle{}, errors.New("render: GPU external texture requires a D3D11 BGRA surface")
 	}
 	handle := C.onix_gpu_create_external_d3d11_texture(
@@ -234,32 +225,9 @@ func (d *nativeGPUDriver) UpdateTextures(updates []TextureUpdate) error {
 	if len(updates) == 0 {
 		return nil
 	}
-	d.updates = (&d.updateRetention).resetScratch(d.updates)
-	var length int
-	var uploadBytes uint64
-	for _, update := range updates {
-		native, ok := d.textures.Get(update.Texture)
-		region := update.Region
-		if !ok || region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0 ||
-			len(update.Pixels) == 0 {
-			return errors.New("render: invalid GPU texture update")
-		}
-		// GPU buffer-to-image offsets must be aligned even for R8 payloads.
-		offset := (length + 3) &^ 3
-		if offset < length || len(update.Pixels) > int(^uint(0)>>1)-offset {
-			return errors.New("render: GPU texture updates are too large")
-		}
-		length = offset + len(update.Pixels)
-		uploadBytes += uint64(len(update.Pixels))
-		d.updates = append(d.updates, C.OnixGPUTextureUpdate{
-			texture:     C.uint32_t(native),
-			x:           C.int32_t(region.X),
-			y:           C.int32_t(region.Y),
-			width:       C.uint32_t(region.Width),
-			height:      C.uint32_t(region.Height),
-			data_offset: C.uint64_t(offset),
-			data_length: C.uint64_t(len(update.Pixels)),
-		})
+	length, uploadBytes, err := d.packTextureUpdates(updates)
+	if err != nil {
+		return err
 	}
 	if len(updates) == 1 {
 		pixels := updates[0].Pixels
@@ -273,10 +241,7 @@ func (d *nativeGPUDriver) UpdateTextures(updates []TextureUpdate) error {
 		}
 		// Only native mapped memory is queued; Go pixel pointers stay in Go.
 		staging := unsafe.Slice((*byte)(unsafe.Pointer(pixels)), length)
-		for index, update := range updates {
-			offset := int(d.updates[index].data_offset)
-			copy(staging[offset:offset+len(update.Pixels)], update.Pixels)
-		}
+		d.copyTextureUpdates(staging, updates)
 		if C.onix_gpu_commit_texture_updates(d.native) == 0 {
 			return nativeGPUError("commit texture updates")
 		}
@@ -295,62 +260,30 @@ func (d *nativeGPUDriver) DestroyTexture(handle TextureHandle) error {
 }
 
 func (d *nativeGPUDriver) CreateRenderTarget(descriptor RenderTargetDescriptor) (RenderTargetHandle, TextureHandle, error) {
-	if err := descriptor.Validate(); err != nil {
-		return RenderTargetHandle{}, TextureHandle{}, err
-	}
-	var color C.uint32_t
-	target := C.onix_gpu_create_render_target(
-		d.native,
-		C.uint32_t(descriptor.Width),
-		C.uint32_t(descriptor.Height),
-		C.uint32_t(descriptor.ColorFormat),
-		C.int(boolInt(descriptor.Depth)),
-		&color,
-	)
-	if target == 0 || color == 0 {
-		return RenderTargetHandle{}, TextureHandle{}, nativeGPUError("create render target")
-	}
-	colorHandle := d.textures.Insert(uint32(color))
-	targetHandle := d.targets.Insert(nativeRenderTarget{native: uint32(target), color: colorHandle})
-	return targetHandle, colorHandle, nil
+	return d.createTarget(descriptor, func() (C.uint32_t, C.uint32_t) {
+		var color C.uint32_t
+		target := C.onix_gpu_create_render_target(d.native, C.uint32_t(descriptor.Width), C.uint32_t(descriptor.Height), C.uint32_t(descriptor.ColorFormat), C.int(boolInt(descriptor.Depth)), &color)
+		return target, color
+	}, nativeGPUError)
 }
 
 func (d *nativeGPUDriver) ResizeRenderTarget(handle RenderTargetHandle, descriptor RenderTargetDescriptor) (TextureHandle, error) {
-	if err := descriptor.Validate(); err != nil {
-		return TextureHandle{}, err
-	}
-	target := d.targets.getRef(handle)
-	if target == nil {
-		return TextureHandle{}, errors.New("render: invalid GPU render target handle " + handle.String())
-	}
-	var color C.uint32_t
-	if C.onix_gpu_resize_render_target(
-		d.native,
-		C.uint32_t(target.native),
-		C.uint32_t(descriptor.Width),
-		C.uint32_t(descriptor.Height),
-		C.uint32_t(descriptor.ColorFormat),
-		C.int(boolInt(descriptor.Depth)),
-		&color,
-	) == 0 || color == 0 {
-		return TextureHandle{}, nativeGPUError("resize render target")
-	}
-	d.textures.Remove(target.color)
-	target.color = d.textures.Insert(uint32(color))
-	return target.color, nil
+	return d.resizeTarget(handle, descriptor, func(target C.uint32_t) C.uint32_t {
+		var color C.uint32_t
+		if C.onix_gpu_resize_render_target(d.native, target, C.uint32_t(descriptor.Width), C.uint32_t(descriptor.Height), C.uint32_t(descriptor.ColorFormat), C.int(boolInt(descriptor.Depth)), &color) == 0 {
+			return 0
+		}
+		return color
+	}, nativeGPUError)
 }
 
 func (d *nativeGPUDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
-	target := d.targets.getRef(handle)
-	if target == nil {
-		return errors.New("render: invalid GPU render target handle " + handle.String())
-	}
-	if C.onix_gpu_destroy_render_target(d.native, C.uint32_t(target.native)) == 0 {
-		return nativeGPUError("destroy render target")
-	}
-	d.textures.Remove(target.color)
-	d.targets.Remove(handle)
-	return nil
+	return d.destroyTarget(handle, func(target C.uint32_t) error {
+		if C.onix_gpu_destroy_render_target(d.native, target) == 0 {
+			return nativeGPUError("destroy render target")
+		}
+		return nil
+	})
 }
 
 func (d *nativeGPUDriver) BeginRenderTarget(handle RenderTargetHandle, clear RenderTargetClear) error {
@@ -379,7 +312,7 @@ func (d *nativeGPUDriver) EndRenderTarget() error {
 	return nil
 }
 
-func (d *nativeGPUDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
+func (d *nativeGPUDriver) ReadRenderTarget(handle RenderTargetHandle, region TextureRegion, destination []byte) error {
 	target := d.targets.getRef(handle)
 	if target == nil || len(destination) == 0 {
 		return errors.New("render: invalid GPU render target readback " + handle.String())
@@ -394,7 +327,7 @@ func (d *nativeGPUDriver) DrawSprites(batch SpriteBatch) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	sprites, err := d.packSpriteDraws(&batch, compiledNativeBackend)
+	sprites, err := d.packSpriteDraws(&batch)
 	if err != nil {
 		return err
 	}
@@ -403,7 +336,7 @@ func (d *nativeGPUDriver) DrawSprites(batch SpriteBatch) error {
 	if C.onix_gpu_draw_sprites(
 		d.native,
 		push,
-		(*C.OnixGPUInstance)(unsafe.Pointer(&batch.Instances[0])),
+		(*C.OnixNativeInstance)(unsafe.Pointer(&batch.Instances[0])),
 		C.uint32_t(len(batch.Instances)),
 		&d.draws[0],
 		C.uint32_t(len(d.draws)),
@@ -433,13 +366,7 @@ func createNativeGPUShader[R ShaderResource](descriptor ShaderDescriptor, defaul
 	if err := descriptor.Validate(); err != nil {
 		return Handle[R]{}, err
 	}
-	vertex, fragment := descriptor.VulkanVertexSPIRV, descriptor.VulkanFragmentSPIRV
-	if CompiledBackend == BackendDirectX {
-		vertex, fragment = descriptor.DirectXVertexHLSL, descriptor.DirectXFragmentHLSL
-	}
-	if len(vertex) == 0 && len(fragment) == 0 {
-		return Handle[R]{}, errors.New("render: " + kind + " shader has no " + CompiledBackend.String() + " source")
-	}
+	vertex, fragment := descriptor.Vertex, descriptor.Fragment
 	if len(vertex) == 0 {
 		vertex = defaultVertex
 	}
@@ -462,7 +389,7 @@ func (d *nativeGPUDriver) DrawShapes(batch ShapeBatch) error {
 	if C.onix_gpu_draw_shapes(
 		d.native,
 		push,
-		(*C.OnixGPUShapeInstance)(unsafe.Pointer(&batch.Instances[0])),
+		(*C.OnixNativeShapeInstance)(unsafe.Pointer(&batch.Instances[0])),
 		C.uint32_t(len(batch.Instances)),
 	) == 0 {
 		return nativeGPUError("draw shapes")
@@ -477,7 +404,7 @@ func (d *nativeGPUDriver) CreateMesh(vertices []Vertex3D, indices []uint32) (Mes
 	}
 	mesh := C.onix_gpu_create_mesh(
 		d.native,
-		(*C.OnixGPUVertex3D)(unsafe.Pointer(&vertices[0])), C.uint32_t(len(vertices)),
+		(*C.OnixNativeVertex3D)(unsafe.Pointer(&vertices[0])), C.uint32_t(len(vertices)),
 		(*C.uint32_t)(unsafe.Pointer(&indices[0])), C.uint32_t(len(indices)),
 	)
 	if mesh == 0 {
@@ -498,24 +425,20 @@ func (d *nativeGPUDriver) DestroyMesh(handle MeshHandle) error {
 	return nil
 }
 
-func (d *nativeGPUDriver) DrawMeshes(batch MeshBatch3D) error {
-	return d.drawMeshes(batch, false)
-}
-
 func (d *nativeGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	err := d.packMeshPickingDraws(&batch, compiledNativeBackend)
+	_, err := d.packMeshDraws(&batch, true)
 	if err != nil {
 		return err
 	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
+	dynamic := len(batch.Vertices) != 0
 	push := nativeGPUMeshPush(&batch)
-	var vertices *C.OnixGPUVertex3D
+	var vertices *C.OnixNativeVertex3D
 	var indices *C.uint32_t
 	if dynamic {
-		vertices = (*C.OnixGPUVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
+		vertices = (*C.OnixNativeVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
 		indices = (*C.uint32_t)(unsafe.Pointer(&batch.Indices[0]))
 	}
 	d.bindPickingShaders()
@@ -524,7 +447,7 @@ func (d *nativeGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 		&push,
 		vertices, C.uint32_t(len(batch.Vertices)),
 		indices, C.uint32_t(len(batch.Indices)),
-		(*C.OnixGPUInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
+		(*C.OnixNativeInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
 		&d.draws3D[0], C.uint32_t(len(d.draws3D)),
 	) == 0 {
 		return nativeGPUError("draw mesh picking")
@@ -541,30 +464,20 @@ func nativeGPUMeshPush(batch *MeshBatch3D) C.OnixGPUMeshPush {
 	return push
 }
 
-func (d *nativeGPUDriver) DrawMeshesDeformed(batch MeshBatch3D) error {
-	var err error
-	d.deformationWords = (&d.deformationRetention).resetScratch(d.deformationWords)
-	d.deformationWords, err = packMeshDeformations(d.deformationWords, batch, d)
-	if err != nil {
-		return errutil.Wrap("render: invalid GPU deformation: ", err)
-	}
-	return d.drawMeshes(batch, true)
-}
-
-func (d *nativeGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error {
+func (d *nativeGPUDriver) DrawMeshes(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	counts, err := d.packMeshDraws(&batch, compiledNativeBackend, gpuDeformation)
+	counts, err := d.packMeshDraws(&batch, false)
 	if err != nil {
 		return err
 	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
+	dynamic := len(batch.Vertices) != 0
 	push := nativeGPUMeshPush(&batch)
-	var vertices *C.OnixGPUVertex3D
+	var vertices *C.OnixNativeVertex3D
 	var indices *C.uint32_t
 	if dynamic {
-		vertices = (*C.OnixGPUVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
+		vertices = (*C.OnixNativeVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
 		indices = (*C.uint32_t)(unsafe.Pointer(&batch.Indices[0]))
 	}
 	lighting := d.lighting3D[:]
@@ -576,7 +489,7 @@ func (d *nativeGPUDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) err
 		&push,
 		vertices, C.uint32_t(len(batch.Vertices)),
 		indices, C.uint32_t(len(batch.Indices)),
-		(*C.OnixGPUInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
+		(*C.OnixNativeInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
 		(*C.uint32_t)(unsafe.Pointer(&d.deformationWords[0])), C.uint32_t(len(d.deformationWords)),
 		&d.draws3D[0], C.uint32_t(len(d.draws3D)),
 		(*C.float)(unsafe.Pointer(&lighting[0])),
@@ -638,11 +551,7 @@ func (d *nativeGPUDriver) Destroy() {
 		saveNativePipelineCache(d.native)
 		C.onix_gpu_destroy(d.native)
 		d.native = nil
-		d.textures.Clear()
-		d.targets.Clear()
-		d.meshes.Clear()
-		d.shaders.Clear()
-		d.shaders2D.Clear()
+		d.nativeDrawState = nativeDrawState{}
 	}
 }
 
@@ -661,29 +570,11 @@ func nativeGPUError(operation string) error {
 	return errors.New("render: " + operation + ": " + message)
 }
 
-func (d *nativeGPUDriver) deformationLayout(handle MeshHandle) (meshDeformationLayout, bool) {
-	mesh := d.meshes.getRef(handle)
-	if mesh == nil {
-		return meshDeformationLayout{}, false
-	}
-	return mesh.deformation, mesh.deformation.vertexCount != 0
-}
-
 func (d *nativeGPUDriver) SetMeshDeformation(handle MeshHandle, descriptor MeshDeformationDescriptor) error {
-	mesh := d.meshes.getRef(handle)
-	if mesh == nil {
-		return errors.New("render: invalid mesh handle " + handle.String())
-	}
-	scratch := meshDeformationBuffers.get()
-	defer meshDeformationBuffers.put(scratch)
-	words, layout, err := packMeshDeformationStatic(scratch.data, descriptor)
-	scratch.data = words
-	if err != nil {
-		return err
-	}
-	if C.onix_gpu_set_mesh_deformation(d.native, C.uint32_t(mesh.native), (*C.uint32_t)(unsafe.Pointer(&words[0])), C.uint32_t(len(words)), C.uint32_t(descriptor.VertexCount)) == 0 {
-		return nativeGPUError("upload mesh deformation")
-	}
-	mesh.deformation = layout
-	return nil
+	return d.setMeshDeformation(handle, descriptor, func(mesh uint32, words []uint32) error {
+		if C.onix_gpu_set_mesh_deformation(d.native, C.uint32_t(mesh), (*C.uint32_t)(unsafe.Pointer(&words[0])), C.uint32_t(len(words)), C.uint32_t(descriptor.VertexCount)) == 0 {
+			return nativeGPUError("upload mesh deformation")
+		}
+		return nil
+	})
 }

@@ -66,19 +66,19 @@ func (u *editorDialogUI) htmlDialog(world *ecs.World, name string, panel rect, s
 		_ = world.Insert(entity, engineui.Dialog{})
 		shell := engineui.ColorSurface(editorTheme.panel)
 		shell.Background.Radius = float32(editorDialogCornerRadius)
-		background := scene.NewUIBackground2D(shell.Background)
+		background := scene.NewUIShape2D[scene.UIBackground](shell.Background)
 		background.Alpha = 0
 		_ = world.Insert(entity, background)
 		_ = world.Insert(entity, scene.NewUIImage2D(nil))
-		_ = world.Insert(entity, scene.NewUIBorder2D(scene.OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, editorTheme.panelBorder, float32(editorDialogCornerRadius), 1)))
+		_ = world.Insert(entity, scene.NewUIShape2D[scene.UIBorder](scene.OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, editorTheme.panelBorder, float32(editorDialogCornerRadius), 1)))
 		_ = world.Insert(entity, scene.InputBlocker2D{Width: u.rootRect.W, Height: u.rootRect.H, PassThrough: false})
-		if background := world.GetMut[scene.UIBackground2D](entity); background != nil {
+		if background := world.GetMut[scene.UIShape2D[scene.UIBackground]](entity); background != nil {
 			background.Alpha = 0
 		}
 		if image := world.GetMut[scene.UIImage2D](entity); image != nil {
 			image.Alpha = 0
 		}
-		if border := world.GetMut[scene.UIBorder2D](entity); border != nil {
+		if border := world.GetMut[scene.UIShape2D[scene.UIBorder]](entity); border != nil {
 			border.Alpha = 0
 		}
 		u.htmlDialogs[name] = entity

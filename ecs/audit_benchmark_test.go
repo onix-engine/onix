@@ -12,7 +12,7 @@ func BenchmarkAuditEmptyCommandFlush(b *testing.B) {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			world := NewWorld()
 			for range count {
-				world.commands.streamList = append(world.commands.streamList, &typedInsertCommandStream[int]{})
+				world.commands.streamList = append(world.commands.streamList, &valueCommandStream[insertCommand[int]]{})
 			}
 			b.ReportAllocs()
 			for b.Loop() {
@@ -34,7 +34,7 @@ func BenchmarkAuditSingleActiveCommand(b *testing.B) {
 			entity := spawn.Spawn(testPosition{})
 			commands := world.Commands()
 			for range count {
-				commands.streamList = append(commands.streamList, &typedInsertCommandStream[int]{})
+				commands.streamList = append(commands.streamList, &valueCommandStream[insertCommand[int]]{})
 			}
 			run := func() {
 				commands.Insert(entity, testPosition{X: 1})
@@ -72,22 +72,22 @@ func BenchmarkAuditTransitionBinding(b *testing.B) {
 			source := world.archetypeFor(ids)
 			removed := maskForInto(nil, ids[len(ids)-1:])
 			b.Run("Removal", func(b *testing.B) {
-				plan := &removalPlan{world: world, mask: removed}
-				plan.transition(source)
+				binding := &patchBinding{world: world, removed: removed}
+				binding.transition(source)
 				b.ReportAllocs()
 				for b.Loop() {
-					plan.transitions = transitionCache[removalTransition]{}
-					plan.transition(source)
+					binding.transitions = transitionCache{}
+					binding.transition(source)
 				}
 			})
 			b.Run("Patch", func(b *testing.B) {
-				plan := newPatchPlan(world, ids[:1], nil)
-				plan.removed = removed
-				plan.transition(source)
+				binding := newPatchBinding(world, ids[:1], nil)
+				binding.removed = removed
+				binding.transition(source)
 				b.ReportAllocs()
 				for b.Loop() {
-					plan.transitions = transitionCache[patchTransition]{}
-					plan.transition(source)
+					binding.transitions = transitionCache{}
+					binding.transition(source)
 				}
 			})
 		})
@@ -95,7 +95,7 @@ func BenchmarkAuditTransitionBinding(b *testing.B) {
 }
 
 // Keep one live entity while increasing the number of historical matching
-// archetypes. Matching metadata remains in the query plan after tables empty.
+// archetypes. Matching metadata remains in the query cache after tables empty.
 func BenchmarkAuditQueryHistoricalArchetypes(b *testing.B) {
 	for _, count := range []int{1, 256, 4096} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {

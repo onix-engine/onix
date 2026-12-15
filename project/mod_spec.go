@@ -42,60 +42,22 @@ type ValueSchema struct {
 	Fields map[string]ValueType `json:"fields"`
 }
 
-// SceneExitPolicy controls the departing scene's lifetime. The zero value uses
-// the switch request's Retain setting, which defaults to destruction.
-type SceneExitPolicy string
+// SceneExitPolicy controls the departing scene's lifetime. The default is destruction.
+type SceneExitPolicy uint8
 
 const (
-	SceneExitDestroy SceneExitPolicy = "destroy"
-	SceneExitRetain  SceneExitPolicy = "retain"
+	SceneExitDestroy SceneExitPolicy = iota
+	SceneExitRetain
 )
 
-type SceneSpec struct {
-	Behavior string `json:"behavior,omitempty"`
-	// ExitPolicy overrides the switch's Retain setting when set. Overlays
-	// always retain their background scene until it is explicitly disposed.
-	ExitPolicy SceneExitPolicy   `json:"exitPolicy,omitempty"`
-	Modules    []ModInstanceSpec `json:"modules"`
-	Transform  ModTransformSpec  `json:"transform,omitzero"`
-}
-
-type ModSpec struct {
-	Components ModComponents              `json:"components,omitzero"`
-	Resources  map[string]ModResourceSpec `json:"resources,omitempty"`
-	Slots      map[string]SlotSpec        `json:"slots,omitempty"`
-	Name       string                     `json:"name,omitempty"`
-	Space      CoordinateSpace            `json:"space,omitempty"`
-	Behavior   string                     `json:"behavior,omitempty"`
-	Transform  ModTransformSpec           `json:"transform,omitzero"`
-	Elements   []ModElementSpec           `json:"elements,omitempty"`
-}
-
-type ModInstanceSpec struct {
-	Slots     map[string]rawSlotValue `json:"slots,omitempty"`
-	Enabled   *bool                   `json:"enabled,omitempty"`
-	Visible   *bool                   `json:"visible,omitempty"`
-	ID        string                  `json:"id"`
-	Mod       ModID                   `json:"mod"`
-	Placement ModTransformSpec        `json:"placement,omitzero"`
-	Children  []ModInstanceSpec       `json:"children,omitempty"`
-}
-
-type ModTransformSpec struct {
-	Position []float32 `json:"position,omitempty"`
-	Rotation []float32 `json:"rotation,omitempty"`
-	Scale    []float32 `json:"scale,omitempty"`
-}
-
-// Elements are private implementation details of one module. Scene messages and
-// placements cannot address them; only the owning behavior can obtain a handle.
-type ModElementSpec struct {
-	Components ModComponents    `json:"components,omitzero"`
-	Visible    *bool            `json:"visible,omitempty"`
-	ID         string           `json:"id"`
-	Parent     string           `json:"parent,omitempty"`
-	Space      CoordinateSpace  `json:"space,omitempty"`
-	Transform  ModTransformSpec `json:"transform,omitzero"`
+func (p SceneExitPolicy) String() string {
+	switch p {
+	case SceneExitDestroy:
+		return "destroy"
+	case SceneExitRetain:
+		return "retain"
+	}
+	return ""
 }
 
 type ModComponents struct {
@@ -180,8 +142,6 @@ type ModSpineSpec struct {
 type ModSpriteSpec struct {
 	Texture *TextureSpec `json:"texture,omitempty"`
 	Alpha   *float32     `json:"alpha,omitempty"`
-	Color   string       `json:"color,omitempty"`
-	Size    []float32    `json:"size,omitempty"`
 }
 
 type ModMaterial2DSpec struct {
@@ -195,45 +155,40 @@ type ModInputSpec struct {
 	Files    bool `json:"files,omitempty"`
 }
 
-type ModResourceSpec struct {
-	Kind string `json:"kind"`
-	Path string `json:"path"`
+// CompiledProject stores resolved indices and typed values so dispatch and
+// slot updates can run without decoding JSON.
+type CompiledProject struct {
+	Systems []RuntimeFeatureID
+	Mods    []CompiledMod
+	Scenes  []CompiledScene
+	Spec    ProjectSpec
+	Entry   uint32
 }
 
-type SlotSpec struct {
-	Type      ValueType        `json:"type"`
-	Default   rawSlotValue     `json:"default,omitempty"`
-	Writable  *bool            `json:"writable,omitempty"`
-	Placement ModTransformSpec `json:"placement,omitzero"`
+type CompiledMod struct {
+	Components ModComponents
+	Behavior   string
+	Space      CoordinateSpace
+	ID         ModID
+	Resources  []CompiledModResource
+	Slots      []CompiledSlot
+	Elements   []CompiledModElement
+	Transform  ModTransform
 }
 
-// Plans contain resolved indices and typed values. JSON bytes are authoring
-// data only; dispatch and slot updates do not need to decode JSON or use any.
-type ProjectPlan struct {
-	Mods   []ModPlan
-	Scenes []ScenePlan
-	Spec   ProjectSpec
-	Entry  uint32
+type CompiledModElement struct {
+	ID         string
+	Space      CoordinateSpace
+	Components ModComponents
+	Transform  ModTransform
+	Parent     int32
+	Visible    bool
 }
 
-type ModPlan struct {
-	Spec      ModSpec
-	ID        ModID
-	Resources []ModResourcePlan
-	Slots     []SlotPlan
-	Elements  []ModElementPlan
-	Transform ModTransform
-}
-
-type ModElementPlan struct {
-	Spec      ModElementSpec
-	Parent    int32
-	Transform ModTransform
-}
-
-type ModResourcePlan struct {
+// CompiledModResource.Path is relative to its module, just like inline component paths.
+type CompiledModResource struct {
 	Name string
-	Kind string
+	Kind ResourceID
 	Path string
 }
 
@@ -243,7 +198,7 @@ type ModTransform struct {
 	Scale    [3]float32
 }
 
-type SlotPlan struct {
+type CompiledSlot struct {
 	Name      string
 	Type      ValueType
 	Default   SlotValue
@@ -266,14 +221,15 @@ type SlotFieldValue struct {
 	Value SlotValue
 }
 
-type ScenePlan struct {
-	ID        SceneID
-	Spec      SceneSpec
-	Instances []ModInstancePlan
-	Transform ModTransform
+type CompiledScene struct {
+	ID         SceneID
+	Behavior   string
+	Instances  []CompiledModInstance
+	Transform  ModTransform
+	ExitPolicy SceneExitPolicy
 }
 
-type ModInstancePlan struct {
+type CompiledModInstance struct {
 	ID        string
 	Slots     []SlotValue
 	Placement ModTransform

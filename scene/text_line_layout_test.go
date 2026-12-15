@@ -55,7 +55,7 @@ func TestTextLineLayoutKeepsNativeTextAndCaretGeometry(t *testing.T) {
 	}); allocations != 0 {
 		t.Fatalf("unchanged layout allocated %g times", allocations)
 	}
-	text.Value = ""
+	text.SetValue("")
 	if _, height, ok := MeasureText2D(&text); !ok || height != 160 {
 		t.Fatal("empty side lost its scrollable extent")
 	}
@@ -65,7 +65,7 @@ func TestHiddenLinesKeepWrappedSourceCoordinates(t *testing.T) {
 	for _, mode := range []TextWrapMode{TextWrapNone, TextWrapWords, TextWrapTokens, TextWrapCharacters} {
 		text := NewText2D("abc def ghi\r\n隐藏行\r\nafter\n")
 		text.Font, text.LineHeight, text.WrapMode, text.WrapWidth = notosanssc.NotoSansSCRegular, 20, mode, 35
-		value := text.Text()
+		value := text.Value
 		start, end := value.LineStart(1), value.LineStart(2)
 		text.LineLayout = &TextLineLayout2D{Hidden: []TextHiddenLines2D{{start, end}, {value.Len(), value.Len() + 1}}}
 		if !text.ensureLayout() || len(text.lines) < 2 {

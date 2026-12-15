@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,78 +41,89 @@ type moduleBehavior struct {
 
 // GenerateModuleProject validates source boundaries and signatures before
 // replacing generated files. The user's entry and behavior sources are read only.
-func GenerateModuleProject(directory string) (*project.ProjectPlan, error) {
+func GenerateModuleProject(directory string) (*project.BuildInputs, error) {
 	return generateModuleProject(directory, true)
 }
 
 // CheckModuleProject performs the same checks without changing generated files.
-func CheckModuleProject(directory string) (*project.ProjectPlan, error) {
+func CheckModuleProject(directory string) (*project.BuildInputs, error) {
 	return generateModuleProject(directory, false)
 }
 
-func generateModuleProject(directory string, write bool) (*project.ProjectPlan, error) {
-	directory, err := filepath.Abs(directory)
+func generateModuleProject(directory string, write bool) (*project.BuildInputs, error) {
+	build, err := prepareModuleBuild(directory, BuildModeDebug, write)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := project.CompileProjectDirectory(directory)
+	return build.inputs, nil
+}
+
+func prepareModuleBuild(directory string, mode BuildMode, write bool) (*moduleBuild, error) {
+	build, err := collectModuleBuild(directory, mode)
 	if err != nil {
 		return nil, err
 	}
+	if err := build.generate(write); err != nil {
+		return nil, err
+	}
+	return build, nil
+}
+
+func (build *moduleBuild) generate(write bool) error {
+	directory, inputs := build.directory, build.inputs
 	root, err := findRepoRoot(directory)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	_, importPath, err := resolveGoPackagePath(root, directory)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	packages, err := inspectModuleGoSources(directory, importPath, plan)
+	packages, err := build.inspectModuleGoSources(importPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	mainPackage := packages["."]
 	if mainPackage == nil {
-		return nil, fmt.Errorf("%s: main.go is required", directory)
+		return fmt.Errorf("%s: main.go is required", directory)
 	}
 	contractsPath := importPath + "/contracts"
-	typesSource, err := generateModuleContracts(plan.Spec.Types)
+	typesSource, err := generateModuleContracts(inputs.Spec.Types)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if pkg := packages["contracts"]; pkg != nil {
-		for name := range plan.Spec.Types {
+		for name := range inputs.Spec.Types {
 			if pkg.types[string(name)] {
-				return nil, fmt.Errorf("contracts: type %s is reserved for project.types generation", name)
+				return fmt.Errorf("contracts: type %s is reserved for project.types generation", name)
 			}
 		}
 	}
 	var behaviors []moduleBehavior
-	profile := plan.RuntimeProfile()
-	for index := range plan.Mods {
-		mod := &plan.Mods[index]
-		if mod.Spec.Behavior != "" {
-			behaviors = append(behaviors, moduleBehavior{id: string(mod.ID), file: path.Join(string(mod.ID), "mod.json"), typeName: mod.Spec.Behavior, used: profile.UsedMods[index], pkg: packages[string(mod.ID)]})
+	for index := range inputs.Mods {
+		mod := &inputs.Mods[index]
+		if mod.Behavior != "" {
+			behaviors = append(behaviors, moduleBehavior{id: string(mod.ID), file: path.Join(string(mod.ID), "mod.json"), typeName: mod.Behavior, used: inputs.UsedMods[index], pkg: packages[string(mod.ID)]})
 		}
 	}
-	for _, scene := range plan.Scenes {
-		if scene.Spec.Behavior != "" {
-			behaviors = append(behaviors, moduleBehavior{id: string(scene.ID), file: project.ScenePath(scene.ID), typeName: scene.Spec.Behavior, scene: true, used: true, pkg: mainPackage})
+	for _, scene := range inputs.Scenes {
+		if scene.Behavior != "" {
+			behaviors = append(behaviors, moduleBehavior{id: string(scene.ID), file: project.ScenePath(scene.ID), typeName: scene.Behavior, scene: true, used: true, pkg: mainPackage})
 		}
 	}
 	slices.SortFunc(behaviors, func(a, b moduleBehavior) int { return strings.Compare(a.file, b.file) })
 	imports := map[string]string{"onix": "github.com/onix-engine/onix", "module": moduleAPI}
-	if len(plan.Spec.Types) != 0 {
+	if len(inputs.Spec.Types) != 0 {
 		imports["contracts"] = contractsPath
 	}
 	for i := range behaviors {
 		b := &behaviors[i]
 		if b.pkg == nil || !b.pkg.types[b.typeName] {
-			return nil, fmt.Errorf("%s: behavior %s must be a declared Go struct", b.file, b.typeName)
+			return fmt.Errorf("%s: behavior %s must be a declared Go struct", b.file, b.typeName)
 		}
 		if !b.scene {
 			if b.pkg.name == "main" {
-				return nil, fmt.Errorf("%s: module code must be an importable package", b.file)
+				return fmt.Errorf("%s: module code must be an importable package", b.file)
 			}
 			b.alias = fmt.Sprintf("mod%d", i)
 			if b.used {
@@ -121,23 +131,12 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 			}
 		}
 		if err := checkModuleBehavior(*b); err != nil {
-			return nil, err
+			return err
 		}
-	}
-	config, err := loadResourcePackageConfig(directory)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateResourcePackageConfig(config); err != nil {
-		return nil, err
-	}
-	assets, err := collectModuleAssets(directory, plan, profile, config, nil)
-	if err != nil {
-		return nil, err
 	}
 	var body strings.Builder
 	body.WriteString("func OnixRegistry() (module.Registry, error) {\nr := module.Registry{}\n")
-	for _, name := range sortedWorkspaceKeys(plan.Spec.Types) {
+	for _, name := range sortedWorkspaceKeys(inputs.Spec.Types) {
 		fmt.Fprintf(&body, "if err := r.RegisterValue(%q, contracts.Decode%s); err != nil { return r, err }\n", name, name)
 	}
 	for _, b := range behaviors {
@@ -153,49 +152,43 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 			register = "RegisterScene"
 		}
 		fmt.Fprintf(&body, "if err := r.%s(%q, func() %s { return %s{} }, module.Lifecycle[%s]{\n", register, b.id, typeName, typeName, typeName)
-		fmt.Fprintf(&body, "Install: func(c *module.Context, m *%s) error {\n", typeName)
-		if _, ok := b.pkg.methods[b.typeName]["Install"]; ok {
-			body.WriteString("return m.Install(c)\n")
-		} else {
-			body.WriteString("return nil\n")
-		}
-		body.WriteString("},\n")
-		for _, hook := range []string{"Enter", "Exit", "Suspend", "Resume", "Update", "FrameUpdate", "OnMessage", "Destroy"} {
-			if _, ok := b.pkg.methods[b.typeName][hook]; ok {
-				extra, argument := "", ""
-				if hook == "Enter" || hook == "Resume" {
-					extra, argument = ", startup module.SceneStartup", ", startup"
-				}
-				if hook == "Update" || hook == "FrameUpdate" {
-					extra = ", tick module.Tick"
-					argument = ", tick"
-				}
-				if hook == "OnMessage" {
-					extra = ", message module.Message"
-					argument = ", message"
-				}
-				fmt.Fprintf(&body, "%s: func(c *module.Context, m *%s%s) error { return m.%s(c%s) },\n", hook, typeName, extra, hook, argument)
+		for _, hook := range moduleHooks {
+			if _, ok := b.pkg.methods[b.typeName][hook.name]; !ok {
+				continue
 			}
+			extra, argument := "", ""
+			if hook.param != "" {
+				extra = ", " + hook.param + " module." + hook.typ
+				argument = ", " + hook.param
+			}
+			fmt.Fprintf(&body, "%s: func(c *module.Context, m *%s%s) error {return m.%s(c%s)},\n", hook.name, typeName, extra, hook.name, argument)
 		}
 		body.WriteString("}); err != nil { return r, err }\n")
 	}
 	body.WriteString("return r, nil\n}\n\nfunc OnixInstallSystems(app *onix.App) error {\n")
 	var writer strings.Builder
-	contentProfile := generateBaseContent2D(&writer, imports, profile.Content&project.ModContent2D)
-	contentCapabilities := make(map[string]bool)
+	contentProfile := generateBaseContent2D(&writer, imports, inputs.Content&project.ModContent2D)
+	for _, capability := range [...]struct {
+		name    string
+		feature project.ModContentFeatures
+	}{
+		{"Render3DContent", project.ModContentRender3D},
+		{"AnimationsContent", project.ModContentAnimations},
+		{"TrailsContent", project.ModContentTrail},
+		{"ParticlesContent", project.ModContentParticles},
+		{"TilemapsContent", project.ModContentTilemaps},
+		{"SpineContent", project.ModContentSpine},
+		{"Physics2DContent", project.ModContentPhysics2D},
+		{"Physics3DContent", project.ModContentPhysics3D},
+		{"LayoutContent", project.ModContentLayout},
+		{"HTMLContent", project.ModContentHTML},
+	} {
+		if inputs.Content&capability.feature != 0 {
+			contentProfile = fmt.Sprintf("module.WithContent[%s, module.%s]", contentProfile, capability.name)
+		}
+	}
 	for _, f := range projectRuntimeFeatureDescriptors {
-		install := slices.Contains(profile.Systems, f.ID)
-		// A model can request cooked geometry without installing a physics system.
-		if !install && !(f.ID == project.FeaturePhysics3D && profile.Content&project.ModContentPhysics3D != 0) {
-			continue
-		}
-		for _, capability := range f.Content {
-			if !contentCapabilities[capability] {
-				contentProfile = fmt.Sprintf("module.WithContent[%s, module.%s]", contentProfile, capability)
-				contentCapabilities[capability] = true
-			}
-		}
-		if !install {
+		if !slices.Contains(inputs.Systems, f.ID) {
 			continue
 		}
 		if f.ImportPath != "" {
@@ -211,59 +204,14 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 	body.WriteString("return nil\n}\n")
 	fmt.Fprintf(&body, "\ntype OnixContentProfile = %s\n", contentProfile)
 	body.WriteString(writer.String())
-	// Decoder types are selected at generation time. Unused formats do not enter
-	// the game's import graph; private content installers can use this decoder.
-	decoderIDs := slices.Clone(plan.Spec.Engine.ImageDecoders)
-	svgUsed := false
-	for name := range assets {
-		var id project.ImageDecoderID
-		switch strings.ToLower(path.Ext(name)) {
-		case ".png":
-			id = project.ImageDecoderPNG
-		case ".jpg", ".jpeg":
-			id = project.ImageDecoderJPEG
-		case ".gif":
-			id = project.ImageDecoderGIF
-		case ".webp":
-			id = project.ImageDecoderWebP
-		case ".svg":
-			svgUsed = true
-		}
-		if id != "" && !slices.Contains(decoderIDs, id) {
-			decoderIDs = append(decoderIDs, id)
-		}
-	}
-	{
-		imports["graphics"] = "github.com/onix-engine/onix/graphics"
-		decoderTypes := make([]string, 0, 5)
-		for _, d := range projectImageDecoderDescriptors {
-			t := "graphics.NoImageDecoder"
-			if slices.Contains(decoderIDs, d.ID) {
-				imports[d.ImportName] = d.ImportPath
-				t = d.GoType
-			}
-			decoderTypes = append(decoderTypes, t)
-		}
-		t := "graphics.NoImageDecoder"
-		if plan.Spec.Engine.TextureCompression {
-			imports[projectTextureContainerDecoder.ImportName] = projectTextureContainerDecoder.ImportPath
-			t = projectTextureContainerDecoder.GoType
-		}
-		decoderTypes = append(decoderTypes, t)
-		if svgUsed {
-			imports["graphicssvg"] = "github.com/onix-engine/onix/graphics/codec/svg"
-			fmt.Fprintf(&body, "\ntype OnixRasterImageDecoder = graphics.ImageDecoderSet[%s]\ntype OnixImageDecoder = graphics.ImageDecoderWith[OnixRasterImageDecoder,graphicssvg.Decoder]\n", strings.Join(decoderTypes, ","))
-		} else {
-			fmt.Fprintf(&body, "\ntype OnixImageDecoder = graphics.ImageDecoderSet[%s]\n", strings.Join(decoderTypes, ","))
-		}
-	}
+	writeImageDecoder(&body, imports, inputs)
 	imports["project"] = "github.com/onix-engine/onix/project"
 	imports["iofs"] = "io/fs"
 	resourceType := "project.ImageFeature[OnixImageDecoder]"
-	if profile.NamedResources&project.NamedAudio != 0 {
+	if inputs.NamedResources&project.NamedAudio != 0 {
 		imports["projectaudio"] = "github.com/onix-engine/onix/project/audio"
 		decoder := "audiocodec.DefaultDecoder"
-		if plan.Spec.Engine.HasResource(project.ResourceAudio) {
+		if inputs.AllAudioDecoders {
 			imports["audiocodec"] = "github.com/onix-engine/onix/audio/codec"
 		} else {
 			imports["audio"] = "github.com/onix-engine/onix/audio"
@@ -272,7 +220,7 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 				{".wav", "wav"}, {".mp3", "mp3"}, {".ogg", "vorbis"}, {".flac", "flac"},
 			} {
 				formats[i] = "audio.NoDecoder"
-				if slices.Contains(profile.AudioExtensions, format.extension) {
+				if slices.Contains(inputs.AudioExtensions, format.extension) {
 					alias := "audio" + format.codec
 					imports[alias] = "github.com/onix-engine/onix/audio/codec/" + format.codec
 					formats[i] = alias + ".Decoder"
@@ -284,9 +232,9 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 	}
 	fmt.Fprintf(&body, "\nfunc OnixModuleOptions(source iofs.FS) module.Options { return module.Options{Source: source, Resources: %s{}} }\n", resourceType)
 	openWindow := "app.OpenProjectWindow(spec)"
-	if plan.Spec.Window.Icon != "" {
+	if inputs.Spec.Window.Icon != "" {
 		var iconDecoder string
-		switch strings.ToLower(path.Ext(plan.Spec.Window.Icon)) {
+		switch strings.ToLower(path.Ext(inputs.Spec.Window.Icon)) {
 		case ".png":
 			imports["windowpng"] = "github.com/onix-engine/onix/window/codec/png"
 			iconDecoder = "windowpng.Decoder{}"
@@ -294,7 +242,7 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 			imports["windowsvg"] = "github.com/onix-engine/onix/window/codec/svg"
 			iconDecoder = "windowsvg.Decoder[windowsvg.Size128]{}"
 		default:
-			return nil, fmt.Errorf("window icon must use PNG or SVG")
+			return fmt.Errorf("window icon must use PNG or SVG")
 		}
 		openWindow = "app.OpenModuleWindow(spec,source," + iconDecoder + ")"
 	}
@@ -307,10 +255,10 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 	source.WriteString(")\n\n" + body.String())
 	data, err := format.Source([]byte(source.String()))
 	if err != nil {
-		return nil, fmt.Errorf("format module registry: %w", err)
+		return fmt.Errorf("format module registry: %w", err)
 	}
 	generated := map[string][]byte{"onix_generated.go": data}
-	if len(plan.Spec.Types) > 0 {
+	if len(inputs.Spec.Types) > 0 {
 		generated["contracts/onix_generated.go"] = typesSource
 	}
 	// Preflight all generated targets, including a stale contract file, before writing.
@@ -318,39 +266,38 @@ func generateModuleProject(directory string, write bool) (*project.ProjectPlan, 
 		previous, err := os.ReadFile(filepath.Join(directory, filepath.FromSlash(file)))
 		header, _, _ := bytes.Cut(previous, []byte{'\n'})
 		if err == nil && string(bytes.TrimSuffix(header, []byte{'\r'})) != strings.TrimSuffix(moduleGeneratedHeader, "\n") {
-			return nil, fmt.Errorf("%s is reserved for generated code; user file was preserved", file)
+			return fmt.Errorf("%s is reserved for generated code; user file was preserved", file)
 		}
 		if err != nil && !os.IsNotExist(err) {
-			return nil, err
+			return err
 		}
 	}
 	if !write {
-		return plan, nil
+		return nil
 	}
 	for _, file := range sortedWorkspaceKeys(generated) {
 		name := filepath.Join(directory, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-			return nil, err
+			return err
 		}
 		if previous, _ := os.ReadFile(name); bytes.Equal(previous, generated[file]) {
 			continue
 		}
 		if err := writeAtomic(name, generated[file]); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if len(plan.Spec.Types) == 0 {
+	if len(inputs.Spec.Types) == 0 {
 		if err := os.Remove(filepath.Join(directory, "contracts", "onix_generated.go")); err != nil && !os.IsNotExist(err) {
-			return nil, err
+			return err
 		}
 	}
-	return plan, nil
+	return nil
 }
 
-func inspectModuleGoSources(directory, importPath string, plan *project.ProjectPlan) (map[string]*moduleGoPackage, error) {
+func (roots moduleRoots) inspectModuleGoSources(importPath string) (map[string]*moduleGoPackage, error) {
 	packages := make(map[string]*moduleGoPackage)
-	owners := newModuleOwnerIndex(plan)
-	owner := owners.owner
+	directory, owner := roots.directory, roots.owner
 	err := filepath.WalkDir(directory, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -400,11 +347,7 @@ func inspectModuleGoSources(directory, importPath string, plan *project.ProjectP
 		if err != nil {
 			return err
 		}
-		realProject, err := filepath.EvalSymlinks(directory)
-		if err != nil {
-			return err
-		}
-		physical, err := filepath.Rel(realProject, real)
+		physical, err := filepath.Rel(directory, real)
 		if err != nil || !filepath.IsLocal(physical) || owner(filepath.ToSlash(physical)) != from {
 			return fmt.Errorf("%s: Go source symlink crosses module boundary", rel)
 		}
@@ -600,20 +543,25 @@ func canonicalModuleType(expr ast.Expr, aliases map[string]string, pkg string) s
 	return "<unsupported>"
 }
 
+// Validation and code generation use the same list of optional hooks.
+var moduleHooks = [...]struct{ name, param, typ string }{
+	{name: "Install"}, {"Enter", "startup", "SceneStartup"}, {name: "Exit"}, {name: "Suspend"},
+	{"Resume", "startup", "SceneStartup"}, {"Update", "tick", "Tick"}, {"FrameUpdate", "tick", "Tick"},
+	{"OnMessage", "message", "Message"}, {name: "Destroy"},
+}
+
 func checkModuleBehavior(b moduleBehavior) error {
-	context := "*" + moduleAPI + ".Context"
-	expected := map[string]string{
-		"Install": context, "Destroy": context, "Exit": context, "Suspend": context,
-		"Enter": context + "," + moduleAPI + ".SceneStartup", "Resume": context + "," + moduleAPI + ".SceneStartup",
-		"Update": context + "," + moduleAPI + ".Tick", "OnMessage": context + "," + moduleAPI + ".Message",
-		"FrameUpdate": context + "," + moduleAPI + ".Tick",
-	}
-	for _, name := range sortedWorkspaceKeys(expected) {
+	for _, hook := range moduleHooks {
+		name := hook.name
 		method, ok := b.pkg.methods[b.typeName][name]
-		want := expected[name] + " -> error"
 		if !ok {
 			continue
 		}
+		want := "*" + moduleAPI + ".Context"
+		if hook.typ != "" {
+			want += "," + moduleAPI + "." + hook.typ
+		}
+		want += " -> error"
 		if method.signature != want {
 			return fmt.Errorf("%s: %s.%s signature %s; expected %s (declared by %s)", method.file, b.typeName, name, method.signature, want, b.file)
 		}
@@ -626,8 +574,6 @@ func checkModuleBehavior(b moduleBehavior) error {
 
 func moduleGoType(t project.ValueType, schemas map[project.ValueType]project.ValueSchema) string {
 	switch t {
-	case "":
-		return "module.Signal"
 	case project.StringValue:
 		return "string"
 	case project.BoolValue:
@@ -642,23 +588,21 @@ func moduleGoType(t project.ValueType, schemas map[project.ValueType]project.Val
 		return "[3]float32"
 	case project.ColorValue:
 		return "[4]float32"
-	case project.VisualValue:
-		return "module.RenderOutputHandle"
-	case "TextRenderRequest", "TextRenderResult", "SceneSwitchRequest", "SceneSwitchResult", "SceneStartup", "Collision2D", "Collision3D":
-		return "module." + string(t)
 	}
 	if _, ok := schemas[t]; ok {
-		return "contracts." + string(t)
+		return string(t)
 	}
 	return ""
 }
 
 func generateModuleContracts(schemas map[project.ValueType]project.ValueSchema) ([]byte, error) {
 	var body strings.Builder
-	needsModule := false
 	for _, name := range sortedWorkspaceKeys(schemas) {
 		fmt.Fprintf(&body, "type %s struct {\n", name)
+		// Keep the wire order lexical. Lay out strings first to shorten the
+		// pointer scan, and pack single-byte flags together at the end.
 		fields := sortedWorkspaceKeys(schemas[name].Fields)
+		var values, flags strings.Builder
 		goNames := make(map[string]bool, len(fields))
 		for _, field := range fields {
 			goName := moduleContractField(field)
@@ -666,13 +610,22 @@ func generateModuleContracts(schemas map[project.ValueType]project.ValueSchema) 
 				return nil, fmt.Errorf("types.%s.fields.%s: generated Go field is invalid or duplicated", name, field)
 			}
 			goNames[goName] = true
-			t := moduleGoType(schemas[name].Fields[field], schemas)
+			kind := schemas[name].Fields[field]
+			t := moduleGoType(kind, schemas)
 			if t == "" {
 				return nil, fmt.Errorf("types.%s.fields.%s: unknown protocol", name, field)
 			}
-			needsModule = needsModule || strings.HasPrefix(t, "module.")
-			fmt.Fprintf(&body, "%s %s `json:%s`\n", goName, strings.TrimPrefix(t, "contracts."), strconv.Quote(field))
+			dst := &values
+			switch kind {
+			case project.StringValue:
+				dst = &body
+			case project.BoolValue:
+				dst = &flags
+			}
+			fmt.Fprintf(dst, "%s %s `json:%s`\n", goName, t, strconv.Quote(field))
 		}
+		body.WriteString(values.String())
+		body.WriteString(flags.String())
 		fmt.Fprintf(&body, "}\n\nfunc Decode%s(v project.SlotValue) (%s,error) {\nvar out %s\nif v.Type != %q || len(v.Fields) != %d { return out, errors.New(\"invalid %s value\") }\n", name, name, name, name, len(fields), name)
 		for i, field := range fields {
 			t := schemas[name].Fields[field]
@@ -709,9 +662,6 @@ func generateModuleContracts(schemas map[project.ValueType]project.ValueSchema) 
 		body.WriteString("return out,nil\n}\n\n")
 	}
 	source := moduleGeneratedHeader + "package contracts\nimport (\n\"errors\"\n\"github.com/onix-engine/onix/project\"\n"
-	if needsModule {
-		source += "\"" + moduleAPI + "\"\n"
-	}
 	source += ")\n" + body.String()
 	if len(schemas) == 0 {
 		return nil, nil
@@ -735,22 +685,42 @@ func moduleContractField(name string) string {
 	return out.String()
 }
 
-// CreateModuleProject supplies the local engine dependency for independent
-// projects. Projects inside an existing Go module keep that module unchanged.
-func CreateModuleProject(directory string, options project.CreateProjectOptions) (*project.ProjectPlan, error) {
-	if options.EngineDirectory == "" && options.EngineVersion == "" {
-		_, file, _, ok := runtime.Caller(0)
-		if ok {
-			root, err := findRepoRoot(filepath.Dir(file))
-			if name, _ := modulePath(root); err == nil && name == "github.com/onix-engine/onix" {
-				options.EngineDirectory = root
-			}
-		}
-		if options.EngineDirectory == "" {
-			return nil, fmt.Errorf("cannot locate local engine; specify an engine directory or version")
-		}
+// Emit direct calls so disabled codecs stay out of the game's import graph.
+func writeImageDecoder(body *strings.Builder, imports map[string]string, inputs *project.BuildInputs) {
+	const base = "github.com/onix-engine/onix/graphics"
+	imports["graphics"] = base
+	receiver := "OnixImageDecoder"
+	if inputs.UsesSVG {
+		imports["graphicssvg"] = base + "/codec/svg"
+		body.WriteString("\ntype OnixImageDecoder = OnixScaledImageDecoder[graphicssvg.DoubleRasterScale]\ntype OnixScaledImageDecoder[S graphicssvg.RasterScale] struct{}\n")
+		receiver = "OnixScaledImageDecoder[S]"
+	} else {
+		body.WriteString("\ntype OnixImageDecoder struct{}\n")
 	}
-	return project.CreateProjectDirectory(directory, options)
+	fmt.Fprintf(body, "func (%s) DecodeImage(data []byte,name string, options graphics.TextureOptions) (*graphics.Texture,error) {\nextension:=graphics.ImageExtension(name)\n", receiver)
+	if inputs.Spec.Engine.TextureCompression {
+		imports["ontex"] = base + "/codec/ontex"
+		body.WriteString("if texture, claimed, err := ontex.DecodeContainer(data,extension,options); claimed {return texture,err}\n")
+	}
+	if len(inputs.ImageDecoders) > 0 || inputs.UsesSVG {
+		body.WriteString("switch extension {\n")
+		for _, d := range projectImageDecoderDescriptors {
+			if !slices.Contains(inputs.ImageDecoders, d.ID) {
+				continue
+			}
+			imports[d.ImportName] = d.ImportPath
+			fmt.Fprintf(body, "case %s.Extension", d.ImportName)
+			if d.ID == project.ImageDecoderJPEG {
+				body.WriteString(", \".jpeg\"")
+			}
+			fmt.Fprintf(body, ":return %s.Decode(data,options)\n", d.ImportName)
+		}
+		if inputs.UsesSVG {
+			body.WriteString("case graphicssvg.Extension:return graphicssvg.DecodeScaled[S](data,options)\n")
+		}
+		body.WriteString("}\n")
+	}
+	body.WriteString("return nil,graphics.UnsupportedImageFormat(extension)\n}\n")
 }
 
 // Emit direct calls into one bundle so additional 2D families do not add

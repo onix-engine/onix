@@ -1,4 +1,4 @@
-//go:build !linux || !cgo || android || ios || js || wasm || onix_drm
+//go:build !linux || !cgo || android || ios || openharmony || js || wasm || onix_drm
 
 package filedialog
 

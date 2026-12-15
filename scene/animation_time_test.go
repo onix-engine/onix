@@ -26,7 +26,7 @@ func TestAnimationTrackTimeCurveChangesSequencePace(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			track.TimeTween, track.TimeCurve = test.tween, test.curve
 			cursor := 0
-			generic, genericOK := track.Sample(4, nil)
+			generic, genericOK := track.SampleDiscrete(4)
 			compiled, compiledOK := track.sampleDiscreteAt(4, &cursor)
 			if !genericOK || !compiledOK || generic != test.want || compiled != test.want {
 				t.Fatalf("halfway frame: generic=%d compiled=%d, want %d", generic, compiled, test.want)
@@ -40,7 +40,7 @@ func TestAnimationTrackTimeCurveChangesSequencePace(t *testing.T) {
 				}
 			}
 			if allocations := testing.AllocsPerRun(100, func() {
-				track.Sample(4, nil)
+				track.SampleDiscrete(4)
 				track.sampleDiscreteAt(4, &cursor)
 			}); allocations != 0 {
 				t.Fatalf("time remapping allocated %g", allocations)
@@ -51,7 +51,7 @@ func TestAnimationTrackTimeCurveChangesSequencePace(t *testing.T) {
 	cursor := 0
 	for i := 0; i <= 100; i++ {
 		time := 2 + float32(i)/25
-		generic, _ := track.Sample(time, nil)
+		generic, _ := track.SampleDiscrete(time)
 		compiled, _ := track.sampleDiscreteAt(time, &cursor)
 		if generic != compiled || compiled < 0 || compiled > 4 {
 			t.Fatalf("non-monotonic curve lost its cursor at %g: %d != %d", time, generic, compiled)
@@ -99,9 +99,8 @@ func TestAnimationTimeCurveRunsForOwnerAndBoundSequenceTracks(t *testing.T) {
 
 func TestAnimationTimeCurveAlsoRemapsFloatSampling(t *testing.T) {
 	track := AnimationTrack[float32]{TimeTween: AnimationEaseIn, Keyframes: []AnimationKeyframe[float32]{{Time: 2, Value: 0}, {Time: 6, Value: 100}}}
-	interpolate := func(a, b, t float32) float32 { return a + (b-a)*t }
 	cursor := 0
-	generic, _ := track.Sample(4, interpolate)
+	generic, _ := SampleAnimationFloat(&track, 4)
 	compiled, _ := sampleAnimationFloatTrackAt(&track, 4, &cursor)
 	if generic != 25 || compiled != 25 {
 		t.Fatalf("remapped float samplers: %g, %g, want 25", generic, compiled)

@@ -83,7 +83,7 @@ func TestPackedCSSValuesMatchSourceCascade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tile := findHTMLNodeByID(page.Document, "cell")
+	tile := page.Document.FindByID("cell")
 	if tile == nil {
 		t.Fatal("missing tile")
 	}
@@ -107,7 +107,7 @@ func TestPackedCSSValuesMatchSourceCascade(t *testing.T) {
 			for _, class := range []string{"", "tile"} {
 				tile.SetAttr("class", class)
 				viewport := style.Viewport{Width: width, Height: 600}
-				got, err := style.ComputeWithViewport(page.Document, packed, viewport)
+				got, err := style.ComputeFresh(page.Document, packed, viewport, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -122,7 +122,7 @@ func TestPackedCSSValuesMatchSourceCascade(t *testing.T) {
 				if cell.Width != style.LengthPx(expectedWidth) || cell.Padding.Left != style.LengthPx(size*1.25) {
 					t.Fatalf("relative lengths at font %g viewport %g class %q: width=%+v padding=%+v font=%+v", size, width, class, cell.Width, cell.Padding.Left, cell.FontSize)
 				}
-				want, err := style.ComputeWithViewport(page.Document, plain, viewport)
+				want, err := style.ComputeFresh(page.Document, plain, viewport, nil, nil)
 				if err != nil || !reflect.DeepEqual(got[tile], want[tile]) || !reflect.DeepEqual(got[tile.Parent], want[tile.Parent]) {
 					t.Fatalf("cascade mismatch at font %g viewport %g class %q: %v", size, width, class, err)
 				}

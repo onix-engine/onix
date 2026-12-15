@@ -155,7 +155,7 @@ func NewTriangleMesh(vertices []Vector3D, indices []uint32) (TriangleMesh, error
 		}
 		scratch.remap[index] = mapped
 	}
-	mesh := TriangleMesh{Vertices: reuse.Exact(uniqueVertices), Bounds: emptyBounds3D()}
+	mesh := TriangleMesh{Vertices: reuse.Exact(uniqueVertices)}
 	mesh.Indices = make([]uint32, 0, len(indices))
 	scratch.refs = reuse.Resize(scratch.refs, len(indices)/3)[:0]
 	for triangle := 0; triangle < len(indices); triangle += 3 {
@@ -167,14 +167,17 @@ func NewTriangleMesh(vertices []Vector3D, indices []uint32) (TriangleMesh, error
 		if a == b || b == c || c == a {
 			continue
 		}
-		area := mesh.Vertices[b].Sub(mesh.Vertices[a]).Cross(mesh.Vertices[c].Sub(mesh.Vertices[a])).LengthSquared()
+		va, vb, vc := mesh.Vertices[a], mesh.Vertices[b], mesh.Vertices[c]
+		area := vb.Sub(va).Cross(vc.Sub(va)).LengthSquared()
 		if area <= 1e-24 {
 			continue
 		}
 		mesh.Indices = append(mesh.Indices, a, b, c)
-		bounds := emptyBounds3D().expand(mesh.Vertices[a]).expand(mesh.Vertices[b]).expand(mesh.Vertices[c])
+		bounds := Bounds3D{
+			Min: V3(min(va.X, vb.X, vc.X), min(va.Y, vb.Y, vc.Y), min(va.Z, vb.Z, vc.Z)),
+			Max: V3(max(va.X, vb.X, vc.X), max(va.Y, vb.Y, vc.Y), max(va.Z, vb.Z, vc.Z)),
+		}
 		scratch.refs = append(scratch.refs, triangleMeshRef{triangle: uint32(len(scratch.refs)), bounds: bounds})
-		mesh.Bounds = mesh.Bounds.expand(bounds.Min).expand(bounds.Max)
 	}
 	if len(mesh.Indices) == 0 {
 		return TriangleMesh{}, errors.New("physics: triangle mesh has no non-degenerate triangles")
@@ -207,22 +210,33 @@ func triangleMeshNodeCount(count int) int {
 	if count <= triangleMeshLeafSize {
 		return 1
 	}
-	middle := count / 2
-	return 1 + triangleMeshNodeCount(middle) + triangleMeshNodeCount(count-middle)
+	// At this level each node has between one and two leaves' worth
+	// of triangles. Balanced splitting spreads the excess one per node
+	// before any node gets a second extra triangle.
+	width := 1 << (bits.Len(uint(count/triangleMeshLeafSize)) - 1)
+	leaves := width + min(width, count-width*triangleMeshLeafSize)
+	return 2*leaves - 1
 }
 
 func (mesh *TriangleMesh) buildBVH(refs []triangleMeshRef) {
 	mesh.BVH = make([]TriangleMeshNode, 0, triangleMeshNodeCount(len(refs)))
 	mesh.TriangleIndices = make([]uint32, 0, len(refs))
 	buildTriangleMeshNode(mesh, refs)
+	mesh.Bounds = mesh.BVH[0].Bounds
 }
 
 func buildTriangleMeshNode(mesh *TriangleMesh, refs []triangleMeshRef) int32 {
 	nodeIndex := int32(len(mesh.BVH))
 	mesh.BVH = append(mesh.BVH, TriangleMeshNode{})
-	bounds := emptyBounds3D()
-	for _, ref := range refs {
-		bounds = bounds.expand(ref.bounds.Min).expand(ref.bounds.Max)
+	bounds := refs[0].bounds
+	for i := 1; i < len(refs); i++ {
+		b := &refs[i].bounds
+		bounds.Min.X = min(bounds.Min.X, b.Min.X)
+		bounds.Min.Y = min(bounds.Min.Y, b.Min.Y)
+		bounds.Min.Z = min(bounds.Min.Z, b.Min.Z)
+		bounds.Max.X = max(bounds.Max.X, b.Max.X)
+		bounds.Max.Y = max(bounds.Max.Y, b.Max.Y)
+		bounds.Max.Z = max(bounds.Max.Z, b.Max.Z)
 	}
 	if len(refs) <= triangleMeshLeafSize {
 		first := uint32(len(mesh.TriangleIndices))

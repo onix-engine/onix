@@ -10,7 +10,7 @@ import (
 )
 
 func TestScopeUpdatesReleaseRemovedContexts(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"},{"id":"b","mod":"box"}]}`,
 		"box/mod.json":               `{}`,
 	})
@@ -19,8 +19,8 @@ func TestScopeUpdatesReleaseRemovedContexts(t *testing.T) {
 		Update:      func(*Context, *Signal, Tick) error { return nil },
 		FrameUpdate: func(*Context, *Signal, Tick) error { return nil },
 	}))
-	r := newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	for _, c := range []*Context{&s.modules[1], &s.modules[0]} {
 		must(t, c.Dispose())
@@ -54,7 +54,7 @@ func TestSlotBuffersRetainOnlyShape(t *testing.T) {
 }
 
 func TestPayloadTrackingPreservesQueuedTypesDuringRegistration(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
+	compiled, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
 	registry := Registry{}
 	var numbers int64
 	var labels string
@@ -73,11 +73,11 @@ func TestPayloadTrackingPreservesQueuedTypesDuringRegistration(t *testing.T) {
 			return nil
 		},
 	}))
-	r := newFixture(t, plan, registry, Options{EventCapacity: 2})
+	r := newFixture(t, compiled, registry, Options{EventCapacity: 2})
 	if r.prepareWorkspace.pending != nil || r.prepareWorkspace.queues[0] != nil {
 		t.Fatal("runtime reserved unused preparation storage")
 	}
-	s, err := r.MountEntry()
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	number, err := s.Emitter[int64]("number")
 	must(t, err)
@@ -102,7 +102,7 @@ func TestPayloadTrackingPreservesQueuedTypesDuringRegistration(t *testing.T) {
 }
 
 func TestPreparationRollbackReleasesPendingReferences(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
+	compiled, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
 	registry := Registry{}
 	must(t, registry.RegisterScene("main.json", func() Signal { return Signal{} }, Lifecycle[Signal]{
 		Enter: func(c *Context, _ *Signal, _ SceneStartup) error {
@@ -116,10 +116,10 @@ func TestPreparationRollbackReleasesPendingReferences(t *testing.T) {
 			return ErrInvalid
 		},
 	}))
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	s, err := r.Manager().Preload(ScenePreloadRequest{Scene: "main.json"})
 	must(t, err)
-	if _, err = r.Manager().prepareScene(s, s.ID(), SceneStartup{}); !errors.Is(err, ErrInvalid) {
+	if _, err = r.Manager().prepareScene(s, s.compiled, SceneStartup{}, true); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("preparation error = %v", err)
 	}
 	for _, pending := range r.prepareWorkspace.pending {
@@ -130,13 +130,13 @@ func TestPreparationRollbackReleasesPendingReferences(t *testing.T) {
 }
 
 func BenchmarkRuntimeMemory(b *testing.B) {
-	plan, _ := compileFixture(b, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
+	compiled, _ := compileFixture(b, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
 	for _, mode := range []string{"new", "prepared"} {
 		b.Run(mode, func(b *testing.B) {
 			b.ReportAllocs()
 			var reserved uintptr
 			for b.Loop() {
-				r, err := New[FullContent](ecs.NewWorld(), plan, Registry{}, Options{})
+				r, err := New[FullContent](ecs.NewWorld(), compiled, Registry{}, Options{})
 				must(b, err)
 				if mode == "prepared" {
 					_, err = r.Manager().StartEntry()

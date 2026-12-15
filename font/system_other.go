@@ -1,4 +1,4 @@
-//go:build !windows && !darwin && (!linux || !cgo) && !android && !ios
+//go:build !windows && !darwin && (!linux || !cgo || openharmony) && !android && !ios
 
 package font
 

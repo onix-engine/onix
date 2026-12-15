@@ -18,16 +18,11 @@ func OnixRegistry() (module.Registry, error) {
 		return r, err
 	}
 	if err := r.RegisterMod("browser", func() mod0.Mod { return mod0.Mod{} }, module.Lifecycle[mod0.Mod]{
-		Install: func(c *module.Context, m *mod0.Mod) error {
-			return m.Install(c)
-		},
+		Install: func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterScene("main.json", func() SceneMain { return SceneMain{} }, module.Lifecycle[SceneMain]{
-		Install: func(c *module.Context, m *SceneMain) error {
-			return nil
-		},
 		OnMessage: func(c *module.Context, m *SceneMain, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
@@ -45,7 +40,12 @@ func OnixInstallSystems(app *onix.App) error {
 
 type OnixContentProfile = module.WithContent[module.BaseContent, module.LayoutContent]
 
-type OnixImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
+type OnixImageDecoder struct{}
+
+func (OnixImageDecoder) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	extension := graphics.ImageExtension(name)
+	return nil, graphics.UnsupportedImageFormat(extension)
+}
 
 func OnixModuleOptions(source iofs.FS) module.Options {
 	return module.Options{Source: source, Resources: project.ImageFeature[OnixImageDecoder]{}}

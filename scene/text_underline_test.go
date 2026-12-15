@@ -20,7 +20,7 @@ func TestTextUnderlineFollowsBaselineAndSkipsDescenders(t *testing.T) {
 		t.Fatalf("underline geometry: bounds=%+v segments=%+v", bounds, rects)
 	}
 	pen, previous := float32(0), rune(-1)
-	for index, character := range text.Value[:9] {
+	for index, character := range text.Value.Slice(0, 9) {
 		if index > 0 {
 			pen += text.LetterSpacing
 		}

@@ -3,7 +3,6 @@ package project
 import (
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/errutil"
@@ -32,47 +31,18 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 	var mesh *graphics.Mesh
 	var asset compiledModelResource
 	var err error
-	if model.Mesh == nil {
-		modelPath := strings.TrimSpace(model.Path)
-		if strings.TrimSpace(model.CollisionPath) != "" {
-			if modelPath != "" {
-				normalized, normalizeErr := NormalizeResourcePath(modelPath)
-				if normalizeErr != nil {
-					return modelResource{}, normalizeErr
-				}
-				resolved, resolveErr := ResolveResourcePath(r.baseDir, normalized)
-				if resolveErr != nil {
-					return modelResource{}, resolveErr
-				}
-				exists, existsErr := projectFileExists(r.source, resolved)
-				if existsErr != nil {
-					return modelResource{}, existsErr
-				}
-				if exists {
-					asset, mesh, err = r.loadModelAsset(modelPath)
-					if err != nil {
-						return modelResource{}, err
-					}
-				}
-			}
-		} else {
-			asset, mesh, err = r.loadModelAsset(modelPath)
-			if err != nil {
-				return modelResource{}, err
-			}
-		}
-	} else {
+	if model.Mesh != nil {
 		mesh, err = model.Mesh.build()
-		if err != nil {
-			return modelResource{}, err
-		}
+	} else {
+		asset, mesh, err = r.loadModelAsset(model.Path)
+	}
+	if err != nil {
+		return modelResource{}, err
 	}
 	if model.AnimationPath != "" {
 		animations, err := r.loadModelAnimations(model.AnimationPath, asset.Nodes)
 		if err != nil {
-			if mesh != nil {
-				_ = mesh.Dispose()
-			}
+			_ = mesh.Dispose()
 			return modelResource{}, errutil.Wrap("model "+strconv.Quote(model.ID)+" animations: ", err)
 		}
 		asset.Animations = append(asset.Animations, animations...)
@@ -87,7 +57,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 	}()
 	baseColor := graphics.White
 	if model.Material.BaseColor != "" {
-		baseColor, err = r.ParseColor(model.Material.BaseColor, 1)
+		baseColor, err = ParseColor(model.Material.BaseColor, 1)
 		if err != nil {
 			return modelResource{}, errutil.Wrap("baseColor: ", err)
 		}
@@ -105,7 +75,7 @@ func (r *Resources) loadModModel(model ModelSpec) (modelResource, error) {
 			material.PerceptualRoughness = model.Material.PerceptualRoughness
 		}
 		if model.Material.Emissive != "" {
-			material.Emissive, err = r.ParseColor(model.Material.Emissive, 1)
+			material.Emissive, err = ParseColor(model.Material.Emissive, 1)
 			material.Emissive = material.Emissive.Linear()
 			if err != nil {
 				return modelResource{}, errutil.Wrap("emissive: ", err)

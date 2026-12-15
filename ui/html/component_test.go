@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
@@ -79,7 +80,7 @@ func TestHTMLComponentVNodeReconcilesTypedChildren(t *testing.T) {
 	}
 	child := children[0].Entity
 	childInstance, _ := world.Get[htmlComponentInstance](child)
-	if got := htmlNodeText(childInstance.Refs["label"]); got != "one" {
+	if got := childInstance.Refs["label"].TextContent(); got != "one" {
 		t.Fatalf("initial child text = %q", got)
 	}
 
@@ -96,7 +97,7 @@ func TestHTMLComponentVNodeReconcilesTypedChildren(t *testing.T) {
 		t.Fatal("same keyed child was not reused")
 	}
 	childInstance, _ = world.Get[htmlComponentInstance](child)
-	if got := htmlNodeText(childInstance.Refs["label"]); got != "two" {
+	if got := childInstance.Refs["label"].TextContent(); got != "two" {
 		t.Fatalf("updated child text = %q", got)
 	}
 	if !UpdateComponentState[struct{}, htmlComponentParentState](world, parent, func(state *htmlComponentParentState) {
@@ -209,7 +210,7 @@ func TestHydrateHTMLComponentAdoptsExistingDOM(t *testing.T) {
 	if len(instance.Roots) != 1 || instance.Roots[0] != adopted {
 		t.Fatalf("hydrated roots = %#v, want %p", instance.Roots, adopted)
 	}
-	if got := htmlNodeText(instance.Refs["label"]); got != "client" {
+	if got := instance.Refs["label"].TextContent(); got != "client" {
 		t.Fatalf("hydrated label = %q", got)
 	}
 	serialized, err := Serialize(world, owner)
@@ -266,7 +267,7 @@ func TestHydrateHTMLComponentIntoSlot(t *testing.T) {
 	if len(childInstance.Roots) != 1 || childInstance.Roots[0] != adopted {
 		t.Fatalf("hydrated slot root = %#v, want %p", childInstance.Roots, adopted)
 	}
-	if got := htmlNodeText(childInstance.Refs["label"]); got != "client" {
+	if got := childInstance.Refs["label"].TextContent(); got != "client" {
 		t.Fatalf("hydrated slot label = %q", got)
 	}
 }
@@ -378,14 +379,14 @@ func TestHTMLComponentKeepsUpdatesRequestedDuringRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	instance, _ := world.Get[htmlComponentInstance](component)
-	if rendered != 1 || htmlNodeText(instance.Refs["value"]) != "0" {
-		t.Fatalf("first render count=%d value=%q", rendered, htmlNodeText(instance.Refs["value"]))
+	if rendered != 1 || instance.Refs["value"].TextContent() != "0" {
+		t.Fatalf("first render count=%d value=%q", rendered, instance.Refs["value"].TextContent())
 	}
 	if err := Sync(world); err != nil {
 		t.Fatal(err)
 	}
-	if rendered != 2 || htmlNodeText(instance.Refs["value"]) != "1" {
-		t.Fatalf("second render count=%d value=%q", rendered, htmlNodeText(instance.Refs["value"]))
+	if rendered != 2 || instance.Refs["value"].TextContent() != "1" {
+		t.Fatalf("second render count=%d value=%q", rendered, instance.Refs["value"].TextContent())
 	}
 }
 
@@ -431,8 +432,8 @@ func TestHTMLComponentCoalescesUpdatesBeforeSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	instance, _ := world.Get[htmlComponentInstance](component)
-	if rendered != 2 || htmlNodeText(instance.Refs["value"]) != "3" {
-		t.Fatalf("coalesced render count=%d value=%q", rendered, htmlNodeText(instance.Refs["value"]))
+	if rendered != 2 || instance.Refs["value"].TextContent() != "3" {
+		t.Fatalf("coalesced render count=%d value=%q", rendered, instance.Refs["value"].TextContent())
 	}
 }
 
@@ -519,10 +520,10 @@ func TestDefineScopedHTMLScopesTemplateAndCSS(t *testing.T) {
 	secondInstance, _ := world.Get[htmlComponentInstance](secondEntity)
 	firstClass, _ := firstInstance.Roots[0].Attr("class")
 	secondClass, _ := secondInstance.Roots[0].Attr("class")
-	if !htmlClassContains(firstClass, first.runtime.scopeClass) || htmlClassContains(firstClass, second.runtime.scopeClass) {
+	if !css.HasClassToken(firstClass, first.runtime.scopeClass) || css.HasClassToken(firstClass, second.runtime.scopeClass) {
 		t.Fatalf("first class = %q", firstClass)
 	}
-	if !htmlClassContains(secondClass, second.runtime.scopeClass) || htmlClassContains(secondClass, first.runtime.scopeClass) {
+	if !css.HasClassToken(secondClass, second.runtime.scopeClass) || css.HasClassToken(secondClass, first.runtime.scopeClass) {
 		t.Fatalf("second class = %q", secondClass)
 	}
 }
@@ -623,7 +624,7 @@ func TestScopedHTMLDynamicClassKeepsScope(t *testing.T) {
 	}
 	instance, _ := world.Get[htmlComponentInstance](component)
 	class, _ := instance.Refs["target"].Attr("class")
-	if !htmlClassContains(class, "active") || !htmlClassContains(class, definition.runtime.scopeClass) {
+	if !css.HasClassToken(class, "active") || !css.HasClassToken(class, definition.runtime.scopeClass) {
 		t.Fatalf("dynamic class = %q", class)
 	}
 	if !UpdateComponentState[struct{}, state](world, component, func(value *state) { value.Active = false }) {
@@ -668,7 +669,7 @@ func TestScopedHTMLKeyedVNodeKeepsScope(t *testing.T) {
 	child := item.Children[0]
 	itemClass, _ := item.Attr("class")
 	childClass, _ := child.Attr("class")
-	if !htmlClassContains(itemClass, definition.runtime.scopeClass) || !htmlClassContains(childClass, definition.runtime.scopeClass) {
+	if !css.HasClassToken(itemClass, definition.runtime.scopeClass) || !css.HasClassToken(childClass, definition.runtime.scopeClass) {
 		t.Fatalf("keyed classes = %q, %q", itemClass, childClass)
 	}
 }
@@ -766,7 +767,7 @@ func TestHTMLComponentRendersAndPatchesDynamicValues(t *testing.T) {
 	if !ok || instance.Refs["count"] == nil {
 		t.Fatal("component refs were not mounted")
 	}
-	if got := htmlNodeText(instance.Refs["count"]); got != "0" {
+	if got := instance.Refs["count"].TextContent(); got != "0" {
 		t.Fatalf("initial count = %q, want 0", got)
 	}
 	if got, ok := instance.Refs["add"].Attr("title"); !ok || got != "0" {
@@ -788,7 +789,7 @@ func TestHTMLComponentRendersAndPatchesDynamicValues(t *testing.T) {
 	if err := Sync(world); err != nil {
 		t.Fatal(err)
 	}
-	if got := htmlNodeText(instance.Refs["count"]); got != "2" {
+	if got := instance.Refs["count"].TextContent(); got != "2" {
 		t.Fatalf("patched count = %q, want 2", got)
 	}
 	if got, ok := instance.Refs["add"].Attr("title"); !ok || got != "2" {
@@ -902,7 +903,7 @@ func TestHTMLComponentMountsIntoParentSlot(t *testing.T) {
 	if len(childInstance.Roots) != 1 || childInstance.Roots[0].Parent != parentInstance.Refs["content"] {
 		t.Fatal("child root is not attached to parent slot")
 	}
-	if got := htmlNodeText(childInstance.Refs["label"]); got != "child" {
+	if got := childInstance.Refs["label"].TextContent(); got != "child" {
 		t.Fatalf("child label = %q", got)
 	}
 	if !UnmountComponent(world, parent) {
@@ -951,7 +952,7 @@ func TestHTMLComponentKeyedNodesReuseDOMIdentity(t *testing.T) {
 		t.Fatalf("initial list children = %d", len(container.Children))
 	}
 	first := append([]*uinode.Node(nil), container.Children...)
-	if got := htmlNodeText(first[1]); got != "two" {
+	if got := first[1].TextContent(); got != "two" {
 		t.Fatalf("initial second item = %q", got)
 	}
 	if !UpdateComponentState[struct{}, htmlComponentListState](world, component, func(state *htmlComponentListState) {
@@ -965,7 +966,7 @@ func TestHTMLComponentKeyedNodesReuseDOMIdentity(t *testing.T) {
 	if len(container.Children) != 3 || container.Children[0] != first[2] || container.Children[1] != first[0] {
 		t.Fatal("keyed nodes were not moved and reused")
 	}
-	if got := htmlNodeText(container.Children[0]); got != "three updated" {
+	if got := container.Children[0].TextContent(); got != "three updated" {
 		t.Fatalf("updated first item = %q", got)
 	}
 	if first[1].Parent != nil {
@@ -1012,7 +1013,7 @@ func TestHTMLComponentKeyedVNodeChildrenReuseDOMIdentity(t *testing.T) {
 	container := instance.Refs["list"]
 	first := append([]*uinode.Node(nil), container.Children...)
 	spans := append([]*uinode.Node(nil), first[0].Children...)
-	if len(first) != 2 || len(spans) != 1 || htmlNodeText(spans[0]) != "one" {
+	if len(first) != 2 || len(spans) != 1 || spans[0].TextContent() != "one" {
 		t.Fatalf("initial nested VNodes = %#v", container.Children)
 	}
 
@@ -1027,7 +1028,7 @@ func TestHTMLComponentKeyedVNodeChildrenReuseDOMIdentity(t *testing.T) {
 	if len(container.Children) != 3 || container.Children[0] != first[1] || container.Children[1] != first[0] {
 		t.Fatal("nested keyed elements were not reused")
 	}
-	if container.Children[1].Children[0] != spans[0] || htmlNodeText(container.Children[0].Children[0]) != "two updated" {
+	if container.Children[1].Children[0] != spans[0] || container.Children[0].Children[0].TextContent() != "two updated" {
 		t.Fatal("nested keyed children were not reused or patched")
 	}
 }

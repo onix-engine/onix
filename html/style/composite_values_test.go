@@ -1,41 +1,6 @@
 package style
 
-import (
-	"reflect"
-	"slices"
-	"testing"
-)
-
-func TestCSSValueIteratorBoundaries(t *testing.T) {
-	for _, test := range []struct {
-		input  string
-		want   []string
-		fields bool
-	}{
-		{input: ``, fields: true, want: nil},
-		{input: " \t\n", fields: false, want: nil},
-		{input: `calc(1px + (2px))  "two words" a\ b`, fields: true, want: []string{`calc(1px + (2px))`, `"two words"`, `a\ b`}},
-		{input: "1px\t2px\r\n3px\f4px", fields: true, want: []string{"1px", "2px", "3px", "4px"}},
-		{input: `rgb(1, 2, 3), "a,b", a\,b,,`, fields: false, want: []string{`rgb(1, 2, 3)`, `"a,b"`, `a\,b`, "", ""}},
-		{input: `"a\" b" c`, fields: true, want: []string{`"a\" b"`, "c"}},
-	} {
-		seq := cssValues(test.input, test.fields)
-		for range 2 {
-			if got := slices.Collect(seq); !reflect.DeepEqual(got, test.want) {
-				t.Errorf("cssValues(%q, %v) = %q, want %q", test.input, test.fields, got, test.want)
-			}
-		}
-		// A caller can stop without scanning the remaining tokens.
-		count := 0
-		for range seq {
-			count++
-			break
-		}
-		if count > 1 {
-			t.Fatal("iterator ignored early stop")
-		}
-	}
-}
+import "testing"
 
 func TestCompositeEdgeValues(t *testing.T) {
 	ctx := parseContext{FontSize: 20, RootFontSize: 10, Viewport: Viewport{Width: 800, Height: 600}}
@@ -167,5 +132,17 @@ func BenchmarkCompositeCSSProperties(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestTransformArgumentBoundaries(t *testing.T) {
+	value, err := parseTransform("translate(calc(1px + 2px), 4px) scale(2, 3)", parseContext{})
+	if err != nil || value.TranslateX != LengthPx(3) || value.TranslateY != LengthPx(4) || value.ScaleX != 2 || value.ScaleY != 3 {
+		t.Fatalf("nested transform = %+v, %v", value, err)
+	}
+	for _, input := range []string{"translate(1px 2px)", "scale(1 2)", "scale(,2)", "translate(1px,)", "scale(1,,2)", "translateX(1px, 2px)"} {
+		if _, err := parseTransform(input, parseContext{}); err == nil {
+			t.Errorf("accepted invalid transform %q", input)
+		}
 	}
 }

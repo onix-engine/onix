@@ -15,7 +15,7 @@ int main(void) {
 		const uint8_t white[] = {255, 255, 255, 255};
 		white_texture = onix_metal_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_RGBA8, 0, white, sizeof(white), 0, 0);
 		require(white_texture != 0, "create rounded clip texture");
-		OnixMetalInstance instance = {
+		OnixNativeInstance instance = {
 			.model = {24, 0, 4, 0, 24, 4},
 			.texture_model = {1, 0, 0, 0, 1, 0},
 			.color = {0, 1, 0, 1},

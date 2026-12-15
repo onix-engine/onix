@@ -8,14 +8,14 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
-// Preview resources use native shaders without changing authoring plans or files.
+// Preview resources use native shaders without changing the original modules or source files.
 // Viewport resource stores retain the result until the content revision changes.
 type workspaceModResources struct {
 	resources *project.Resources
-	plan      *project.ModPlan
+	compiled  *project.CompiledMod
 }
 
-func openWorkspaceModResources(w *WorkspaceDocument, mod *project.ModPlan, feature project.ResourceFeature) (workspaceModResources, error) {
+func openWorkspaceModResources(w *WorkspaceDocument, mod *project.CompiledMod, feature project.ResourceFeature) (workspaceModResources, error) {
 	source := workspaceFS{w: w}
 	private, err := fs.Sub(source, string(mod.ID))
 	if err != nil {
@@ -23,7 +23,7 @@ func openWorkspaceModResources(w *WorkspaceDocument, mod *project.ModPlan, featu
 	}
 	compiled := *mod
 	files, err := project.PreprocessModShaders(private, &compiled, project.PreprocessOptions{
-		ShaderTarget: shaderTargetForBackend(render.CompiledBackend), ShaderCompiler: NagaShaderCompiler{},
+		ShaderTarget: project.ShaderTargetForBackend(render.CompiledBackend), ShaderCompiler: NagaShaderCompiler{},
 	})
 	if err != nil {
 		return workspaceModResources{}, err
@@ -39,5 +39,5 @@ func openWorkspaceModResources(w *WorkspaceDocument, mod *project.ModPlan, featu
 		source.overrides[DocumentID(path.Join(string(mod.ID), file.Path))] = data
 	}
 	resources, err := project.OpenModResources(source, &compiled, feature)
-	return workspaceModResources{resources: resources, plan: &compiled}, err
+	return workspaceModResources{resources: resources, compiled: &compiled}, err
 }

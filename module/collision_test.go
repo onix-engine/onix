@@ -13,7 +13,7 @@ func TestModuleCollisionEventsKeepOwnershipAndBufferDelivery(t *testing.T) {
 }
 
 func testModuleCollisionDelivery[P ContentProfile](t *testing.T) {
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"]}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"ball","mod":"ball"},{"id":"wall","mod":"wall"},{"id":"body3d","mod":"body3d"},{"id":"log","mod":"log"}]}`,
 		"ball/mod.json":              `{"space":"world","elements":[{"id":"body","components":{"rigidBody2D":{"type":"dynamic","mass":1},"circleCollider2D":{"radius":1,"sensor":true,"collisionType":7},"collision":{"emit":"hit"}}}]}`,
@@ -41,7 +41,7 @@ func testModuleCollisionDelivery[P ContentProfile](t *testing.T) {
 		}
 		return handleValue[Collision3D](c, "hit3d", func(_ *Context, v Collision3D) error { count3D++; value3D = v; return nil })
 	}}))
-	r := newFixtureWith[P](t, plan, registry, Options{Source: source})
+	r := newFixtureWith[P](t, compiled, registry, Options{Source: source})
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	runtime := physics.NewRuntime2D()

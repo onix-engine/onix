@@ -10,7 +10,7 @@ import (
 )
 
 func TestResourcesParseFunctionalCSSColor(t *testing.T) {
-	clr, err := parseColorValue("rgba(255, 182, 62, 0.5)", .5)
+	clr, err := ParseColor("rgba(255, 182, 62, 0.5)", .5)
 	if err != nil {
 		t.Fatal(err)
 	}

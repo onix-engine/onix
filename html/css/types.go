@@ -297,13 +297,3 @@ func (c CompoundSelector) CSS() string {
 	}
 	return builder.String()
 }
-
-// HasSiblingCombinator reports whether changing one branch can affect another.
-func (s Selector) HasSiblingCombinator() bool {
-	for _, part := range s.Parts {
-		if part.Combinator == combinatorAdjacent || part.Combinator == combinatorSibling {
-			return true
-		}
-	}
-	return false
-}

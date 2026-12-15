@@ -8,24 +8,14 @@ import (
 	onixsvg "github.com/onix-engine/onix/images/svg"
 )
 
-// Decoder retains twice the intrinsic resolution and uses mipmaps when reduced.
-type Decoder struct{}
+const Extension = ".svg"
 
-func (Decoder) ImageExtension() string { return ".svg" }
-
-func (Decoder) DecodeImage(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
-	return (ScaledDecoder[DoubleRasterScale]{}).DecodeImage(data, options)
-}
-
-func Decode(data []byte, renderOptions onixsvg.Options, textureOptions graphics.TextureOptions) (*graphics.Texture, error) {
-	image, err := onixsvg.Render(bytes.NewReader(data), renderOptions)
+func Decode(data []byte, renderOptions onixsvg.Options, options graphics.TextureOptions) (*graphics.Texture, error) {
+	document, err := onixsvg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	if !textureOptions.PremultiplyAlpha {
-		extendTransparentColors(image)
-	}
-	return graphics.TextureFromOwnedNRGBA(image, textureOptions), nil
+	return renderDocument(document, renderOptions, options)
 }
 
 // RasterScale selects a physical resolution multiplier from intrinsic dimensions.
@@ -39,52 +29,46 @@ type DoubleRasterScale struct{}
 
 func (DoubleRasterScale) SVGTextureRasterScale(_, _ int) int { return 2 }
 
-// ScaledDecoder rasterizes SVG files at the scale selected by S and enables
-// mipmaps so minification integrates thin contours instead of undersampling them.
-type ScaledDecoder[S RasterScale] struct{}
-
-func (ScaledDecoder[S]) ImageExtension() string { return ".svg" }
-
-func (ScaledDecoder[S]) DecodeImage(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
+// DecodeScaled chooses a physical resolution and enables mipmaps for minification.
+func DecodeScaled[S RasterScale](data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
 	document, err := onixsvg.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	var scale S
+	var selector S
+	return RenderScaled(document, selector, options)
+}
+
+// RenderScaled rasterizes a parsed SVG using the supplied scale selector.
+// The mipmapped texture retains the document's intrinsic logical dimensions.
+func RenderScaled[S RasterScale](document *onixsvg.Document, selector S, options graphics.TextureOptions) (*graphics.Texture, error) {
+	if document == nil {
+		return nil, errors.New("svg: document is nil")
+	}
+	width, height := int(document.Width+0.5), int(document.Height+0.5)
+	scale := selector.SVGTextureRasterScale(width, height)
+	if scale < 1 {
+		return nil, errors.New("svg: raster scale must be at least 1")
+	}
 	options.Mipmap = true
-	width, height := int(document.Width+0.5), int(document.Height+0.5)
-	return decodeDocument(document, scale.SVGTextureRasterScale(width, height), options)
-}
-
-// DecodeAtScale rasterizes an SVG at a higher physical resolution without
-// changing its logical dimensions when used by sprites and nine-slice borders.
-func DecodeAtScale(data []byte, scale int, textureOptions graphics.TextureOptions) (*graphics.Texture, error) {
-	if scale < 1 {
-		return nil, errors.New("svg: raster scale must be at least 1")
-	}
 	if scale == 1 {
-		return Decode(data, onixsvg.Options{}, textureOptions)
+		return renderDocument(document, onixsvg.Options{}, options)
 	}
-	document, err := onixsvg.Decode(bytes.NewReader(data))
+	texture, err := renderDocument(document, onixsvg.Options{Width: width * scale, Height: height * scale}, options)
 	if err != nil {
 		return nil, err
 	}
-	return decodeDocument(document, scale, textureOptions)
-}
-
-func decodeDocument(document *onixsvg.Document, scale int, textureOptions graphics.TextureOptions) (*graphics.Texture, error) {
-	if scale < 1 {
-		return nil, errors.New("svg: raster scale must be at least 1")
-	}
-	width, height := int(document.Width+0.5), int(document.Height+0.5)
-	image, err := document.Render(onixsvg.Options{Width: width * scale, Height: height * scale})
-	if err != nil {
-		return nil, err
-	}
-	if !textureOptions.PremultiplyAlpha {
-		extendTransparentColors(image)
-	}
-	texture := graphics.TextureFromOwnedNRGBA(image, textureOptions)
 	texture.SetLogicalSize(width, height)
 	return texture, nil
+}
+
+func renderDocument(document *onixsvg.Document, renderOptions onixsvg.Options, options graphics.TextureOptions) (*graphics.Texture, error) {
+	im, err := document.Render(renderOptions)
+	if err != nil {
+		return nil, err
+	}
+	if !options.PremultiplyAlpha {
+		extendTransparentColors(im)
+	}
+	return graphics.TextureFromOwnedImage(im, options), nil
 }

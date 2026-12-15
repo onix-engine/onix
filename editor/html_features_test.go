@@ -24,6 +24,10 @@ func TestStaticHTMLFeatureDetection(t *testing.T) {
 		{`<div style="position:sticky"></div>`, htmlOverflow},
 		{`<select multiple hidden><option>One</option></select>`, htmlSelect},
 		{`<picture><img hidden></picture>`, htmlImageSize},
+		{`<input type="image">`, htmlForms | htmlImageSize},
+		{`<div style="width:C&#65;LC(100% - 2px)">`, htmlCalc},
+		{`<style>@media print{.hidden {line-height:ReVeRt-LaYeR}}</style>`, htmlWideKeywords},
+		{`<p style="color:inherit; margin:initial; font:unset">`, htmlWideKeywords},
 		{`<input type="unknown">`, htmlTextEditing | htmlForms},
 		{`<textarea hidden></textarea><div contenteditable></div>`, htmlTextEditing},
 		{`<table hidden><tr><td>1</td></tr></table>`, htmlTable},
@@ -71,11 +75,13 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 			t.Fatalf("%s: omitted %04b, want %04b", mode, omitted.html, want)
 		}
 		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_html_composite") != (want&htmlComposite != 0) {
-			t.Fatalf("%s: wrong group compositing support in build tags %v", mode, tags)
-		}
-		if slices.Contains(tags, "onix_no_html_float") != (want&htmlFloat != 0) {
-			t.Fatalf("%s: wrong float support in build tags %v", mode, tags)
+		for tag, feature := range map[string]htmlFeatures{
+			"composite": htmlComposite, "float": htmlFloat, "images": htmlImageSize,
+			"calc": htmlCalc, "wide_keywords": htmlWideKeywords,
+		} {
+			if slices.Contains(tags, "onix_no_html_"+tag) != (want&feature != 0) {
+				t.Fatalf("%s: wrong %s support in build tags %v", mode, tag, tags)
+			}
 		}
 	}
 	build(BuildModeRelease, 0)
@@ -86,6 +92,11 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 	moduleBuildFile(t, dir, "asset/page.html", "<textarea></textarea><select><option>One</option></select>")
 	moduleBuildFile(t, dir, "asset/theme.css", ".later {display:grid; background:linear-gradient(red, blue); filter:blur(1px); float:left}")
 	build(BuildModeRelease, allHTMLFeatures&^(htmlGrid|htmlTextEditing|htmlSelect|htmlGradient|htmlFilter|htmlFloat|htmlComposite|htmlBackgroundLayers))
+	moduleBuildFile(t, dir, "asset/page.html", "<img hidden>")
+	moduleBuildFile(t, dir, "asset/theme.css", ".later {width:calc(100% - 1px);color:inherit}")
+	build(BuildModeRelease, allHTMLFeatures&^(htmlImageSize|htmlCalc|htmlWideKeywords))
+	moduleBuildFile(t, dir, "resources/packages.json", `{"staticHTML":true,"dynamicPackages":true}`)
+	build(BuildModeRelease, 0)
 }
 
 func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {

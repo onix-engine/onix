@@ -31,7 +31,6 @@ type Canvas2D struct {
 	rasterScale       float64
 	drawStart         int
 	projection        mgl32.Mat4
-	material2DCustom  [4][4]float32
 	viewMatrix        mgl32.Mat4
 	blend             render.BlendState
 	scissorRect       render.Rect
@@ -84,7 +83,10 @@ func (c *Canvas2D) Device() *render.Device { return c.device }
 // SetRasterScale sets the physical-pixel density used for rasterized 2D
 // content while preserving the canvas' logical coordinate system.
 func (c *Canvas2D) SetRasterScale(scale float64) {
-	if c == nil || math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
+	if c == nil {
+		return
+	}
+	if math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 {
 		scale = 1
 	}
 	if c.rasterScale == scale {
@@ -165,10 +167,6 @@ func (c *Canvas2D) ClearColor(clr ColorRGBA) {
 // BlendState returns the active component blending factors.
 func (c *Canvas2D) BlendState() render.BlendState { return c.blend }
 
-func (c *Canvas2D) BlendSeparate(rgb, alpha render.Blend) {
-	c.SetBlendState(render.BlendState{RGB: rgb, Alpha: alpha})
-}
-
 // SetBlendState flushes pending geometry before changing factors or constants.
 func (c *Canvas2D) SetBlendState(next render.BlendState) {
 	if c == nil {
@@ -180,12 +178,17 @@ func (c *Canvas2D) SetBlendState(next render.BlendState) {
 	c.DrawFrame()
 	c.blend = next
 	if driver := c.device.Driver(); driver != nil {
-		c.setError(driver.SetBlend(next))
+		c.RecordError(driver.SetBlend(next))
 	}
 }
 
 func (c *Canvas2D) BindTexture(texture *Texture) {
-	if c == nil || texture == nil || !texture.ValidFor(c.device) {
+	if c == nil {
+		return
+	}
+	if !texture.ValidFor(c.device) {
+		c.finishSpriteDraw()
+		c.texture = nil
 		return
 	}
 	if len(c.shapes) > 0 {
@@ -201,89 +204,44 @@ func (c *Canvas2D) BindMaterial2D(shader *Material2DShader) {
 	if c == nil {
 		return
 	}
-	if c.material2DShader == shader {
-		if shader != nil {
-			shader.RenderHandleFor(c.device)
-			c.setError(shader.UploadError())
-		}
-		return
+	if c.material2DShader != shader {
+		c.finishSpriteDraw()
+		c.material2DShader = shader
 	}
-	c.finishSpriteDraw()
-	c.material2DShader = shader
-	if shader == nil {
-		return
-	}
-	shader.RenderHandleFor(c.device)
-	c.setError(shader.UploadError())
 }
 
-func (c *Canvas2D) SetMaterial2DParameters(custom [4][4]float32) {
-	if c == nil {
-		return
-	}
-	c.material2DCustom = custom
-}
-
-func (c *Canvas2D) DrawMatrices(model mgl32.Mat4, texture mgl32.Mat3, alpha float32) {
-	c.DrawTintedMatrices(model, texture, White, alpha)
-}
-
-// Keep the matrix entry direct so callers do not pay an adapter call per sprite.
-func (c *Canvas2D) DrawTintedMatrices(model mgl32.Mat4, texture mgl32.Mat3, tint ColorRGBA, alpha float32) {
-	c.DrawTintedMatricesCustom(model, texture, tint, alpha, c.material2DCustom)
-}
-
-// DrawTintedMatricesCustom submits a sprite with per-instance material data.
-// The built-in HTML rounded-clip path stores its mask in custom2/custom3 while
-// custom0/custom1 remain available to user Material2D shaders.
-func (c *Canvas2D) DrawTintedMatricesCustom(model mgl32.Mat4, texture mgl32.Mat3, tint ColorRGBA, alpha float32, custom [4][4]float32) {
-	if c == nil || c.texture == nil || !c.texture.ValidFor(c.device) || alpha <= 0 || tint.A <= 0 {
-		return
+func (c *Canvas2D) prepareSprite(tintAlpha, alpha float32) bool {
+	if c == nil || alpha <= 0 || tintAlpha <= 0 || c.texture == nil || !c.texture.ValidFor(c.device) {
+		return false
 	}
 	if len(c.shapes) > 0 {
 		c.DrawFrame()
 	}
+	return true
+}
+
+// DrawTintedMatrices submits a sprite with per-instance material data.
+// Rounded HTML clips use custom2 and custom3.
+func (c *Canvas2D) DrawTintedMatrices(model mgl32.Mat4, texture mgl32.Mat3, tint ColorRGBA, alpha float32, custom [4][4]float32) {
+	if !c.prepareSprite(tint.A, alpha) {
+		return
+	}
 	c.instances = append(c.instances, render.Instance2D{
 		Model:        affineFromMat4(model),
-		TextureModel: [6]float32{texture[0], texture[3], texture[6], texture[1], texture[4], texture[7]},
+		TextureModel: affineFromMat3(texture),
 		Color:        [4]float32{tint.R, tint.G, tint.B, tint.A * alpha},
 		Custom:       custom,
 	})
 }
 
-// DrawAffine submits a sprite using [a, b, tx, c, d, ty] 2D affine matrices.
-func (c *Canvas2D) DrawAffine(model, texture [6]float32, alpha float32) {
-	c.DrawTintedAffine(model, texture, White, alpha)
-}
-
-// DrawTintedAffine submits a tinted sprite using [a, b, tx, c, d, ty] matrices.
-func (c *Canvas2D) DrawTintedAffine(model, texture [6]float32, tint ColorRGBA, alpha float32) {
-	c.drawTintedAffineValues(
-		model[0], model[1], model[2], model[3], model[4], model[5],
-		texture[0], texture[1], texture[2], texture[3], texture[4], texture[5],
-		tint, alpha,
-	)
-}
-
-// drawTintedAffineValues keeps the per-sprite path in the 2D affine domain;
-// depth is carried by ordering, not by the sprite transform.
-func (c *Canvas2D) drawTintedAffineValues(
-	model0, model1, model2, model3, model4, model5 float32,
-	texture0, texture1, texture2, texture3, texture4, texture5 float32,
-	tint ColorRGBA,
-	alpha float32,
-) {
-	if c == nil || c.texture == nil || !c.texture.ValidFor(c.device) || alpha <= 0 || tint.A <= 0 {
+// DrawTintedAffine uses [a, b, tx, c, d, ty] transforms directly.
+func (c *Canvas2D) DrawTintedAffine(model, texture [6]float32, tint ColorRGBA, alpha float32, custom [4][4]float32) {
+	if !c.prepareSprite(tint.A, alpha) {
 		return
 	}
-	if len(c.shapes) > 0 {
-		c.DrawFrame()
-	}
 	c.instances = append(c.instances, render.Instance2D{
-		Model:        [6]float32{model0, model1, model2, model3, model4, model5},
-		TextureModel: [6]float32{texture0, texture1, texture2, texture3, texture4, texture5},
-		Color:        [4]float32{tint.R, tint.G, tint.B, tint.A * alpha},
-		Custom:       c.material2DCustom,
+		Model: model, TextureModel: texture,
+		Color: [4]float32{tint.R, tint.G, tint.B, tint.A * alpha}, Custom: custom,
 	})
 }
 
@@ -295,14 +253,14 @@ func (c *Canvas2D) DrawShapeMatrices(
 	fill, border ColorRGBA,
 	radius, borderWidth, alpha float32,
 ) {
-	c.DrawShapeAffine(
+	c.drawShapeAffine(
 		affineFromMat4(model),
 		affineFromMat3(local),
 		width, height, kind, fill, border, radius, borderWidth, alpha,
 	)
 }
 
-func (c *Canvas2D) DrawShapeAffine(
+func (c *Canvas2D) drawShapeAffine(
 	model, local [6]float32,
 	width, height float32,
 	kind render.ShapeKind,
@@ -324,7 +282,7 @@ func (c *Canvas2D) DrawShapeAffine(
 		LocalModel: local,
 		Fill:       [4]float32{fill.R, fill.G, fill.B, fill.A * alpha},
 		Border:     [4]float32{border.R, border.G, border.B, border.A * alpha},
-		Params:     [4]float32{width, height, maxFloat32(radius, 0), maxFloat32(borderWidth, 0)},
+		Params:     [4]float32{width, height, max(radius, 0), max(borderWidth, 0)},
 		Kind:       kind,
 	})
 }
@@ -359,7 +317,7 @@ func (c *Canvas2D) DrawFrame() {
 		return
 	}
 	c.finishSpriteDraw()
-	if len(c.draws) == 0 && len(c.shapes) == 0 {
+	if len(c.instances) == 0 && len(c.shapes) == 0 {
 		c.retainedRetention.Record(len(c.retained))
 		clear(c.retained)
 		c.retained = c.retained[:0]
@@ -378,14 +336,14 @@ func (c *Canvas2D) DrawFrame() {
 	projection := c.projectionMatrix()
 	if len(c.draws) > 0 {
 		applyViewAffineBatch(c.instances, affineFromMat4(c.viewMatrix))
-		c.setError(driver.DrawSprites(render.SpriteBatch{
+		c.RecordError(driver.DrawSprites(render.SpriteBatch{
 			Projection: [16]float32(projection),
 			Instances:  c.instances,
 			Draws:      c.draws,
 		}))
 	}
 	if len(c.shapes) > 0 {
-		c.setError(driver.DrawShapes(render.ShapeBatch{
+		c.RecordError(driver.DrawShapes(render.ShapeBatch{
 			Projection: [16]float32(projection),
 			Instances:  c.shapes,
 		}))
@@ -433,17 +391,16 @@ func (c *Canvas2D) DrawTo(target *render.RenderTarget, clear render.RenderTarget
 		return c.err
 	}
 	driver := c.device.Driver()
-	viewport := driver.Viewport()
+	viewport, err := c.beginTarget(target, clear, render.Rect{})
+	if err != nil {
+		return err
+	}
 	width, height := c.width, c.height
 	view, projection, projected := c.viewMatrix, c.projection, c.projected
 	clips, blend, clearColor := c.clipStack, c.blend, c.clearColor
-	if err := target.BeginFor(c.device, clear); err != nil {
-		return err
-	}
 	w, h := target.Size()
 	c.width, c.height = float32(w), float32(h)
 	c.viewMatrix, c.projected, c.clipStack = mgl32.Ident4(), false, c.targetClips[:0]
-	driver.SetViewport(render.Rect{Width: int32(w), Height: int32(h)})
 	driver.SetScissor(nil)
 	defer func() {
 		c.DrawFrame()
@@ -453,13 +410,8 @@ func (c *Canvas2D) DrawTo(target *render.RenderTarget, clear render.RenderTarget
 		c.targetClips = c.clipStack[:0]
 		c.clipStack, c.blend = clips, blend
 		c.clearColor = clearColor
-		driver.SetViewport(viewport)
-		c.setError(driver.SetBlend(blend))
-		if len(clips) == 0 {
-			driver.SetScissor(nil)
-		} else {
-			c.applyClipRect(clips[len(clips)-1])
-		}
+		c.restoreViewport(viewport)
+		c.RecordError(driver.SetBlend(blend))
 	}()
 	return draw()
 }
@@ -489,20 +441,15 @@ func (c *Canvas2D) drawMeshesTo(target *render.RenderTarget, viewport render.Rec
 		return c.err
 	}
 	driver := c.device.Driver()
-	previousViewport := driver.Viewport()
-	if viewport.Empty() {
-		width, height := target.Size()
-		viewport = render.Rect{Width: int32(width), Height: int32(height)}
-	}
-	if err := target.BeginFor(c.device, clear); err != nil {
+	previousViewport, err := c.beginTarget(target, clear, viewport)
+	if err != nil {
 		if picking {
 			return err
 		}
-		c.setError(err)
+		c.RecordError(err)
 		return c.err
 	}
-	driver.SetViewport(viewport)
-	c.scissorRect = viewport
+	c.scissorRect = driver.Viewport()
 	driver.SetScissor(&c.scissorRect)
 	var pickingErr error
 	if len(batch.Draws) != 0 {
@@ -519,14 +466,9 @@ func (c *Canvas2D) drawMeshesTo(target *render.RenderTarget, viewport render.Rec
 	}
 	endErr := target.End()
 	if !picking {
-		c.setError(endErr)
+		c.RecordError(endErr)
 	}
-	driver.SetViewport(previousViewport)
-	if len(c.clipStack) == 0 {
-		driver.SetScissor(nil)
-	} else {
-		c.applyClipRect(c.clipStack[len(c.clipStack)-1])
-	}
+	c.restoreViewport(previousViewport)
 	if picking {
 		return errors.Join(pickingErr, endErr)
 	}
@@ -536,16 +478,10 @@ func (c *Canvas2D) drawMeshesTo(target *render.RenderTarget, viewport render.Rec
 func (c *Canvas2D) submitMeshes(batch render.MeshBatch3D) {
 	driver, ok := c.device.Driver().(render.MeshDriver)
 	if !ok {
-		c.setError(errors.New("graphics: render driver does not support 3D meshes"))
+		c.RecordError(errors.New("graphics: render driver does not support 3D meshes"))
 		return
 	}
-	if len(batch.Deformations) != 0 {
-		if gpuDriver, supported := driver.(render.MeshGPUDeformationDriver); supported {
-			c.setError(gpuDriver.DrawMeshesDeformed(batch))
-			return
-		}
-	}
-	c.setError(driver.DrawMeshes(batch))
+	c.RecordError(driver.DrawMeshes(batch))
 }
 
 func (c *Canvas2D) finishSpriteDraw() {
@@ -555,9 +491,20 @@ func (c *Canvas2D) finishSpriteDraw() {
 	count := len(c.instances) - c.drawStart
 	shader := render.Material2DShaderHandle{}
 	if c.material2DShader != nil {
-		shader = c.material2DShader.RenderHandleFor(c.device)
+		var err error
+		shader, err = c.material2DShader.RenderHandleFor(c.device)
+		if err != nil {
+			c.RecordError(err)
+			c.drawStart = len(c.instances)
+			return
+		}
 	}
-	texture := c.texture.RenderHandleFor(c.device)
+	texture, err := c.texture.RenderHandleFor(c.device)
+	if err != nil {
+		c.RecordError(err)
+		c.drawStart = len(c.instances)
+		return
+	}
 	if owner := c.texture.baseTexture(); owner.colorOwner != nil {
 		c.RetainUntilFlush(owner)
 	}
@@ -609,7 +556,7 @@ func (c *Canvas2D) FinishFrame() error {
 	c.draws = c.drawRetention.Trim(c.draws, 64)
 	c.shapes = c.shapeRetention.Trim(c.shapes, 256)
 	c.retained = c.retainedRetention.Trim(c.retained, 32)
-	c.setError(maintainColorTextures(c.device))
+	c.RecordError(maintainColorTextures(c.device))
 	err := c.err
 	c.err = nil
 	return err
@@ -626,12 +573,12 @@ func (c *Canvas2D) beginFrame() {
 	if driver == nil {
 		return
 	}
-	c.setError(driver.BeginFrame(render.Color(c.clearColor)))
+	c.RecordError(driver.BeginFrame(render.Color(c.clearColor)))
 	if c.err != nil {
 		return
 	}
 	c.frameActive = true
-	c.setError(driver.SetBlend(c.blend))
+	c.RecordError(driver.SetBlend(c.blend))
 }
 
 func (c *Canvas2D) PushClipRect(x, y, width, height float32) {
@@ -653,12 +600,33 @@ func (c *Canvas2D) PopClipRect() {
 	}
 	c.DrawFrame()
 	c.clipStack = c.clipStack[:len(c.clipStack)-1]
-	if driver := c.device.Driver(); driver != nil {
-		if len(c.clipStack) == 0 {
-			driver.SetScissor(nil)
-			return
-		}
-		c.applyClipRect(c.clipStack[len(c.clipStack)-1])
+	c.restoreClip()
+}
+
+func (c *Canvas2D) beginTarget(target *render.RenderTarget, clear render.RenderTargetClear, viewport render.Rect) (render.Rect, error) {
+	driver := c.device.Driver()
+	previous := driver.Viewport()
+	if err := target.BeginFor(c.device, clear); err != nil {
+		return previous, err
+	}
+	if viewport.Empty() {
+		w, h := target.Size()
+		viewport = render.Rect{Width: int32(w), Height: int32(h)}
+	}
+	driver.SetViewport(viewport)
+	return previous, nil
+}
+
+func (c *Canvas2D) restoreViewport(viewport render.Rect) {
+	c.device.Driver().SetViewport(viewport)
+	c.restoreClip()
+}
+
+func (c *Canvas2D) restoreClip() {
+	if n := len(c.clipStack); n > 0 {
+		c.applyClipRect(c.clipStack[n-1])
+	} else if driver := c.device.Driver(); driver != nil {
+		driver.SetScissor(nil)
 	}
 }
 
@@ -670,16 +638,17 @@ func (c *Canvas2D) applyClipRect(clip clipRect) {
 	viewport := driver.Viewport()
 	scaleX := float32(viewport.Width) / c.width
 	scaleY := float32(viewport.Height) / c.height
-	x0 := floorToInt32(float32(viewport.X) + maxFloat32(clip.x, 0)*scaleX)
-	y0 := floorToInt32(float32(viewport.Y) + maxFloat32(clip.y, 0)*scaleY)
-	x1 := ceilToInt32(float32(viewport.X) + minFloat32(clip.x+clip.w, c.width)*scaleX)
-	y1 := ceilToInt32(float32(viewport.Y) + minFloat32(clip.y+clip.h, c.height)*scaleY)
+	x0 := floorToInt32(float32(viewport.X) + max(clip.x, 0)*scaleX)
+	y0 := floorToInt32(float32(viewport.Y) + max(clip.y, 0)*scaleY)
+	x1 := ceilToInt32(float32(viewport.X) + min(clip.x+clip.w, c.width)*scaleX)
+	y1 := ceilToInt32(float32(viewport.Y) + min(clip.y+clip.h, c.height)*scaleY)
 	c.scissorRect = render.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
 	driver.SetScissor(&c.scissorRect)
 }
 
-func (c *Canvas2D) setError(err error) {
-	if c.err == nil {
+// RecordError saves the first rendering error for FinishFrame.
+func (c *Canvas2D) RecordError(err error) {
+	if c != nil && c.err == nil {
 		c.err = err
 	}
 }

@@ -1,93 +1,79 @@
 package ecs
 
 import (
-	"github.com/onix-engine/onix/internal/errutil"
 	"reflect"
 	"slices"
 	"strconv"
+
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 type commandKind uint8
 
 const (
-	commandInsert commandKind = iota
-	commandRemove
+	commandApply commandKind = iota
 	commandDespawn
 	commandSpawn
 	commandSpawnPrepared
-	commandRemovePrepared
 )
 
 type commandStream interface {
 	apply(*World, Entity, int) error
-	truncate(int)
-	retain(int)
-	trimRetained() bool
-	setStreamID(uint32)
-}
-
-type commandValues[T any] struct {
-	values   []T
-	retained int
-	streamID uint32
-}
-
-type typedInsertCommandStream[T any] struct {
-	commandValues[T]
+	truncate(int) bool
 }
 
 type commandValue interface {
 	apply(*World, Entity) error
 }
 
+type insertCommand[T any] struct{ value T }
+
+func (v insertCommand[T]) apply(world *World, entity Entity) error {
+	return world.Insert(entity, v.value)
+}
+
+// Removals require only a type. Resolve it at execution time so a preceding
+// queued insert can register a previously unknown component.
+type removeCommand[T any] struct{}
+
+func (removeCommand[T]) apply(world *World, entity Entity) error {
+	world.Discard(entity, Type[T]())
+	return nil
+}
+
 type valueCommandStream[T commandValue] struct {
-	commandValues[T]
+	values []T
+	id     uint32
 }
 
 func (s *valueCommandStream[T]) apply(world *World, entity Entity, index int) error {
+	if isMarker[T]() {
+		var value T
+		return value.apply(world, entity)
+	}
 	return s.values[index].apply(world, entity)
 }
 
 func (commands *Commands) queueCommandValue[T commandValue](entity Entity, value T) {
-	stream := commands.commandStreamFor(func() *valueCommandStream[T] { return &valueCommandStream[T]{} })
-	stream.queue(commands, entity, value)
-}
-
-func (s *commandValues[T]) queue(commands *Commands, entity Entity, value T) {
-	index := len(s.values)
-	if index == 0 {
-		commands.activeStreams = append(commands.activeStreams, s.streamID)
+	if commands == nil {
+		panic("ecs: commands is nil")
 	}
-	s.values = append(s.values, value)
-	commands.queue = append(commands.queue, queuedCommand{kind: commandInsert, entity: entity, data: s.streamID, valueIndex: index})
-}
-
-func (s *typedInsertCommandStream[T]) apply(world *World, entity Entity, index int) error {
-	if index < 0 {
-		world.Discard(entity, Type[T]())
-		return nil
+	stream := commands.commandStreamFor[T]()
+	index := len(stream.values)
+	if !isMarker[T]() {
+		if index == 0 {
+			commands.activeStreams = append(commands.activeStreams, stream.id)
+		}
+		stream.values = append(stream.values, value)
 	}
-	return world.Insert(entity, s.values[index])
+	commands.queue = append(commands.queue, queuedCommand{kind: commandApply, entity: entity, data: stream.id, valueIndex: index})
 }
 
-func (s *commandValues[T]) retain(length int) {
-	s.retained = max(s.retained, length)
-}
-
-func (s *commandValues[T]) setStreamID(id uint32) { s.streamID = id }
-
-func (s *commandValues[T]) trimRetained() bool {
-	s.truncate(s.retained)
-	s.retained = 0
-	return len(s.values) != 0
-}
-
-func (s *commandValues[T]) truncate(length int) {
-	if length < 0 || length > len(s.values) {
-		panic("ecs: invalid command stream length")
-	}
+// truncate reports whether rollback removed the stream's first payload.
+func (s *valueCommandStream[T]) truncate(length int) bool {
 	clear(s.values[length:])
 	s.values = s.values[:length]
+	return !isMarker[T]() && length == 0
 }
 
 type queuedCommand struct {
@@ -100,10 +86,9 @@ type queuedCommand struct {
 	hasBuilders bool // commandSpawn
 }
 
-// A flush borrows both payload slices while it applies its queue.
 type queuedSpawns struct {
-	entries []preparedBundleEntry
-	plans   []*bundlePlan
+	entries  []preparedBundleEntry
+	bindings []*bundleBinding
 }
 
 type Commands struct {
@@ -113,7 +98,7 @@ type Commands struct {
 	streams       map[reflect.Type]commandStream
 	streamList    []commandStream
 	activeStreams []uint32 // streams with queued values; capacity is reused
-	removals      []*removalPlan
+	flushing      bool
 }
 
 func (c *Commands) checkpoint() int {
@@ -141,48 +126,27 @@ func (c *Commands) discardFrom(index int) {
 	if index < 0 || index > len(c.queue) {
 		panic("ecs: invalid command checkpoint")
 	}
-	for _, queued := range c.queue[index:] {
-		if queued.kind == commandSpawn || queued.kind == commandSpawnPrepared {
+	// Unwind only the discarded suffix. Each payload index records its
+	// stream length before the append. Streams deactivate in reverse order.
+	for i := len(c.queue) - 1; i >= index; i-- {
+		queued := c.queue[i]
+		switch queued.kind {
+		case commandApply:
+			if c.streamList[queued.data].truncate(queued.valueIndex) {
+				c.activeStreams = c.activeStreams[:len(c.activeStreams)-1]
+			}
+		case commandSpawn:
 			c.world.cancelReserved(queued.entity)
+			clear(c.spawns.entries[queued.valueIndex:])
+			c.spawns.entries = c.spawns.entries[:queued.valueIndex]
+		case commandSpawnPrepared:
+			c.world.cancelReserved(queued.entity)
+			c.spawns.bindings[queued.valueIndex] = nil
+			c.spawns.bindings = c.spawns.bindings[:queued.valueIndex]
 		}
 	}
 	clear(c.queue[index:])
 	c.queue = c.queue[:index]
-	c.trimStorage()
-}
-
-func (c *Commands) trimStorage() {
-	if c == nil {
-		panic("ecs: commands is nil")
-	}
-	spawnLength := 0
-	planLength := 0
-	removalLength := 0
-	for _, queued := range c.queue {
-		switch queued.kind {
-		case commandInsert:
-			c.streamList[queued.data].retain(queued.valueIndex + 1)
-		case commandSpawn:
-			spawnLength = max(spawnLength, queued.valueIndex+int(queued.data))
-		case commandSpawnPrepared:
-			planLength = queued.valueIndex + 1
-		case commandRemovePrepared:
-			removalLength = max(removalLength, queued.valueIndex+1)
-		}
-	}
-	active := c.activeStreams[:0]
-	for _, id := range c.activeStreams {
-		if c.streamList[id].trimRetained() {
-			active = append(active, id)
-		}
-	}
-	c.activeStreams = active
-	clear(c.spawns.entries[spawnLength:])
-	c.spawns.entries = c.spawns.entries[:spawnLength]
-	clear(c.spawns.plans[planLength:])
-	c.spawns.plans = c.spawns.plans[:planLength]
-	clear(c.removals[removalLength:])
-	c.removals = c.removals[:removalLength]
 }
 
 func (w *World) Commands() *Commands {
@@ -191,37 +155,11 @@ func (w *World) Commands() *Commands {
 }
 
 func (commands *Commands) Insert[T any](entity Entity, value T) {
-	if commands == nil {
-		panic("ecs: commands is nil")
-	}
-	stream := commands.insertCommandStreamFor[T]()
-	stream.queue(commands, entity, value)
+	commands.queueCommandValue(entity, insertCommand[T]{value: value})
 }
 
 func (commands *Commands) Remove[T any](entity Entity) {
-	if commands == nil {
-		panic("ecs: commands is nil")
-	}
-	stream := commands.insertCommandStreamFor[T]()
-	commands.queue = append(commands.queue, queuedCommand{
-		kind:   commandRemove,
-		entity: entity,
-		data:   stream.streamID,
-	})
-}
-
-// RemovePrepared queues one batch migration for use during iteration.
-func (commands *Commands) RemovePrepared(entity Entity, removal PreparedRemoval) {
-	if commands == nil {
-		panic("ecs: commands is nil")
-	}
-	plan := removal.requirePlan()
-	if plan.world != commands.world {
-		panic("ecs: prepared removal belongs to a different world")
-	}
-	index := len(commands.removals)
-	commands.removals = append(commands.removals, plan)
-	commands.queue = append(commands.queue, queuedCommand{kind: commandRemovePrepared, entity: entity, valueIndex: index})
+	commands.queueCommandValue(entity, removeCommand[T]{})
 }
 
 func (commands *Commands) Despawn(entity Entity) {
@@ -263,7 +201,7 @@ func (commands *Commands) Spawn(bundle Bundle) Entity {
 	return entity
 }
 
-// SpawnPrepared reserves an entity and queues a reference to its spawn plan.
+// SpawnPrepared reserves an entity and queues a reference to its bundle binding.
 func (commands *Commands) SpawnPrepared(bundle PreparedBundle) Entity {
 	if commands == nil {
 		panic("ecs: commands is nil")
@@ -271,10 +209,10 @@ func (commands *Commands) SpawnPrepared(bundle PreparedBundle) Entity {
 	if commands.world == nil {
 		panic("ecs: commands is not attached to a world")
 	}
-	plan := bundle.forWorld(commands.world)
+	binding := bundle.forWorld(commands.world)
 	entity := commands.world.reserveEntity()
-	index := len(commands.spawns.plans)
-	commands.spawns.plans = append(commands.spawns.plans, plan)
+	index := len(commands.spawns.bindings)
+	commands.spawns.bindings = append(commands.spawns.bindings, binding)
 	commands.queue = append(commands.queue, queuedCommand{
 		kind:       commandSpawnPrepared,
 		entity:     entity,
@@ -283,100 +221,84 @@ func (commands *Commands) SpawnPrepared(bundle PreparedBundle) Entity {
 	return entity
 }
 
-func (commands *Commands) insertCommandStreamFor[T any]() *typedInsertCommandStream[T] {
-	return commands.commandStreamFor(func() *typedInsertCommandStream[T] { return &typedInsertCommandStream[T]{} })
-}
-
-func (commands *Commands) commandStreamFor[S commandStream](create func() S) S {
+func (commands *Commands) commandStreamFor[T commandValue]() *valueCommandStream[T] {
+	typ := reflect.TypeFor[T]()
+	if stream, ok := commands.streams[typ]; ok {
+		return stream.(*valueCommandStream[T])
+	}
 	if commands.streams == nil {
 		commands.streams = make(map[reflect.Type]commandStream)
 	}
-	typ := reflect.TypeFor[S]()
-	if stream, ok := commands.streams[typ]; ok {
-		return stream.(S)
-	}
-	stream := create()
 	if uint64(len(commands.streamList)) > uint64(^uint32(0)) {
 		panic("ecs: command stream capacity exhausted")
 	}
-	stream.setStreamID(uint32(len(commands.streamList)))
+	stream := &valueCommandStream[T]{id: uint32(len(commands.streamList))}
 	commands.streamList = append(commands.streamList, stream)
 	commands.streams[typ] = stream
 	return stream
 }
 
-func (c queuedCommand) apply(world *World, spawns *queuedSpawns) error {
+func (c queuedCommand) apply(world *World) error {
 	switch c.kind {
-	case commandInsert:
+	case commandApply:
 		return world.commands.streamList[c.data].apply(world, c.entity, c.valueIndex)
-	case commandRemove:
-		return world.commands.streamList[c.data].apply(world, c.entity, -1)
 	case commandDespawn:
 		world.Despawn(c.entity)
 		return nil
 	case commandSpawn:
-		entries := spawns.entries[c.valueIndex : c.valueIndex+int(c.data)]
+		entries := world.commands.spawns.entries[c.valueIndex : c.valueIndex+int(c.data)]
 		world.spawnReserved(c.entity, entries, c.hasBuilders, nil)
 		return nil
 	case commandSpawnPrepared:
-		spawns.plans[c.valueIndex].spawnReserved(c.entity)
-		return nil
-	case commandRemovePrepared:
-		PreparedRemoval{plan: world.commands.removals[c.valueIndex]}.Apply(c.entity)
+		world.commands.spawns.bindings[c.valueIndex].spawnReserved(c.entity)
 		return nil
 	default:
 		panic("ecs: unknown command kind")
 	}
 }
 
+// FlushCommands applies commands in FIFO order, including commands appended
+// by builders and cleanup hooks. On error or panic the unprocessed tail is
+// discarded and its reservations are released. Applied changes remain visible.
 func (w *World) FlushCommands() error {
 	requireWorld(w)
 	w.assertStructuralMutationAllowed()
-	queue := w.commands.queue
-	if len(queue) == 0 {
+	c := &w.commands
+	if c.flushing {
+		panic("ecs: recursive command flush")
+	}
+	if len(c.queue) == 0 {
 		return nil
 	}
-	spawns := w.commands.spawns
-	w.commands.queue = nil
-	w.commands.spawns = queuedSpawns{}
+	c.flushing = true
 	next := 0
 	defer func() {
-		clear(queue)
-		w.commands.queue = queue[:0]
-		w.commands.spawns = spawns
-		w.commands.resetStorage()
-	}()
-	defer func() {
-		if value := recover(); value != nil {
-			w.commands.queue = queue[next:]
-			w.commands.discardFrom(0)
-			panic(value)
+		c.flushing = false
+		for _, pending := range c.queue[next:] {
+			if pending.kind == commandSpawn || pending.kind == commandSpawnPrepared {
+				w.cancelReserved(pending.entity)
+			}
 		}
+		clear(c.queue)
+		c.queue = c.queue[:0]
+		c.resetStorage()
 	}()
-	for index, queued := range queue {
-		next = index
-		if err := queued.apply(w, &spawns); err != nil {
-			w.commands.queue = queue[index+1:]
-			w.commands.discardFrom(0)
-			return errutil.Wrap("ecs: apply command "+strconv.Itoa(index)+": ", err)
+	// Callbacks may grow the queue and relocate its backing array.
+	for ; next < len(c.queue); next++ {
+		if err := c.queue[next].apply(w); err != nil {
+			return errutil.Wrap("ecs: apply command "+strconv.Itoa(next)+": ", err)
 		}
-		next = index + 1
 	}
 	return nil
 }
 
 func (c *Commands) resetStorage() {
-	if c == nil {
-		panic("ecs: commands is nil")
-	}
 	for _, id := range c.activeStreams {
 		c.streamList[id].truncate(0)
 	}
 	c.activeStreams = c.activeStreams[:0]
 	clear(c.spawns.entries)
 	c.spawns.entries = c.spawns.entries[:0]
-	clear(c.spawns.plans)
-	c.spawns.plans = c.spawns.plans[:0]
-	clear(c.removals)
-	c.removals = c.removals[:0]
+	clear(c.spawns.bindings)
+	c.spawns.bindings = c.spawns.bindings[:0]
 }

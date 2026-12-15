@@ -10,7 +10,7 @@ import (
 )
 
 func TestMessagesAddressAnySceneInstanceWithoutDeclarations(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"sender","mod":"box"},{"id":"receiver","mod":"box"},{"id":"passive","mod":"empty"}]}`,
 		"box/mod.json":               `{}`, "empty/mod.json": `{}`,
 	})
@@ -34,10 +34,11 @@ func TestMessagesAddressAnySceneInstanceWithoutDeclarations(t *testing.T) {
 		got = append(got, c.Name()+":"+m.From+":"+value.Label)
 		return nil
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	first, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	first, err := r.Manager().StartEntry()
 	must(t, err)
-	second, err := r.MountEntry()
+	other := newFixture(t, compiled, registry, Options{})
+	second, err := other.Manager().StartEntry()
 	must(t, err)
 	must(t, first.modules[0].Send("receiver", "packet", packet{Count: 7, Label: "one"}))
 	must(t, first.modules[0].Send("passive", "unknown", packet{}))
@@ -49,13 +50,17 @@ func TestMessagesAddressAnySceneInstanceWithoutDeclarations(t *testing.T) {
 		t.Fatal("send recursively delivered")
 	}
 	must(t, r.Dispatch())
+	if len(got) != 1 || got[0] != "receiver:sender:one" {
+		t.Fatal("dispatch crossed runtime boundaries", got)
+	}
+	must(t, other.Dispatch())
 	if !reflect.DeepEqual(got, []string{"receiver:sender:one", "receiver:sender:two"}) {
 		t.Fatal(got)
 	}
 }
 
 func TestSceneForwardsMessagesInOrderAndBorrowExpires(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"source","mod":"empty"},{"id":"left","mod":"box"},{"id":"right","mod":"box"}]}`,
 		"empty/mod.json":             `{}`, "box/mod.json": `{}`,
 	})
@@ -85,8 +90,8 @@ func TestSceneForwardsMessagesInOrderAndBorrowExpires(t *testing.T) {
 		got = append(got, c.Name()+":"+m.Topic)
 		return nil
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	must(t, s.modules[0].Send(SceneTarget, "ping", int64(42)))
 	must(t, r.Dispatch())
@@ -106,9 +111,9 @@ func TestSceneForwardsMessagesInOrderAndBorrowExpires(t *testing.T) {
 }
 
 func TestSceneChoosesInputReceivers(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"button","mod":"button"},{"id":"logic","mod":"empty"}]}`,
-		"button/mod.json":            `{"elements":[{"id":"hit","components":{"sprite":{"color":"#ffffff","size":[20,20]},"input":{"pointer":true}}}]}`,
+		"button/mod.json":            `{"elements":[{"id":"hit","components":{"size":[20,20],"sprite":{"texture":{"color":"#ffffff"}},"input":{"pointer":true}}}]}`,
 		"empty/mod.json":             `{}`,
 	})
 	registry := Registry{}
@@ -139,8 +144,8 @@ func TestSceneChoosesInputReceivers(t *testing.T) {
 		}
 		return nil
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	entity, err := s.modules[0].Element("hit")
 	must(t, err)
@@ -156,7 +161,7 @@ func TestSceneChoosesInputReceivers(t *testing.T) {
 }
 
 func TestSceneForwardsRequestsAndReplyUsesOriginalTopic(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"client","mod":"client"},{"id":"server","mod":"server"}]}`,
 		"client/mod.json":            `{}`, "server/mod.json": `{}`,
 	})
@@ -199,8 +204,8 @@ func TestSceneForwardsRequestsAndReplyUsesOriginalTopic(t *testing.T) {
 		}
 		return q.Reply(c, int64(len(q.Value)))
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	_, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	_, err := r.Manager().StartEntry()
 	must(t, err)
 	id, err := requester.Send("hello", RequestOptions{})
 	must(t, err)
@@ -218,7 +223,7 @@ func TestSceneForwardsRequestsAndReplyUsesOriginalTopic(t *testing.T) {
 }
 
 func TestSceneAndModuleForwardingAllocateNothingWarm(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"source","mod":"empty"},{"id":"relay","mod":"relay"},{"id":"sink","mod":"empty"}]}`,
 		"empty/mod.json":             `{}`, "relay/mod.json": `{}`,
 	})
@@ -230,6 +235,9 @@ func TestSceneAndModuleForwardingAllocateNothingWarm(t *testing.T) {
 	var emitter Emitter[packet]
 	var received int64
 	must(t, registry.RegisterScene("main.json", func() Signal { return Signal{} }, Lifecycle[Signal]{OnMessage: func(c *Context, _ *Signal, m Message) error {
+		if m.Topic != "packet" {
+			return nil
+		}
 		return c.Forward("relay", m)
 	}}))
 	must(t, registry.RegisterMod("relay", func() Signal { return Signal{} }, Lifecycle[Signal]{OnMessage: func(c *Context, _ *Signal, m Message) error { return c.Forward("sink", m) }}))
@@ -248,8 +256,8 @@ func TestSceneAndModuleForwardingAllocateNothingWarm(t *testing.T) {
 		received += value.Count
 		return nil
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	_, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	_, err := r.Manager().StartEntry()
 	must(t, err)
 	step := func() {
 		if err := emitter.Emit(packet{Count: 1}); err != nil {
@@ -272,9 +280,9 @@ func TestSceneAndModuleForwardingAllocateNothingWarm(t *testing.T) {
 }
 
 func TestSceneInputForwardingAllocatesNothing(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"button","mod":"button"}]}`,
-		"button/mod.json":            `{"components":{"sprite":{"color":"#ffffff","size":[20,20]},"input":{"pointer":true}}}`,
+		"button/mod.json":            `{"components":{"size":[20,20],"sprite":{"texture":{"color":"#ffffff"}},"input":{"pointer":true}}}`,
 	})
 	registry := Registry{}
 	calls := 0
@@ -291,8 +299,8 @@ func TestSceneInputForwardingAllocatesNothing(t *testing.T) {
 		calls++
 		return nil
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	event := scene.InputEvent{Entity: s.modules[0].root, Kind: scene.InputEventTap}
 	if allocations := testing.AllocsPerRun(1000, func() {
@@ -308,15 +316,15 @@ func TestSceneInputForwardingAllocatesNothing(t *testing.T) {
 }
 
 func TestMessageTypeSharingKeepsSlotDecodersIndependent(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","types":{"Label":{"fields":{"text":"string"}}}}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"box","mod":"box"}]}`,
 		"box/mod.json":               `{"slots":{"plain":{"type":"string","default":"plain"},"label":{"type":"Label","default":{"text":"structured"}}}}`,
 	})
 	registry := Registry{}
 	must(t, registry.RegisterValue[string]("Label", func(v project.SlotValue) (string, error) { return v.Fields[0].Value.String, nil }))
-	r := newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	for _, test := range []struct{ name, want string }{{"plain", "plain"}, {"label", "structured"}} {
 		slot, err := s.modules[0].Slot(test.name)

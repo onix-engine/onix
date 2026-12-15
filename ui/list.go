@@ -103,6 +103,7 @@ func BindList[T any](world *ecs.World, entity ecs.Entity, opts ListOptions[T]) b
 	if area == nil {
 		return false
 	}
+	enableWidget[ScrollArea](world)
 	width, height := area.Width, area.Height
 	axis := normalizeListAxis(opts.Axis)
 	itemSize := normalizeListItemSize(opts.ItemSize)
@@ -119,7 +120,7 @@ func BindList[T any](world *ecs.World, entity ecs.Entity, opts ListOptions[T]) b
 	itemWidth, itemHeight := listItemDimensions(axis, itemSize, width, height)
 	itemCount := listItemPoolSize(viewportSize, itemSize, overscan)
 	for range itemCount {
-		item := spawnInteractiveAnchor(world, 0, 0, itemWidth, itemHeight, opts.Theme.StackIndex+1, false, opts.PassThrough)
+		item := world.Spawn(newInteractiveBundle(ControlOptions{Width: itemWidth, Height: itemHeight, StackIndex: opts.Theme.StackIndex + 1, PassThrough: opts.PassThrough}, 0))
 		_ = world.Insert(item, scene.Parent{Entity: entity})
 		_ = world.Insert(item, ScrollContent{Area: entity})
 		_ = world.Insert(item, ListItem[T]{List: entity, Index: -1})

@@ -11,10 +11,7 @@ func TestTokenizer(t *testing.T) {
 
 	var tokens []Token
 	for {
-		token, err := tokenizer.Next()
-		if err != nil {
-			t.Fatalf("next token: %v", err)
-		}
+		token := tokenizer.Next()
 		tokens = append(tokens, token)
 		if token.Type == TokenEOF {
 			break
@@ -59,10 +56,7 @@ func TestTokenizer(t *testing.T) {
 }
 
 func TestTokenizerAcceptsSlashInUnquotedAttributeValue(t *testing.T) {
-	token, err := NewTokenizer(`<img src=http://example.test/icon.png>`).Next()
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := NewTokenizer(`<img src=http://example.test/icon.png>`).Next()
 	if token.Type != TokenStartTag || token.Data != "img" {
 		t.Fatalf("token = %#v", token)
 	}

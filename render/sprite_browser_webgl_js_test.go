@@ -1,4 +1,4 @@
-//go:build js && wasm && (wechat || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
+//go:build js && wasm && (wechat || harmonyos || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
 
 package render
 
@@ -14,8 +14,8 @@ func newSpriteBrowserDriver(t *testing.T, canvas js.Value) (Driver, [2]ShaderDes
 		t.Fatal(err)
 	}
 	return driver, [2]ShaderDescriptor{
-		{WebGL2VertexSource: glesSpriteVertex},
-		{WebGL2FragmentSource: "#version 300 es\nprecision mediump float;\nflat in vec4 _vs2fs_location2;\nout vec4 color;\nvoid main() { color = _vs2fs_location2; }"},
+		{Vertex: []byte(glesSpriteVertex)},
+		{Fragment: []byte("#version 300 es\nprecision mediump float;\nflat in vec4 _vs2fs_location2;\nout vec4 color;\nvoid main() { color = _vs2fs_location2; }")},
 	}, func() {
 		t.Helper()
 		if code := context.Call("getError").Int(); code != 0 {
@@ -25,7 +25,7 @@ func newSpriteBrowserDriver(t *testing.T, canvas js.Value) (Driver, [2]ShaderDes
 }
 
 func meshBrowserFragment() ShaderDescriptor {
-	return ShaderDescriptor{WebGL2FragmentSource: "#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main() { color=vec4(0.0,0.0,1.0,1.0); }"}
+	return ShaderDescriptor{Fragment: []byte("#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main() { color=vec4(0.0,0.0,1.0,1.0); }")}
 }
 
 func prepareLazyBrowserCapture(Driver) {}

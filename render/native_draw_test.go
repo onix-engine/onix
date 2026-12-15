@@ -38,7 +38,7 @@ func TestNativeUniformLayout(t *testing.T) {
 		}
 	}
 	var d nativeDrawState
-	if unsafe.Sizeof(d.draws[0]) != 28 || unsafe.Sizeof(d.draws3D[0]) != 104 {
+	if unsafe.Sizeof(d.draws[0]) != 28 || unsafe.Sizeof(d.draws3D[0]) != 100 {
 		t.Fatal("native draw ABI changed")
 	}
 	data := nativeMeshUniformData(&uniforms)
@@ -57,8 +57,8 @@ func TestNativeDrawPackingReusesStorageAndRejectsStaleHandles(t *testing.T) {
 	texture := d.textures.Insert(41)
 	other := d.textures.Insert(73)
 	shader := d.shaders2D.Insert(29)
-	sprites := SpriteBatch{Draws: []SpriteDraw{{Shader: shader, Texture: texture, AdditionalTextures: [3]TextureHandle{other}, FirstInstance: 2, InstanceCount: 3}}}
-	count, err := d.packSpriteDraws(&sprites, nativeMetal)
+	sprites := SpriteBatch{Instances: make([]Instance2D, 5), Draws: []SpriteDraw{{Shader: shader, Texture: texture, AdditionalTextures: [3]TextureHandle{other}, FirstInstance: 2, InstanceCount: 3}}}
+	count, err := d.packSpriteDraws(&sprites)
 	if err != nil || count != 3 {
 		t.Fatalf("pack sprites = %d, %v", count, err)
 	}
@@ -66,24 +66,29 @@ func TestNativeDrawPackingReusesStorageAndRejectsStaleHandles(t *testing.T) {
 	if sprite.shader != 29 || sprite.texture != 41 || sprite.additional_textures[0] != 73 || sprite.additional_textures[1] != 41 || sprite.additional_textures[2] != 41 || sprite.first_instance != 2 || sprite.instance_count != 3 {
 		t.Fatal("sprite packing changed resource bindings or instance range")
 	}
-	mesh := d.meshes.Insert(nativeMesh{native: 53})
+	mesh := d.meshes.Insert(nativeMesh{native: 53, deformation: meshDeformationLayout{vertexCount: 1}})
 	meshShader := d.shaders.Insert(19)
-	batch := MeshBatch3D{Draws: []MeshDraw3D{{Mesh: mesh, Shader: meshShader, Texture: texture, NormalTexture: other, MetallicRoughnessTexture: other,
-		FirstIndex: 2, IndexCount: 5, BaseVertex: -1, FirstInstance: 1, InstanceCount: 2, AlphaMode: 2, BlendMode: MeshBlendAdditive, DeformationIndex: 7}},
-		Lighting: MeshLighting{EnvironmentTexture: other}}
-	counts, err := d.packMeshDraws(&batch, nativeVulkan, true)
+	batch := MeshBatch3D{Instances: make([]Instance3D, 3), Draws: []MeshDraw3D{{Mesh: mesh, Shader: meshShader, Texture: texture, NormalTexture: other, MetallicRoughnessTexture: other,
+		FirstIndex: 2, IndexCount: 5, BaseVertex: -1, FirstInstance: 1, InstanceCount: 2, AlphaMode: 2, BlendMode: MeshBlendAdditive, DeformationIndex: 1}},
+		Deformations: []MeshDeformationData{{Mesh: mesh}}, Lighting: MeshLighting{EnvironmentTexture: other}}
+	counts, err := d.packMeshDraws(&batch, false)
 	if err != nil || counts != (meshDrawStatistics{instances: 2, vertices: 10, triangles: 2}) {
 		t.Fatalf("pack meshes = %+v, %v", counts, err)
 	}
 	draw := d.draws3D[0]
-	if draw.mesh != 53 || draw.shader != 19 || draw.texture != 41 || draw.normal_texture != 73 || draw.metallic_roughness_texture != 73 || draw.extra_textures[4] != 73 || draw.first_index != 2 || draw.index_count != 5 || draw.base_vertex != -1 || draw.first_instance != 1 || draw.instance_count != 2 || draw.alpha_mode != 2 || draw.blend_mode != 1 || draw.deformation_index != 7 {
+	if draw.mesh != 53 || draw.shader != 19 || draw.texture != 41 || draw.normal_texture != 73 || draw.metallic_roughness_texture != 73 || draw.extra_textures[4] != 73 || draw.first_index != 2 || draw.index_count != 5 || draw.base_vertex != -1 || draw.first_instance != 1 || draw.instance_count != 2 || draw.alpha_mode != 2 || draw.blend_mode != 1 || draw.deformation_index != 1 {
 		t.Fatal("mesh packing changed native resource IDs, draw range or material")
 	}
+	batch.Deformations = nil
+	if _, err := d.packMeshDraws(&batch, false); err == nil {
+		t.Fatal("accepted deformation index without deformation data")
+	}
+	batch.Draws[0].DeformationIndex = 0
 	if allocations := testing.AllocsPerRun(100, func() {
-		if _, err := d.packSpriteDraws(&sprites, nativeMetal); err != nil {
+		if _, err := d.packSpriteDraws(&sprites); err != nil {
 			panic(err)
 		}
-		if _, err := d.packMeshDraws(&batch, nativeVulkan, false); err != nil {
+		if _, err := d.packMeshDraws(&batch, false); err != nil {
 			panic(err)
 		}
 	}); allocations != 0 {
@@ -94,23 +99,43 @@ func TestNativeDrawPackingReusesStorageAndRejectsStaleHandles(t *testing.T) {
 	}
 	d.shaders.Remove(meshShader)
 	d.textures.Remove(texture)
-	if err := d.packMeshPickingDraws(&batch, nativeMetal); err != nil {
+	if _, err := d.packMeshDraws(&batch, true); err != nil {
 		t.Fatal("picking resolved material resources", err)
 	}
 	if draw := d.draws3D[0]; draw.mesh != 53 || draw.texture != 0 || draw.shader != 0 || draw.deformation_index != 0 {
 		t.Fatal("picking retained material state")
 	}
-	if _, err := d.packSpriteDraws(&sprites, nativeMetal); err == nil {
+	if _, err := d.packSpriteDraws(&sprites); err == nil {
 		t.Fatal("sprite accepted a stale texture")
 	}
 	d.meshes.Remove(mesh)
-	if err := d.packMeshPickingDraws(&batch, nativeVulkan); err == nil || err.Error() != fmt.Sprintf("render: invalid Vulkan mesh handle %s", mesh) {
+	if _, err := d.packMeshDraws(&batch, true); err == nil || err.Error() != fmt.Sprintf("render: invalid %s mesh handle %s", CompiledBackend, mesh) {
 		t.Fatal("picking did not report the stale mesh", err)
 	}
 	batch.Draws[0].Mesh = MeshHandle{}
-	for _, backend := range []nativeBackend{nativeMetal, nativeVulkan} {
-		if _, err := d.packMeshDraws(&batch, backend, false); err == nil || err.Error() != "render: "+backend.name()+" mesh draw has no geometry" {
-			t.Fatal("missing geometry lost its backend context", err)
+	if _, err := d.packMeshDraws(&batch, false); err == nil || err.Error() != "render: "+CompiledBackend.String()+" mesh draw has no geometry" {
+		t.Fatal("missing geometry lost its backend context", err)
+	}
+}
+
+func TestNativeDrawCarriesBuiltinVariant(t *testing.T) {
+	var d nativeDrawState
+	batch := MeshBatch3D{
+		Instances: []Instance3D{{}},
+		Draws:     []MeshDraw3D{{Mesh: d.meshes.Insert(nativeMesh{native: 1}), Texture: d.textures.Insert(1), IndexCount: 3, InstanceCount: 1}},
+	}
+	for _, test := range []struct{ pass, variant int }{
+		{MeshPassLit, meshVariantBasic},
+		{MeshPassFXAA, meshVariantUnlit},
+		{MeshPassShadowDepth, meshVariantDepth},
+		{MeshPassReflectionResolve, meshVariantFull},
+	} {
+		batch.Lighting.Params[1] = float32(test.pass)
+		if _, err := d.packMeshDraws(&batch, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := int(d.draws3D[0].variant); got != test.variant {
+			t.Fatalf("pass %d packed variant %d, want %d", test.pass, got, test.variant)
 		}
 	}
 }
@@ -121,17 +146,17 @@ func BenchmarkNativeDrawPacking(b *testing.B) {
 			var d nativeDrawState
 			texture := d.textures.Insert(41)
 			mesh := d.meshes.Insert(nativeMesh{native: 53})
-			batch := MeshBatch3D{Draws: make([]MeshDraw3D, count)}
+			batch := MeshBatch3D{Instances: make([]Instance3D, 3), Draws: make([]MeshDraw3D, count)}
 			for i := range batch.Draws {
 				batch.Draws[i] = MeshDraw3D{Mesh: mesh, Texture: texture, IndexCount: 3, InstanceCount: 1}
 			}
-			if _, err := d.packMeshDraws(&batch, nativeVulkan, false); err != nil {
+			if _, err := d.packMeshDraws(&batch, false); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				if _, err := d.packMeshDraws(&batch, nativeVulkan, false); err != nil {
+				if _, err := d.packMeshDraws(&batch, false); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -155,18 +180,18 @@ func TestNativeDrawScratchTrimsAfterScenePeak(t *testing.T) {
 	var d nativeDrawState
 	texture := d.textures.Insert(1)
 	mesh := d.meshes.Insert(nativeMesh{native: 1})
-	sprites := SpriteBatch{Draws: make([]SpriteDraw, 4096)}
-	meshes := MeshBatch3D{Draws: make([]MeshDraw3D, 4096)}
+	sprites := SpriteBatch{Instances: make([]Instance2D, 5), Draws: make([]SpriteDraw, 4096)}
+	meshes := MeshBatch3D{Instances: make([]Instance3D, 3), Draws: make([]MeshDraw3D, 4096)}
 	for i := range sprites.Draws {
 		sprites.Draws[i] = SpriteDraw{Texture: texture, InstanceCount: 1}
 		meshes.Draws[i] = MeshDraw3D{Mesh: mesh, Texture: texture, IndexCount: 3, InstanceCount: 1}
 	}
 	pack := func() {
 		t.Helper()
-		if _, err := d.packSpriteDraws(&sprites, nativeVulkan); err != nil {
+		if _, err := d.packSpriteDraws(&sprites); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.packMeshDraws(&meshes, nativeVulkan, false); err != nil {
+		if _, err := d.packMeshDraws(&meshes, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -186,12 +211,12 @@ func TestNativeDrawScratchTrimsAfterScenePeak(t *testing.T) {
 	// A large batch followed by a smaller batch must stay warm, including picking.
 	meshes.Draws = meshes.Draws[:4096]
 	for range bufferTrimDelay * 2 {
-		if err := d.packMeshPickingDraws(&meshes, nativeVulkan); err != nil {
+		if _, err := d.packMeshDraws(&meshes, true); err != nil {
 			t.Fatal(err)
 		}
 		small := meshes
 		small.Draws = small.Draws[:1]
-		if _, err := d.packMeshDraws(&small, nativeVulkan, false); err != nil {
+		if _, err := d.packMeshDraws(&small, false); err != nil {
 			t.Fatal(err)
 		}
 		d.trimScratch()

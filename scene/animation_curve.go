@@ -22,10 +22,6 @@ func EaseInAnimationCurve() AnimationCurve {
 	return AnimationCurve{X1: .42, Y1: 0, X2: 1, Y2: 1}
 }
 
-func EaseOutAnimationCurve() AnimationCurve {
-	return AnimationCurve{X1: 0, Y1: 0, X2: .58, Y2: 1}
-}
-
 func EaseInOutAnimationCurve() AnimationCurve {
 	return AnimationCurve{X1: .42, Y1: 0, X2: .58, Y2: 1}
 }

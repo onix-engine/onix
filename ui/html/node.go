@@ -66,10 +66,10 @@ func (n Node) FindByID(id string) (Node, bool) {
 		if state := n.world.GetMut[htmlRenderState](n.owner); state != nil && state.Root == n.node {
 			found = lookupHTMLNode(state, id)
 		} else {
-			found = findHTMLNodeByID(n.node, id)
+			found = n.node.FindByID(id)
 		}
 	} else {
-		found = findHTMLNodeByID(n.node, id)
+		found = n.node.FindByID(id)
 	}
 	return Node{world: n.world, owner: n.owner, node: found}, found != nil
 }
@@ -259,11 +259,10 @@ func (n Node) SetSelectedIndex(selected int) bool {
 		return false
 	}
 	element.SetSelectedIndex(n.node, selected)
-	key := htmlRenderIdentity{Node: n.node, Role: htmlRoleControl, Variant: inputType(n.node)}
-	if group := state.EntityGroups[key]; group != nil {
+	if group := state.controlGroup(n.node); group != nil {
 		for _, binding := range group.Bindings {
 			if control := n.world.GetMut[Control](binding.Entity); control != nil && control.Owner == n.owner {
-				syncHTMLSelectOptionStates(control)
+				control.updateSelection(-1, -1)
 			}
 		}
 	}
@@ -273,21 +272,6 @@ func (n Node) SetSelectedIndex(selected int) bool {
 
 func (n Node) valid() bool {
 	return n.world != nil && n.owner != 0 && n.node != nil
-}
-
-func findHTMLNodeByID(node *uinode.Node, id string) *uinode.Node {
-	if node == nil {
-		return nil
-	}
-	if value, ok := node.Attr("id"); ok && value == id {
-		return node
-	}
-	for _, child := range node.Children {
-		if found := findHTMLNodeByID(child, id); found != nil {
-			return found
-		}
-	}
-	return nil
 }
 
 // Rect is an element's CSS border box in its HTML surface's coordinates.

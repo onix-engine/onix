@@ -200,43 +200,30 @@ func LayersForEntity(world *ecs.World, entity ecs.Entity) RenderLayers {
 	return RenderLayers{}
 }
 
-func PrimaryCamera2D(world *ecs.World) (ecs.Entity, bool) {
-	requireWorld(world)
-	var primary ecs.Entity
-	var fallback ecs.Entity
-	primaryOrder := 0
-	for entity, access := range world.Query[Camera]().All {
-		if !IsActive(world, entity) {
-			continue
-		}
-		camera := access.Get()
+type primaryCameraScratch struct{}
 
-		if !camera.Active || !world.Has[Camera2D](entity) {
-			continue
-		}
-		if camera.Fallback {
-			fallback = entity
-			continue
-		}
-		if primary == 0 || camera.Order < primaryOrder || camera.Order == primaryOrder && entity < primary {
-			primary, primaryOrder = entity, camera.Order
+func primaryCamera2D(world *ecs.World) (ExtractedCamera, bool) {
+	requireWorld(world)
+	state, _ := world.GetResource[*RenderWorld]()
+	scratch := world.FrameScratch[primaryCameraScratch, ExtractedCamera]()
+	scratch.Values = collectCameras(world, scratch.Values, state, nil)
+	scratch.ReleaseUnused()
+	for _, candidate := range scratch.Values {
+		if candidate.Pipeline == CameraPipeline2D {
+			return candidate, true
 		}
 	}
-	if primary == 0 {
-		primary = fallback
-	}
-	return primary, primary != 0
+	return ExtractedCamera{}, false
+}
+
+func PrimaryCamera2D(world *ecs.World) (ecs.Entity, bool) {
+	camera, ok := primaryCamera2D(world)
+	return camera.Entity, ok
 }
 
 func PrimaryCamera2DView(world *ecs.World) (Camera, Projection, GlobalTransform, bool) {
-	entity, ok := PrimaryCamera2D(world)
-	if !ok {
-		return Camera{}, Projection{}, GlobalTransform{}, false
-	}
-	camera, cameraOK := world.Get[Camera](entity)
-	projection, projectionOK := world.Get[Projection](entity)
-	transform, transformOK := world.Get[GlobalTransform](entity)
-	return camera, projection, transform, cameraOK && projectionOK && transformOK
+	camera, ok := primaryCamera2D(world)
+	return camera.Camera, camera.Projection, camera.Transform, ok
 }
 
 func ViewportToWorld2D(world *ecs.World, viewportPosition mgl32.Vec2) (mgl32.Vec2, bool) {

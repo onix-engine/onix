@@ -1,21 +1,22 @@
 package render
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
 
 func TestR8RenderTargetReadbackUsesOneBytePerPixel(t *testing.T) {
 	driver := &renderTargetTestDriver{}
-	activateRenderTargetTestDriver(t, driver)
+	device := activateRenderTargetTestDriver(t, driver)
 	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 7, Height: 3, ColorFormat: RenderTargetR8})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = target.Dispose() })
-	region := RenderTargetRegion{Width: 7, Height: 3}
+	region := TextureRegion{Width: 7, Height: 3}
 	pixels := make([]byte, 21)
-	if err := target.Read(region, pixels); err != nil {
+	if err := target.ReadFor(device, region, pixels); err != nil {
 		t.Fatal(err)
 	}
 	for i, v := range pixels {
@@ -23,11 +24,37 @@ func TestR8RenderTargetReadbackUsesOneBytePerPixel(t *testing.T) {
 			t.Fatal("R8 readback changed the byte layout")
 		}
 	}
-	if target.Read(region, make([]byte, 84)) == nil {
+	if target.ReadFor(device, region, make([]byte, 84)) == nil {
 		t.Fatal("R8 readback accepted an RGBA buffer")
 	}
 	if _, err := NewRenderTarget(RenderTargetDescriptor{Width: 7, Height: 3, ColorFormat: RenderTargetR8, Depth: true}); err == nil {
 		t.Fatal("R8 accepted an unsupported depth attachment")
+	}
+}
+
+func TestRenderTargetInvalidReadDoesNotRealizeOrResize(t *testing.T) {
+	driver := &renderTargetTestDriver{}
+	device := activateRenderTargetTestDriver(t, driver)
+	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 8, Height: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Dispose()
+	for _, region := range []TextureRegion{
+		{X: math.MaxInt, Width: 1, Height: 1},
+		{Y: -1, Width: 1, Height: 1},
+		{Width: 2, Height: 2},
+	} {
+		if target.ReadFor(device, region, make([]byte, 4)) == nil || driver.created != 0 {
+			t.Fatalf("invalid read %+v reached the device", region)
+		}
+	}
+	if _, err := target.ColorTextureFor(device); err != nil {
+		t.Fatal(err)
+	}
+	target.Resize(1, 1)
+	if target.ReadFor(device, TextureRegion{X: 1, Width: 1, Height: 1}, make([]byte, 4)) == nil || driver.resized != 0 {
+		t.Fatal("invalid read triggered a resize")
 	}
 }
 
@@ -81,7 +108,7 @@ func TestRenderTargetBeginReadAndDispose(t *testing.T) {
 		t.Fatalf("target pass calls = begin %d end %d clear %+v", driver.begins, driver.ends, driver.clear)
 	}
 	pixels := make([]byte, 2*2*4)
-	if err := target.Read(RenderTargetRegion{X: 1, Y: 1, Width: 2, Height: 2}, pixels); err != nil {
+	if err := target.ReadFor(device, TextureRegion{X: 1, Y: 1, Width: 2, Height: 2}, pixels); err != nil {
 		t.Fatal(err)
 	}
 	for index, value := range pixels {
@@ -251,7 +278,7 @@ func (driver *renderTargetTestDriver) EndRenderTarget() error {
 	return nil
 }
 
-func (*renderTargetTestDriver) ReadRenderTarget(_ RenderTargetHandle, _ RenderTargetRegion, destination []byte) error {
+func (*renderTargetTestDriver) ReadRenderTarget(_ RenderTargetHandle, _ TextureRegion, destination []byte) error {
 	for index := range destination {
 		destination[index] = byte(index)
 	}

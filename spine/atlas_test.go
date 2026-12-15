@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 )
 
 func TestDecodeUsesAtlasMinFilter(t *testing.T) {
@@ -46,5 +46,5 @@ func TestDecodeUsesAtlasMinFilter(t *testing.T) {
 }
 
 func pngImageDecoder() graphics.ImageDecoder {
-	return graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphicspng.Decoder, graphics.NoImageDecoder, graphics.NoImageDecoder]{}
+	return imagecodec.RasterDecoder{}
 }

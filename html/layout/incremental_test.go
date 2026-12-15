@@ -20,7 +20,7 @@ func retainedFixture(tb testing.TB, source string) (*uinode.Node, style.Map, *fo
 	if err != nil {
 		tb.Fatal(err)
 	}
-	styles, err := style.ComputeWithViewport(root, nil, style.Viewport{Width: 320, Height: 200})
+	styles, err := style.ComputeFresh(root, nil, style.Viewport{Width: 320, Height: 200}, nil, nil)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestRetainedLayoutCascadeTopologySignal(t *testing.T) {
 	target.SetAttr("style", "display:flex")
 	var cache style.MutationCache
 	var changes []style.NodeChange
-	_, _, err := style.RecomputeSubtreesWithChanges(root, &css.Stylesheet{}, style.Viewport{Width: 320, Height: 200}, nil, styles, []*uinode.Node{target}, &changes, &cache)
+	_, _, err := cache.RecomputeSubtrees(root, &css.Stylesheet{}, style.Viewport{Width: 320, Height: 200}, nil, styles, []*uinode.Node{target}, &changes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestRetainedLayoutMixedMutationSequence(t *testing.T) {
 		node.SetAttr("style", declarations[(i*3+i/10)%len(declarations)])
 		changes = changes[:0]
 		dirty = dirty[:0]
-		_, _, err := style.RecomputeSubtreesWithChanges(root, nil, style.Viewport{Width: 320, Height: 200}, nil, styles, []*uinode.Node{root}, &changes, &styleCache)
+		_, _, err := styleCache.RecomputeSubtrees(root, nil, style.Viewport{Width: 320, Height: 200}, nil, styles, []*uinode.Node{root}, &changes)
 		if err != nil {
 			t.Fatal(err)
 		}

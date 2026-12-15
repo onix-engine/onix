@@ -50,7 +50,7 @@ func TestHTMLComponentBindingPatchPreservesChildrenAndEvents(t *testing.T) {
 	UpdateComponentState[struct{}, struct{}](world, entity, func(*struct{}) {})
 	incrementalSync(t, world)
 	instance = world.GetRef[htmlComponentInstance](entity)
-	if got := htmlNodeText(instance.Refs["status"]); got != "patched" {
+	if got := instance.Refs["status"].TextContent(); got != "patched" {
 		t.Fatal(got)
 	}
 	if class, _ := instance.Refs["button"].Attr("class"); class != "retained" {
@@ -84,7 +84,7 @@ func TestHTMLComponentBindingPatchPreservesChildrenAndEvents(t *testing.T) {
 	UpdateComponentState[struct{}, struct{}](world, entity, func(*struct{}) {})
 	incrementalSync(t, world)
 	instance = world.GetRef[htmlComponentInstance](entity)
-	if world.IsAlive(originalChild) || len(instance.Current.Events) != 0 || htmlNodeText(instance.Refs["status"]) != "" || len(instance.Refs["keyed"].Children) != 0 {
+	if world.IsAlive(originalChild) || len(instance.Current.Events) != 0 || instance.Refs["status"].TextContent() != "" || len(instance.Refs["keyed"].Children) != 0 {
 		t.Fatal("full render did not remove omitted bindings")
 	}
 }
@@ -125,7 +125,7 @@ func TestHTMLComponentKeyedPatchPreservesOtherSlots(t *testing.T) {
 		if instance.Refs["b"].Children[0] != b {
 			t.Fatal("untouched slot replaced")
 		}
-		if step == 1 && (instance.Refs["a"].Children[0] != a || htmlNodeText(a) != "changed") {
+		if step == 1 && (instance.Refs["a"].Children[0] != a || a.TextContent() != "changed") {
 			t.Fatal("keyed identity or text lost")
 		}
 		if (step == 2 || step == 3) && len(instance.Refs["a"].Children) != 0 {

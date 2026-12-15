@@ -7,12 +7,12 @@ import (
 )
 
 func TestModuleHTMLSelectionIsPrivateAndExpiresWithDocument(t *testing.T) {
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"page"},{"id":"b","mod":"page"}]}`,
 		"page/mod.json":              `{"components":{"size":[200,100],"html":{"resource":"page"}},"resources":{"page":{"kind":"html","path":"index.html"}}}`,
 		"page/index.html":            `<select id="mode"><option>A</option><option>B</option></select>`,
 	})
-	r := newFixture(t, plan, Registry{}, Options{Source: source})
+	r := newFixture(t, compiled, Registry{}, Options{Source: source})
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	a, b := &s.modules[0], &s.modules[1]

@@ -14,7 +14,6 @@ import (
 // consumed by Onix's 3D render pipelines. Geometry and static deformation streams
 // must be set before the first upload; changing them requires a new mesh.
 type Mesh struct {
-	err          error
 	residencies  render.DeviceValues[render.MeshHandle]
 	Vertices     []render.Vertex3D
 	Indices      []uint32
@@ -24,7 +23,6 @@ type Mesh struct {
 	gpuSkin      []render.MeshSkinVertex
 	gpuMorph     []render.MeshMorphVertex
 	Bounds       BoundingSphere
-	handle       render.MeshHandle
 	disposed     bool
 }
 
@@ -95,21 +93,6 @@ func newMeshOwned(vertices []render.Vertex3D, indices []uint32) *Mesh {
 	return mesh
 }
 
-func (m *Mesh) RenderHandleFor(device *render.Device) render.MeshHandle {
-	if m == nil {
-		return render.MeshHandle{}
-	}
-	m.ensureUploadedFor(device)
-	return m.handle
-}
-
-func (m *Mesh) UploadError() error {
-	if m == nil {
-		return nil
-	}
-	return m.err
-}
-
 func (m *Mesh) Dispose() error {
 	if m == nil || m.disposed {
 		return nil
@@ -119,7 +102,6 @@ func (m *Mesh) Dispose() error {
 	}); err != nil {
 		return err
 	}
-	m.handle = render.MeshHandle{}
 	m.Vertices = nil
 	m.Indices = nil
 	m.Submeshes = nil
@@ -128,20 +110,35 @@ func (m *Mesh) Dispose() error {
 	m.gpuSkin = nil
 	m.gpuMorph = nil
 	m.disposed = true
-	m.err = errors.New("graphics: mesh is disposed")
+	return nil
+}
+
+var errMeshUnavailable = errors.New("graphics: mesh is unavailable")
+
+func (m *Mesh) validateDeformation() error {
+	if m == nil || m.disposed {
+		return errMeshUnavailable
+	}
+	if len(m.Skin) != 0 && len(m.Skin) != len(m.Vertices) {
+		return errors.New("graphics: skin vertex count does not match mesh")
+	}
+	return nil
+}
+
+func (target *MorphTarget) validate(index, vertices int) error {
+	if len(target.PositionDelta) != vertices || len(target.NormalDelta) != 0 && len(target.NormalDelta) != vertices || len(target.TangentDelta) != 0 && len(target.TangentDelta) != vertices {
+		return errors.New("graphics: morph target " + strconv.Itoa(index) + " does not match mesh vertices")
+	}
 	return nil
 }
 
 // GPUDeformationData returns cached renderer-neutral skin and morph streams.
 // The returned slices remain owned by the mesh and are valid until Dispose.
 func (m *Mesh) GPUDeformationData() ([]render.MeshSkinVertex, []render.MeshMorphVertex, error) {
-	if m == nil || m.disposed {
-		return nil, nil, errors.New("graphics: mesh is unavailable")
+	if err := m.validateDeformation(); err != nil {
+		return nil, nil, err
 	}
 	if len(m.Skin) != 0 {
-		if len(m.Skin) != len(m.Vertices) {
-			return nil, nil, errors.New("graphics: skin vertex count does not match mesh")
-		}
 		if len(m.gpuSkin) != len(m.Skin) {
 			m.gpuSkin = make([]render.MeshSkinVertex, len(m.Skin))
 			for index, value := range m.Skin {
@@ -158,9 +155,9 @@ func (m *Mesh) GPUDeformationData() ([]render.MeshSkinVertex, []render.MeshMorph
 		if len(m.gpuMorph) != morphVertices {
 			m.gpuMorph = make([]render.MeshMorphVertex, morphVertices)
 			for targetIndex, target := range m.MorphTargets {
-				if len(target.PositionDelta) != len(m.Vertices) || (len(target.NormalDelta) != 0 && len(target.NormalDelta) != len(m.Vertices)) || (len(target.TangentDelta) != 0 && len(target.TangentDelta) != len(m.Vertices)) {
+				if err := target.validate(targetIndex, len(m.Vertices)); err != nil {
 					m.gpuMorph = nil
-					return nil, nil, errors.New("graphics: morph target " + strconv.Itoa(targetIndex) + " does not match mesh vertices")
+					return nil, nil, err
 				}
 				for vertex := range m.Vertices {
 					value := render.MeshMorphVertex{Position: target.PositionDelta[vertex]}
@@ -180,42 +177,33 @@ func (m *Mesh) GPUDeformationData() ([]render.MeshSkinVertex, []render.MeshMorph
 	return m.gpuSkin, m.gpuMorph, nil
 }
 
-func (m *Mesh) ensureUploadedFor(device *render.Device) {
+func (m *Mesh) RenderHandleFor(device *render.Device) (render.MeshHandle, error) {
 	if m == nil || m.disposed || len(m.Vertices) == 0 || len(m.Indices) == 0 {
-		return
+		return render.MeshHandle{}, errMeshUnavailable
 	}
-	if handle, ok := m.residencies.Get(device); ok {
-		m.handle, m.err = handle, nil
-		return
-	}
-	m.handle = render.MeshHandle{}
-	driver := device.Driver()
-	if driver == nil {
-		return
-	}
+	return residentHandle(device, &m.residencies, m.upload)
+}
+
+func (m *Mesh) upload(driver render.Driver) (render.MeshHandle, error) {
 	meshDriver, ok := driver.(render.MeshDriver)
 	if !ok {
-		m.err = errors.New("graphics: current renderer does not support meshes")
-		return
+		return render.MeshHandle{}, errors.New("graphics: current renderer does not support meshes")
 	}
-	m.handle, m.err = meshDriver.CreateMesh(m.Vertices, m.Indices)
-	if m.err != nil {
-		m.err = errutil.Wrap("graphics: upload mesh: ", m.err)
-		return
+	handle, err := meshDriver.CreateMesh(m.Vertices, m.Indices)
+	if err != nil {
+		return render.MeshHandle{}, errutil.Wrap("graphics: upload mesh: ", err)
 	}
 	if gpuDriver, ok := driver.(render.MeshGPUDeformationDriver); ok && (len(m.Skin) != 0 || len(m.MorphTargets) != 0) {
 		skin, morph, err := m.GPUDeformationData()
 		if err == nil {
-			err = gpuDriver.SetMeshDeformation(m.handle, render.MeshDeformationDescriptor{Skin: skin, MorphTargets: morph, VertexCount: uint32(len(m.Vertices)), TargetCount: uint32(len(m.MorphTargets))})
+			err = gpuDriver.SetMeshDeformation(handle, render.MeshDeformationDescriptor{Skin: skin, MorphTargets: morph, VertexCount: uint32(len(m.Vertices)), TargetCount: uint32(len(m.MorphTargets))})
 		}
 		if err != nil {
-			_ = meshDriver.DestroyMesh(m.handle)
-			m.handle = render.MeshHandle{}
-			m.err = errutil.Wrap("graphics: upload mesh deformation: ", err)
-			return
+			_ = meshDriver.DestroyMesh(handle)
+			return render.MeshHandle{}, errutil.Wrap("graphics: upload mesh deformation: ", err)
 		}
 	}
-	m.residencies.Set(device, m.handle)
+	return handle, nil
 }
 
 func CubeMesh(size float32) *Mesh {
@@ -241,19 +229,17 @@ func CubeMesh(size float32) *Mesh {
 		}
 		indices = append(indices, base, base+1, base+2, base, base+2, base+3)
 	}
-	mesh, _ := NewMesh(vertices, indices)
-	return mesh
+	return newMeshOwned(vertices, indices)
 }
 
 func PlaneMesh(size float32) *Mesh {
 	h := size * 0.5
-	mesh, _ := NewMesh([]render.Vertex3D{
+	return newMeshOwned([]render.Vertex3D{
 		{Position: [3]float32{-h, 0, -h}, Normal: [3]float32{0, 1, 0}, UV: [2]float32{0, 1}},
 		{Position: [3]float32{-h, 0, h}, Normal: [3]float32{0, 1, 0}, UV: [2]float32{0, 0}},
 		{Position: [3]float32{h, 0, h}, Normal: [3]float32{0, 1, 0}, UV: [2]float32{1, 0}},
 		{Position: [3]float32{h, 0, -h}, Normal: [3]float32{0, 1, 0}, UV: [2]float32{1, 1}},
 	}, []uint32{0, 1, 2, 0, 2, 3})
-	return mesh
 }
 
 func UVSphereMesh(radius float32, sectors, stacks int) *Mesh {
@@ -286,8 +272,7 @@ func UVSphereMesh(radius float32, sectors, stacks int) *Mesh {
 			indices = append(indices, a, b, b+1, a, b+1, a+1)
 		}
 	}
-	mesh, _ := NewMesh(vertices, indices)
-	return mesh
+	return newMeshOwned(vertices, indices)
 }
 
 func (m *Mesh) calculateBounds() BoundingSphere {

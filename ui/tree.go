@@ -295,12 +295,14 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 func syncTreeVisuals(world *ecs.World, indicator, label ecs.Entity, value string, depth int, rowHeight, iconWidth float32, icon IconStyle, indicatorColor, textColor graphics.ColorRGBA, visible bool) {
 	y := textBaseline(rowHeight)
 	if text := world.GetMut[scene.Text2D](label); text != nil {
-		text.Value, text.Color = value, textColor
+		text.SetValue(value)
+		text.Color = textColor
 		setUIPosition(world, label, treeLabelX(depth, iconWidth), y)
 		setVisible(world, label, visible)
 	}
 	if text := world.GetMut[scene.Text2D](indicator); text != nil {
-		text.Value, text.Color = iconFallback(icon), indicatorColor
+		text.SetValue(iconFallback(icon))
+		text.Color = indicatorColor
 		var size scene.Size2D
 		if icon.Texture != nil {
 			size.Width, size.Height = fitIconSize(icon, max(icon.Width, 18), max(rowHeight-4, 0))

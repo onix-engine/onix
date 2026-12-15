@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"reflect"
 	"testing"
+
+	"github.com/onix-engine/onix/render"
 )
 
 func TestParseAtlasIncludesFrameDimensions(t *testing.T) {
@@ -19,9 +21,11 @@ func TestParseAtlasIncludesFrameDimensions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse metadata: %v", err)
 	}
-	frame, ok := metadata.Frame("run")
-	if !ok || frame.Bounds.W != 41 || frame.Bounds.H != 23 {
-		t.Fatalf("unexpected atlas frame: %#v, found=%v", frame, ok)
+	if len(metadata.Frames) != 2 {
+		t.Fatalf("unexpected frame count: %d", len(metadata.Frames))
+	}
+	if frame := metadata.Frames[1]; frame.Filename != "run" || frame.Bounds.W != 41 || frame.Bounds.H != 23 {
+		t.Fatalf("unexpected atlas frame: %#v", frame)
 	}
 }
 
@@ -33,9 +37,11 @@ func TestParseAtlasUsesMapKeysAsFrameNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse metadata: %v", err)
 	}
-	frame, ok := metadata.Frame("idle")
-	if !ok || frame.Bounds.W != 17 || frame.Bounds.H != 13 {
-		t.Fatalf("unexpected atlas frame: %#v, found=%v", frame, ok)
+	if len(metadata.Frames) != 1 {
+		t.Fatalf("unexpected frame count: %d", len(metadata.Frames))
+	}
+	if frame := metadata.Frames[0]; frame.Filename != "idle" || frame.Bounds.W != 17 || frame.Bounds.H != 13 {
+		t.Fatalf("unexpected atlas frame: %#v", frame)
 	}
 }
 
@@ -62,7 +68,7 @@ func TestNewAtlasPreservesTrimmedSourceRect(t *testing.T) {
 }
 
 func TestNewAtlasPreservesRotatedTrimmedSourceRect(t *testing.T) {
-	texture := newTexture(64, 64, false, ResourceUsageCPU, make([]byte, 64*64*4))
+	texture := CreateEmptyTexture(64, 64, render.TextureFormatRGBA8, TextureOptions{Usage: ResourceUsageCPU})
 	metadata, err := ParseAtlas([]byte(`{
   "frames": {"turn":{"frame":{"x":5,"y":7,"w":17,"h":13},"sourceSize":{"w":24,"h":20},"spriteSourceSize":{"x":3,"y":4,"w":17,"h":13},"rotated":true}},
   "meta":{"size":{"w":64,"h":64}}
@@ -120,6 +126,19 @@ func TestAtlasIRRoundTripIsDeterministic(t *testing.T) {
 	for length := range len(first) {
 		if _, err := ParseAtlas(first[:length]); err == nil {
 			t.Fatalf("truncated atlas IR length %d was accepted", length)
+		}
+	}
+}
+
+func TestPreprocessAtlasDistinguishesUnrelatedJSONFromMalformedMetadata(t *testing.T) {
+	for _, data := range []string{`{"frames": []}`, `{"meta": "other format"}`, `[{"frames": [], "meta": {}}]`} {
+		if _, claimed, err := PreprocessAtlas([]byte(data)); claimed || err != nil {
+			t.Errorf("claimed unrelated input %s: %v", data, err)
+		}
+	}
+	for _, data := range []string{`{"frames": [], "meta": 42}`, `{"frames": 42, "meta": {}}`} {
+		if _, claimed, err := PreprocessAtlas([]byte(data)); !claimed || err == nil {
+			t.Errorf("malformed atlas did not return an error for %s", data)
 		}
 	}
 }

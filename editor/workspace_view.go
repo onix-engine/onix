@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
@@ -124,8 +125,8 @@ var (
 
 var sceneExitOptions = workspaceContentProperty{
 	Label:   "When leaving scene",
-	Options: []string{"Automatic (destroy by default)", "Keep (pause and restore)", "Destroy (recreate on return)"},
-	Values:  []string{"", string(project.SceneExitRetain), string(project.SceneExitDestroy)},
+	Options: []string{"Destroy (recreate on return)", "Keep (pause and restore)"},
+	Values:  []string{project.SceneExitDestroy.String(), project.SceneExitRetain.String()},
 }
 
 func (a *ModuleEditor) vector(b *editorVNodeView, target DocumentID, pointer, label string, values []float32, axes []string, defaultValue float32) {
@@ -223,7 +224,7 @@ func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 		detailHeader(b, strings.TrimSuffix(string(a.Document.Active), ".json"))
 		a.section(b, "scene-lifecycle", "Scene Lifecycle")
 		b.open("div", "settings", "class", "content-fields")
-		a.contentOptions(b, target, "/exitPolicy", &sceneExitOptions, "string", string(value.ExitPolicy))
+		a.contentOptions(b, target, "/exitPolicy", &sceneExitOptions, "string", value.ExitPolicy.String())
 		b.close()
 		a.sectionEnd(b)
 		var position [3]float32
@@ -249,7 +250,7 @@ func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 		} else if resource, ok := view.Spec.Resources[a.selectedResource]; ok && a.selectedResource != "" && a.editingModule.Scene != "" {
 			detailHeader(b, a.selectedResource)
 			a.section(b, "resource-details", "Resource")
-			b.text("p", "kind", "Type: "+resource.Kind)
+			b.text("p", "kind", "Type: "+string(resource.Kind))
 			b.text("p", "path", "Path within module: "+resource.Path)
 			a.sectionEnd(b)
 		} else if index, ok := a.selectedElementIndex(view.Spec.Elements); ok {
@@ -332,9 +333,6 @@ func (a *ModuleEditor) definitionSize(mod *ModDocument) [3]float32 {
 	found := false
 	include := func(content project.ModComponents, matrix mgl32.Mat4, space project.CoordinateSpace) {
 		size := content.Size
-		if sprite := content.Sprite; sprite != nil && len(sprite.Size) == 2 {
-			size = sprite.Size
-		}
 		if len(size) != 2 {
 			return
 		}
@@ -356,18 +354,15 @@ func (a *ModuleEditor) definitionSize(mod *ModDocument) [3]float32 {
 		lowX, lowY, highX, highY = min(lowX, x0), min(lowY, y0), max(highX, x1), max(highY, y1)
 	}
 	include(mod.Spec.Components, mgl32.Ident4(), mod.Spec.Space)
-	a.definitionMatrices = slices.Grow(a.definitionMatrices[:0], len(mod.Plan.Elements))[:len(mod.Plan.Elements)]
-	for i, element := range mod.Plan.Elements {
-		space := mod.Spec.Space
-		if element.Spec.Space != "" {
-			space = element.Spec.Space
-		}
+	a.definitionMatrices = slices.Grow(a.definitionMatrices[:0], len(mod.Compiled.Elements))[:len(mod.Compiled.Elements)]
+	for i, element := range mod.Compiled.Elements {
+		space := element.Space
 		matrix := previewTransformMatrix(element.Transform, space)
 		if element.Parent >= 0 {
 			matrix = a.definitionMatrices[element.Parent].Mul4(matrix)
 		}
 		a.definitionMatrices[i] = matrix
-		include(element.Spec.Components, matrix, space)
+		include(element.Components, matrix, space)
 	}
 	return [3]float32{highX - lowX, highY - lowY}
 }
@@ -520,6 +515,22 @@ func (a *ModuleEditor) applyDrafts() error {
 	if err := a.Document.PatchDocuments("Edit scene / module form", patches); err != nil {
 		return err
 	}
+	// Details edits keep definition order, so a rename can follow the same
+	// element even though its old ID no longer resolves in the saved document.
+	if a.editingElement != "" {
+		elements := a.Document.Mods[a.Local].Spec.Elements
+		index := a.elementTreeIndex.branches[a.selectedElement].Index
+		if index > 0 && index <= len(elements) && elements[index-1].ID != a.selectedElement {
+			previous, next := a.selectedElement, elements[index-1].ID
+			a.selectedElement = next
+			if a.editingElement == previous {
+				a.editingElement = next
+			}
+			if a.contextElement == previous {
+				a.contextElement = next
+			}
+		}
+	}
 	clear(a.drafts)
 	clear(a.staged)
 	clear(a.textureModes)
@@ -650,7 +661,7 @@ func stagedView[T stagedViewSpec](cache map[DocumentID]stagedViewEntry[T], targe
 	if entry, ok := cache[target]; ok && len(entry.source) == len(data) && (len(data) == 0 || &entry.source[0] == &data[0]) {
 		return entry.spec, true
 	}
-	spec, err := decodeDocument[T](data)
+	spec, err := strictjson.Read[T](data)
 	if err != nil {
 		return spec, false
 	}

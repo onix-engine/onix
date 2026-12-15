@@ -168,8 +168,8 @@ func appendSky3D(state *World, view *renderView3D, device *render.Device) error 
 	if state.skyMesh == nil {
 		state.skyMesh = graphics.CubeMesh(2)
 	}
-	handle := state.skyMesh.RenderHandleFor(device)
-	if err := state.skyMesh.UploadError(); err != nil {
+	handle, err := state.skyMesh.RenderHandleFor(device)
+	if err != nil {
 		return err
 	}
 	position := view.frame.Camera.position
@@ -189,13 +189,14 @@ func appendSky3D(state *World, view *renderView3D, device *render.Device) error 
 		direction := view.frame.Camera.skyDirection
 		view.instances[len(view.instances)-1].Custom[3] = [4]float32{direction.X(), direction.Y(), direction.Z(), 1}
 	}
-	texture := state.white.RenderHandleFor(device)
+	source := state.white
 	if panorama := view.environment.Panorama; panorama != nil && view.environment.Sky == nil {
-		texture = panorama.RenderHandleFor(device)
-		if err := panorama.UploadError(); err != nil {
-			return err
-		}
+		source = panorama
 		view.instances[len(view.instances)-1].Material[3] += 8388608
+	}
+	texture, err := source.RenderHandleFor(device)
+	if err != nil {
+		return err
 	}
 	view.draws = append(view.draws, render.MeshDraw3D{Mesh: handle, Texture: texture, IndexCount: uint32(len(state.skyMesh.Indices)), FirstInstance: uint32(len(view.instances) - 1), InstanceCount: 1})
 	return nil
@@ -205,8 +206,12 @@ func appendGround3D(state *World, view *renderView3D, device *render.Device) err
 	if state.groundMesh == nil {
 		state.groundMesh = graphics.PlaneMesh(1)
 	}
-	handle := state.groundMesh.RenderHandleFor(device)
-	if err := state.groundMesh.UploadError(); err != nil {
+	handle, err := state.groundMesh.RenderHandleFor(device)
+	if err != nil {
+		return err
+	}
+	texture, err := state.white.RenderHandleFor(device)
+	if err != nil {
 		return err
 	}
 	g := view.ground
@@ -216,6 +221,6 @@ func appendGround3D(state *World, view *renderView3D, device *render.Device) err
 		BaseColor: [4]float32{color.R, color.G, color.B, 1}, Material: [4]float32{0.85, 1.5, 0.5, 512}, UVTransform: [4]float32{1, 1, 0, 0},
 		Custom: [4][4]float32{{1, 1, 1, 0}, {1, 1, 1, 0}},
 	})
-	view.draws = append(view.draws, render.MeshDraw3D{Mesh: handle, Texture: state.white.RenderHandleFor(device), IndexCount: uint32(len(state.groundMesh.Indices)), FirstInstance: uint32(len(view.instances) - 1), InstanceCount: 1})
+	view.draws = append(view.draws, render.MeshDraw3D{Mesh: handle, Texture: texture, IndexCount: uint32(len(state.groundMesh.Indices)), FirstInstance: uint32(len(view.instances) - 1), InstanceCount: 1})
 	return nil
 }

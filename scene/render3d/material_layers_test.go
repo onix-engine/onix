@@ -34,7 +34,7 @@ func TestMaterialLayersPreparePackAndReuseInstances(t *testing.T) {
 	s.ClearcoatFactor, s.ClearcoatRoughness, s.ClearcoatNormalScale = .8, .2, .7
 	s.SheenColor, s.SheenRoughness = graphics.ColorRGBA{R: .2, G: .3, B: .4}, .6
 	s.AnisotropyStrength, s.AnisotropyRotation = .9, math.Pi/2
-	texture := graphics.TextureFromOwnedNRGBA(image.NewNRGBA(image.Rect(0, 0, 1, 1)), graphics.TextureOptions{})
+	texture := graphics.TextureFromOwnedImage(image.NewNRGBA(image.Rect(0, 0, 1, 1)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	s.ClearcoatTexture, s.ClearcoatRoughnessTexture, s.ClearcoatNormalTexture = texture, texture, texture
 	s.SheenColorTexture, s.SheenRoughnessTexture, s.AnisotropyTexture = texture, texture, texture
@@ -70,7 +70,7 @@ func TestMaterialLayersPreparePackAndReuseInstances(t *testing.T) {
 		t.Fatal(instance.Material)
 	}
 	for _, handle := range view.draws[0].SurfaceTextures[4:] {
-		if handle != texture.RenderHandleFor(device) {
+		if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !handle.Valid() || handle != gotHandle {
 			t.Fatal("advanced texture binding was lost", handle)
 		}
 	}

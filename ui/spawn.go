@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -422,50 +423,69 @@ func SpawnLabel(world *ecs.World, opts LabelOptions) ecs.Entity {
 
 func SpawnButton(world *ecs.World, opts ButtonOptions) ecs.Entity {
 	theme := themeForWorld(world, opts.Theme)
+	style := opts.Style
+	if style == nil {
+		style = buttonStyleFor(skinFor(world, theme), opts.Variant, false)
+	}
+	return spawnButton(world, &opts, theme, style)
+}
+
+// A group or menu supplies the initial style but keeps ownership of later
+// updates. Only a standalone button's explicit override belongs on the root.
+func spawnButton(world *ecs.World, opts *ButtonOptions, theme Theme, style *ButtonStyle) ecs.Entity {
 	textTheme := theme
 	textTheme.FontSize = sizeOr(opts.FontSize, theme.FontSize)
 	textTheme.DPI = sizeOr(opts.DPI, theme.DPI)
 	width := opts.Width
-	if width <= 0 {
-		width = measuredButtonWidth(textTheme, opts.Label, opts.Icon)
+	hasIcon := !opts.Icon.Empty()
+	var labelWidth, lineHeight, iconWidth float32
+	if opts.Label != "" {
+		labelWidth, lineHeight = measureLabel(textTheme, opts.Label)
 	}
-	bundle := newInteractiveBundle(ControlOptions{X: opts.X, Y: opts.Y, Width: width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}, 14)
-	bundle.Put(opts.Radius)
+	if hasIcon && (width <= 0 || opts.Label != "") {
+		iconWidth = measureIconWidth(textTheme, opts.Icon)
+	}
+	if width <= 0 {
+		switch {
+		case !hasIcon:
+			width = labelWidth + 28
+		case opts.Label == "":
+			width = textIconX + iconWidth + 12
+		default:
+			width = textIconX + iconWidth + textIconGap + labelWidth + 14
+		}
+	}
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
+	surface := style.Body.resolveOr(ControlState{Disabled: opts.Disabled}, &style.Body.Normal)
+	bundle := newControlBodyBundle(root, opts.Radius, &surface, 8)
 	bundle.Put(Button{})
 	bundle.Put(Content[string]{Value: opts.Label})
 	bundle.Put(IconContent{Value: opts.Icon})
 	bundle.Put(opts.ContentAlign)
 	bundle.Put(Typography{FontSize: opts.FontSize, DPI: opts.DPI})
 	bundle.Put(opts.Variant)
-	style := buttonStyleFor(skinFor(world, theme), opts.Variant, false)
 	if opts.Style != nil {
-		style = opts.Style
-		bundle.Put(StyleOverride[ButtonStyle]{Value: *style})
+		bundle.Put(StyleOverride[ButtonStyle]{Value: *opts.Style})
 	}
-	if opts.Icon.Empty() {
+	if !hasIcon {
 		bundle.Put(pendingButtonIcon{})
 	}
-	surface := style.Body.Resolve(controlStateForValues(false, false, false, opts.Disabled))
-	radius := opts.Radius.pixels(width, opts.Height)
-	bundle.Put(scene.NewUIBackground2D(withSurfaceRadius(surface.Background, radius)))
-	bundle.Put(surface.Image)
-	bundle.Put(scene.NewUIBorder2D(withSurfaceRadius(surface.Border, radius)))
-	putInteractiveBody(&bundle)
 	entity := world.Spawn(bundle)
 	spawnJoinedEdges(world, entity, opts.JoinLeft, opts.JoinRight, theme)
-	if !opts.Icon.Empty() {
+	if hasIcon {
 		spawnButtonIcon(world, entity, opts.Icon, opts.Height, textTheme)
 	}
-	iconWidth := measureIconWidth(textTheme, opts.Icon)
 	if opts.Label != "" {
-		x := float32(14)
-		if iconWidth > 0 {
-			x = buttonLabelX(width, iconWidth, measuredButtonLabelWidth(textTheme, opts.Label), opts.ContentAlign)
-		} else {
-			x = buttonLabelX(width, 0, measuredButtonLabelWidth(textTheme, opts.Label), opts.ContentAlign)
+		x := buttonLabelX(width, iconWidth, labelWidth, opts.ContentAlign)
+		y := float32(0)
+		if textTheme.Font != nil {
+			y = (opts.Height - lineHeight) * .5
 		}
-		text := spawnText[LabelPart](world, entity, x, 0, opts.Label, textTheme)
-		centerTextVertically(world, text, opts.Height)
+		label := spawnText[LabelPart](world, entity, x, y, opts.Label, textTheme)
+		if textTheme.FontSize < 0 || textTheme.DPI < 0 {
+			// Let Text2D normalize invalid font settings before centering.
+			centerTextVertically(world, label, opts.Height)
+		}
 	}
 	return entity
 }
@@ -492,14 +512,15 @@ func iconBundle(owner ecs.Entity, x, y float32, icon IconStyle, theme Theme) ecs
 	return bundle
 }
 
-func measuredButtonLabelWidth(theme Theme, label string) float32 {
-	measured := float32(len([]rune(label))) * float32(theme.FontSize) * 0.58
-	if theme.Font != nil {
-		face := theme.Font.FontFace(theme.FontSize, theme.DPI)
-		width, _, _ := theme.Font.MeasureString(face, label)
-		measured = float32(width)
+// MeasureString rounds its height to whole pixels. Use the face's 26.6
+// metrics so the initial baseline agrees with scene.MeasureTextValue2D.
+func measureLabel(theme Theme, label string) (width, lineHeight float32) {
+	if theme.Font == nil {
+		return float32(float64(runeCount(label)) * theme.FontSize * 0.58), 0
 	}
-	return measured
+	face := theme.Font.FontFace(theme.FontSize, theme.DPI)
+	advance, _, _ := theme.Font.MeasureString(face, label)
+	return float32(advance), float32(face.Metrics().Height) / 64
 }
 
 func buttonContentX(width, iconWidth, labelWidth float32, alignment ButtonContentAlignment) float32 {
@@ -522,9 +543,9 @@ func buttonLabelX(width, iconWidth, labelWidth float32, alignment ButtonContentA
 
 func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.Entity {
 	theme := themeForWorld(world, opts.Theme)
-	style := skinFor(world, theme).ButtonGroup
-	if opts.Style != nil {
-		style = *opts.Style
+	style := opts.Style
+	if style == nil {
+		style = &skinFor(world, theme).ButtonGroup
 	}
 	transform := scene.NewUITransform()
 	transform.Translation.X.Value = opts.X
@@ -545,13 +566,12 @@ func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.E
 		rects = make(scene.UIVisualRects2D, dividers.count)
 	}
 	for index, item := range opts.Items {
-		button := SpawnButton(world, ButtonOptions{
+		button := spawnButton(world, &ButtonOptions{
 			X: x, Width: item.Width, Height: opts.Height,
 			Label: item.Label, Icon: item.Icon,
 			Radius: opts.Radius, Disabled: item.Disabled, PassThrough: opts.PassThrough,
-			FontSize: opts.FontSize, DPI: opts.DPI, Theme: theme, Style: &style.Button,
-		})
-		world.Discard(button, ecs.Type[StyleOverride[ButtonStyle]]())
+			FontSize: opts.FontSize, DPI: opts.DPI,
+		}, theme, &style.Button)
 		_ = world.Insert(button, scene.Parent{Entity: group})
 		_ = world.Insert(button, buttonGroupItem{Group: group, Index: index})
 		_ = world.Insert(button, ButtonGroupValue[T]{Group: group, Index: index, Value: item.Value})
@@ -565,6 +585,7 @@ func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.E
 			rects[index] = dividers.rect(x, opts.Height)
 		}
 	}
+	enableWidget[ButtonGroup](world)
 	_ = world.Insert(group, ButtonGroup{Buttons: buttons, Width: x, Height: opts.Height, StackIndex: theme.StackIndex})
 	if len(rects) != 0 {
 		color := colorOr(dividers.style.Color, alphaColor(theme.Muted, .48))
@@ -592,51 +613,40 @@ func (dividers *buttonGroupDividers) rect(x, height float32) scene.TextRangeRect
 	return scene.TextRangeRect2D{X: x - width*.5, Y: inset, Width: width, Height: height - inset*2}
 }
 
-func measuredButtonWidth(theme Theme, label string, icon IconStyle) float32 {
-	labelWidth := float64(len([]rune(label))) * theme.FontSize * 0.58
-	if theme.Font != nil {
-		face := theme.Font.FontFace(theme.FontSize, theme.DPI)
-		measured, _, _ := theme.Font.MeasureString(face, label)
-		labelWidth = float64(measured)
-	}
-	iconWidth := float64(measureIconWidth(theme, icon))
-	switch {
-	case !icon.Empty() && label != "":
-		return textIconX + float32(iconWidth) + textIconGap + float32(labelWidth) + 14
-	case !icon.Empty():
-		return textIconX + float32(iconWidth) + 12
-	default:
-		return float32(labelWidth) + 28
-	}
-}
-
-func spawnTextControl[T Input | Textarea](world *ecs.World, opts TextOptions, component T) (ecs.Entity, Theme) {
+func spawnTextControl[T TextControlMode](world *ecs.World, opts TextOptions) (ecs.Entity, Theme) {
 	theme := themeForWorld(world, opts.Theme)
-	bundle := newInteractiveBundle(ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}, 6)
-	bundle.Put(opts.Radius)
-	bundle.Put(component)
-	bundle.Put(nativeFieldVisuals{})
-	bundle.Put(newTextField(opts.Value, opts.Placeholder, opts.Password, opts.MaxRunes, opts.FontSize, opts.DPI))
-	bundle.Put(scene.ClipRect2D{Width: opts.Width, Height: opts.Height})
-	if opts.Password {
-		bundle.Put(textFieldMaskCache{})
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
+	field, clip := root.textField(opts.Value, opts.Placeholder, opts.Password, opts.MaxRunes, opts.FontSize, opts.DPI)
+	mode := newTextMode[T](&field, opts.Wrap, 0)
+	additional := 5
+	if opts.Style != nil {
+		additional++
 	}
+	if field.Password {
+		additional++
+	}
+	bundle := newInteractiveBundle(root, additional)
+	bundle.Put(opts.Radius)
+	bundle.Put(mode)
 	if opts.Style != nil {
 		bundle.Put(StyleOverride[TextFieldStyle]{Value: *opts.Style})
 	}
-	entity := world.Spawn(bundle)
-	world.GetMut[scene.InputTarget2D](entity).Cursor = input.CursorText
+	entity := spawnNativeField(world, bundle, field, clip)
 	spawnControlBody(world, entity, opts.Width, opts.Height, theme.Surface, theme.StackIndex, opts.Radius)
 	spawnJoinedEdges(world, entity, opts.JoinLeft, opts.JoinRight, theme)
 	return entity, theme
 }
 
 func SpawnInput(world *ecs.World, opts TextOptions) ecs.Entity {
-	entity, theme := spawnTextControl(world, opts, Input{})
-	valueText := spawnText[ValuePart](world, entity, 12, textBaseline(opts.Height), inputDisplay(opts.Value, opts.Placeholder, opts.Password, false, "", 0), theme)
-	centerTextVertically(world, valueText, opts.Height)
-
+	entity, theme := spawnTextControl[Input](world, opts)
+	spawnInputValue(world, entity, opts.Height, opts.Value, opts.Placeholder, opts.Password, theme)
 	return entity
+}
+
+func spawnInputValue(world *ecs.World, owner ecs.Entity, height float32, value, placeholder string, password bool, theme Theme) {
+	label := inputDisplay(value, placeholder, password, false, "", 0)
+	text := spawnText[ValuePart](world, owner, textIconX, textBaseline(height), label, theme)
+	centerTextVertically(world, text, height)
 }
 
 func SpawnNumberInput(world *ecs.World, opts NumberInputOptions) ecs.Entity {
@@ -644,102 +654,81 @@ func SpawnNumberInput(world *ecs.World, opts NumberInputOptions) ecs.Entity {
 	stepButtonWidth := numberInputStepButtonWidth(opts.StepButtonWidth)
 	upIcon := iconWithFallback(opts.UpIcon, "^")
 	downIcon := iconWithFallback(opts.DownIcon, "v")
-	entity := spawnInteractiveBox(world, opts.X, opts.Y, opts.Width, opts.Height, theme.StackIndex, theme.Surface, opts.Disabled, opts.PassThrough)
-	setCornerRadius(world, entity, opts.Radius)
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
 	step := opts.Step
 	if step == 0 {
 		step = 1
 	}
-	world.GetMut[scene.InputTarget2D](entity).Cursor = input.CursorText
-	_ = world.Insert(entity, NumberInput{
-		Step:            step,
-		Integer:         opts.Integer,
-		StepButtonWidth: stepButtonWidth,
-		UpIcon:          upIcon,
-		DownIcon:        downIcon,
-	})
+	bundle := newColorControlBundle(root, opts.Radius, theme.Surface, 3)
+	field, clip := root.textField(opts.Value, opts.Placeholder, false, opts.MaxRunes, opts.FontSize, opts.DPI)
+	entity := spawnNativeField(world, bundle, field, clip)
+	_ = world.Insert(entity, NumberInput{Step: step, Integer: opts.Integer, StepButtonWidth: stepButtonWidth, UpIcon: upIcon, DownIcon: downIcon})
 	putStyleOverride(world, entity, opts.Style)
-	_ = world.Insert(entity, newTextField(opts.Value, opts.Placeholder, false, opts.MaxRunes, opts.FontSize, opts.DPI))
-	_ = world.Insert(entity, scene.ClipRect2D{Width: opts.Width, Height: opts.Height})
-	valueText := spawnText[ValuePart](world, entity, 12, textBaseline(opts.Height), inputDisplay(opts.Value, opts.Placeholder, false, false, "", 0), theme)
-	centerTextVertically(world, valueText, opts.Height)
-	_ = world.Insert(entity, nativeFieldVisuals{})
-	up := spawnInteractiveBox(world, opts.Width-stepButtonWidth, 0, stepButtonWidth, opts.Height*0.5, theme.StackIndex+1, theme.Surface, opts.Disabled, opts.PassThrough)
-	setCornerRadius(world, up, opts.Radius)
-	_ = world.Insert(up, scene.Parent{Entity: entity})
-	_ = world.Insert(up, NumberInputStep{Input: entity, Direction: 1})
-	spawnJoinedEdge(world, up, joinedEdgeBottom, theme)
-	spawnIcon(world, up, stepButtonTextX(stepButtonWidth), stepButtonTextY(opts.Height*0.5), upIcon, theme)
-	down := spawnInteractiveBox(world, opts.Width-stepButtonWidth, opts.Height*0.5, stepButtonWidth, opts.Height*0.5, theme.StackIndex+1, theme.Surface, opts.Disabled, opts.PassThrough)
-	setCornerRadius(world, down, opts.Radius)
-	_ = world.Insert(down, scene.Parent{Entity: entity})
-	_ = world.Insert(down, NumberInputStep{Input: entity, Direction: -1})
-	spawnJoinedEdge(world, down, joinedEdgeTop, theme)
-	spawnIcon(world, down, stepButtonTextX(stepButtonWidth), stepButtonTextY(opts.Height*0.5), downIcon, theme)
+	spawnInputValue(world, entity, opts.Height, opts.Value, opts.Placeholder, false, theme)
+	button := root
+	button.X, button.Y = opts.Width-stepButtonWidth, 0
+	button.Width, button.Height = stepButtonWidth, opts.Height*0.5
+	button.StackIndex++
+	spawnNumberStep(world, entity, button, opts.Radius, theme, upIcon, 1, joinedEdgeBottom)
+	button.Y = button.Height
+	spawnNumberStep(world, entity, button, opts.Radius, theme, downIcon, -1, joinedEdgeTop)
 	scene.SetUIShapeFragments2D(world, entity, []scene.UIShapeFragment2D{{}})
 	return entity
 }
 
+func spawnNumberStep(world *ecs.World, owner ecs.Entity, opts ControlOptions, radius CornerRadius, theme Theme, icon IconStyle, direction int, edge joinedEdgeSide) {
+	button := spawnControlChild(world, owner, opts, radius, theme.Surface)
+	_ = world.Insert(button, NumberInputStep{Input: owner, Direction: direction})
+	spawnJoinedEdge(world, button, edge, theme)
+	spawnIcon(world, button, stepButtonTextX(opts.Width), stepButtonTextY(opts.Height), icon, theme)
+}
+
 func SpawnTextarea(world *ecs.World, opts TextOptions) ecs.Entity {
-	opts.Password = false
-	entity, theme := spawnTextControl(world, opts, Textarea{Wrap: opts.Wrap})
+	entity, theme := spawnTextControl[Textarea](world, opts)
 	spawnText[ValuePart](world, entity, textareaTextPaddingX, textareaTextPaddingY, inputDisplay(opts.Value, opts.Placeholder, false, false, "", 0), theme)
 
-	for _, child := range []ecs.Entity{
-		spawnSurfacePart[ScrollTrackHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex),
-		spawnSurfacePart[ScrollTrackVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex),
-		spawnSurfacePart[ScrollThumbHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+1),
-		spawnSurfacePart[ScrollThumbVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, theme.StackIndex+1),
-	} {
-		_ = world.Insert(child, scene.ClipExempt2D{})
-	}
+	spawnScrollParts(world, entity, theme.StackIndex, scene.ClipExempt2D{}, nil)
 	return entity
 }
 
-func newTextField(value, placeholder string, password bool, maxRunes int, fontSize, dpi float64) TextField {
-	return TextField{
-		Value:       value,
-		Placeholder: placeholder,
-		Password:    password,
-		Caret:       runeCount(value),
-		MaxRunes:    maxRunes,
-		FontSize:    fontSize,
-		DPI:         dpi,
+func spawnNativeField(world *ecs.World, bundle ecs.Bundle, field TextField, clip scene.ClipRect2D) ecs.Entity {
+	enableWidget[TextField](world)
+	bundle.Put(field)
+	bundle.Put(clip)
+	bundle.Put(nativeFieldVisuals{})
+	if field.Password {
+		bundle.Put(textFieldMaskCache{})
 	}
+	entity := world.Spawn(bundle)
+	world.GetMut[scene.InputTarget2D](entity).Cursor = input.CursorText
+	return entity
 }
 
 func SpawnMenu(world *ecs.World, opts MenuOptions) ecs.Entity {
 	theme := themeForWorld(world, opts.Theme)
-	style := skinFor(world, theme).Menu
-	if opts.Style != nil {
-		style = *opts.Style
+	style := opts.Style
+	if style == nil {
+		style = &skinFor(world, theme).Menu
 	}
 	padding := menuPadding(opts.Padding)
 	height := opts.Height
 	if height <= 0 {
 		height = 32
 	}
-	width := measuredMenuWidth(theme, opts.Width, padding, append([]string{opts.Label}, opts.Items...))
-	entity := SpawnButton(world, ButtonOptions{
+	width := measuredMenuWidth(theme, opts.Width, padding, opts.Label, opts.Items)
+	entity := spawnButton(world, &ButtonOptions{
 		X: opts.X, Y: opts.Y, Width: width, Height: height,
-		Label: opts.Label, Icon: style.Indicator, Radius: opts.Radius, PassThrough: opts.PassThrough, Theme: theme, Style: &style.Trigger,
-	})
-	world.Discard(entity, ecs.Type[StyleOverride[ButtonStyle]]())
+		Label: opts.Label, Icon: style.Indicator, Radius: opts.Radius, PassThrough: opts.PassThrough,
+	}, theme, &style.Trigger)
 	putStyleOverride(world, entity, opts.Style)
+	enableWidget[Menu](world)
 	_ = world.Insert(entity, Menu{Label: opts.Label, Selected: -1, Width: opts.Width, ItemHeight: height, Padding: padding, StackIndex: theme.StackIndex})
 	panel := spawnSurfacePart[MenuPanelPart](world, entity, 0, height, width, padding*2+height*float32(len(opts.Items)), theme.Surface, theme.StackIndex+1)
 	setCornerRadius(world, panel, opts.Radius)
 	_ = world.Insert(panel, scene.InputBlocker2D{Width: width, Height: padding*2 + height*float32(len(opts.Items)), Receiver: entity, PassThrough: opts.PassThrough})
 	setVisible(world, panel, false)
-	for i, label := range opts.Items {
-		item := spawnInteractiveBox(world, padding, height+padding+float32(i)*height, width-padding*2, height, theme.StackIndex+2, theme.Surface, false, opts.PassThrough)
-		setCornerRadius(world, item, opts.Radius)
-		_ = world.Insert(item, scene.Parent{Entity: entity})
-		_ = world.Insert(item, MenuItem{Owner: entity, Index: i, Label: label})
-		text := spawnText[ItemPart](world, item, menuTextPaddingX, 0, label, theme)
-		centerTextVertically(world, text, height)
-		setVisible(world, item, false)
-	}
+	row := ControlOptions{X: padding, Y: height + padding, Width: width - 2*padding, Height: height, StackIndex: theme.StackIndex + 2, PassThrough: opts.PassThrough}
+	spawnMenuItems[Menu](world, entity, row, opts.Items, opts.Radius, theme, false)
 	return entity
 }
 
@@ -750,10 +739,11 @@ func SpawnContextMenu(world *ecs.World, opts ContextMenuOptions) ecs.Entity {
 		itemHeight = 32
 	}
 	padding := menuPadding(opts.Padding)
-	width := measuredMenuWidth(theme, opts.Width, padding, opts.Items)
+	width := measuredMenuWidth(theme, opts.Width, padding, "", opts.Items)
 	entity := spawnAnchor(world, opts.X, opts.Y)
 	_ = world.Insert(entity, scene.InputBlocker2D{Width: width, Height: padding*2 + itemHeight*float32(len(opts.Items)), PassThrough: opts.PassThrough})
 	setUIStackIndex(world, entity, theme.StackIndex+1)
+	enableWidget[ContextMenu](world)
 	_ = world.Insert(entity, ContextMenu{
 		Open:       opts.Open,
 		Selected:   -1,
@@ -765,25 +755,32 @@ func SpawnContextMenu(world *ecs.World, opts ContextMenuOptions) ecs.Entity {
 	putStyleOverride(world, entity, opts.Style)
 	panel := spawnSurfacePart[ContextMenuPanelPart](world, entity, 0, 0, width, padding*2+itemHeight*float32(len(opts.Items)), theme.Surface, theme.StackIndex+1)
 	setCornerRadius(world, panel, opts.Radius)
-	for i, label := range opts.Items {
-		item := spawnInteractiveBox(world, padding, padding+itemHeight*float32(i), width-padding*2, itemHeight, theme.StackIndex+2, theme.Surface, false, opts.PassThrough)
-		setCornerRadius(world, item, opts.Radius)
-		_ = world.Insert(item, scene.Parent{Entity: entity})
-		_ = world.Insert(item, ContextMenuItem{Owner: entity, Index: i, Label: label})
-		text := spawnText[ItemPart](world, item, menuTextPaddingX, 0, label, theme)
-		centerTextVertically(world, text, itemHeight)
-		setVisible(world, item, opts.Open)
-	}
+	row := ControlOptions{X: padding, Y: padding, Width: width - 2*padding, Height: itemHeight, StackIndex: theme.StackIndex + 2, PassThrough: opts.PassThrough}
+	spawnMenuItems[ContextMenu](world, entity, row, opts.Items, opts.Radius, theme, opts.Open)
 	setVisible(world, entity, opts.Open)
 	return entity
 }
 
+func spawnMenuItems[T interface{ Menu | ContextMenu }](world *ecs.World, owner ecs.Entity, row ControlOptions, labels []string, radius CornerRadius, theme Theme, open bool) {
+	top := row.Y
+	for i, label := range labels {
+		row.Y = top + row.Height*float32(i)
+		item := spawnControlChild(world, owner, row, radius, theme.Surface)
+		_ = world.Insert(item, Item[T]{Owner: owner, Index: i, Label: label})
+		text := spawnText[ItemPart](world, item, menuTextPaddingX, 0, label, theme)
+		centerTextVertically(world, text, row.Height)
+		setVisible(world, item, open)
+	}
+}
+
 func SpawnCheckbox(world *ecs.World, opts CheckboxOptions) ecs.Entity {
 	theme := themeForWorld(world, opts.Theme)
-	entity := spawnInteractiveAnchor(world, opts.X, opts.Y, opts.Width, opts.Height, theme.StackIndex, opts.Disabled, opts.PassThrough)
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
+	bundle := newInteractiveBundle(root, 2)
+	bundle.Put(Content[string]{Value: opts.Label})
+	bundle.Put(Typography{FontSize: opts.FontSize, DPI: opts.DPI})
+	entity := world.Spawn(bundle)
 	_ = world.Insert(entity, Toggle[bool]{Value: opts.Checked, On: true})
-	_ = world.Insert(entity, Content[string]{Value: opts.Label})
-	_ = world.Insert(entity, Typography{FontSize: opts.FontSize, DPI: opts.DPI})
 	putStyleOverride(world, entity, opts.Style)
 	boxSize := checkboxBoxSize(opts.Height)
 	boxY := (opts.Height - boxSize) * 0.5
@@ -895,6 +892,7 @@ func SpawnTab(world *ecs.World, opts TabOptions) ecs.Entity {
 	entity := spawnBox(world, opts.X, opts.Y, opts.Width, opts.Height, theme.StackIndex, theme.Background)
 	setCornerRadius(world, entity, opts.Radius)
 	_ = world.Insert(entity, scene.InputBlocker2D{Width: opts.Width, Height: opts.Height, PassThrough: opts.PassThrough})
+	enableWidget[Tab](world)
 	_ = world.Insert(entity, Tab{
 		Selected:     selected,
 		Width:        opts.Width,
@@ -911,12 +909,10 @@ func SpawnTab(world *ecs.World, opts TabOptions) ecs.Entity {
 	}
 	itemWidth := opts.Width / float32(len(opts.Items))
 	for i, spec := range opts.Items {
-		item := spawnInteractiveBox(world, float32(i)*itemWidth, 0, itemWidth, headerHeight, theme.StackIndex+1, theme.Surface, false, opts.PassThrough)
-		setCornerRadius(world, item, opts.Radius)
-		_ = world.Insert(item, scene.Parent{Entity: entity})
+		row := ControlOptions{X: float32(i) * itemWidth, Width: itemWidth, Height: headerHeight, StackIndex: theme.StackIndex + 1, Disabled: spec.Disabled, PassThrough: opts.PassThrough}
+		item := spawnControlChild(world, entity, row, opts.Radius, theme.Surface)
 		_ = world.Insert(item, TabItem{Tabs: entity, Index: i, Label: spec.Label, Icon: spec.Icon, Disabled: spec.Disabled})
 		_ = world.Insert(item, scene.UIPaint2D{})
-		SetControlDisabled(world, item, spec.Disabled)
 		if opts.Radius > 0 || opts.Radius == Circle {
 			spawnJoinedEdges(world, item, i > 0, i+1 < len(opts.Items), theme)
 		}
@@ -975,8 +971,8 @@ func SpawnTabPanel(world *ecs.World, tabs ecs.Entity, opts TabPanelOptions) ecs.
 
 func SpawnProgress(world *ecs.World, opts ProgressOptions) ecs.Entity {
 	theme := themeForWorld(world, opts.Theme)
-	entity := spawnInteractiveBox(world, opts.X, opts.Y, opts.Width, opts.Height, theme.StackIndex, theme.Surface, false, opts.PassThrough)
-	setCornerRadius(world, entity, opts.Radius)
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, PassThrough: opts.PassThrough}
+	entity := world.Spawn(newColorControlBundle(root, opts.Radius, theme.Surface, 0))
 	fill := spawnBox(world, 0, 0, 0, opts.Height, theme.StackIndex+1, theme.Accent)
 	setCornerRadius(world, fill, opts.Radius)
 	_ = world.Insert(fill, scene.Parent{Entity: entity})
@@ -986,9 +982,8 @@ func SpawnProgress(world *ecs.World, opts ProgressOptions) ecs.Entity {
 	if thumbSize <= 0 {
 		thumbSize = max(opts.Height+6, 14)
 	}
-	thumb := spawnInteractiveBox(world, -thumbSize*.5, (opts.Height-thumbSize)*.5, thumbSize, thumbSize, theme.StackIndex+2, theme.Text, false, opts.PassThrough)
-	setCornerRadius(world, thumb, Circle)
-	_ = world.Insert(thumb, scene.Parent{Entity: entity})
+	handle := ControlOptions{X: -thumbSize * .5, Y: (opts.Height - thumbSize) * .5, Width: thumbSize, Height: thumbSize, StackIndex: theme.StackIndex + 2, PassThrough: opts.PassThrough}
+	thumb := spawnControlChild(world, entity, handle, Circle, theme.Text)
 	_ = world.Insert(thumb, ProgressThumb{Progress: entity})
 	setVisible(world, thumb, opts.Slider && !opts.Indeterminate)
 	_ = world.Insert(entity, Progress{
@@ -1001,11 +996,10 @@ func SpawnProgress(world *ecs.World, opts ProgressOptions) ecs.Entity {
 
 func SpawnScrollArea(world *ecs.World, opts ScrollAreaOptions) ecs.Entity {
 	stackIndex := opts.Theme.StackIndex
-	entity := spawnInteractiveAnchor(world, opts.X, opts.Y, opts.Width, opts.Height, stackIndex, false, opts.PassThrough)
+	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: stackIndex, PassThrough: opts.PassThrough}
+	entity := world.Spawn(newInteractiveBundle(root, 0))
 	area := ScrollArea{
 		ReserveScrollbarSpace: opts.ReserveScrollbarSpace,
-		Width:                 opts.Width,
-		Height:                opts.Height,
 		ContentWidth:          opts.ContentWidth,
 		ContentHeight:         opts.ContentHeight,
 		Controlled:            opts.Controlled,
@@ -1015,69 +1009,99 @@ func SpawnScrollArea(world *ecs.World, opts ScrollAreaOptions) ecs.Entity {
 		MinThumbSize:          opts.MinThumbSize,
 		ThumbBarSize:          opts.ThumbBarSize,
 		HoverBarSize:          opts.HoverBarSize,
-		StackIndex:            stackIndex,
 		ScrollBarStackIndex:   opts.ScrollBarStackIndex,
 	}
-	_ = world.Insert(entity, area)
-	_ = installScrollAreaGeometry(world, entity, &area)
+	_ = area.bindControl(world, entity, root)
 	SetScrollAreaOffset(world, entity, mgl32.Vec2{opts.ScrollX, opts.ScrollY})
 	putStyleOverride(world, entity, opts.Style)
-	for _, child := range []ecs.Entity{
-		spawnSurfacePart[ScrollTrackHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex),
-		spawnSurfacePart[ScrollTrackVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex),
-		spawnSurfacePart[ScrollThumbHorizontalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex+1),
-		spawnSurfacePart[ScrollThumbVerticalPart](world, entity, 0, 0, 0, 0, graphics.ColorRGBA{}, stackIndex+1),
-	} {
-		setCornerRadius(world, child, opts.Radius)
-		_ = world.Insert(child, scene.ClipExempt2D{ParentOnly: true})
-	}
+	spawnScrollParts(world, entity, stackIndex, scene.ClipExempt2D{ParentOnly: true}, &opts.Radius)
 	return entity
+}
+
+func spawnScrollParts(world *ecs.World, owner ecs.Entity, stack int, clip scene.ClipExempt2D, radius *CornerRadius) {
+	spawnScrollPart[ScrollTrackHorizontalPart](world, owner, stack, clip, radius)
+	spawnScrollPart[ScrollTrackVerticalPart](world, owner, stack, clip, radius)
+	spawnScrollPart[ScrollThumbHorizontalPart](world, owner, stack+1, clip, radius)
+	spawnScrollPart[ScrollThumbVerticalPart](world, owner, stack+1, clip, radius)
+}
+
+func spawnScrollPart[P interface {
+	ScrollTrackHorizontalPart | ScrollTrackVerticalPart | ScrollThumbHorizontalPart | ScrollThumbVerticalPart
+}](world *ecs.World, owner ecs.Entity, stack int, clip scene.ClipExempt2D, radius *CornerRadius) {
+	bundle := newSurfacePartBundle[P](owner, 0, 0, 0, 0, scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0), stack, 1)
+	if radius != nil {
+		bundle.Put(*radius)
+	}
+	part := world.Spawn(bundle)
+	_ = world.Insert(part, clip)
 }
 
 func SpawnScrollContent(world *ecs.World, area ecs.Entity, x, y float32) ecs.Entity {
 	entity := spawnAnchor(world, x, y)
 	_ = world.Insert(entity, scene.Parent{Entity: area})
+	enableWidget[ScrollContent](world)
 	_ = world.Insert(entity, ScrollContent{Area: area, X: x, Y: y})
 	return entity
+}
+
+// Extend copies only entries. Spawn copies each component value into the
+// entity's own column, so transforms and visibility stay independent.
+var (
+	uiDefaults     ecs.Bundle
+	uiDefaultsOnce sync.Once
+)
+
+func initUIDefaults() {
+	uiDefaults = ecs.NewBundle(3)
+	uiDefaults.Put(scene.UIGlobalTransform{})
+	uiDefaults.Put(scene.Visibility{Visible: true})
+	uiDefaults.Put(scene.AnchorTopLeft)
 }
 
 func newUIBundle(transform scene.UITransform, stackIndex, capacity int) ecs.Bundle {
 	bundle := ecs.NewBundle(capacity)
 	bundle.Put(transform)
-	bundle.Put(scene.UIGlobalTransform{})
-	bundle.Put(scene.Visibility{Visible: true})
-	bundle.Put(scene.AnchorTopLeft)
+	uiDefaultsOnce.Do(initUIDefaults)
+	bundle.Extend(uiDefaults)
 	bundle.Put(scene.UIStackIndex(stackIndex))
 	return bundle
 }
 
 func newInteractiveBundle(opts ControlOptions, additional int) ecs.Bundle {
 	bundle := newUIBundle(scene.UITransformFromXY(opts.X, opts.Y), opts.StackIndex, 9+additional)
-	bundle.Put(scene.Size2D{Width: opts.Width, Height: opts.Height})
+	size, target := opts.components()
+	bundle.Put(size)
 	bundle.Put(Control{})
-	bundle.Put(scene.InputTarget2D{Width: opts.Width, Height: opts.Height, PassThrough: opts.PassThrough, Disabled: opts.Disabled})
+	bundle.Put(target)
 	bundle.Put(scene.InputState2D{})
 	return bundle
 }
 
-func spawnInteractiveAnchor(world *ecs.World, x, y, width, height float32, stackIndex int, disabled, passThrough bool) ecs.Entity {
-	return world.Spawn(newInteractiveBundle(ControlOptions{X: x, Y: y, Width: width, Height: height, StackIndex: stackIndex, Disabled: disabled, PassThrough: passThrough}, 0))
-}
-
 func interactiveSurfaceBundle(opts ControlOptions, color graphics.ColorRGBA) ecs.Bundle {
-	bundle := newInteractiveBundle(opts, 5)
-	putSurface(&bundle, scene.RoundedRectShape2D(color, 0))
+	bundle := newInteractiveBundle(opts, 7)
+	putPlainSurface(&bundle, scene.RoundedRectShape2D(color, 0))
 	return bundle
 }
 
-func putInteractiveBody(bundle *ecs.Bundle) {
+func newControlBodyBundle(opts ControlOptions, radius CornerRadius, surface *SurfaceStyle, additional int) ecs.Bundle {
+	bundle := newInteractiveBundle(opts, 6+additional)
+	pixels := radius.pixels(opts.Width, opts.Height)
+	putSurface(&bundle, withSurfaceRadius(surface.Background, pixels), surface.Image, withSurfaceRadius(surface.Border, pixels))
+	bundle.Put(radius)
 	bundle.Put(Part[BodyPart]{})
 	bundle.PutEntity(func(entity ecs.Entity) Relation[SurfaceStyle] { return Relation[SurfaceStyle]{Owner: entity} })
+	return bundle
 }
 
-func spawnInteractiveBox(world *ecs.World, x, y, width, height float32, stackIndex int, color graphics.ColorRGBA, disabled, passThrough bool) ecs.Entity {
-	bundle := interactiveSurfaceBundle(ControlOptions{X: x, Y: y, Width: width, Height: height, StackIndex: stackIndex, Disabled: disabled, PassThrough: passThrough}, color)
-	putInteractiveBody(&bundle)
+func newColorControlBundle(opts ControlOptions, radius CornerRadius, color graphics.ColorRGBA, additional int) ecs.Bundle {
+	surface := ColorSurface(color)
+	surface.Image = scene.NewUIImage2D(nil)
+	return newControlBodyBundle(opts, radius, &surface, additional)
+}
+
+func spawnControlChild(world *ecs.World, owner ecs.Entity, opts ControlOptions, radius CornerRadius, color graphics.ColorRGBA) ecs.Entity {
+	bundle := newColorControlBundle(opts, radius, color, 1)
+	bundle.Put(scene.Parent{Entity: owner})
 	return world.Spawn(bundle)
 }
 
@@ -1096,24 +1120,28 @@ func spawnBox(world *ecs.World, x, y, width, height float32, stackIndex int, col
 func newSurfaceBundle(transform scene.UITransform, width, height float32, shape scene.Shape2D, stackIndex, additional int) ecs.Bundle {
 	bundle := newUIBundle(transform, stackIndex, 9+additional)
 	bundle.Put(scene.Size2D{Width: width, Height: height})
-	putSurface(&bundle, shape)
+	putPlainSurface(&bundle, shape)
 	return bundle
 }
 
-func putSurface(bundle *ecs.Bundle, shape scene.Shape2D) {
-	bundle.Put(scene.NewUIBackground2D(shape))
-	bundle.Put(scene.NewUIImage2D(nil))
-	bundle.Put(scene.NewUIBorder2D(scene.Shape2D{}))
+func putPlainSurface(bundle *ecs.Bundle, shape scene.Shape2D) {
+	putSurface(bundle, shape, scene.NewUIImage2D(nil), scene.Shape2D{})
+}
+
+func putSurface(bundle *ecs.Bundle, background scene.Shape2D, image scene.UIImage2D, border scene.Shape2D) {
+	bundle.Put(scene.NewUIShape2D[scene.UIBackground](background))
+	bundle.Put(image)
+	bundle.Put(scene.NewUIShape2D[scene.UIBorder](border))
 }
 
 func setCornerRadius(world *ecs.World, entity ecs.Entity, radius CornerRadius) {
 	_ = world.Insert(entity, radius)
 	size, _ := world.Get[scene.Size2D](entity)
 	pixels := radius.pixels(size.Width, size.Height)
-	if background := world.GetMut[scene.UIBackground2D](entity); background != nil && background.Shape.Kind == render.ShapeRoundedRect {
+	if background := world.GetMut[scene.UIShape2D[scene.UIBackground]](entity); background != nil && background.Shape.Kind == render.ShapeRoundedRect {
 		background.Shape.Radius = pixels
 	}
-	if border := world.GetMut[scene.UIBorder2D](entity); border != nil && border.Shape.Kind == render.ShapeRoundedRect {
+	if border := world.GetMut[scene.UIShape2D[scene.UIBorder]](entity); border != nil && border.Shape.Kind == render.ShapeRoundedRect {
 		border.Shape.Radius = pixels
 	}
 }
@@ -1192,16 +1220,14 @@ func menuPadding(value float32) float32 {
 	return value
 }
 
-func measuredMenuWidth(theme Theme, minWidth, padding float32, labels []string) float32 {
-	width := float32(0)
+func measuredMenuWidth(theme Theme, minWidth, padding float32, trigger string, labels []string) float32 {
+	var width float32
+	if trigger != "" {
+		width, _ = measureLabel(theme, trigger)
+	}
 	for _, label := range labels {
-		labelWidth := float64(len([]rune(label))) * theme.FontSize * 0.58
-		if theme.Font != nil {
-			face := theme.Font.FontFace(theme.FontSize, theme.DPI)
-			measured, _, _ := theme.Font.MeasureString(face, label)
-			labelWidth = float64(measured)
-		}
-		width = max(width, float32(labelWidth))
+		itemWidth, _ := measureLabel(theme, label)
+		width = max(width, itemWidth)
 	}
 	return max(minWidth, width+menuTextPaddingX*2+padding*2)
 }

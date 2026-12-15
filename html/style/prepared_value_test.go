@@ -44,7 +44,7 @@ func TestPreparedDeclarationsRetainFontAndViewportContext(t *testing.T) {
 			for index, fontSize := range []float64{20, 30} {
 				body.SetAttr("style", fmt.Sprintf("font-size:%gpx", fontSize))
 				viewport := Viewport{Width: 400 * float64(index+1), Height: 300 * float64(index+1)}
-				styles, err := ComputeWithViewport(doc, sheet, viewport)
+				styles, err := ComputeFresh(doc, sheet, viewport, nil, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

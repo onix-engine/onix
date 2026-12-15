@@ -379,7 +379,7 @@ func drawDebugInfoLine(c *graphics.Canvas2D, atlas *graphics.Texture, value []by
 				float32(row*debugGlyphCellHeight+1)/atlasHeight,
 			).Mul3(mgl32.Scale2D(debugGlyphWidth/atlasWidth, debugGlyphHeight/atlasHeight))
 			model := mgl32.Translate3D(x, y, 0).Mul4(mgl32.Scale3D(debugGlyphWidth*scale, debugGlyphHeight*scale, 1))
-			c.DrawTintedMatrices(model, texture, color, 1)
+			c.DrawTintedMatrices(model, texture, color, 1, [4][4]float32{})
 		}
 		x += float32(debugGlyphWidth+1) * scale
 	}
@@ -406,7 +406,7 @@ func newDebugGlyphAtlas() *graphics.Texture {
 			}
 		}
 	}
-	return graphics.CreateTextureBySharedImage(atlas, false, graphics.ResourceUsageDefault)
+	return graphics.TextureFromSharedImage(atlas, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 }
 
 var debugGlyphPatterns = map[byte][debugGlyphHeight]byte{

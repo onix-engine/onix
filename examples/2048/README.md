@@ -29,10 +29,15 @@ handling live under `resources/game/`. Fixed-size arrays hold the board, line
 buffers, and undo snapshot. Movement logic performs no heap allocations, and
 the UI reuses DOM handles to update text and attributes.
 
+Release builds use the glyph positions from HTML layout and the bundled
+TrueType outlines. The project enables `omitUnusedTextLayout` and
+`omitUnusedCFFGlyphs` in `resources/packages.json`. Disable the first option
+when adding Go-created labels and the second when relying on CFF system fonts.
+
 Release builds enable `staticHTML` in `resources/packages.json`. The packager
 checks all shipped HTML and CSS, including rules for classes the game toggles,
 and omits unused text editing, select controls, Grid, table layout, CSS motion,
-gradients, box shadows, filters and intrinsic image-size probing. Leave
+gradients, box shadows, filters, image loading, CSS-wide keywords and `calc()`. Leave
 this option off for projects that introduce new HTML or CSS features from Go
 code or downloaded content at runtime.
 

@@ -21,10 +21,11 @@ func TestInputCaptureLookupTracksFrameSnapshot(t *testing.T) {
 	check := func(want bool, width float32, ui bool) {
 		t.Helper()
 		lookup := inputCaptureLookup2D{entity: entity, cameraEntity: camera}
-		cameras, defaultUI := collectInputCameras2D(world, &lookup)
+		cameras := collectInputCameras2D(world, &lookup)
 		targets := collectInputTargets2D(world, &lookup)
-		got, x, y, ok := lookup.resolve(cameras, defaultUI, targets, entity, camera, 1, 1)
-		original, ox, oy, ook := targetByEntity2D(cameras, defaultUI, targets, entity, camera, 1, 1)
+		got, x, y, ok := lookup.resolve(targets, entity, camera, 1, 1)
+		scan := inputCaptureLookup2D{cameras: cameras}
+		original, ox, oy, ook := scan.resolve(targets, entity, camera, 1, 1)
 		if !reflect.DeepEqual(got, original) || x != ox || y != oy || ok != ook {
 			t.Fatalf("capture differs from ordered lookup: got %+v/%g/%g/%v, want %+v/%g/%g/%v", got, x, y, ok, original, ox, oy, ook)
 		}
@@ -56,47 +57,48 @@ func TestInputCaptureLookupResolvesRemappedIdentity(t *testing.T) {
 	first := inputPickQuad(2, 0, 0, true)
 	second := inputPickQuad(3, 0, 0, true)
 	lookup := inputCaptureLookup2D{
-		entity: first.entity, cameraEntity: camera.entity, defaultUICamera: camera.entity,
-		camera: camera, cameraFound: true,
+		entity: first.entity, cameraEntity: camera.Entity,
+		cameras: []ExtractedCamera{camera},
 	}
 	lookup.consider(&first)
 	lookup.consider(&second)
-	cameras, targets := []inputCamera2D{camera}, []inputPickTarget2D{first, second}
-	got, x, y, ok := lookup.resolve(cameras, camera.entity, targets, second.entity, camera.entity, 12, 24)
+	targets := inputPickList2D{first, second}
+	got, x, y, ok := lookup.resolve(targets, second.entity, camera.Entity, 12, 24)
 	if !ok || got.entity != second.entity || x != 12 || y != 24 {
 		t.Fatalf("remapped capture = %+v, %g/%g/%v", got, x, y, ok)
 	}
-	if _, _, _, ok := lookup.resolve(cameras, camera.entity, targets, first.entity, camera.entity, 201, 24); ok {
+	if _, _, _, ok := lookup.resolve(targets, first.entity, camera.Entity, 201, 24); ok {
 		t.Fatal("capture accepted coordinates outside its viewport")
 	}
-	if _, _, _, ok := lookup.resolve(cameras, camera.entity, targets, second.entity, 99, 12, 24); ok {
+	if _, _, _, ok := lookup.resolve(targets, second.entity, 99, 12, 24); ok {
 		t.Fatal("capture accepted an absent camera")
 	}
 }
 
 func BenchmarkInputCaptureLookup1000(b *testing.B) {
 	camera := inputPickCamera(1, 0, 0)
-	cameras := []inputCamera2D{camera}
+	cameras := []ExtractedCamera{camera}
 	targets := make([]inputPickTarget2D, 1000)
 	for i := range targets {
 		targets[i] = inputPickQuad(ecs.Entity(i+2), 0, 0, true)
 	}
 	entity := targets[len(targets)-1].entity
-	lookup := inputCaptureLookup2D{entity: entity, cameraEntity: camera.entity, defaultUICamera: camera.entity, camera: camera, cameraFound: true}
+	lookup := inputCaptureLookup2D{entity: entity, cameraEntity: camera.Entity, cameras: cameras}
 	for i := range targets {
 		lookup.consider(&targets[i])
 	}
 	b.Run("Scan", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			_, x, _, _ := targetByEntity2D(cameras, camera.entity, targets, entity, camera.entity, 1, 1)
+			scan := inputCaptureLookup2D{cameras: cameras}
+			_, x, _, _ := scan.resolve(targets, entity, camera.Entity, 1, 1)
 			benchmarkTotal += x
 		}
 	})
 	b.Run("Collected", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			_, x, _, _ := lookup.resolve(cameras, camera.entity, targets, entity, camera.entity, 1, 1)
+			_, x, _, _ := lookup.resolve(targets, entity, camera.Entity, 1, 1)
 			benchmarkTotal += x
 		}
 	})

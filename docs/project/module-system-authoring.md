@@ -20,7 +20,7 @@ Empty definitions are valid. Copying an instance reuses its definition; copying 
 
 Play saves, validates code/resource boundaries and method signatures, regenerates registration, builds and runs with project-root working directory. Errors appear in status; Stop terminates build/game processes. Build adds target/mode/name/toolchain settings and performs collection, preprocessing, packaging and export in the background, pausing document operations until completion.
 
-EditScene, EditMod, EditInstance and PatchDocuments expose document edits. DocumentID is always the owning project-relative JSON path. Multi-file patches commit after whole-project validation. CompileProjectDefinitions validates opened but unreferenced definitions. Automated checks inspect documents, control state and headless preview data; visual acceptance stays manual.
+EditScene, EditMod, EditInstance and PatchDocuments expose document edits. DocumentID is always the owning project-relative JSON path. Multi-file patches commit after whole-project validation. CompileCache.Compile validates opened but unreferenced definitions. Automated checks inspect documents, control state and headless preview data; visual acceptance stays manual.
 
 ## Module resources and data
 
@@ -28,33 +28,43 @@ Only mod.json is mandatory; `{}` defines an empty module. Top-level definitions 
 
 Resource kinds are image, atlas, font, audio, video, animation, model, spine, shader, html, tilemap and data. Registered scenes determine collection, including local dependencies. Content installers support text/animation, particles, trails, tilemaps, rigs/poses, HTML, cameras, lights and physics. Audio players belong to modules. Configure custom WGSL on private elements' components.shader; roots do not expose shader components and there is no module-level shader list. See [custom shaders](../rendering/custom-shaders.md).
 
+Use `components.sprite.texture` for each sprite source. Set exactly one of `color`, `image`, or `atlas`. An atlas also requires a `frame`. A solid sprite can use `{"sprite":{"texture":{"color":"#3264d9"}}}`. Omitting the texture produces a white sprite.
+
+Set `components.size` to a width and height in logical units. Sprite rendering, layout and pointer bounds use these dimensions. A sprite with no explicit size uses its intrinsic dimensions.
+
 Module-local transform and scene placement are independent. Position/scale accept two or three finite values; rotation is one Z angle or three Euler angles in radians. Defaults are zero translation/rotation and unit scale. Space defaults to ui or explicitly world; placement hierarchies cannot mix spaces.
 
-Public slots declare string/bool/number/int/color/vec2/vec3/visual or project-defined structures. Visual initial values must be null, never cross-module paths. writable defaults true. Project types declare exact fields/types; compiled scalar/fixed-vector/continuous-field values avoid map[string]any. Instances declare id/mod/placement/slots/children. IDs are scene-wide unique but may repeat across scenes. Overrides target declared slots and own mutable storage independent from defaults/other instances. Compilation flattens stable depth-first order.
+Public slots declare string/bool/number/int/color/vec2/vec3/visual or project-defined structures. Every slot requires a type. A `visual` handle is valid only as a top-level slot. Omit its default or set it to `null`. writable defaults true. Project types declare exact fields/types; compiled scalar/fixed-vector/continuous-field values avoid map[string]any. Instances declare id/mod/placement/slots/children. IDs are scene-wide unique but may repeat across scenes. Overrides target declared slots and own mutable storage independent from defaults/other instances. Compilation flattens stable depth-first order.
 
 ## Generation and release
 
 Module and scene handlers use OnMessage(*module.Context,module.Message) error. Strict decoding rejects old events/routes fields. Senders address instance IDs without receiver subscriptions; missing handlers ignore messages. Module implementations cannot import each other; shared data types live in contracts or independent utility packages. Go-only message structs need neither JSON schemas nor RegisterValue.
 
-`onix generate` scans Mod lifecycle methods and emits generic bindings in onix_generated.go. Set behavior to Mod in mod.json; packages may reuse that type name through stable import aliases. Scene behavior types live in the project root package and use identical optional lifecycle signatures. Install resolves private elements, slots and high-frequency handles. Source updates preserve user main.go; failed validation preserves previous generated files. SVG generates concrete ImageDecoderWith support, with container magic taking precedence over extensions.
+`onix generate` scans Mod lifecycle methods and emits generic bindings in onix_generated.go. Set behavior to Mod in mod.json; packages may reuse that type name through stable import aliases. Scene behavior types live in the project root package and use identical optional lifecycle signatures. Install resolves private elements, slots and high-frequency handles. Source updates preserve user main.go; failed validation preserves previous generated files. Generated image decoders call only the selected codecs. Packed texture signatures take precedence over source extensions. SVG projects can supply their own raster scale with `OnixScaledImageDecoder[S]`.
 
 Project types generate stable field-ordered structs, JSON names and SlotValue decoders in contracts/onix_generated.go. Contracts contain data protocols, not handwritten initialization, methods or package variables. Registry factories and engine-feature/image-format selection are generic and do not reflectively discover runtime methods. Unused systems/decoders stay unregistered.
 
-Release emits resources/modules.bin containing all registered scene plans, definitions, flattened instances, defaults and behavior identities. Original scene/module JSON and Go source are not runtime assets. Release reads binary plans without working-directory JSON fallback. Collection follows declared resources, inline sprite/animation references and local atlas/glTF/HTML/CSS dependencies. Data stays raw without guessing strings as paths. Dynamically opened files must appear in resources/packages.json keep/include and remain module-owned. Plans always enter base.dat; all registered scenes' package dependencies load at startup. This does not implement scene-based package unloading. Content and plan changes invalidate build caches.
+Mount the project root with `resource.SetDefault(source)`. All packaged paths are relative to this root. The editor keeps the original scene and module documents in its compilation cache. The compiled project contains resolved instances, elements and typed slot values. Rebuild resource packages after an engine schema change, including a rename of any serialized Go type. Type names contribute to the binary schema fingerprint.
+
+Release builds write the compiled project to `resources/modules.bin` in `base.dat`. It contains every registered scene, reachable module definitions, flattened instances, defaults and behavior identities. The release runtime reads this binary directly and never falls back to source JSON or Go files. Collection follows declared resources, inline sprite/animation references and local atlas/glTF/HTML/CSS dependencies. Data stays raw without guessing strings as paths. Dynamically opened files must appear in resources/packages.json keep/include and remain module-owned. Package dependencies for all registered scenes load at startup and stay loaded across scene changes. Changes to content or the compiled project invalidate build caches.
 
 Desktop uses resource directories plus compile overlays; Web preloads catalogs/packages; Android/iOS embed the same packages in staged entry points. Project imports use its own module path; engine imports remain github.com/onix-engine/onix. Targets require their platform toolchains. Gradle 8.9 validation accepts JDK 17–22. Historical validation built Windows Release ZIP, Web Wasm/Brotli and Android libonix.so; APK packaging was blocked by Java 26 and device connection timeout, so those records do not establish installed mobile or visual validation.
 
 ## Mounting and scheduling
 
-CompileProject, CompileProjectDirectory and CreateProjectDirectory produce immutable-lifetime ProjectPlan/ScenePlan/ModPlan data. Compilation validates JSON/types/defaults and resolves indexes. app.LoadModules[P] does not open a window. Source must match the compilation root. Headless logic can use module.New[P] directly; normal entries configure a window and call Run. OnixOpenWindow applies project window metadata; OnixModuleOptions supplies private resources and static decoders.
+`project.CompileProject` and `editor.CreateModuleProject` return a `*project.CompiledProject` containing `CompiledScene` and `CompiledMod` values. Compilation validates JSON, types and defaults and resolves indexes. Keep the compiled project immutable for the lifetime of the runtime. Pass the same source root to `app.LoadModules[P]` that you used for compilation. This call leaves window creation to the host. Headless logic can use `module.New[P]` directly. Windowed applications use `OnixOpenWindow` to apply window settings and `OnixModuleOptions` to supply private resources and static decoders before calling `Run`.
 
 Generated projects use one `OnixContentProfile` for mounting and preloading all registered scenes. The generator scans the used module definitions and their elements. `module.BaseContent` handles dimensions, pointer input and 2D uploads. Projects using sprites, materials, sprite shaders, text or 2D cameras get a writer for the selected families. An explicit `render2d` in `engine.features` selects the full `module.Render2D` writer for behavior-created content. HTML can render its own text with just the base writer.
 
 Declare systems needed by Go-created ECS content in `engine.features` and regenerate the bindings. `render3d` selects models, cameras, lighting, deformation and GPU uploads. `physics3d` selects rigid bodies, collider construction and collision events. Projects using both share the model mesh when cooking colliders. Standalone library calls such as a private physics world can run independently.
 
+The compiler collects system requirements from every registered scene in `CompiledProject.Systems`. `project.CompileBuildInputs` returns `*project.BuildInputs` with the compiled project, module selection, content families and decoder requirements. `BuildInputs.PackageInputs()` selects the definitions needed for a target. Only the embedded `CompiledProject` is serialized. Call `OnixInstallSystems(app)` before `app.LoadModules`. A host that supplies its own entry must install the systems listed in `compiled.Systems`. Loading rejects missing systems before mounting the entry. Regenerate the entry when a new scene or replacement catalog needs more systems.
+
+Text renderers, text-capable module profiles and HTML register text layout on their ECS world. A headless host that creates `scene.Text2D` directly with a base profile should call `scene.RegisterTextLayout2D(world)` before loading scenes.
+
 Load the generated profile with `app.LoadModules[OnixContentProfile](...)`. Direct hosts use `module.New[P](...)` and can compose capabilities with `module.WithContent[P, F]`, for example `module.WithContent[module.BaseContent, module.Physics3DContent]`. `module.FullContent` supports every authored family. Mount and preload report an error if a component needs a missing capability.
 
-App.Modules exposes the orchestration Runtime. LoadModules starts the entry through Manager.StartEntry, completing budgeted startup before Active. Manager.Switch queues work for the next Dispatch structural boundary. Direct MountEntry/Mount APIs create independently scoped/generation-tracked active scenes for tools/tests; games normally use Manager. Dispose destroys instances; App.Destroy closes the runtime.
+App.Modules exposes the orchestration Runtime. LoadModules starts the entry through Manager.StartEntry, completing budgeted startup before Active. Manager.Switch queues work for the next Dispatch structural boundary. Direct hosts call `runtime.Manager().StartEntry()` once. Use `Preload` and `Activate` for prepared scenes or `Switch` for a queued transition. Independent foreground scenes require separate runtimes. `Dispose` destroys instances and `App.Destroy` closes the runtime.
 
 Fixed scheduling is FixedFirst→ModuleEvents→FixedPreUpdate→FixedUpdate→FixedPostUpdate→FixedLast. ModuleEvents freezes one batch per logical tick; FixedUpdate invokes registered updates. Rendering may contain zero or multiple ticks without duplicate delivery. Tick.Delta is seconds. Services without Update get no empty callback. Updates, queued messages and pending requests keep logic advancing so idle scheduling cannot stall timeouts.
 
@@ -98,11 +108,11 @@ Slots/modules release leases on destruction. Consumers supply transform, anchor,
 
 Only scene handlers may c.Switch; module calls return ErrOwnership. Applications use Manager.Switch. Targets progress Loading→Ready→Active. Preparation privately delivers scene.startup plus service requests/replies while saving foreground queues/payloads/pending clocks. Target Update does not run. Default startup budgets are 32 batches/4096 events. Install/handler/budget failures cancel switching, leaving the source Active and delivering scene.switch.result; success reaches the new scene and retained sources.
 
-Default switching destroys the source. Retain keeps behavior/slots/leases, hides content, stops logic/input/messages and cancels pending requests. Resume reuses generation without repeating Install/startup; failed resumes remain Suspended and paused messages are not replayed. Overlay implies retention and keeps the old scene rendered while pausing updates, animation, physics, managed resources and input. Scene camera/light/order isolation remains; foreground swapchain cameras preserve background, offscreen targets keep their clear rules. Backgrounds remain live render content rather than frozen screenshots.
+The departing scene controls its lifetime. An omitted `exitPolicy` or `"exitPolicy": "destroy"` destroys the scene. Set `"exitPolicy": "retain"` in the scene document to keep behavior, slots and leases. A retained scene hides its content, stops logic, input and messages, and cancels pending requests. Resume reuses generation without repeating Install/startup; failed resumes remain Suspended and paused messages are not replayed. Overlay implies retention and keeps the old scene rendered while pausing updates, animation, physics, managed resources and input. Scene camera/light/order isolation remains; foreground swapchain cameras preserve background, offscreen targets keep their clear rules. Backgrounds remain live render content rather than frozen screenshots.
 
 Manager.Preload synchronously installs, dispatches startup, lays out HTML, updates transforms and warms static text without a window, leaving Ready outside normal updates/rendering. Foreground queues, requests and clock survive. Activate can start without a current scene; StartEntry reuses preloaded entry instances. Dispose discards a preload. Enter runs before first activation; Resume before restoration; their preparation messages can fail commit. Preload startup has empty From, while Enter/Resume receive the actual source/activation data. Exit then Suspend run when leaving retained foreground; Destroy runs finally. Business side effects of hooks are not transactionally rolled back.
 
-A structural/hierarchy traversal builds logic scope, rendering scope, full scene ownership, per-module entity lists and parent adjacency, including generated HTML/scroll descendants. Ready/hidden Suspended scenes leave ordinary queries; overlay backgrounds enter render scope only. Stable scopes/caches reuse storage. Content.Query/Content.Query2 iterate owned lists; cached ownership avoids repeated parent walks. Direct Get/Set, explicit Query.In and Runtime.Mount are ownership/loading tools rather than replacements for Manager scheduling.
+A structural/hierarchy traversal builds logic scope, rendering scope, full scene ownership, per-module entity lists and parent adjacency, including generated HTML/scroll descendants. Ready/hidden Suspended scenes leave ordinary queries; overlay backgrounds enter render scope only. Stable scopes/caches reuse storage. Content.Query/Content.Query2 iterate owned lists; cached ownership avoids repeated parent walks. Direct Get/Set and explicit Query.In access owned entities. The scene manager controls activation and scheduling.
 
 Existing component replacements are in-place. New components, Content.Spawn/SpawnNode variants, reparent/remove/destroy defer until traversal ends. Standalone queries commit on exit; nested queries share outer boundaries; queries inside Update/OnMessage commit at runtime batch boundaries. New entities can initialize within the batch but do not enter its active query. Typed command storage and prepared bundles reuse warm capacity. Command overflow returns ErrCommandFull; commit errors on query exit panic.
 
@@ -166,16 +176,20 @@ func (m *Mod) Destroy(*module.Context) error
 ```
 
 ```go
-plan, err := project.CompileProject(source, ".")
-plan, err := project.CompileProjectDirectory(directory)
-plan, err := project.CreateProjectDirectory(directory, project.CreateProjectOptions{
+compiled, err := project.CompileProject(os.DirFS(directory), ".")
+```
+
+For a new project, the editor also generates the typed registry.
+
+```go
+compiled, err := editor.CreateModuleProject(directory, editor.CreateProjectOptions{
     Width: 750, Height: 1624,
 })
 ```
 
 ```go
 app := onix.NewApp()
-entry, err := app.LoadModules[module.FullContent](plan, registry, module.Options{
+entry, err := app.LoadModules[module.FullContent](compiled, registry, module.Options{
     Source: os.DirFS("."),
     EventCapacity: 256,
     RequestCapacity: 128,
@@ -185,12 +199,12 @@ entry, err := app.LoadModules[module.FullContent](plan, registry, module.Options
 ```
 
 ```go
-plan, source, err := project.OpenModuleProject()
+compiled, source, err := project.OpenModuleProject()
 registry, err := OnixRegistry()
 app := onix.NewApp()
 if err := OnixInstallSystems(app); err != nil { panic(err) }
-if err := OnixOpenWindow(app, plan.Spec, source); err != nil { panic(err) }
-_, err = app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(source))
+if err := OnixOpenWindow(app, compiled.Spec, source); err != nil { panic(err) }
+_, err = app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(source))
 ```
 
 ```go
@@ -267,7 +281,7 @@ manager := app.Modules().Manager()
 ready, err := manager.Preload(module.ScenePreloadRequest{Scene: "game.json"})
 if err != nil { return err }
 // Commit activation at a safe application boundary, reusing loaded entities.
-return manager.Activate(ready, module.SceneActivationOptions{Retain: true})
+return manager.Activate(ready, module.SceneActivationOptions{})
 // The current scene can also call c.Switch; matching Ready instances are reused.
 ```
 

@@ -17,10 +17,10 @@ import (
 )
 
 func TestWorkspaceColorPickerDraftModesDragAndHistory(t *testing.T) {
-	a := contentEditorFixture(t, project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#12345678"}})
+	a := contentEditorFixture(t, project.ModComponents{Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#12345678"}}})
 	world := a.world
 	target := modDocumentID("button")
-	id := workspaceFieldID(target, "/elements/0/components/sprite/color", "")
+	id := workspaceFieldID(target, "/elements/0/components/sprite/texture/color", "")
 	// Opening must include pending input, without committing it to the document.
 	a.handleEvent(htmlui.Event{ID: id, Kind: htmlui.EventInput, Value: "#2468"})
 	a.handleEvent(htmlui.Event{ID: "content-color:" + id, Kind: htmlui.EventClick})
@@ -34,7 +34,7 @@ func TestWorkspaceColorPickerDraftModesDragAndHistory(t *testing.T) {
 		t.Fatal("valid shorthand was expanded in the input before typing finished")
 	}
 	workspaceDialogTestEvent(t, a, world, hexID, "#abcdef80", htmlui.EventInput)
-	if a.drafts[id] != "#abcdef80" || a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Color != "#12345678" {
+	if a.drafts[id] != "#abcdef80" || a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Texture.Color != "#12345678" {
 		t.Fatal("valid picker input must remain an element draft")
 	}
 	workspaceDialogTestEvent(t, a, world, hexID, "#bad-value", htmlui.EventInput)
@@ -84,15 +84,15 @@ func TestWorkspaceColorPickerDraftModesDragAndHistory(t *testing.T) {
 		t.Fatal("closing the picker lost its draft")
 	}
 	a.action("save")
-	if a.hasDrafts() || a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Color != "#40804040" {
+	if a.hasDrafts() || a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Texture.Color != "#40804040" {
 		t.Fatalf("picker did not save: %s", a.status)
 	}
 	a.action("undo")
-	if a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Color != "#12345678" {
+	if a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Texture.Color != "#12345678" {
 		t.Fatal("undo did not restore the original color")
 	}
 	a.action("redo")
-	if a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Color != "#40804040" || a.Document.Mods["button"].Spec.Elements[1].Components.Sprite != nil {
+	if a.Document.Mods["button"].Spec.Elements[0].Components.Sprite.Texture.Color != "#40804040" || a.Document.Mods["button"].Spec.Elements[1].Components.Sprite != nil {
 		t.Fatal("redo modified the wrong element")
 	}
 }
@@ -120,7 +120,8 @@ func TestWorkspaceNineSliceDraftApplyCancelAndLimits(t *testing.T) {
 	workspacePopupPNG(t, a, "button/resources/next.png", 120, 80)
 	initial := project.NineSlice{Left: 10, Right: 12, Top: 5, Bottom: 7}
 	if err := a.Document.EditMod("button", "Image fixture", func(mod *project.ModSpec) error {
-		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Size: []float32{40, 20}, Texture: &project.TextureSpec{Image: "resources/face.png", Slice: &initial}}
+		mod.Elements[0].Components.Size = []float32{40, 20}
+		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Image: "resources/face.png", Slice: &initial}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

@@ -129,7 +129,7 @@ func TestPatchCleanupPanicLeavesStorageAndReleasesGuard(t *testing.T) {
 	}
 }
 
-func TestPatchCommandsKeepValuesAndPlansAndClearReferences(t *testing.T) {
+func TestPatchCommandsKeepValuesAndBindingsAndClearReferences(t *testing.T) {
 	w := NewWorld()
 	spawn := w.NewSpawner2[testPosition, testVelocity]()
 	first := spawn.Spawn(testPosition{}, testVelocity{})
@@ -148,11 +148,11 @@ func TestPatchCommandsKeepValuesAndPlansAndClearReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w.Has[testVelocity](first) || !w.Has[testVelocity](second) || *w.GetRef[*int](first) != &a || *w.GetRef[*int](second) != &b {
-		t.Fatal("queued patch lost per-command values or plan")
+		t.Fatal("queued patch lost per-command values or binding")
 	}
-	stream := w.Commands().commandStreamFor(func() *valueCommandStream[patchCommand1[*int]] { return &valueCommandStream[patchCommand1[*int]]{} })
+	stream := w.Commands().commandStreamFor[patchCommand1[*int]]()
 	for _, value := range stream.values[:cap(stream.values)] {
-		if value.a != nil || value.patch.plan != nil {
+		if value.a != nil || value.patch.binding != nil {
 			t.Fatal("flushed command storage retained references")
 		}
 	}

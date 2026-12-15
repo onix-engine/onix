@@ -56,7 +56,7 @@ func benchmarkNativeHTMLGPUBlurCache(b *testing.B, mode string, sigma float32) {
 			source.SetRGBA(x, y, color.RGBA{255, 91, 37, 255})
 		}
 	}
-	texture := graphics.CreateTextureBySharedImage(source, false, graphics.ResourceUsageDefault)
+	texture := graphics.TextureFromSharedImage(source, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	key := htmlTextureKey{node: &uinode.Node{}}
 	cache.add(key, texture)
 	target, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: size, Height: size})
@@ -86,15 +86,15 @@ func benchmarkNativeHTMLGPUBlurCache(b *testing.B, mode string, sigma float32) {
 			}
 		}
 		if err := canvas.DrawTo(target, render.RenderTargetClear{ClearColor: true}, func() error {
+			var parameters [4][4]float32
 			if mode != "cpu" {
 				canvas.BindMaterial2D(cache.blurShader)
-				canvas.SetMaterial2DParameters(htmlGPUBlurCompositeParameters(context.Device, blurred))
+				parameters = htmlGPUBlurCompositeParameters(context.Device, blurred)
 			}
 			canvas.BindTexture(blurred)
-			canvas.DrawAffine([6]float32{size, 0, 0, 0, size, 0}, [6]float32{1, 0, 0, 0, 1, 0}, 1)
+			canvas.DrawTintedAffine([6]float32{size, 0, 0, 0, size, 0}, [6]float32{1, 0, 0, 0, 1, 0}, graphics.White, 1, parameters)
 			canvas.DrawFrame()
 			canvas.BindMaterial2D(nil)
-			canvas.SetMaterial2DParameters([4][4]float32{})
 			return nil
 		}); err != nil {
 			b.Fatal(err)
@@ -105,7 +105,7 @@ func benchmarkNativeHTMLGPUBlurCache(b *testing.B, mode string, sigma float32) {
 		if err := context.Device.Present(); err != nil {
 			b.Fatal(err)
 		}
-		if err := target.Read(render.RenderTargetRegion{X: size / 2, Y: size / 2, Width: 1, Height: 1}, pixel[:]); err != nil {
+		if err := target.ReadFor(context.Device, render.TextureRegion{X: size / 2, Y: size / 2, Width: 1, Height: 1}, pixel[:]); err != nil {
 			b.Fatal(err)
 		}
 		if pixel[3] == 0 {

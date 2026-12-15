@@ -11,7 +11,7 @@ struct Input {
     vec4 radiusX;
     vec4 radiusY;
 };
-uniform highp sampler2D _group_0_binding_1_fs;
+uniform highp sampler2D tex;
 
 in vec2 _vs2fs_location0;
 in vec4 _vs2fs_location1;
@@ -145,7 +145,7 @@ void main() {
     }
     bool _e34 = local_1;
     if (_e34) {
-        vec4 pixel = textureGrad(_group_0_binding_1_fs, vec2(sampleUV), gradientsX, gradientsY);
+        vec4 pixel = textureGrad(tex, vec2(sampleUV), gradientsX, gradientsY);
         if ((mode > 5.5)) {
             float alpha = (min(pixel.x, pixel.w) * input_.color.w);
             _fs2p_location0 = vec4((input_.color.xyz * alpha), alpha);
@@ -174,7 +174,7 @@ void main() {
             float position = float(_e79);
             float weight = exp(((-(position) * position) / ((2.0 * sigma) * sigma)));
             vec2 uv = (sampleUV + (input_.parameters.xy * position));
-            vec4 pixel_1 = textureGrad(_group_0_binding_1_fs, vec2(uv), gradientsX, gradientsY);
+            vec4 pixel_1 = textureGrad(tex, vec2(uv), gradientsX, gradientsY);
             vec4 premultiplied = ((mode > 3.5) ? vec4(min(pixel_1.x, pixel_1.w)) : ((mode > 0.5) ? pixel_1 : vec4((pixel_1.xyz * pixel_1.w), pixel_1.w)));
             vec4 _e110 = result;
             result = (_e110 + (premultiplied * weight));
@@ -198,7 +198,7 @@ void main() {
     }
     bool _e136 = local_3;
     if (_e136) {
-        vec2 pixel_2 = (input_.uv * vec2(uvec2(textureSize(_group_0_binding_1_fs, 0).xy)));
+        vec2 pixel_2 = (input_.uv * vec2(uvec2(textureSize(tex, 0).xy)));
         bool _e149 = insideRoundedBox((pixel_2 - input_.box.xy), input_.box.zw, input_.radiusX, input_.radiusY);
         if (_e149) {
             _fs2p_location0 = vec4(0.0);

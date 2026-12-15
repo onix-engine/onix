@@ -23,7 +23,7 @@ func TestDecodedTexturePremultipliesAlpha(t *testing.T) {
 	src.SetNRGBA(0, 0, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
 	src.SetNRGBA(1, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 0})
 
-	texture := decodedTexture(src, TextureOptions{PremultiplyAlpha: true, Usage: ResourceUsageCPU})
+	texture := TextureFromImage(src, TextureOptions{PremultiplyAlpha: true, Usage: ResourceUsageCPU})
 	defer texture.Dispose()
 	if got, want := texture.pix, []byte{100, 50, 25, 128, 0, 0, 0, 0}; !slices.Equal(got, want) {
 		t.Fatalf("premultiplied pixels = %v, want %v", got, want)
@@ -58,7 +58,7 @@ func TestDecodedGray16SubImage(t *testing.T) {
 	if got := StraightRGBA8(src).Pix; !slices.Equal(got, want) {
 		t.Fatalf("straight pixels = %v, want %v", got, want)
 	}
-	texture := TextureFromOwnedDecodedImage(src, TextureOptions{Usage: ResourceUsageCPU, PremultiplyAlpha: true})
+	texture := TextureFromOwnedImage(src, TextureOptions{Usage: ResourceUsageCPU, PremultiplyAlpha: true})
 	defer texture.Dispose()
 	if !slices.Equal(texture.pix, want) {
 		t.Fatalf("premultiplied pixels = %v, want %v", texture.pix, want)
@@ -67,7 +67,7 @@ func TestDecodedGray16SubImage(t *testing.T) {
 
 func TestOwnedImagePixelsAreTransferredToTexture(t *testing.T) {
 	im := image.NewRGBA(image.Rect(0, 0, 2, 1))
-	texture := createTextureByOwnedImageWithUsage(im, false, ResourceUsageCPU)
+	texture := TextureFromOwnedImage(im, TextureOptions{Usage: ResourceUsageCPU})
 	defer texture.Dispose()
 
 	if &texture.pix[0] != &im.Pix[0] {
@@ -80,7 +80,7 @@ func TestOwnedDecodedImageReusesTightlyPackedPixels(t *testing.T) {
 		image.NewRGBA(image.Rect(0, 0, 2, 1)),
 		image.NewNRGBA(image.Rect(0, 0, 2, 1)),
 	} {
-		texture := TextureFromOwnedDecodedImage(source, TextureOptions{Usage: ResourceUsageCPU})
+		texture := TextureFromOwnedImage(source, TextureOptions{Usage: ResourceUsageCPU})
 		var pixels []byte
 		switch image := source.(type) {
 		case *image.RGBA:
@@ -98,7 +98,7 @@ func TestOwnedDecodedImageReusesTightlyPackedPixels(t *testing.T) {
 func TestOwnedNRGBAPixelsAreTransferredWithoutChangingStraightAlpha(t *testing.T) {
 	im := image.NewNRGBA(image.Rect(0, 0, 1, 1))
 	im.SetNRGBA(0, 0, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
-	texture := TextureFromOwnedNRGBA(im, TextureOptions{Usage: ResourceUsageCPU})
+	texture := TextureFromOwnedImage(im, TextureOptions{Usage: ResourceUsageCPU})
 	defer texture.Dispose()
 
 	if &texture.pix[0] != &im.Pix[0] {
@@ -115,7 +115,7 @@ func TestOwnedNRGBAPixelsAreTransferredWithoutChangingStraightAlpha(t *testing.T
 func TestOwnedNRGBAPixelsPremultiplyInPlace(t *testing.T) {
 	im := image.NewNRGBA(image.Rect(0, 0, 1, 1))
 	im.SetNRGBA(0, 0, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
-	texture := TextureFromOwnedNRGBA(im, TextureOptions{PremultiplyAlpha: true, Usage: ResourceUsageCPU})
+	texture := TextureFromOwnedImage(im, TextureOptions{PremultiplyAlpha: true, Usage: ResourceUsageCPU})
 	defer texture.Dispose()
 
 	if got, want := texture.pix, []byte{100, 50, 25, 128}; !slices.Equal(got, want) {

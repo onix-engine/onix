@@ -45,7 +45,7 @@ func TestCompactTextureUploadRetryClearsPooledSuffix(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer device.Destroy()
-	texture := CreateEmptyTexture(32, 16, render.TextureFormatR8, ResourceUsageDefault)
+	texture := CreateEmptyTexture(32, 16, render.TextureFormatR8, TextureOptions{Usage: ResourceUsageDefault})
 	defer texture.Dispose()
 	texture.pix = []byte{17, 231, 97}
 	want := make([]byte, 32*16)
@@ -58,17 +58,17 @@ func TestCompactTextureUploadRetryClearsPooledSuffix(t *testing.T) {
 			scratch.pixels[i] = 173
 		}
 		releaseTextureUploadScratch(scratch)
-		handle := texture.RenderHandleFor(device)
+		handle, uploadErr := texture.RenderHandleFor(device)
 		if !bytes.Equal(driver.createdPixels, want) || !bytes.Equal(texture.pix, want[:3]) || cap(texture.pix) != 3 {
 			t.Fatal("upload changed the compact shadow or leaked stale pixels")
 		}
 		if attempt < 2 {
-			if handle.Valid() || texture.UploadError() != errTestTextureUpload {
+			if handle.Valid() || uploadErr != errTestTextureUpload {
 				t.Fatal("failed upload became resident or lost its error")
 			}
 			driver.fail = attempt == 0
 			runtime.GC()
-		} else if !handle.Valid() || texture.UploadError() != nil {
+		} else if !handle.Valid() || uploadErr != nil {
 			t.Fatal("upload did not recover after driver failure")
 		}
 	}
@@ -93,9 +93,9 @@ func TestConcurrentCompactTextureUploads(t *testing.T) {
 			}
 			defer device.Destroy()
 			for pass := range 8 {
-				texture := CreateEmptyTexture(64, 32, render.TextureFormatRGBA8, ResourceUsageDefault)
+				texture := CreateEmptyTexture(64, 32, render.TextureFormatRGBA8, TextureOptions{Usage: ResourceUsageDefault})
 				texture.pix = []byte{byte(index*17 + pass + 1)}
-				if !texture.RenderHandleFor(device).Valid() || driver.createdPixels[0] != texture.pix[0] {
+				if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || driver.createdPixels[0] != texture.pix[0] {
 					t.Error("concurrent upload lost its prefix")
 				}
 				for _, value := range driver.createdPixels[1:] {

@@ -28,7 +28,7 @@ func TestHTMLControlTextRefreshOnlyMarksChangedText(t *testing.T) {
 	changes := world.ChangesSince(baseline)
 	count := 0
 	for entity, access := range world.Query[scene.Text2D](changes.Changed[scene.Text2D]()).All {
-		if entity != text || access.Ref().Value != "First" {
+		if entity != text || access.Ref().Value.String() != "First" {
 			t.Fatal("text refresh changed an unrelated text entity")
 		}
 		count++

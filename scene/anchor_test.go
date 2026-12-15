@@ -28,7 +28,7 @@ func TestAnchorPresetsMatchBevyGeometry(t *testing.T) {
 			if test.got != test.want {
 				t.Fatalf("anchor = %v, want %v", test.got, test.want)
 			}
-			x0, y0, x1, y1, ok := Bounds2D(mgl32.Ident4(), test.got, 100, 40)
+			x0, y0, x1, y1, ok := BoundsInSpace2D(mgl32.Ident4(), test.got, 100, 40, false)
 			if !ok {
 				t.Fatal("anchor bounds failed")
 			}

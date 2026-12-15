@@ -12,14 +12,14 @@ func BenchmarkInlineStyleCache(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			run := func() {
 				var values []preparedDeclaration
-				var err error
+
 				if cached {
-					values, err = inlineStyleCache.parse(input)
+					values = inlineStyleCache.parse(input)
 				} else {
-					values, _, err = parseInlineDeclarations(input)
+					values, _ = parseInlineDeclarations(input)
 				}
-				if err != nil || len(values) != 5 {
-					b.Fatalf("inline parsing failed: %v", err)
+				if len(values) != 5 {
+					b.Fatalf("expected 5 declarations, got %d", len(values))
 				}
 			}
 			run()

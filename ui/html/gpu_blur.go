@@ -17,13 +17,13 @@ import (
 var htmlBlurSPIRV []byte
 
 //go:embed shaders/blur.metal
-var htmlBlurMetal string
+var htmlBlurMetal []byte
 
 //go:embed shaders/blur.glsl
-var htmlBlurGLSL string
+var htmlBlurGLSL []byte
 
 //go:embed shaders/blur.wgsl
-var htmlBlurWGSL string
+var htmlBlurWGSL []byte
 
 // A separable pass samples at most 97 texels with a three-sigma kernel.
 const htmlGPUBlurMaxSigma = 16
@@ -31,13 +31,13 @@ const htmlGPUBlurMaxSigma = 16
 func htmlBlurShaderDescriptor() render.ShaderDescriptor {
 	switch render.CompiledBackend {
 	case render.BackendOpenGL, render.BackendWebGL:
-		return render.ShaderDescriptor{WebGL2FragmentSource: htmlBlurGLSL, WebGL2Generated: true}
+		return render.ShaderDescriptor{Fragment: htmlBlurGLSL}
 	case render.BackendMetal:
-		return render.ShaderDescriptor{MetalSource: htmlBlurMetal}
+		return render.ShaderDescriptor{Vertex: htmlBlurMetal}
 	case render.BackendVulkan:
-		return render.ShaderDescriptor{VulkanFragmentSPIRV: htmlBlurSPIRV}
+		return render.ShaderDescriptor{Fragment: htmlBlurSPIRV}
 	case render.BackendWebGPU:
-		return render.ShaderDescriptor{WebGPUFragmentSource: htmlBlurWGSL}
+		return render.ShaderDescriptor{Fragment: htmlBlurWGSL}
 	default:
 		return render.ShaderDescriptor{}
 	}
@@ -130,7 +130,7 @@ func htmlGPUBlurAvailable(world *ecs.World, owner ecs.Entity, cache *htmlTexture
 		}
 		cache.blurShader = shader
 	}
-	if !cache.blurShader.RenderHandleFor(graphics.DeviceFor(world)).Valid() || cache.blurShader.UploadError() != nil {
+	if handle, err := cache.blurShader.RenderHandleFor(graphics.DeviceFor(world)); err != nil || !handle.Valid() {
 		return false
 	}
 	return true
@@ -217,12 +217,10 @@ func (cache *htmlTextureCache) drawBlurPass(canvas *graphics.Canvas2D, target *r
 	w, h := target.Size()
 	return canvas.DrawTo(target, render.RenderTargetClear{ClearColor: true}, func() error {
 		canvas.BindMaterial2D(cache.blurShader)
-		canvas.SetMaterial2DParameters(parameters)
 		canvas.BindTexture(source)
-		canvas.DrawAffine([6]float32{float32(w), 0, 0, 0, float32(h), 0}, [6]float32{1, 0, 0, 0, 1, 0}, 1)
+		canvas.DrawTintedAffine([6]float32{float32(w), 0, 0, 0, float32(h), 0}, [6]float32{1, 0, 0, 0, 1, 0}, graphics.White, 1, parameters)
 		canvas.DrawFrame()
 		canvas.BindMaterial2D(nil)
-		canvas.SetMaterial2DParameters([4][4]float32{})
 		return nil
 	})
 }

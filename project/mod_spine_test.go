@@ -16,7 +16,7 @@ func TestModSpineContentAppliesConfiguredAnimationBeforeFirstTick(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	texture := graphics.CreateTextureByImageWithUsage(image.NewRGBA(image.Rect(0, 0, 10, 10)), false, graphics.ResourceUsageCPU)
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 10, 10)), graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	resource, err := spine.Load(skeleton, nil, texture)
 	if err != nil {

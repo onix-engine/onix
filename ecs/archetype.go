@@ -206,25 +206,17 @@ func sortUniqueIDs(ids []componentID) (componentID, bool) {
 	return 0, true
 }
 
-func addComponentID(ids []componentID, id componentID) []componentID {
+func toggleComponentID(ids []componentID, id componentID) []componentID {
 	index, found := slices.BinarySearch(ids, id)
 	if found {
-		return slices.Clone(ids)
+		out := make([]componentID, len(ids)-1)
+		copy(out, ids[:index])
+		copy(out[index:], ids[index+1:])
+		return out
 	}
 	out := make([]componentID, len(ids)+1)
 	copy(out, ids[:index])
 	out[index] = id
 	copy(out[index+1:], ids[index:])
-	return out
-}
-
-func removeComponentID(ids []componentID, id componentID) []componentID {
-	index, found := slices.BinarySearch(ids, id)
-	if !found {
-		return slices.Clone(ids)
-	}
-	out := make([]componentID, len(ids)-1)
-	copy(out, ids[:index])
-	copy(out[index:], ids[index+1:])
 	return out
 }

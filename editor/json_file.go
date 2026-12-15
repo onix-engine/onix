@@ -1,16 +1,12 @@
 package editor
 
 import (
-	"bytes"
 	stdjson "encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-)
 
-const (
-	projectFileName = "project.json"
+	"github.com/onix-engine/onix/internal/strictjson"
 )
 
 func readJSONFile[T any](path string) (T, error) {
@@ -19,19 +15,7 @@ func readJSONFile[T any](path string) (T, error) {
 	if err != nil {
 		return target, err
 	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return target, fmt.Errorf("decode %s: file is empty", filepath.Base(path))
-	}
-	decoder := stdjson.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&target); err != nil {
-		return target, fmt.Errorf("decode %s: %w", filepath.Base(path), err)
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return target, fmt.Errorf("decode %s: multiple JSON values are not allowed", filepath.Base(path))
-		}
+	if err := strictjson.Decode(data, &target); err != nil {
 		return target, fmt.Errorf("decode %s: %w", filepath.Base(path), err)
 	}
 	return target, nil

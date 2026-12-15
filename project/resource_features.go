@@ -21,7 +21,7 @@ type ResourceFeature interface {
 
 // ImageFeature installs a statically selected image decoder without importing
 // the font or audio decoder bundles in project/assets.
-type ImageFeature[I ImageDecoder] struct{}
+type ImageFeature[I graphics.ImageDecoder] struct{}
 
 func (ImageFeature[I]) ConfigureResources(context ResourceLoadContext, _ ResourceEntries) error {
 	var decoder I
@@ -29,23 +29,16 @@ func (ImageFeature[I]) ConfigureResources(context ResourceLoadContext, _ Resourc
 	return nil
 }
 
-// ResourceFeatureSet composes two statically selected resource features. A nil
-// interface type argument is skipped so callers may use ResourceFeature when a
-// slot is intentionally empty.
+// ResourceFeatureSet configures two concrete features in declaration order.
 type ResourceFeatureSet[A, B ResourceFeature] struct{}
 
 func (ResourceFeatureSet[A, B]) ConfigureResources(context ResourceLoadContext, entries ResourceEntries) error {
 	var first A
-	if any(first) != nil {
-		if err := first.ConfigureResources(context, entries); err != nil {
-			return err
-		}
+	if err := first.ConfigureResources(context, entries); err != nil {
+		return err
 	}
 	var second B
-	if any(second) != nil {
-		return second.ConfigureResources(context, entries)
-	}
-	return nil
+	return second.ConfigureResources(context, entries)
 }
 
 // ResourceEntries is the manifest subset handled by an injected feature.
@@ -56,38 +49,31 @@ type ResourceEntries struct {
 // ResourceLoadContext gives a feature controlled access to the resource store.
 type ResourceLoadContext struct {
 	resources *Resources
-	source    iofs.FS
-	baseDir   string
 }
 
-// ReadFile reads a path relative to the project directory.
+// ReadFile reads a path relative to the module directory.
 func (context ResourceLoadContext) ReadFile(path string) ([]byte, error) {
-	if context.source == nil {
+	if context.resources == nil || context.resources.source == nil {
 		return nil, errors.New("project resource source is nil")
 	}
-	resolved, err := ResolveResourcePath(context.baseDir, path)
+	resolved, err := NormalizeLocalResourcePath(path)
 	if err != nil {
 		return nil, err
 	}
-	return readProjectFile(context.source, resolved)
+	return readProjectFile(context.resources.source, resolved)
 }
 
-// OpenBlob opens and pins a path relative to the project directory. Ownership
+// OpenBlob opens and pins a path relative to the module directory. Ownership
 // of the returned Blob is transferred to the caller.
 func (context ResourceLoadContext) OpenBlob(path string) (*resource.Blob, error) {
-	if context.source == nil {
+	if context.resources == nil || context.resources.source == nil {
 		return nil, errors.New("project resource source is nil")
 	}
-	resolved, err := ResolveResourcePath(context.baseDir, path)
+	resolved, err := NormalizeLocalResourcePath(path)
 	if err != nil {
 		return nil, err
 	}
-	return openProjectBlob(context.source, resolved)
-}
-
-// ImageDecoder decodes scene images selected by an injected resource feature.
-type ImageDecoder interface {
-	DecodeImage([]byte, string, graphics.TextureOptions) (*graphics.Texture, error)
+	return openProjectBlob(context.resources.source, resolved)
 }
 
 // FontDecoder decodes a project font selected by an injected resource feature.
@@ -97,7 +83,7 @@ type FontDecoder interface {
 
 // SetImageDecoder configures the image decoder used by scene sprites and
 // atlases. Passing nil disables image resources for this project.
-func (context ResourceLoadContext) SetImageDecoder(decoder ImageDecoder) {
+func (context ResourceLoadContext) SetImageDecoder(decoder graphics.ImageDecoder) {
 	if context.resources != nil {
 		context.resources.imageDecoder = decoder
 	}
@@ -211,15 +197,4 @@ func (resources *Resources) decodeFont(data []byte, path string) (*onixtext.Font
 		return nil, errors.New("font decoder is not configured")
 	}
 	return resources.fontDecoder.DecodeFont(data, path)
-}
-
-func configureResourceFeature(resources *Resources, source iofs.FS, baseDir string, feature ResourceFeature, entries ResourceEntries) error {
-	if resources == nil || feature == nil {
-		return nil
-	}
-	return feature.ConfigureResources(ResourceLoadContext{
-		resources: resources,
-		source:    source,
-		baseDir:   baseDir,
-	}, entries)
 }

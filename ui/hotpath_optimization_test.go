@@ -31,11 +31,12 @@ func TestStableControlSyncPreservesVersionsAndUpdatesBounds(t *testing.T) {
 
 func TestStableSurfaceAndScrollSyncPreservesVersions(t *testing.T) {
 	world := ecs.NewWorld()
+	RegisterRuntimeFeature[AllWidgets](world)
 	bundle := ecs.NewBundle(8)
 	bundle.Put(scene.Size2D{Width: 40, Height: 20})
-	bundle.Put(scene.UIBackground2D{})
+	bundle.Put(scene.UIShape2D[scene.UIBackground]{})
 	bundle.Put(scene.UIImage2D{})
-	bundle.Put(scene.UIBorder2D{})
+	bundle.Put(scene.UIShape2D[scene.UIBorder]{})
 	bundle.Put(scene.ClipRect2D{})
 	bundle.Put(scene.UIScroll{})
 	bundle.Put(ScrollArea{Width: 40, Height: 20, ContentWidth: 100, ContentHeight: 80})
@@ -113,9 +114,9 @@ func TestStableWidgetSyncDoesNotInvalidateDerivedCaches(t *testing.T) {
 				versions[2], _ = world.ComponentRevision[scene.Text2D]()
 				versions[3], _ = world.ComponentRevision[scene.Visibility]()
 				versions[4], _ = world.ComponentRevision[scene.UIStackIndex]()
-				versions[5], _ = world.ComponentRevision[scene.UIBackground2D]()
+				versions[5], _ = world.ComponentRevision[scene.UIShape2D[scene.UIBackground]]()
 				versions[6], _ = world.ComponentRevision[scene.UIImage2D]()
-				versions[7], _ = world.ComponentRevision[scene.UIBorder2D]()
+				versions[7], _ = world.ComponentRevision[scene.UIShape2D[scene.UIBorder]]()
 				return versions
 			}
 			before := componentVersions()

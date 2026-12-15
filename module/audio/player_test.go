@@ -31,10 +31,10 @@ func (p *silentPlayback) Close() error                   { p.closes++; p.playing
 
 func TestModuleAudioPlayerRetainsCursorAndHonorsPauseIntent(t *testing.T) {
 	files := fstest.MapFS{}
-	for name, data := range map[string]string{"resources/project.json": `{"entry":"main.json","scenes":["main.json","game.json"]}`, "resources/scenes/main.json": `{"modules":[{"id":"a","mod":"speaker"}]}`, "resources/scenes/game.json": `{"modules":[]}`, "speaker/mod.json": `{}`} {
+	for name, data := range map[string]string{"resources/project.json": `{"entry":"main.json","scenes":["main.json","game.json"]}`, "resources/scenes/main.json": `{"exitPolicy":"retain","modules":[{"id":"a","mod":"speaker"}]}`, "resources/scenes/game.json": `{"modules":[]}`, "speaker/mod.json": `{}`} {
 		files[name] = &fstest.MapFile{Data: []byte(data)}
 	}
-	plan, err := project.CompileProject(files, ".")
+	compiled, err := project.CompileProject(files, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestModuleAudioPlayerRetainsCursorAndHonorsPauseIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := module.New[module.FullContent](ecs.NewWorld(), plan, registry, module.Options{Source: files})
+	r, err := module.New[module.FullContent](ecs.NewWorld(), compiled, registry, module.Options{Source: files})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestModuleAudioPlayerRetainsCursorAndHonorsPauseIntent(t *testing.T) {
 	}
 	switchTo := func(scene project.SceneID) {
 		t.Helper()
-		if err := r.Manager().Switch(module.SceneSwitchRequest{Scene: scene, Retain: true}); err != nil {
+		if err := r.Manager().Switch(module.SceneSwitchRequest{Scene: scene}); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.Dispatch(); err != nil {

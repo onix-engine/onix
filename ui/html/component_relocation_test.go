@@ -66,7 +66,7 @@ func TestHTMLComponentChildrenSurviveParentRelocation(t *testing.T) {
 				t.Fatal("replaced child is still alive")
 			}
 			current, ok := world.Get[htmlComponentInstance](item.Entity)
-			if !ok || current.Page != owner || instance.Refs["slot"].Children[i] != current.Roots[0] || htmlNodeText(current.Roots[0]) != label {
+			if !ok || current.Page != owner || instance.Refs["slot"].Children[i] != current.Roots[0] || current.Roots[0].TextContent() != label {
 				t.Fatal("replacement child content or DOM order is incorrect")
 			}
 		}

@@ -80,7 +80,7 @@ func TestFloatIncrementalLayoutMatchesFreshAfterWidthChange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := Build(doc, styles, face, 320, 200)
+		want, err := BuildWithFonts(doc, styles, face, nil, 320, 200)
 		if err != nil {
 			t.Fatal(err)
 		}

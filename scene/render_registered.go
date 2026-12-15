@@ -13,7 +13,7 @@ import (
 type renderCollector2D func(*graphics.Canvas2D, *ecs.World, *renderSnapshots2D, *renderHierarchy2DCache, []renderItem2D) []renderItem2D
 type renderItemDrawer2D func(*graphics.Canvas2D, *renderItem2D, renderViewport2D)
 type renderBatchDrawer2D func(*graphics.Canvas2D, *ecs.World, renderItemList2D, renderViewport2D)
-type registeredCameraRenderer func(*graphics.Canvas2D, *ecs.World, *RenderWorld, ExtractedCamera, ecs.Entity) error
+type registeredCameraRenderer func(*graphics.Canvas2D, *ecs.World, *RenderWorld, ExtractedCamera) error
 
 type renderCollector2DKind uint8
 
@@ -31,10 +31,20 @@ const (
 	renderCollector2DCount
 )
 
+func (state *RenderWorld) registerCollector(kind renderCollector2DKind, collect renderCollector2D) bool {
+	if state.collectors2D[kind] != nil {
+		return false
+	}
+	state.collectors2D[kind] = collect
+	state.registry2D++
+	return true
+}
+
 func RegisterSpriteRenderer2D(world *ecs.World) {
 	state := RenderWorldFor(world)
-	state.registry2D++
-	state.collectors2D[renderCollectorSprite2D] = collectSprites2D
+	if !state.registerCollector(renderCollectorSprite2D, collectSprites2D) {
+		return
+	}
 	state.collectors2D[renderCollectorUIPaint2D] = collectUIPaint2D
 	if paintListsEnabled2D {
 		state.collectors2D[renderCollectorUIPaintList2D] = collectUIPaintLists2D
@@ -44,26 +54,24 @@ func RegisterSpriteRenderer2D(world *ecs.World) {
 }
 
 func RegisterTextRenderer2D(world *ecs.World) {
+	RegisterTextLayout2D(world)
 	state := RenderWorldFor(world)
-	state.registry2D++
-	state.collectors2D[renderCollectorText2D] = collectText2D
+	if !state.registerCollector(renderCollectorText2D, collectText2D) {
+		return
+	}
 	state.drawers2D[renderItemTextLayer2D] = drawTextRenderItem2D
 }
 
 func RegisterUIRenderer2D(world *ecs.World) {
-	RenderWorldFor(world).registry2D++
-	RenderWorldFor(world).collectors2D[renderCollectorUIVisual2D] = appendUIVisualRenderItems2D
+	RenderWorldFor(world).registerCollector(renderCollectorUIVisual2D, appendUIVisualRenderItems2D)
 }
 
 // Register the component change query with its collector so unused renderers
 // and their ECS query instantiations can be removed by the linker.
 func (state *RenderWorld) registerDynamicCollector[T any](kind renderCollector2DKind, collect renderCollector2D, drawable func(*T, *render.Device) bool) {
-	if state.collectors2D[kind] != nil {
-		return
+	if state.registerCollector(kind, collect) {
+		state.inputs2D = append(state.retainedInputs(), dynamicRetainedInput2D(kind, drawable))
 	}
-	state.collectors2D[kind] = collect
-	state.inputs2D = append(state.retainedInputs(), dynamicRetainedInput2D(kind, drawable))
-	state.registry2D++
 }
 
 func RegisterSpriteTrailRenderer2D(world *ecs.World) {
@@ -134,7 +142,7 @@ func (state *RenderWorld) RegisterCameraRenderer[T any](pipeline CameraPipeline,
 		},
 		revision: componentValueVersion[T],
 	}
-	state.registry2D++
+	state.cameraRegistry++
 	state.cameraRenderers[pipeline] = draw
 }
 
@@ -211,15 +219,6 @@ func renderCameras(context *ecs.SystemContext) error {
 			}
 		}
 	}()
-	defaultUICamera := ecs.Entity(0)
-	if state.camera2DLayer != nil {
-		for _, camera := range state.Cameras {
-			if camera.Pipeline == CameraPipeline2D {
-				defaultUICamera = camera.Entity
-				break
-			}
-		}
-	}
 	swapchainStarted := false
 	for _, camera := range state.Cameras {
 		renderCamera := state.cameraRenderers[camera.Pipeline]
@@ -239,7 +238,7 @@ func renderCameras(context *ecs.SystemContext) error {
 			}
 		}
 		if state.camera2DLayer != nil {
-			if err := state.camera2DLayer(c, world, state, camera, defaultUICamera); err != nil {
+			if err := state.camera2DLayer(c, world, state, camera); err != nil {
 				return err
 			}
 		}
@@ -247,15 +246,7 @@ func renderCameras(context *ecs.SystemContext) error {
 	return nil
 }
 
-func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera ExtractedCamera, defaultUICamera ecs.Entity) error {
-	if camera.Scene.ID != 0 {
-		for _, candidate := range state.Cameras {
-			if candidate.Scene.ID == camera.Scene.ID && candidate.Pipeline == CameraPipeline2D {
-				defaultUICamera = candidate.Entity
-				break
-			}
-		}
-	}
+func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera ExtractedCamera) error {
 	if camera.Pipeline == CameraPipeline2D {
 		state.activeCamera2D = camera
 		state.activeCamera2DSet = true
@@ -281,7 +272,7 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 				budget -= int64(other.width) * int64(other.height) * 4
 			}
 		}
-		drawn, err := view.draw(c, world, state, camera, defaultUICamera, cache, budget)
+		drawn, err := view.draw(c, world, state, camera, cache, budget)
 		state.Composite2D.Tiles += view.stats.Tiles
 		state.Composite2D.DirtyTiles += view.stats.DirtyTiles
 		state.Composite2D.ReusedTiles += view.stats.ReusedTiles
@@ -302,9 +293,9 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 	drawItems := state.Items2D
 	if cache.initialized && !cache.direct {
 		drawItems = cache.items
-		items = cache.visiblePositions(world, camera, defaultUICamera)
+		items = cache.visiblePositions(world, camera)
 	} else {
-		items = visibleRenderItems2D(world, state.Items2D, camera, defaultUICamera)
+		items = visibleRenderItems2D(world, state.Items2D, camera)
 	}
 	if camera.Pipeline == CameraPipeline2D || len(items) > 0 {
 		drawRenderItemList2D(c, world, renderItemList2D{items: drawItems, indices: items, count: len(items)}, DrawViews2D{}, true)
@@ -343,5 +334,4 @@ func drawRenderItemList2D(c *graphics.Canvas2D, world *ecs.World, items renderIt
 	})
 	// Scene materials must not carry into viewport compositing or editor overlays.
 	c.BindMaterial2D(nil)
-	c.SetMaterial2DParameters([4][4]float32{})
 }

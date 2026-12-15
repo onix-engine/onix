@@ -41,7 +41,7 @@ func TestBuildBlockLayout(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 300, 200)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 300, 200)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestListItemMarkersUseOrderedValuesAndListStyle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 320, 200)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 320, 200)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestRelativePositionOffsetsVisualBoxWithoutChangingFlow(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 200, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 200, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestRelativePositionMovesInlineImageFragments(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 120, 80)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 120, 80)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestInlineImageUsesExplicitSizeWithoutResourceSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, nil, 120, 80)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 120, 80)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestAbsolutePositionUsesNearestPositionedAncestor(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 240, 160)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 160)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -326,7 +326,7 @@ func TestAbsoluteInlineElementIsBlockified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 200, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 200, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestAbsoluteBottomPositionUsesAutoHeight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 120, 80)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 120, 80)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestColumnFlexCentersIntrinsicItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 120, 80)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 120, 80)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestColumnFlexAutoItemMeasuresFlowChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 120, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 120, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func TestFlexLayoutPlacesChildrenInRow(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 320, 200)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 320, 200)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -493,7 +493,7 @@ func TestFlexBasisUsesBorderBoxForBorderBoxItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, nil, 240, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -522,7 +522,7 @@ func TestColumnFlexBasisUsesBorderBoxForBorderBoxItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, nil, 240, 240)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 240)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestFlexLayoutIgnoresCollapsedWhitespaceItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 240, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,7 +577,7 @@ func TestFlexLayoutOmitsDisplayNoneItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 120, 80)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 120, 80)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +612,7 @@ func TestInlineBlockInputAndButtonProduceAtomicBoxes(t *testing.T) {
 	}
 
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 400, 120)
+	root, err := BuildWithFonts(doc, styles, face, nil, 400, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -662,7 +662,7 @@ func TestInlineControlTextAlignUsesContentBox(t *testing.T) {
 	}
 
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 400, 120)
+	root, err := BuildWithFonts(doc, styles, face, nil, 400, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -694,7 +694,7 @@ func TestInlineControlTextAlignUsesContentBox(t *testing.T) {
 }
 
 func TestLongTextInputMiddleCaretKeepsFollowingTextVisible(t *testing.T) {
-	doc, err := parse.Parse(`<html><body><input id="field" value="abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz" data-caret="30"></body></html>`)
+	doc, err := parse.Parse(`<html><body><input id="field" value="abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"></body></html>`)
 	if err != nil {
 		t.Fatalf("parse dom: %v", err)
 	}
@@ -710,7 +710,7 @@ func TestLongTextInputMiddleCaretKeepsFollowingTextVisible(t *testing.T) {
 	}
 
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 220, 80)
+	root, err := BuildWithFonts(doc, styles, face, nil, 220, 80)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -719,12 +719,13 @@ func TestLongTextInputMiddleCaretKeepsFollowingTextVisible(t *testing.T) {
 	if len(field.TextFragments) == 0 || len(field.TextFragments[0].Glyphs) <= 31 {
 		t.Fatalf("field fragments = %#v", field.TextFragments)
 	}
+	scrollCaretIntoView(field.Content, field.TextFragments, 30)
 	caretX, ok := CaretXForTextFragments(field.TextFragments, 30)
 	if !ok {
 		t.Fatal("caret x missing")
 	}
 	visibleRight := field.Content.X + field.Content.Width
-	if caretX >= visibleRight-1 {
+	if caretX < field.Content.X || caretX >= visibleRight-1 {
 		t.Fatalf("caret x = %v should leave room before visible right %v", caretX, visibleRight)
 	}
 	if nextGlyphX := field.TextFragments[0].Glyphs[30].X; nextGlyphX >= visibleRight {
@@ -760,7 +761,7 @@ func TestInlineControlSideLonghandsAffectBoxGeometry(t *testing.T) {
 	}
 
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 480, 120)
+	root, err := BuildWithFonts(doc, styles, face, nil, 480, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -807,7 +808,7 @@ func TestFlexGrowAndJustifyContent(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 240, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -847,7 +848,7 @@ func TestFlexColumnAndAlignItems(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 240, 200)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 200)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -878,7 +879,7 @@ func TestBuildIncludesFormControls(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 320, 240)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 320, 240)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -927,7 +928,7 @@ func TestSelectDisplayTextFollowsLiveSelection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 320, 240)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 320, 240)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -942,7 +943,7 @@ func TestSelectDisplayTextFollowsLiveSelection(t *testing.T) {
 	// A popup selection dirties live selectedness without rewriting the
 	// authored selected attribute; the collapsed label must follow it.
 	element.SetSelectedIndex(kind.Node, 2)
-	root, err = Build(doc, styles, loadLayoutTestFace(t), 320, 240)
+	root, err = BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 320, 240)
 	if err != nil {
 		t.Fatalf("rebuild layout: %v", err)
 	}
@@ -965,7 +966,7 @@ func TestAutoFormControlDimensionsIncludePaddingOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 320, 120)
+	root, err := BuildWithFonts(doc, styles, face, nil, 320, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -990,7 +991,7 @@ func TestFlexControlIntrinsicWidthIncludesInlineImageAndGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 240, 120)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 240, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1029,7 +1030,7 @@ func TestFlexButtonIntrinsicWidthIncludesNestedFlexContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 400, 100)
+	root, err := BuildWithFonts(doc, styles, face, nil, 400, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1059,7 +1060,7 @@ func TestBuildIncludesRadioInput(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 80, 80)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 80, 80)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1084,7 +1085,7 @@ func TestBuildIncludesTextarea(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 200, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 200, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1109,7 +1110,7 @@ func TestBuildButtonLikeAndHiddenInputs(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 240, 120)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 240, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1140,7 +1141,7 @@ func TestBuildHiddenInputAttribute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	root, err := Build(doc, styles, loadLayoutTestFace(t), 240, 120)
+	root, err := BuildWithFonts(doc, styles, loadLayoutTestFace(t), nil, 240, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1171,7 +1172,7 @@ func TestFlexContainerKeepsExplicitButtonSizeAndText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load font: %v", err)
 	}
-	root, err := Build(doc, styles, face, 200, 120)
+	root, err := BuildWithFonts(doc, styles, face, nil, 200, 120)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1200,7 +1201,7 @@ func TestBlockLayoutAppliesMinimumDimensions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, nil, 120, 80)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 120, 80)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1231,7 +1232,7 @@ func TestFlexWrapAlignContentAndOrder(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 200, 160)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 200, 160)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1269,12 +1270,12 @@ func TestBuildResolvesViewportAndPercentLengths(t *testing.T) {
 		t.Fatalf("parse css: %v", err)
 	}
 
-	styles, err := style.ComputeWithViewport(doc, stylesheet, style.Viewport{Width: 400, Height: 200})
+	styles, err := style.ComputeFresh(doc, stylesheet, style.Viewport{Width: 400, Height: 200}, nil, nil)
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
 
-	root, err := Build(doc, styles, nil, 400, 200)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 400, 200)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -1300,11 +1301,11 @@ func TestBuildHonorsBorderBoxDimensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	styles, err := style.ComputeWithViewport(doc, stylesheet, style.Viewport{Width: 400, Height: 200})
+	styles, err := style.ComputeFresh(doc, stylesheet, style.Viewport{Width: 400, Height: 200}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 400, 200)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 400, 200)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1335,7 +1336,7 @@ func TestAbsoluteRightIgnoresSiblingOverflow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			root, err := Build(doc, styles, nil, 800, 600)
+			root, err := BuildWithFonts(doc, styles, nil, nil, 800, 600)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1366,7 +1367,7 @@ func TestFlexIntrinsicWidthExcludesPositionedChildrenAndTheirGaps(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			root, err := Build(doc, styles, face, 800, 600)
+			root, err := BuildWithFonts(doc, styles, face, nil, 800, 600)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1470,7 +1471,7 @@ func TestInlineFlowPreservesBlockOrderAndStopsMarginCollapse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 200, 100)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 200, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

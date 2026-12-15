@@ -113,7 +113,7 @@ func TestCompactScopeDirectoryAndSparseMembership(t *testing.T) {
 	}
 }
 
-func TestTableCompactionPreservesPreparedPlansAndTicks(t *testing.T) {
+func TestTableCompactionPreservesBindingsAndTicks(t *testing.T) {
 	w := NewWorld()
 	spawn := w.NewSpawner1[scopeNumber]()
 	patch := w.NewPatch1[bool]()
@@ -122,7 +122,7 @@ func TestTableCompactionPreservesPreparedPlansAndTicks(t *testing.T) {
 	for i := range entities {
 		entities[i] = spawn.Spawn(scopeNumber(i))
 	}
-	source := spawn.plan.archetype
+	source := spawn.target.archetype
 	column := source.column(w.registerComponent[scopeNumber]()).typed[scopeNumber]()
 	since := w.ChangeTick()
 	*w.GetMut[scopeNumber](entities[0]) = 9999
@@ -174,7 +174,7 @@ func TestTableCompactionPreservesPreparedPlansAndTicks(t *testing.T) {
 		t.Fatal("prepared removal failed after compaction")
 	}
 	spawn.Spawn(99)
-	if source != spawn.plan.archetype || source.column(column.state.id) != &column.state || *w.GetRef[scopeNumber](entities[0]) != 9999 {
+	if source != spawn.target.archetype || source.column(column.state.id) != &column.state || *w.GetRef[scopeNumber](entities[0]) != 9999 {
 		t.Fatal("compaction invalidated prepared table/column identities")
 	}
 	changes := w.ChangesSince(0)
@@ -201,7 +201,7 @@ func TestMaintenanceHonorsTransientUseAndIterationGuard(t *testing.T) {
 	for range reuse.RetentionFrames - 1 {
 		w.Maintain()
 	}
-	peak := cap(spawn.plan.archetype.entities)
+	peak := cap(spawn.target.archetype.entities)
 	for i := range entities[1:] {
 		entities[i+1] = spawn.Spawn(i)
 	}
@@ -209,7 +209,7 @@ func TestMaintenanceHonorsTransientUseAndIterationGuard(t *testing.T) {
 		w.Despawn(e)
 	}
 	w.Maintain()
-	if cap(spawn.plan.archetype.entities) != peak {
+	if cap(spawn.target.archetype.entities) != peak {
 		t.Fatal("maintenance ignored the frame's temporary peak")
 	}
 	for range w.Query[int]().All {
@@ -232,7 +232,7 @@ func TestSmallEmptyTableReleasesStorage(t *testing.T) {
 	for range reuse.RetentionFrames {
 		w.Maintain()
 	}
-	if cap(spawn.plan.archetype.entities) != 0 || cap(spawn.a.values) != 0 {
+	if cap(spawn.target.archetype.entities) != 0 || cap(spawn.a.values) != 0 {
 		t.Fatal("small empty table retained its component arrays")
 	}
 }
@@ -281,7 +281,7 @@ func TestEmptyLargeComponentTableReleasesCapacity(t *testing.T) {
 	for i := range entities {
 		entities[i] = spawn.Spawn([256]byte{})
 	}
-	a, c := spawn.plan.archetype, spawn.a
+	a, c := spawn.target.archetype, spawn.a
 	bytes := func() uintptr {
 		return uintptr(cap(a.entities))*unsafe.Sizeof(Entity(0)) + uintptr(cap(c.values))*256 + uintptr(cap(c.state.added)+cap(c.state.changed))*unsafe.Sizeof(Tick(0)) + uintptr(cap(c.state.addedRanges)+cap(c.state.changedRanges))*unsafe.Sizeof(tickRange{})
 	}

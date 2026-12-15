@@ -5,19 +5,19 @@
 #include "native_upload.h"
 
 typedef struct {
-	GLuint buffer;
-	size_t capacity, used, snapshot_capacity;
 	void *snapshot;
+	size_t capacity, used, snapshot_capacity;
+	GLuint buffer;
 } OnixGLUploadBuffer;
 
 typedef struct {
 	OnixGLUploadBuffer *buffers;
-	uint32_t count, capacity, used;
-	uint64_t bytes, snapshot_bytes, demand, snapshot_demand;
 	GLsync fence;
-	GLuint vaos[3], quad_vertex, quad_index;
-	OnixBufferRetention retention, snapshot_retention, table_retention;
 	OnixNativeUploadCache cache;
+	uint64_t bytes, snapshot_bytes, demand, snapshot_demand;
+	OnixBufferRetention retention, snapshot_retention, table_retention;
+	uint32_t count, capacity, used;
+	GLuint vaos[3], quad_vertex, quad_index;
 } OnixGLUploadPool;
 
 static void onix_gl_delete_upload_buffer(OnixGLUploadBuffer *buffer) {

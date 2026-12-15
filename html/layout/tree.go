@@ -10,10 +10,6 @@ import (
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
-func Build(root *uinode.Node, styles style.Map, face *font.Face, viewportWidth, viewportHeight float64) (*Box, error) {
-	return BuildWithFonts(root, styles, face, nil, viewportWidth, viewportHeight)
-}
-
 // BuildWithFonts lays out a document using separate regular and bold faces.
 // The bold face is selected for text whose computed font weight is 600 or
 // heavier, matching the font used when its visual is spawned.
@@ -40,54 +36,58 @@ func BuildWithFonts(root *uinode.Node, styles style.Map, face, boldFace *font.Fa
 }
 
 func buildTree(node *uinode.Node, styles style.Map) *Box {
-	var nextID uint64
-	return buildTreeWithIDs(node, styles, &nextID)
-}
-
-func buildTreeWithIDs(node *uinode.Node, styles style.Map, nextID *uint64) *Box {
-	if !nodeCreatesBox(node, styles) {
+	computed := styles[node]
+	if !nodeCreatesBox(node, computed, styles) {
 		return nil
 	}
-	computed := styles[node]
+	var nextID uint64
+	return buildTreeWithIDs(node, computed, styles, &nextID)
+}
 
-	*nextID += 1
+func buildTreeWithIDs(node *uinode.Node, computed *style.ComputedStyle, styles style.Map, nextID *uint64) *Box {
+	*nextID++
 	box := &Box{StableID: *nextID, Node: node, Style: computed}
 	if len(node.Children) > 0 {
 		box.Children = make([]*Box, 0, len(node.Children))
 	}
-	appendLayoutChildren(box, node, styles, nextID)
-	if isFlexDisplay(computed.Display.Keyword) {
-		slices.SortStableFunc(box.Children, compareFlexOrder)
-	}
-
+	walkLayoutChildren(node, styles, func(child *uinode.Node, childStyle *style.ComputedStyle) {
+		childBox := buildTreeWithIDs(child, childStyle, styles, nextID)
+		childBox.Parent = box
+		box.Children = append(box.Children, childBox)
+		box.trackChildFloats(childBox)
+	})
+	box.sortFlexChildren()
 	return box
 }
 
-func appendLayoutChildren(parent *Box, node *uinode.Node, styles style.Map, nextID *uint64) {
-	for _, child := range node.Children {
-		computed, ok := styles.Get(child)
-		if !ok {
-			continue
-		}
-		if flattensLayoutChildren(child, computed, styles) {
-			appendLayoutChildren(parent, child, styles, nextID)
-			continue
-		}
-		childBox := buildTreeWithIDs(child, styles, nextID)
-		if childBox != nil {
-			childBox.Parent = parent
-			parent.Children = append(parent.Children, childBox)
-			parent.trackChildFloats(childBox)
-		}
+func (box *Box) sortFlexChildren() {
+	if isFlexContainer(box) {
+		slices.SortStableFunc(box.Children, compareFlexOrder)
 	}
 }
 
-// Inline formatting is rendered by the enclosing box. Atomic descendants still
-// need their own boxes there so text layout can place them among the fragments.
-func flattensLayoutChildren(node *uinode.Node, computed *style.ComputedStyle, styles style.Map) bool {
-	return computed.Display == style.Keyword("contents") ||
-		computed.Display == style.Keyword("inline") && len(node.Children) != 0 &&
-			!shouldInlineRenderControl(node, computed) && !nodeCreatesBox(node, styles)
+// Both builders visit boxes in DOM order. Inline formatting belongs to the
+// enclosing box, but atomic descendants still need their own boxes.
+func walkLayoutChildren(node *uinode.Node, styles style.Map, visit func(*uinode.Node, *style.ComputedStyle)) int {
+	visited := 0
+	for _, child := range node.Children {
+		computed := styles[child]
+		if computed == nil {
+			continue
+		}
+		if computed.Display == style.Keyword("contents") {
+			visited += walkLayoutChildren(child, styles, visit)
+			continue
+		}
+		if nodeCreatesBox(child, computed, styles) {
+			visit(child, computed)
+		} else if computed.Display == style.Keyword("inline") && len(child.Children) != 0 && !shouldInlineRenderControl(child, computed) {
+			visited += walkLayoutChildren(child, styles, visit)
+			continue
+		}
+		visited++
+	}
+	return visited
 }
 
 func isLayoutContainerDisplay(display string) bool {
@@ -120,13 +120,8 @@ func flexOrder(box *Box) float64 {
 	return box.Style.Order.Number
 }
 
-func nodeCreatesBox(node *uinode.Node, styles style.Map) bool {
-	if node == nil {
-		return false
-	}
-
-	computed, ok := styles.Get(node)
-	if !ok {
+func nodeCreatesBox(node *uinode.Node, computed *style.ComputedStyle, styles style.Map) bool {
+	if node == nil || computed == nil {
 		return false
 	}
 	if computed.Display.Kind == style.ValueKeyword && computed.Display.Keyword == "none" {

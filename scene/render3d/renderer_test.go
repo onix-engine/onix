@@ -17,8 +17,8 @@ func TestCompareOpaque3DSortsNormalTexturesForBatching(t *testing.T) {
 	first := graphics.CreateTextureByColor(graphics.White)
 	second := graphics.CreateTextureByColor(graphics.Black)
 	items := []extractedMesh3D{
-		{meshSnapshot3D: &meshSnapshot3D{entity: 1, meshKey: 1, material: graphics.Material3DData{NormalTexture: second}}},
-		{meshSnapshot3D: &meshSnapshot3D{entity: 2, meshKey: 1, material: graphics.Material3DData{NormalTexture: first}}},
+		{meshSnapshot3D: &meshSnapshot3D{entity: 1, meshKey: 1, material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{NormalTexture: second}}}},
+		{meshSnapshot3D: &meshSnapshot3D{entity: 2, meshKey: 1, material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{NormalTexture: first}}}},
 	}
 
 	slices.SortFunc(items, compareOpaque3D)
@@ -197,10 +197,10 @@ func TestRender3DPhasesCullSortAndReuseGeometry(t *testing.T) {
 	if batch.Draws[0].InstanceCount != 3 {
 		t.Fatalf("depth-writing instance count = %d, want 3", batch.Draws[0].InstanceCount)
 	}
-	if len(batch.Vertices) != 0 || len(batch.Indices) != 0 || batch.Draws[0].Mesh != mesh.RenderHandleFor(device) {
+	if gotHandle, uploadErr := mesh.RenderHandleFor(device); uploadErr != nil || len(batch.Vertices) != 0 || len(batch.Indices) != 0 || batch.Draws[0].Mesh != gotHandle {
 		t.Fatalf("static mesh was not submitted by handle: %+v", batch)
 	}
-	if batch.Draws[1].Mesh != secondMesh.RenderHandleFor(device) || batch.Draws[0].Mesh == batch.Draws[1].Mesh {
+	if gotHandle, uploadErr := secondMesh.RenderHandleFor(device); uploadErr != nil || batch.Draws[1].Mesh != gotHandle || batch.Draws[0].Mesh == batch.Draws[1].Mesh {
 		t.Fatalf("different static meshes were merged: %+v", batch.Draws[:2])
 	}
 	state, _ := world.GetResource[*World]()
@@ -352,14 +352,14 @@ type customMaterial3DTest struct {
 }
 
 func (m customMaterial3DTest) Material3D() graphics.Material3DData {
-	return graphics.Material3DData{
+	return graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{
 		Shader:              m.shader,
 		BaseColor:           graphics.White,
 		PerceptualRoughness: 0.5,
 		IOR:                 1.5,
 		EmissiveStrength:    1,
-		AlphaCutoff:         0.5,
-		Custom:              [4][4]float32{{m.strength}},
+		AlphaCutoff:         0.5},
+		Custom: [4][4]float32{{m.strength}},
 	}
 }
 
@@ -370,8 +370,8 @@ func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T)
 	ctx := graphics.NewCanvas2D(device, 320, 180)
 
 	shader, err := graphics.NewMeshShader(render.ShaderDescriptor{
-		WebGL2VertexSource:   "vertex",
-		WebGL2FragmentSource: "fragment",
+		Vertex:   []byte("vertex  "),
+		Fragment: []byte("fragment"),
 	})
 	if err != nil {
 		t.Fatalf("create mesh shader: %v", err)
@@ -408,7 +408,7 @@ func TestRegisteredCustomMaterialSelectsShaderAndUploadsParameters(t *testing.T)
 		t.Fatalf("unexpected custom material batches: %+v", driver.batches)
 	}
 	batch := driver.batches[0]
-	if !batch.Draws[0].Shader.Valid() || batch.Draws[0].Shader != shader.RenderHandleFor(device) {
+	if gotHandle, uploadErr := shader.RenderHandleFor(device); uploadErr != nil || !batch.Draws[0].Shader.Valid() || batch.Draws[0].Shader != gotHandle {
 		t.Fatalf("custom shader handle was not submitted: %s", batch.Draws[0].Shader)
 	}
 	if got := batch.Instances[0].Custom[0][0]; got != material.strength {
@@ -567,11 +567,6 @@ func (d *gpuMeshTestDriver) SetMeshDeformation(_ render.MeshHandle, descriptor r
 	return nil
 }
 
-func (d *gpuMeshTestDriver) DrawMeshesDeformed(batch render.MeshBatch3D) error {
-	d.batches = append(d.batches, cloneMeshBatch3D(batch))
-	return nil
-}
-
 func (d *meshTestDriver) RendererInfo() render.RendererInfo { return render.RendererInfo{} }
 func (d *meshTestDriver) BeginFrame(render.Color) error     { return nil }
 func (d *meshTestDriver) SetViewport(value render.Rect)     { d.viewport = value }
@@ -652,4 +647,34 @@ func cloneMeshBatch3D(batch render.MeshBatch3D) render.MeshBatch3D {
 		batch.Deformations[index].MorphWeights = append([]float32(nil), batch.Deformations[index].MorphWeights...)
 	}
 	return batch
+}
+
+func TestMaterialUploadsShareShaderAndSubmeshResolution(t *testing.T) {
+	w := ecs.NewWorld()
+	override := new(graphics.MeshShader)
+	slot := graphics.StandardMaterial{Shader: new(graphics.MeshShader), BaseColorTexture: graphics.CreateTextureByColor(graphics.White)}
+	spawner := w.NewSpawner3[scene.Shader[graphics.MeshShader], Material[graphics.StandardMaterial], Mesh]()
+	entity := spawner.Spawn(scene.Shader[graphics.MeshShader]{Program: override},
+		Material[graphics.StandardMaterial]{Materials: []graphics.StandardMaterial{slot}},
+		Mesh{Mesh: &graphics.Mesh{Submeshes: []graphics.Submesh{{Material: 0}}}})
+	var q graphics.UploadQueue
+	check := func() {
+		t.Helper()
+		q.Reset()
+		QueueMaterialUploads(&q, w, entity)
+		if q.Remaining() != 2 {
+			t.Fatalf("expected only the override and slot texture, queued %d", q.Remaining())
+		}
+		q.AddMeshShader(override)
+		q.AddTexture(slot.BaseColorTexture)
+		if q.Remaining() != 2 {
+			t.Fatal("material uploads omitted the shader override or slot texture")
+		}
+	}
+	check()
+	if _, ok := w.GetResource[*World](); ok {
+		t.Fatal("preparation installed a renderer")
+	}
+	Register(w)
+	check()
 }

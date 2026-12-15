@@ -16,9 +16,18 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/graphics/codec/ontex"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
+
+func writeModuleResourcePackages(root, directory, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
+	build, err := collectModuleBuild(directory, options.Mode)
+	if err != nil {
+		return resource.Catalog{}, nil, err
+	}
+	return build.writePackages(root, output, options)
+}
 
 func moduleBuildFile(t *testing.T, directory, name, source string) {
 	t.Helper()
@@ -34,7 +43,7 @@ func moduleBuildFile(t *testing.T, directory, name, source string) {
 func moduleBuildFixture(t *testing.T) string {
 	t.Helper()
 	directory := t.TempDir()
-	if _, err := CreateModuleProject(directory, project.CreateProjectOptions{Width: 640, Height: 480, ModulePath: "example.com/game"}); err != nil {
+	if _, err := CreateModuleProject(directory, CreateProjectOptions{Width: 640, Height: 480, ModulePath: "example.com/game"}); err != nil {
 		t.Fatal(err)
 	}
 	moduleBuildFile(t, directory, "resources/project.json", `{"entry":"main.json","scenes":["main.json","game.json"],"types":{"Label":{"fields":{"text":"string","point":"vec2"}}}}`)
@@ -120,10 +129,10 @@ import (
  "example.com/game/contracts"
 )
 func TestGeneratedRuntime(t *testing.T) {
- plan,err:=project.CompileProjectDirectory("."); if err!=nil { t.Fatal(err) }
+ compiled,err:=project.CompileProject(os.DirFS("."), "."); if err!=nil { t.Fatal(err) }
  reg,err:=OnixRegistry(); if err!=nil { t.Fatal(err) }
- world:=ecs.NewWorld(); runtime,err:=module.New[OnixContentProfile](world,plan,reg,module.Options{Source:os.DirFS(".")}); if err!=nil { t.Fatal(err) }; defer runtime.Close()
- _,err=runtime.MountEntry(); if err!=nil { t.Fatal(err) }
+ world:=ecs.NewWorld(); runtime,err:=module.New[OnixContentProfile](world,compiled,reg,module.Options{Source:os.DirFS(".")}); if err!=nil { t.Fatal(err) }; defer runtime.Close()
+ _,err=runtime.Manager().StartEntry(); if err!=nil { t.Fatal(err) }
  for range 4 { if err=runtime.Dispatch(); err!=nil { t.Fatal(err) } }
  count:=0; for _,value:=range world.Query[contracts.Label]().All { count++; if value.Get().Text!="delivered" { t.Fatal("generated reply was not delivered") } }; if count!=1 { t.Fatal("missing private reply value") }
  value,err:=contracts.DecodeLabel(project.SlotValue{Type:"Label",Fields:[]project.SlotFieldValue{{Name:"point",Value:project.SlotValue{Type:project.Vec2Value,Vector:[4]float32{1,2}}},{Name:"text",Value:project.SlotValue{Type:project.StringValue,String:"typed"}}}})
@@ -167,8 +176,10 @@ func TestModuleBuildDiagnosticsPreserveGeneratedAndUserSources(t *testing.T) {
 
 func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing.T) {
 	d := moduleBuildFixture(t)
+	moduleBuildFile(t, d, "aa/mod.json", `{"resources":{"draft":{"kind":"data","path":"draft.dat"}}}`)
+	moduleBuildFile(t, d, "aa/draft.dat", "draft")
 	moduleBuildFile(t, d, "resources/packages.json", `{"packages":[{"name":"secondary","include":["asset/**"]}]}`)
-	plan, err := GenerateModuleProject(d)
+	inputs, err := GenerateModuleProject(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,25 +196,18 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	decoded, err := project.ReadModulePlan(manager)
+	decoded, err := project.ReadCompiledProject(manager)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range plan.Mods {
-		plan.Mods[i].Spec.Slots = nil
-		plan.Mods[i].Spec.Elements = nil
-	}
-	for i := range plan.Scenes {
-		plan.Scenes[i].Spec.Modules = nil
-	}
-	if !reflect.DeepEqual(plan, decoded) {
+	if len(decoded.Mods) != 3 || !reflect.DeepEqual(inputs.PackageInputs().CompiledProject, decoded) {
 		t.Fatal("compiled indices, routes or defaults changed in binary")
 	}
 	asset, err := fs.ReadFile(manager, "asset/custom/value.dat")
 	if err != nil || string(asset) != "scene two asset" {
 		t.Fatal("secondary scene is missing its resource", err)
 	}
-	for _, p := range []string{"main.go", "resources/scenes/main.json", "a/mod.go", "a/mod.json", "resources/project.json"} {
+	for _, p := range []string{"main.go", "resources/scenes/main.json", "a/mod.go", "a/mod.json", "resources/project.json", "aa/draft.dat"} {
 		if _, err := fs.Stat(manager, p); !os.IsNotExist(err) {
 			t.Fatalf("authoring file %s is published: %v", p, err)
 		}
@@ -256,13 +260,13 @@ import (
  "example.com/game/contracts"
 )
 func TestReleasePackage(t *testing.T) {
- plan,source,err:=project.OpenModuleProject(); if err!=nil { t.Fatal(err) }
- if len(plan.Scenes)!=2 { t.Fatal("missing scene plan") }
+ compiled,source,err:=project.OpenModuleProject(); if err!=nil { t.Fatal(err) }
+ if len(compiled.Scenes)!=2 { t.Fatal("missing compiled scene") }
  if _,err=fs.Stat(source,"resources/scenes/main.json"); !errors.Is(err,fs.ErrNotExist) { t.Fatal("raw scene JSON is mounted",err) }
  asset,err:=fs.ReadFile(source,"asset/custom/value.dat"); if err!=nil || string(asset)!="scene two asset" { t.Fatal("missing asset",err) }
  reg,err:=OnixRegistry(); if err!=nil { t.Fatal(err) }
- world:=ecs.NewWorld(); r,err:=module.New[OnixContentProfile](world,plan,reg,module.Options{Source:source}); if err!=nil { t.Fatal(err) }; defer r.Close()
- if _,err=r.MountEntry(); err!=nil { t.Fatal(err) }; for range 4 { if err=r.Dispatch(); err!=nil { t.Fatal(err) } }
+ world:=ecs.NewWorld(); r,err:=module.New[OnixContentProfile](world,compiled,reg,module.Options{Source:source}); if err!=nil { t.Fatal(err) }; defer r.Close()
+ if _,err=r.Manager().StartEntry(); err!=nil { t.Fatal(err) }; for range 4 { if err=r.Dispatch(); err!=nil { t.Fatal(err) } }
  count:=0; for _,v:=range world.Query[contracts.Label]().All { count++; if v.Get().Text!="delivered" { t.Fatal("missing reply") } }; if count!=1 { t.Fatal("missing private component") }
 }
 `)
@@ -304,6 +308,38 @@ func TestReleasePackage(t *testing.T) {
 	} {
 		if bytes.Contains(symbols, []byte(forbidden)) {
 			t.Errorf("2D release retains optional implementation %s", forbidden)
+		}
+	}
+}
+
+func TestStaticHTMLReleaseLinksOnlyRequiredTextAndImages(t *testing.T) {
+	build, err := collectModuleBuild("../examples/2048", BuildModeRelease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(t.TempDir(), "game")
+	args := appendBuildTags([]string{"build", "-p", "2", "-buildvcs=false", "-trimpath", releaseShapeFlag}, BuildModeRelease, build.omitted.buildTags(render.CompiledBackend)...)
+	cmd := exec.Command("go", append(args, "-o", binary, ".")...)
+	cmd.Dir = build.directory
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build 2048: %v\n%s", err, output)
+	}
+	symbols, err := exec.Command("go", "tool", "nm", binary).CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspect 2048: %v\n%s", err, symbols)
+	}
+	if !bytes.Contains(symbols, []byte("scene.(*Text2D).buildPrelayout")) {
+		t.Fatal("missing HTML text rendering")
+	}
+	for _, name := range []string{
+		"scene.(*Text2D).wrapRanges", "scene.(*Text2D).rebuildGlyphWindow",
+		"font.parseCFF", "font.(*cffFont).execType2Charstring",
+		"html/style.parseCalcLength", "html/style.copyCSSProperty",
+		"scene/node.(*Arena).CloneCompact", "window.openFileDialog",
+		"project.modHTMLImages.ResolveHTMLImage", "graphics.ParseAtlas", "ui/html.spawnHTMLImage",
+	} {
+		if bytes.Contains(symbols, []byte("github.com/onix-engine/onix/"+name)) {
+			t.Errorf("2048 still links %s", name)
 		}
 	}
 }
@@ -356,14 +392,14 @@ func TestModuleBuildSelectsContentLifecycle(t *testing.T) {
 	for _, test := range []struct {
 		name, component, features, profile string
 	}{
-		{"sprite", `"sprite":{"color":"#ffffff"}`, `[]`, "Selected2D[onixContent2D]"},
+		{"sprite", `"sprite":{"texture":{"color":"#ffffff"}}`, `[]`, "Selected2D[onixContent2D]"},
 		{"layout", `"layout":{}`, `[]`, "WithContent[module.BaseContent, module.LayoutContent]"},
 		{"collider", `"rigidBody2D":{},"circleCollider2D":{"radius":10}`, `[]`, "WithContent[module.BaseContent, module.Physics2DContent]"},
 		{"physics3d", `"rigidBody3D":{}`, `[]`, "WithContent[module.BaseContent, module.Physics3DContent]"},
 		{"render3d", `"ambientLight":{"color":"#ffffff"}`, `[]`, "WithContent[module.BaseContent, module.Render3DContent]"},
-		{"script HTML", `"sprite":{"color":"#ffffff"}`, `["render2d","input2d","ui-html"]`, "WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]"},
-		{"script HTML with widgets", `"sprite":{"color":"#ffffff"}`, `["render2d","input2d","ui-widgets","ui-html"]`, "WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]"},
-		{"animation", `"sprite":{"color":"#ffffff"}`, `["render2d","animations2d"]`, "WithContent[module.Render2D, module.AnimationsContent]"},
+		{"script HTML", `"sprite":{"texture":{"color":"#ffffff"}}`, `["render2d","input2d","ui-html"]`, "WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]"},
+		{"script HTML with widgets", `"sprite":{"texture":{"color":"#ffffff"}}`, `["render2d","input2d","ui-widgets","ui-html"]`, "WithContent[module.WithContent[module.Render2D, module.LayoutContent], module.HTMLContent]"},
+		{"animation", `"sprite":{"texture":{"color":"#ffffff"}}`, `["render2d","animations2d"]`, "WithContent[module.Render2D, module.AnimationsContent]"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			moduleBuildFile(t, d, "resources/project.json", `{"entry":"game.json","scenes":["main.json","game.json"],"engine":{"features":`+test.features+`},"types":{"Label":{"fields":{"text":"string","point":"vec2"}}}}`)
@@ -397,8 +433,8 @@ func TestModuleBuildSelectsContentLifecycle(t *testing.T) {
 
 func TestModuleBuildJavaDiagnosticAndEditorBuildState(t *testing.T) {
 	home := t.TempDir()
-	moduleBuildFile(t, home, "bin/"+androidExecutableName("java"), "")
-	moduleBuildFile(t, home, "bin/"+androidExecutableName("javac"), "")
+	moduleBuildFile(t, home, "bin/"+hostExecutableName("java"), "")
+	moduleBuildFile(t, home, "bin/"+hostExecutableName("javac"), "")
 	moduleBuildFile(t, home, "release", `JAVA_VERSION="26.0.1"`)
 	if _, err := validateAndroidJavaHome(home, "JAVA_HOME"); err == nil || !strings.Contains(err.Error(), "Gradle 8.9 requires Java 17 through 22") {
 		t.Fatal("unsupported Gradle JVM was accepted", err)
@@ -451,15 +487,11 @@ func TestModuleBuildSelectsNamedResourcesAcrossScenes(t *testing.T) {
 	moduleBuildFile(t, dir, "unused/clip.mp3", "audio fixture")
 	check := func(want project.NamedResourceKinds, codec string) {
 		t.Helper()
-		plan, err := GenerateModuleProject(dir)
+		build, err := prepareModuleBuild(dir, BuildModeRelease, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var options buildOmissions
-		profile := plan.RuntimeProfile()
-		if _, err := collectModuleAssets(dir, plan, profile, resourcePackageConfig{}, &options); err != nil {
-			t.Fatal(err)
-		}
+		options := build.omitted
 		if got := project.AllNamedResources &^ options.namedResources; got != want {
 			t.Fatalf("selected registrations %04b, want %04b", got, want)
 		}
@@ -472,7 +504,7 @@ func TestModuleBuildSelectsNamedResourcesAcrossScenes(t *testing.T) {
 		}
 	}
 	check(project.NamedHTML|project.NamedAudio, "audiovorbis.Decoder")
-	moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","engine":{"resources":["fonts","videos","audio"]}}`)
+	moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","engine":{"resources":["font","video","audio"]}}`)
 	check(project.AllNamedResources, "audiocodec.DefaultDecoder")
 }
 
@@ -504,7 +536,7 @@ func TestModuleBuildAtlasFrameNamesAreNotFileDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := atlas.Frame("bird.png"); !ok || atlas.Meta.Image != "sheet.png" {
+	if len(atlas.Frames) != 1 || atlas.Frames[0].Filename != "bird.png" || atlas.Meta.Image != "sheet.png" {
 		t.Fatal("published atlas lost its image or frame")
 	}
 }
@@ -566,7 +598,11 @@ func TestModuleBuildAndroidStagingSupportsIndependentProject(t *testing.T) {
 	if _, err := GenerateModuleProject(d); err != nil {
 		t.Fatal(err)
 	}
-	layout, err := stageAndroidProject(d, d, BuildModeRelease, nil, "")
+	build, err := collectModuleBuild(d, BuildModeRelease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := build.stageAndroidProject(d, d, BuildModeRelease, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +620,7 @@ func TestModuleBuildAndroidStagingSupportsIndependentProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(source), `"github.com/onix-engine/onix/resource"`) || !strings.Contains(string(source), `SetDefaultProject(source, ".")`) {
+	if !strings.Contains(string(source), `"github.com/onix-engine/onix/resource"`) || !strings.Contains(string(source), `SetDefault(source)`) {
 		t.Fatal("mobile package source uses the project's module as engine import")
 	}
 }
@@ -654,5 +690,111 @@ func TestModulePackagesPreserveThemedSVGWithTextureCompression(t *testing.T) {
 	}
 	if _, err := ontex.Unmarshal(packed); err != nil {
 		t.Fatalf("static SVG bypassed texture compression: %v", err)
+	}
+}
+
+func TestContractLayoutPreservesSerializedFieldOrder(t *testing.T) {
+	data, err := generateModuleContracts(map[project.ValueType]project.ValueSchema{
+		"Option": {Fields: map[string]project.ValueType{
+			"active": project.BoolValue, "index": project.IntValue, "label": project.StringValue,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(data)
+	label, index, active := strings.Index(code, "Label "), strings.Index(code, "Index "), strings.Index(code, "Active ")
+	if label < 0 || label >= index || index >= active {
+		t.Fatal(code)
+	}
+	for i, name := range []string{"active", "index", "label"} {
+		if !strings.Contains(code, fmt.Sprintf("v.Fields[%d].Name != %q", i, name)) {
+			t.Fatal(code)
+		}
+	}
+}
+
+func TestModulePackagesReuseCompiledProjectAndShaderOwner(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	moduleBuildFile(t, dir, "aa/mod.json", `{}`)
+	moduleBuildFile(t, dir, "asset/mod.json", `{"elements":[{"id":"surface","components":{"shader":{"wgslFragment":"effect.wgsl"}}}]}`)
+	moduleBuildFile(t, dir, "asset/effect.wgsl", `@fragment fn sprite_fragment() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }`)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"effects","include":["asset/**"]}]}`)
+	build, err := prepareModuleBuild(dir, BuildModeRelease, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// These documents must not be read again during packaging.
+	moduleBuildFile(t, dir, "resources/project.json", "null")
+	moduleBuildFile(t, dir, "resources/packages.json", "null")
+	output := t.TempDir()
+	catalog, _, err := build.writePackages(dir, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := resource.OpenManager(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	compiled, err := project.ReadCompiledProject(manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mod := range build.inputs.Mods {
+		if mod.ID == "asset" && mod.Elements[0].Components.Shader.Compiled.HasSource() {
+			t.Fatal("packaging mutated the source shader")
+		}
+	}
+	if got := compiled.Mods[compiled.Scenes[1].Instances[0].Mod].ID; got != "asset" {
+		t.Fatal("remapped shader owner", got)
+	}
+	for _, mod := range compiled.Mods {
+		if mod.ID != "asset" {
+			continue
+		}
+		shader := mod.Elements[0].Components.Shader.Compiled
+		if !shader.HasSource() || shader.Target == project.ShaderTargetInvalid {
+			t.Fatal("missing target shader")
+		}
+		path := "asset/" + shader.Fragment
+		if _, err := fs.ReadFile(manager, path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fs.Stat(manager, "asset/effect.wgsl"); !os.IsNotExist(err) {
+			t.Fatal("raw WGSL retained", err)
+		}
+		for _, pkg := range catalog.Packages {
+			if pkg.Name == "effects" {
+				for _, item := range pkg.Assets {
+					if item.Path == path {
+						return
+					}
+				}
+			}
+		}
+		t.Fatal("shader lost its package", catalog)
+	}
+	t.Fatal("missing module")
+}
+
+func TestModuleRootsResolveProjectLinkAndRejectCrossModuleAsset(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	link := filepath.Join(t.TempDir(), "project")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip(err)
+	}
+	moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","types":{"Label":{"fields":{"text":"string","point":"vec2"}}},"window":{"icon":"icon.png"}}`)
+	moduleBuildFile(t, dir, "resources/icon.png", "icon")
+	if _, err := CheckModuleProject(link); err != nil {
+		t.Fatal(err)
+	}
+	moduleBuildFile(t, dir, "asset/mod.json", `{"resources":{"first":{"kind":"data","path":"custom/value.dat"},"second":{"kind":"data","path":"link.dat"}}}`)
+	moduleBuildFile(t, dir, "b/private.dat", "private")
+	if err := os.Symlink(filepath.Join(dir, "b/private.dat"), filepath.Join(dir, "asset/link.dat")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CheckModuleProject(link); err == nil || !strings.Contains(err.Error(), "symlink escapes module") {
+		t.Fatal("accepted cross-module link", err)
 	}
 }

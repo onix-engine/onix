@@ -14,17 +14,11 @@ func PreprocessAtlas(data []byte) (compiled []byte, atlas bool, err error) {
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, false, nil
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil {
+	var source atlasSource
+	if err := json.Unmarshal(trimmed, &source); err != nil || source.Frames == nil || source.Meta == nil {
 		return nil, false, nil
 	}
-	if _, hasFrames := fields["frames"]; !hasFrames {
-		return nil, false, nil
-	}
-	if _, hasMeta := fields["meta"]; !hasMeta {
-		return nil, false, nil
-	}
-	metadata, err := parseAtlasSource(data)
+	metadata, err := source.metadata()
 	if err != nil {
 		return nil, true, err
 	}
@@ -32,19 +26,32 @@ func PreprocessAtlas(data []byte) (compiled []byte, atlas bool, err error) {
 	return compiled, true, err
 }
 
+type atlasSource struct {
+	Frames json.RawMessage `json:"frames"`
+	Meta   json.RawMessage `json:"meta"`
+}
+
 func parseAtlasSource(data []byte) (*AtlasMetadata, error) {
-	var encoded struct {
-		Frames json.RawMessage `json:"frames"`
-		Meta   AtlasMeta       `json:"meta"`
-	}
-	if err := json.Unmarshal(data, &encoded); err != nil {
+	var source atlasSource
+	if err := json.Unmarshal(data, &source); err != nil {
 		return nil, fmt.Errorf("decode atlas metadata: %w", err)
 	}
-	frames, err := parseAtlasFrames(encoded.Frames)
+	return source.metadata()
+}
+
+func (s atlasSource) metadata() (*AtlasMetadata, error) {
+	var metadata AtlasMetadata
+	if s.Meta != nil {
+		if err := json.Unmarshal(s.Meta, &metadata.Meta); err != nil {
+			return nil, fmt.Errorf("decode atlas metadata: %w", err)
+		}
+	}
+	frames, err := parseAtlasFrames(s.Frames)
 	if err != nil {
 		return nil, err
 	}
-	return &AtlasMetadata{Frames: frames, Meta: encoded.Meta}, nil
+	metadata.Frames = frames
+	return &metadata, nil
 }
 
 func parseAtlasFrames(data []byte) ([]AtlasFrame, error) {

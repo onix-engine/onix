@@ -89,7 +89,7 @@ func (c *Context) Slot(name string) (Slot, error) {
 	if !c.usable() || c.definition == nil {
 		return Slot{}, ErrDisposed
 	}
-	index, ok := slices.BinarySearchFunc(c.definition.Slots, name, func(p project.SlotPlan, name string) int { return cmp.Compare(p.Name, name) })
+	index, ok := slices.BinarySearchFunc(c.definition.Slots, name, func(p project.CompiledSlot, name string) int { return cmp.Compare(p.Name, name) })
 	if !ok {
 		return Slot{}, ErrInvalid
 	}
@@ -208,11 +208,11 @@ type slotBuffer struct {
 	lengths [4]int
 }
 
-func (b *slotBuffer) truncate(buffer uint8, length int) {
-	for i := length; i < b.lengths[buffer]; i++ {
+func (b *slotBuffer) reset(buffer uint8) {
+	for i := range b.lengths[buffer] {
 		clearValue(&b.values[buffer][i])
 	}
-	b.lengths[buffer] = length
+	b.lengths[buffer] = 0
 }
 
 func (r *Runtime) slotBuffer(shape project.SlotValue) *slotBuffer {

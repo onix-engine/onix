@@ -169,6 +169,36 @@ func TestHTMLScrollSyncKeepsEnclosingTickGeometryWrites(t *testing.T) {
 	}
 }
 
+func TestHTMLScrollbarMotionOnlyChangesPosition(t *testing.T) {
+	world := ecs.NewWorld()
+	areas := world.NewSpawner2[scene.UIScroll, scene.ClipRect2D]()
+	area := areas.Spawn(scene.UIScroll{
+		ContentSize: mgl32.Vec2{300, 400}, Horizontal: true, Vertical: true,
+		ScrollbarSize: 10, ScrollbarOverlay: true,
+	}, scene.ClipRect2D{Width: 150, Height: 100})
+	parts := world.NewSpawner4[ScrollbarPart, scene.UITransform, scene.Size2D, scene.Sprite2D]()
+	thumb := parts.Spawn(ScrollbarPart{Area: area, Axis: ScrollbarHorizontal, Kind: ScrollbarThumb}, scene.NewUITransform(), scene.Size2D{}, scene.NewSprite2D())
+	SyncScrollbars(world)
+	sizes, _ := world.ComponentValueRevision[scene.Size2D]()
+	sprites, _ := world.ComponentValueRevision[scene.Sprite2D]()
+	world.GetMut[scene.UIScroll](area).Position[0] = -75
+	SyncScrollbars(world)
+	if pos := world.GetRef[scene.UITransform](thumb).Translation; pos.X.Value != 35 || pos.Y.Value != 92 {
+		t.Fatalf("horizontal thumb position = %v, want (35, 92)", pos)
+	}
+	if got, _ := world.ComponentValueRevision[scene.Size2D](); got != sizes {
+		t.Fatal("moving a thumb invalidated its size")
+	}
+	if got, _ := world.ComponentValueRevision[scene.Sprite2D](); got != sprites {
+		t.Fatal("moving a thumb invalidated its sprite")
+	}
+	world.GetMut[scene.UIScroll](area).Horizontal = false
+	SyncScrollbars(world)
+	if sprite := world.GetRef[scene.Sprite2D](thumb); sprite.Width != 0 || sprite.Height != 0 || *world.GetRef[scene.Size2D](thumb) != (scene.Size2D{}) {
+		t.Fatal("disabled horizontal thumb kept its geometry")
+	}
+}
+
 func TestHTMLScrollbarIndexRefreshesPartsAndScopes(t *testing.T) {
 	world := ecs.NewWorld()
 	areas := world.NewSpawner1[scene.UIScroll]()

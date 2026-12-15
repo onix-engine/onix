@@ -8,11 +8,42 @@ import (
 // QueueMaterial2DUploads uses the same registered generic material readers as
 // rendering, including the entity's shader override.
 func QueueMaterial2DUploads(queue *graphics.UploadQueue, world *ecs.World, entity ecs.Entity) {
-	if state, ok := world.GetResource[*RenderWorld](); ok && state != nil {
-		queue.AddMaterial2DShader(material2DForEntity(world, entity).Shader)
-	} else if shader := world.GetRef[Shader[graphics.Material2DShader]](entity); shader != nil {
-		queue.AddMaterial2DShader(shader.Program)
+	queue.AddMaterial2DShader(material2DForEntity(world, entity).Shader)
+}
+
+type textLayout2D struct {
+	measure func(*Text2D) (float32, float32, bool)
+	prepare func(*Text2D) bool
+}
+
+// RegisterTextLayout2D enables intrinsic sizing and glyph preparation for
+// headless hosts.
+// Install before the first UI transform pass. Text renderers register it too.
+func RegisterTextLayout2D(world *ecs.World) {
+	if world.GetResourceRef[textLayout2D]() == nil {
+		world.InsertResource(textLayout2D{measure: MeasureText2D, prepare: PrepareText2D})
 	}
+}
+
+// PrepareEntityText2D warms the entity's glyphs on the owning thread before
+// module uploads are collected. The renderer can also be installed explicitly.
+func PrepareEntityText2D(world *ecs.World, entity ecs.Entity) error {
+	layout, ok := world.GetResource[textLayout2D]()
+	if !ok {
+		return nil
+	}
+	text := world.GetRef[Text2D](entity)
+	if text == nil || text.Font == nil {
+		return nil
+	}
+	if !text.layoutCurrent() || !text.glyphsCurrent() {
+		text = world.MustMut[Text2D](entity)
+		if !layout.prepare(text) {
+			return nil
+		}
+	}
+	// Populate the CPU shadow before the queue can upload the atlas.
+	return text.cache.FlushUploads()
 }
 
 // PrepareText2D shapes and rasterizes the current glyph window without uploading

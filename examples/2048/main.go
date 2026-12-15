@@ -17,7 +17,7 @@ func (*Main) OnMessage(c *module.Context, message module.Message) error {
 }
 
 func main() {
-	plan, source, err := project.OpenModuleProject()
+	compiled, source, err := project.OpenModuleProject()
 	if err != nil {
 		panic(err)
 	}
@@ -29,10 +29,10 @@ func main() {
 	if err := OnixInstallSystems(app); err != nil {
 		panic(err)
 	}
-	if err := OnixOpenWindow(app, plan.Spec, source); err != nil {
+	if err := OnixOpenWindow(app, compiled.Spec, source); err != nil {
 		panic(err)
 	}
-	if _, err := app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(source)); err != nil {
+	if _, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(source)); err != nil {
 		panic(err)
 	}
 	if err := app.Run(); err != nil {

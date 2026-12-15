@@ -510,6 +510,9 @@ func (a *ModuleEditor) selectInstance(id string) {
 	clear(a.selection)
 	a.cancelPlacementDrag()
 	a.Selected, a.Local, a.selectedElement, a.selectedResource = id, a.editLocal(), "", ""
+	if id == "" && a.editingElement != "" {
+		a.Selected, a.selectedElement = a.editingModule.ID, a.editingElement
+	}
 	a.selectedSlot, a.slotCreating = "", false
 	a.instanceDraft = ""
 	clear(a.drafts)
@@ -593,9 +596,11 @@ func (a *ModuleEditor) action(id string) {
 			a.report(fmt.Errorf("Open a project and stop Play"))
 			return
 		}
-		a.buildOptions = DefaultBuildOptions(a.Document.ProjectDir)
-		a.buildOptions.Platform = hostBuildPlatform(runtime.GOOS)
-		a.buildOptions.PackageFormat, _ = normalizedBuildPackageFormat(a.buildOptions.Platform, "")
+		if a.buildOptions.ProjectDir != a.Document.ProjectDir {
+			a.buildOptions = DefaultBuildOptions(a.Document.ProjectDir)
+			a.buildOptions.Platform = hostBuildPlatform(runtime.GOOS)
+			a.buildOptions.PackageFormat, _ = normalizedBuildPackageFormat(a.buildOptions.Platform, "")
+		}
 		a.showWorkspaceDialog("")
 		a.buildOpen = true
 		a.changed()
@@ -747,7 +752,7 @@ func (a *ModuleEditor) action(id string) {
 
 func (a *ModuleEditor) openRequested(id string) error {
 	if id == "new" {
-		if _, err := CreateModuleProject(a.pathDraft, project.CreateProjectOptions{Title: a.projectName, Width: a.projectWidth, Height: a.projectHeight}); err != nil {
+		if _, err := CreateModuleProject(a.pathDraft, CreateProjectOptions{Title: a.projectName, Width: a.projectWidth, Height: a.projectHeight}); err != nil {
 			return err
 		}
 	}
@@ -1008,15 +1013,17 @@ func (a *ModuleEditor) sync(context *ecs.SystemContext) error {
 	a.viewport2D.restorePreviewText()
 	if a.Document != nil {
 		a.syncDraftPreview()
+	}
+	a.captureOutlinerScroll(w)
+	if err := a.syncWorkspaceComponent(w); err != nil {
+		return err
+	}
+	if a.Document != nil {
 		doc := a.previewDocument()
 		if a.draftPreview.renamed != nil {
 			doc = a.Document // A display-name edit shares the committed scene geometry.
 		}
 		a.Preview.Sync(doc, a.Local)
-	}
-	a.captureOutlinerScroll(w)
-	if err := a.syncWorkspaceComponent(w); err != nil {
-		return err
 	}
 	a.syncControlValues()
 	if err := a.syncCanvas(w); err != nil {

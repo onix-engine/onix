@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
@@ -80,6 +81,18 @@ func TestExtractLightsRetainsAllCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := WorldFor(world)
+	if len(state.lights) != 0 {
+		t.Fatal("extracted lights without a 3D camera")
+	}
+	graphics.BindFrame(world, graphics.NewCanvas2D(nil, 320, 180))
+	cameras := world.NewSpawner4[scene.Camera, Camera, scene.Projection, scene.GlobalTransform]()
+	cameras.Spawn(scene.NewCamera(), Camera{}, scene.PerspectiveProjection3D(), scene.GlobalTransform{Matrix: mgl32.Ident4()})
+	if err := scene.ExtractCameras(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractRender3D(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if len(state.lights) != 33 { // ambient + every point light
 		t.Fatalf("global extraction retained %d candidates", len(state.lights))
 	}

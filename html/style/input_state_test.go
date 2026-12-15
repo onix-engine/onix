@@ -9,6 +9,7 @@ import (
 )
 
 func TestInputStateRecomputeMatchesFullCascade(t *testing.T) {
+	var cache MutationCache
 	doc, err := parse.Parse(`<html><body><section id="panel"><button id="first"><span>First</span></button><button id="second">Second</button></section><aside>Unchanged</aside></body></html>`)
 	if err != nil {
 		t.Fatal(err)
@@ -36,16 +37,16 @@ func TestInputStateRecomputeMatchesFullCascade(t *testing.T) {
 		{Active: first}, {Active: second}, {},
 	}
 	viewport := Viewport{Width: 800, Height: 600}
-	styles, err := ComputeWithViewportAndState(doc, stylesheet, viewport, &states[0])
+	styles, err := ComputeFresh(doc, stylesheet, viewport, &states[0], nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for index := 1; index < len(states); index++ {
-		styles, _, err = RecomputeInputStateInPlaceWithImpact(doc, stylesheet, viewport, &states[index-1], &states[index], styles)
+		styles, _, err = cache.RecomputeInputState(doc, stylesheet, viewport, &states[index-1], &states[index], styles, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := ComputeWithViewportAndState(doc, stylesheet, viewport, &states[index])
+		want, err := ComputeFresh(doc, stylesheet, viewport, &states[index], nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,6 +59,7 @@ func TestInputStateRecomputeMatchesFullCascade(t *testing.T) {
 }
 
 func TestInputStateRecomputeReusesUnchangedStyles(t *testing.T) {
+	var cache MutationCache
 	doc, err := parse.Parse(`<button>Hover</button><aside>Static shadow</aside>`)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +79,7 @@ func TestInputStateRecomputeReusesUnchangedStyles(t *testing.T) {
 	}
 	update := func() {
 		for i := 0; i < 2; i++ {
-			if _, _, err := RecomputeInputStateInPlaceWithImpact(doc, stylesheet, Viewport{}, &states[i], &states[1-i], styles); err != nil {
+			if _, _, err := cache.RecomputeInputState(doc, stylesheet, Viewport{}, &states[i], &states[1-i], styles, nil); err != nil {
 				panic(err)
 			}
 		}

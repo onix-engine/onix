@@ -1,42 +1,16 @@
-//go:build !onix_release
+//go:build !onix_release || !onix_no_project_source
 
 package project
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
-	"io"
-	pathpkg "path"
+
+	"github.com/onix-engine/onix/internal/strictjson"
 )
-
-func decodeJSON[T any](data []byte, path string) (T, error) {
-	var target T
-	if err := decodeStrictJSONValue(data, &target); err != nil {
-		return target, fmt.Errorf("decode %s: %w", pathpkg.Base(path), err)
-	}
-	return target, nil
-}
-
-func decodeStrictJSONValue(data []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("multiple JSON values are not allowed")
-		}
-		return err
-	}
-	return nil
-}
 
 // Decode into the default value so a malformed field cannot partially update dst.
 func decodeStrictInto[T any](data []byte, dst *T, value T) error {
-	if err := decodeStrictJSONValue(data, &value); err != nil {
+	if err := strictjson.Decode(data, &value); err != nil {
 		return err
 	}
 	*dst = value
@@ -80,12 +54,7 @@ func (s *PunctualShadowSpec) UnmarshalJSON(data []byte) error {
 
 func (s *AmbientLightSpec) UnmarshalJSON(data []byte) error {
 	type plain AmbientLightSpec
-	value := plain(NewAmbientLightSpec())
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	*s = AmbientLightSpec(value)
-	return nil
+	return decodeStrictInto(data, (*plain)(s), plain(NewAmbientLightSpec()))
 }
 
 func (s *PointLightSpec) UnmarshalJSON(data []byte) error {
@@ -157,7 +126,7 @@ func (s *ModelMaterialSpec) UnmarshalJSON(data []byte) error {
 		EmissiveStrength *float32 `json:"emissiveStrength"`
 		alias
 	}
-	if err := decodeStrictJSONValue(data, &value); err != nil {
+	if err := strictjson.Decode(data, &value); err != nil {
 		return err
 	}
 	*s = ModelMaterialSpec(value.alias)

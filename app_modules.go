@@ -54,12 +54,15 @@ func (app *App) OpenModuleWindow(spec project.ProjectSpec, source fs.FS, decoder
 
 // LoadModules mounts the entry of the new module format. It does not open a
 // native window, so loading and logic tests work independently of rendering.
-func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, registry module.Registry, options module.Options) (*module.Scene, error) {
-	if app == nil || plan == nil {
+func (app *App) LoadModules[P module.ContentProfile](compiled *project.CompiledProject, registry module.Registry, options module.Options) (*module.Scene, error) {
+	if app == nil || compiled == nil {
 		return nil, module.ErrInvalid
 	}
 	if app.moduleRuntime != nil {
 		return nil, errors.New("module runtime is already loaded")
+	}
+	if err := app.checkModuleSystems(compiled.Systems); err != nil {
+		return nil, err
 	}
 	app.ensureECSResources()
 	if options.Wake == nil {
@@ -96,7 +99,7 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 			},
 			GetViewport: func() (int, int) {
 				if app.Context == nil {
-					return plan.Spec.Viewport.Width, plan.Spec.Viewport.Height
+					return compiled.Spec.Viewport.Width, compiled.Spec.Viewport.Height
 				}
 				return app.GetViewport()
 			},
@@ -106,7 +109,6 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 					app.OnCloseRequested(f)
 				}
 			},
-			OpenFolder: app.OpenFolder, OpenFile: app.OpenFile, OpenFiles: app.OpenFiles,
 			SetClipboardText: func(text string, done func(bool)) { app.Context.SetClipboardText(text, done) },
 			SetMouseCaptured: func(v bool) bool { return app.Context != nil && app.SetMouseCaptured(v) },
 			MouseCaptured:    func() bool { return app.Context != nil && app.MouseCaptured() },
@@ -118,7 +120,7 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 			},
 		}
 	}
-	runtime, err := module.New[P](app.World, plan, registry, options)
+	runtime, err := module.New[P](app.World, compiled, registry, options)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +129,13 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 		_ = runtime.Close()
 		return nil, err
 	}
-	if err = app.installModuleSystems(plan); err != nil {
+	if err = app.installModuleSystems(); err != nil {
 		_ = runtime.Close()
 		return nil, err
 	}
 	app.moduleRuntime = runtime
-	if plan.Spec.ClearColor != "" {
-		color, err := project.ParseColor(plan.Spec.ClearColor, 1)
+	if compiled.Spec.ClearColor != "" {
+		color, err := project.ParseColor(compiled.Spec.ClearColor, 1)
 		if err != nil {
 			_ = runtime.Close()
 			app.moduleRuntime = nil
@@ -141,8 +143,6 @@ func (app *App) LoadModules[P module.ContentProfile](plan *project.ProjectPlan, 
 		}
 		app.World.InsertResource(scene.RenderSettings2D{ClearColor: color})
 		if app.hasSystemSet(systemSetRenderText2D) {
-			// Include fallback cameras created after the entry scene established its query scope.
-			runtime.SyncScopes()
 			app.configureCamera2D(false)
 		}
 	}
@@ -154,48 +154,60 @@ func (app *App) Modules() *module.Runtime {
 	return runtime
 }
 
-func (app *App) installModuleSystems(plan *project.ProjectPlan) error {
+// Only the generated entry or the host selects system implementations.
+// Checking IDs here keeps unused installers out of the linked application.
+func (app *App) checkModuleSystems(features []project.RuntimeFeatureID) error {
+	for _, feature := range features {
+		var set uint32
+		switch feature {
+		case project.FeatureRender2D:
+			set = systemSetRender2D
+		case project.FeatureRender3D:
+			set = systemSetRender3D
+		case project.FeatureInput2D:
+			set = systemSetInput2D
+		case project.FeatureAnimations2D:
+			set = systemSetAnimations2D
+		case project.FeatureSpriteTrails2D:
+			set = systemSetSpriteTrails2D
+		case project.FeatureParticles2D:
+			set = systemSetParticles2D
+		case project.FeatureTilemaps2D:
+			set = systemSetTilemaps2D
+		case project.FeatureSpine2D:
+			set = systemSetSpine2D
+		case project.FeaturePhysics2D:
+			set = systemSetPhysics2D
+		case project.FeaturePhysics3D:
+			set = systemSetPhysics3D
+		case project.FeatureUIControls:
+			set = systemSetUIControls
+		case project.FeatureUIWidgets:
+			set = systemSetUIWidgets
+		case project.FeatureUITextInput:
+			set = systemSetUITextInput
+		case project.FeatureUIMarkdown:
+			set = systemSetUIMarkdown
+		case project.FeatureUIHTML:
+			set = systemSetUIHTML
+		case project.FeatureWebView:
+			set = systemSetWebView
+		case project.FeatureFileDialogs:
+			continue // registered by the window backend
+		}
+		if !app.hasSystemSet(set) {
+			return errutil.Quoted("module requires uninstalled system ", string(feature))
+		}
+	}
+	return nil
+}
+
+func (app *App) installModuleSystems() error {
 	if app.moduleSystemsInstalled {
 		return nil
 	}
 	if err := app.InstallSystems[Transforms](); err != nil {
 		return err
-	}
-	var renders, inputs bool
-	used := make([]bool, len(plan.Mods))
-	for _, s := range plan.Scenes {
-		for _, i := range s.Instances {
-			if int(i.Mod) >= len(used) {
-				return module.ErrInvalid
-			}
-			used[i.Mod] = true
-		}
-	}
-	for index, mod := range plan.Mods {
-		if !used[index] {
-			continue
-		}
-		check := func(c project.ModComponents) {
-			renders = renders || c.Sprite != nil || c.Text != nil || c.HTML != nil || c.Emitter != nil || c.Tilemap != nil || c.Camera2D != nil
-			inputs = inputs || c.Input != nil && c.Input.Pointer
-		}
-		check(mod.Spec.Components)
-		for _, element := range mod.Elements {
-			check(element.Spec.Components)
-		}
-		for _, slot := range mod.Slots {
-			renders = renders || slot.Type == project.VisualValue
-		}
-	}
-	if renders {
-		if err := app.InstallSystems[Render2D](); err != nil {
-			return err
-		}
-	}
-	if inputs {
-		if err := app.InstallSystems[Input2D](); err != nil {
-			return err
-		}
 	}
 	ui := scene.SyncUIGlobalTransformSystem("sync_module_ui_transform")
 	if app.hasSystemSet(systemSetInput2D) {
@@ -204,12 +216,7 @@ func (app *App) installModuleSystems(plan *project.ProjectPlan) error {
 	if err := app.AddSystem(StagePreUpdate, ui); err != nil {
 		return err
 	}
-	uiRender := scene.SyncUIGlobalTransformSystem("sync_module_render_ui_transform")
-	uiRender.After = []string{"sync_render_transform"}
-	if app.hasSystemSet(systemSetRenderCore) {
-		uiRender.Before = []string{"extract_cameras"}
-	}
-	if err := app.AddSystem(StageRender, uiRender); err != nil {
+	if err := app.ensureRenderUITransform(); err != nil {
 		return err
 	}
 	if err := app.AddSystem(StageModuleEvents, ecs.SystemConfig{Name: "dispatch_module_events", System: func(*ecs.SystemContext) error {

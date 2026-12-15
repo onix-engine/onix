@@ -62,7 +62,7 @@ func textureTargetForBuildPlatform(platform BuildPlatform) TextureTarget {
 	switch platform {
 	case BuildPlatformWindows, BuildPlatformLinux, BuildPlatformMacOS:
 		return TextureTargetBC
-	case BuildPlatformAndroid, BuildPlatformIOS:
+	case BuildPlatformAndroid, BuildPlatformIOS, BuildPlatformHarmonyOS:
 		return TextureTargetASTC
 	case BuildPlatformWeb:
 		return TextureTargetWeb

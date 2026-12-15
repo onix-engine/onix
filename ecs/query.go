@@ -53,8 +53,8 @@ func (filters *queryFilters) at(index int) rowFilter {
 	return filters.extra[index-len(filters.inline)]
 }
 
-type queryPlan struct {
-	nextHash *queryPlan // next plan with the same mask hash
+type queryCache struct {
+	nextHash *queryCache // next cache with the same mask hash
 	spec     querySpec
 	blocks   []queryArchetypeBlock
 	scanned  int
@@ -72,7 +72,7 @@ type simpleQueryKey struct {
 	ids   [7]componentID
 }
 
-func (p *queryPlan) update(world *World) {
+func (p *queryCache) update(world *World) {
 	for _, archetype := range world.archetypes[p.scanned:] {
 		if archetype.mask.contains(p.spec.required) && !archetype.mask.intersects(p.spec.without) {
 			word, bit := archetype.id/64, uint64(1)<<(archetype.id%64)
@@ -147,7 +147,7 @@ func (world *World) resolveChangeFilter(typ reflect.Type, context *SystemContext
 // EntityQuery visits entity IDs matching a set of component and change filters.
 type EntityQuery struct {
 	world    *World
-	plan     *queryPlan
+	cache    *queryCache
 	entities []Entity
 	filters  queryFilters
 	limited  bool
@@ -161,7 +161,7 @@ func (world *World) QueryEntities(component ComponentType, options ...QueryOptio
 		return result
 	}
 	id := world.identifyComponent(component.typ)
-	result.initPlan(world, simpleQueryKey{count: 1, ids: [7]componentID{id}}, options)
+	result.initCache(world, simpleQueryKey{count: 1, ids: [7]componentID{id}}, options)
 	return result
 }
 
@@ -173,34 +173,23 @@ func (q EntityQuery) In(entities []Entity) EntityQuery {
 	return q
 }
 
-// ChangedEntityQuery visits entity IDs whose component was written during a
-// system's change window. It shares the table and tick indexes of typed queries.
-type ChangedEntityQuery struct {
-	view EntityQuery
-}
-
 // ChangedEntities snapshots the current change window for one component type.
-func (context *SystemContext) ChangedEntities(component ComponentType) (result ChangedEntityQuery) {
+func (context *SystemContext) ChangedEntities(component ComponentType) (result EntityQuery) {
 	if component.typ == nil {
 		return result
 	}
 	world := context.World
 	filter := world.resolveChangeFilter(component.typ, context, filterChanged)
-	result.view.world = world
-	result.view.plan = world.simpleQueryPlan(simpleQueryKey{count: 1, ids: [7]componentID{filter.component}})
-	result.view.filters.append(filter)
+	result.world = world
+	result.cache = world.simpleQueryCache(simpleQueryKey{count: 1, ids: [7]componentID{filter.component}})
+	result.filters.append(filter)
 	return result
 }
 
 // Unscoped includes matching entities outside the current execution scope.
-func (q ChangedEntityQuery) Unscoped() ChangedEntityQuery {
-	q.view.unscoped = true
+func (q EntityQuery) Unscoped() EntityQuery {
+	q.unscoped = true
 	return q
-}
-
-// All visits entity IDs within the saved change window.
-func (q ChangedEntityQuery) All(yield func(Entity) bool) {
-	q.view.All(yield)
 }
 
 // All visits matching entity IDs in the same order as a typed component query.
@@ -260,10 +249,13 @@ type queryCursor struct {
 // otherwise all mutable accesses in the iteration share the returned tick.
 func (cursor *queryCursor) open(callback bool) Tick {
 	v := &cursor.view
-	if !callback || v.world == nil || v.plan == nil {
+	if !callback || v.world == nil || v.cache == nil {
 		return 0
 	}
-	v.plan.update(v.world)
+	// Explicit lists match the query masks directly without using table blocks.
+	if !v.limited {
+		v.cache.update(v.world)
+	}
 	v.world.activeQueryIterators++
 	cursor.archetypeIndex = -1
 	if !v.limited && !v.unscoped && v.world.queryScope != nil {
@@ -296,7 +288,7 @@ func (cursor *queryCursor) nextEntity() bool {
 		}
 		archetype := cursor.view.world.archetypes[meta.archetypeID]
 		if archetype != cursor.archetype {
-			if !archetype.mask.contains(cursor.view.plan.spec.required) || archetype.mask.intersects(cursor.view.plan.spec.without) {
+			if !archetype.mask.contains(cursor.view.cache.spec.required) || archetype.mask.intersects(cursor.view.cache.spec.without) {
 				continue
 			}
 			cursor.bindArchetype(archetype)
@@ -313,10 +305,10 @@ func (cursor *queryCursor) nextArchetype() bool {
 	for {
 		for cursor.archetypeBits == 0 {
 			cursor.archetypeIndex++
-			if cursor.archetypeIndex >= len(cursor.view.plan.blocks) {
+			if cursor.archetypeIndex >= len(cursor.view.cache.blocks) {
 				return false
 			}
-			block := cursor.view.plan.blocks[cursor.archetypeIndex]
+			block := cursor.view.cache.blocks[cursor.archetypeIndex]
 			cursor.archetypeBits = block.mask & cursor.view.world.occupiedArchetypes[block.index]
 			cursor.archetypeBase = block.index * 64
 		}
@@ -470,13 +462,13 @@ func (view *EntityQuery) init(world *World, ids []componentID, types []reflect.T
 		}
 		key.ids[j] = id
 	}
-	view.initPlan(world, key, options)
+	view.initCache(world, key, options)
 }
 
-func (view *EntityQuery) initPlan(world *World, key simpleQueryKey, options []QueryOption) {
+func (view *EntityQuery) initCache(world *World, key simpleQueryKey, options []QueryOption) {
 	view.world = world
 	if len(options) == 0 {
-		view.plan = world.simpleQueryPlan(key)
+		view.cache = world.simpleQueryCache(key)
 		return
 	}
 	// Reuse the world's scratch masks so a warm query builds no new storage.
@@ -501,7 +493,7 @@ func (view *EntityQuery) initPlan(world *World, key simpleQueryKey, options []Qu
 			view.filters.append(filter)
 		}
 	}
-	view.plan = world.queryPlan(*spec)
+	view.cache = world.queryCache(*spec)
 }
 
 func (binding *filterBinding) matches(row int) bool {
@@ -517,34 +509,34 @@ func (cursor *queryCursor) remainingFiltersMatch(row int) bool {
 	return true
 }
 
-func (w *World) queryPlan(spec querySpec) *queryPlan {
+func (w *World) queryCache(spec querySpec) *queryCache {
 	spec.required = spec.required[:lastMaskWord(spec.required)+1]
 	spec.without = spec.without[:lastMaskWord(spec.without)+1]
 	hash := spec.required.hash(0x243f6a8885a308d3)
 	hash = spec.without.hash(hash ^ 0x13198a2e03707344)
-	head := w.queryPlans[hash]
-	for plan := head; plan != nil; plan = plan.nextHash {
-		if slices.Equal(plan.spec.required, spec.required) && slices.Equal(plan.spec.without, spec.without) {
-			return plan
+	head := w.queryCaches[hash]
+	for cache := head; cache != nil; cache = cache.nextHash {
+		if slices.Equal(cache.spec.required, spec.required) && slices.Equal(cache.spec.without, spec.without) {
+			return cache
 		}
 	}
-	plan := &queryPlan{
+	cache := &queryCache{
 		nextHash: head,
 		spec:     querySpec{required: slices.Clone(spec.required), without: slices.Clone(spec.without)},
 	}
-	w.queryPlans[hash] = plan
-	return plan
+	w.queryCaches[hash] = cache
+	return cache
 }
 
-func (w *World) simpleQueryPlan(key simpleQueryKey) *queryPlan {
-	if plan := w.simpleQueryPlans[key]; plan != nil {
-		return plan
+func (w *World) simpleQueryCache(key simpleQueryKey) *queryCache {
+	if cache := w.simpleQueryCaches[key]; cache != nil {
+		return cache
 	}
 	ids := key.ids[:key.count]
 	w.queryMasks.required = maskForInto(w.queryMasks.required, ids)
-	plan := w.queryPlan(querySpec{required: w.queryMasks.required})
-	w.simpleQueryPlans[key] = plan
-	return plan
+	cache := w.queryCache(querySpec{required: w.queryMasks.required})
+	w.simpleQueryCaches[key] = cache
+	return cache
 }
 
 // maskWith sets one bit, growing the mask word-wise. Reused capacity is

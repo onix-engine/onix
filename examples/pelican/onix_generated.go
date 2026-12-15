@@ -15,18 +15,13 @@ import (
 func OnixRegistry() (module.Registry, error) {
 	r := module.Registry{}
 	if err := r.RegisterMod("resources/game", func() mod0.Mod { return mod0.Mod{} }, module.Lifecycle[mod0.Mod]{
-		Install: func(c *module.Context, m *mod0.Mod) error {
-			return m.Install(c)
-		},
+		Install:   func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
 		Update:    func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.Update(c, tick) },
 		OnMessage: func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterScene("main.json", func() Main { return Main{} }, module.Lifecycle[Main]{
-		Install: func(c *module.Context, m *Main) error {
-			return nil
-		},
 		OnMessage: func(c *module.Context, m *Main, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
@@ -63,8 +58,17 @@ func onixAppendContent2D(r *project.Resources, b *ecs.Bundle, c project.ModCompo
 	return nil
 }
 
-type OnixRasterImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
-type OnixImageDecoder = graphics.ImageDecoderWith[OnixRasterImageDecoder, graphicssvg.Decoder]
+type OnixImageDecoder = OnixScaledImageDecoder[graphicssvg.DoubleRasterScale]
+type OnixScaledImageDecoder[S graphicssvg.RasterScale] struct{}
+
+func (OnixScaledImageDecoder[S]) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	extension := graphics.ImageExtension(name)
+	switch extension {
+	case graphicssvg.Extension:
+		return graphicssvg.DecodeScaled[S](data, options)
+	}
+	return nil, graphics.UnsupportedImageFormat(extension)
+}
 
 func OnixModuleOptions(source iofs.FS) module.Options {
 	return module.Options{Source: source, Resources: project.ImageFeature[OnixImageDecoder]{}}

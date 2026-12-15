@@ -15,11 +15,11 @@ import (
 func workspaceFixture(t testing.TB) *WorkspaceDocument {
 	t.Helper()
 	dir := t.TempDir()
-	if _, err := project.CreateProjectDirectory(dir, project.CreateProjectOptions{Width: 750, Height: 1624}); err != nil {
+	if _, err := CreateModuleProject(dir, CreateProjectOptions{Width: 750, Height: 1624, EngineVersion: "v0.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"button/mod.json":            `{"name":"Button","transform":{"position":[5,7]},"components":{"sprite":{"color":"#3264d9","size":[120,40]}},"slots":{"text":{"type":"string","default":"Hello"},"label":{"type":"visual","writable":false}}}`,
+		"button/mod.json":            `{"name":"Button","transform":{"position":[5,7]},"components":{"size":[120,40],"sprite":{"texture":{"color":"#3264d9"}}},"slots":{"text":{"type":"string","default":"Hello"},"label":{"type":"visual","writable":false}}}`,
 		"button/mod.go":              "package button\n",
 		"button/private/data.json":   `{"private":true}`,
 		"button/root.txt":            "root resource",

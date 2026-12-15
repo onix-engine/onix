@@ -2,30 +2,22 @@ package graphics
 
 import "github.com/onix-engine/onix/render"
 
-var meshShaderOps = shaderResourceOps[render.MeshShaderResource]{
+type meshShaderDriver interface {
+	render.Driver
+	render.MeshShaderDriver
+}
+
+var meshShaderOps = shaderResourceOps[render.MeshShaderResource, meshShaderDriver]{
 	kind:        "mesh",
 	unsupported: "graphics: current renderer does not support custom mesh shaders",
 	disposed:    "graphics: mesh shader is disposed",
-	create: func(driver render.Driver, descriptor render.ShaderDescriptor) (render.MeshShaderHandle, bool, error) {
-		backend, ok := driver.(render.MeshShaderDriver)
-		if !ok {
-			return render.MeshShaderHandle{}, false, nil
-		}
-		handle, err := backend.CreateMeshShader(descriptor)
-		return handle, true, err
-	},
-	destroy: func(driver render.Driver, handle render.MeshShaderHandle) error {
-		backend, ok := driver.(render.MeshShaderDriver)
-		if !ok {
-			return nil
-		}
-		return backend.DestroyMeshShader(handle)
-	},
+	create:      meshShaderDriver.CreateMeshShader,
+	destroy:     meshShaderDriver.DestroyMeshShader,
 }
 
 // MeshShader owns a user-defined 3D shader and recreates its native pipeline
 // when the installed render device changes.
-type MeshShader = shaderResource[render.MeshShaderResource]
+type MeshShader = shaderResource[render.MeshShaderResource, meshShaderDriver]
 
 func NewMeshShader(descriptor render.ShaderDescriptor) (*MeshShader, error) {
 	return newShaderResource(descriptor, &meshShaderOps)

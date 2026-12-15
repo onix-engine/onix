@@ -25,7 +25,11 @@ flowchart TD
 
 2D 和 3D 提取框表示可选的系统依赖。相机绘制遵循同一份有序列表。引擎内 HTML 在更新阶段处理样式和布局，把绘制结果发布为 UI 实体或 `UIPaintList2D`，随后进入 2D 提取。离屏目标可供后续绘制采样。切换目标、部分绘制状态或图元类型时，Canvas 可以在帧中途提交批次。[帧循环](../../app_ecs.go) · [系统依赖](../../app_systems.go) · [HTML 绘制列表](../../ui/html/paint_list.go) · [相机提取](../../scene/render_world.go) · [相机执行](../../scene/render_registered.go) · [Canvas](../../graphics/canvas2d.go) · [窗口呈现](../../window/event_loop.go)
 
-提交时，Sprite 和 Shape 走各自的实例批次，3D 会合并连续且状态兼容的网格实例。纹理和静态网格在需要时取得当前设备的句柄，动态几何和实例数据随批次交给驱动。具体构建使用 OpenGL/ES、Vulkan、Metal、DirectX、WebGL2 或 WebGPU 后端。以 Vulkan 为例，帧末提交命令缓冲，再呈现交换链图像。[设备接口](../../render/device.go) · [3D 实例合并](../../scene/render3d/renderer.go) · [Vulkan 提交与呈现](../../render/vulkan_native.c)
+提交时，Sprite 和 Shape 走各自的实例批次，3D 会合并连续且状态兼容的网格实例。纹理和静态网格通过 `RenderHandleFor(device)` 同时取得指定设备的句柄和本次上传错误。普通网格和变形网格统一用 `DrawMeshes` 提交。支持 GPU 变形的驱动通过 `SetMeshDeformation` 接收静态数据，动画参数随 `MeshBatch3D.Deformations` 提交。其余驱动使用 CPU 处理后的动态几何。具体构建使用 OpenGL/ES、Vulkan、Metal、DirectX、WebGL2 或 WebGPU 后端。以 Vulkan 为例，帧末提交命令缓冲，再呈现交换链图像。[设备接口](../../render/device.go) · [3D 实例合并](../../scene/render3d/renderer.go) · [Vulkan 提交与呈现](../../render/vulkan_native.c)
+
+离屏目标按设备保存附件。用 `BeginFor(device, clear)` 开始绘制，`End()` 在同一设备上结束。一个目标同一时间只能有一次绘制，切换设备前需先结束当前绘制。原设备销毁后，新设备可以直接使用该目标。调整大小后，每台设备在下次使用目标时更新自己的附件。[离屏目标](../../render/target.go)
+
+用 `ReadFor(device, region, dst)` 读取该设备上的像素。读回和纹理上传共用 `render.TextureRegion`，坐标原点在左上角。读回缓冲区的字节数应等于区域宽度乘以高度再乘以每个像素的字节数。R8 每个像素占 1 字节，RGBA8 和 Uint32 各占 4 字节。
 
 ### 2D 绘制的三条常用路径
 

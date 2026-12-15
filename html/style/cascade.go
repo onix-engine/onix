@@ -5,7 +5,6 @@ import (
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
-	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -94,31 +93,17 @@ type QueryEnvironment struct {
 }
 
 func Compute(root *uinode.Node, stylesheet *css.Stylesheet) (Map, error) {
-	return ComputeWithViewportAndStateAndQueries(root, stylesheet, Viewport{}, nil, nil)
+	return ComputeFresh(root, stylesheet, Viewport{}, nil, nil)
 }
 
-func ComputeWithState(root *uinode.Node, stylesheet *css.Stylesheet, input *css.State) (Map, error) {
-	return ComputeWithViewportAndStateAndQueries(root, stylesheet, Viewport{}, input, nil)
-}
-
-func ComputeWithViewport(root *uinode.Node, stylesheet *css.Stylesheet, viewport Viewport) (Map, error) {
-	return ComputeWithViewportAndStateAndQueries(root, stylesheet, viewport, nil, nil)
-}
-
-func ComputeWithViewportAndState(root *uinode.Node, stylesheet *css.Stylesheet, viewport Viewport, input *css.State) (Map, error) {
-	return ComputeWithViewportAndStateAndQueries(root, stylesheet, viewport, input, nil)
-}
-
-func ComputeWithViewportAndStateAndQueries(root *uinode.Node, stylesheet *css.Stylesheet, viewport Viewport, input *css.State, queries *QueryEnvironment) (Map, error) {
+// ComputeFresh computes an independent style map without a document cache.
+func ComputeFresh(root *uinode.Node, stylesheet *css.Stylesheet, viewport Viewport, input *css.State, metrics map[*uinode.Node]ContainerMetrics) (Map, error) {
 	nodeCount, definitions, err := collectFilterDefinitionsAndCount(root)
 	if err != nil {
 		return nil, err
 	}
 	styles := make(Map, nodeCount)
-	queryEnv := &QueryEnvironment{Viewport: viewport, Styles: styles}
-	if queries != nil {
-		queryEnv.ContainerMetrics = queries.ContainerMetrics
-	}
+	queryEnv := &QueryEnvironment{Viewport: viewport, Styles: styles, ContainerMetrics: metrics}
 	scratch := acquireCascadeScratch()
 	scratch.compiled = compiledMatcher(stylesheet)
 	defer releaseCascadeScratch(scratch)
@@ -130,11 +115,11 @@ func ComputeWithViewportAndStateAndQueries(root *uinode.Node, stylesheet *css.St
 	return styles, nil
 }
 
-// ComputeWithCache replaces the complete node map while retaining its storage
+// Compute replaces the complete node map while retaining its storage
 // and a bounded index of immutable styles. Equal values can be shared even
 // after DOM nodes are replaced. The caller must invalidate filter definitions
 // when their content changes, as for partial recomputation.
-func ComputeWithCache(root *uinode.Node, stylesheet *css.Stylesheet, viewport Viewport, input *css.State, styles Map, cache *MutationCache) (Map, error) {
+func (cache *MutationCache) Compute(root *uinode.Node, stylesheet *css.Stylesheet, viewport Viewport, input *css.State, styles Map) (Map, error) {
 	definitions, err := cache.filterDefinitions(root)
 	if err != nil {
 		return nil, err
@@ -155,10 +140,7 @@ func ComputeWithCache(root *uinode.Node, stylesheet *css.Stylesheet, viewport Vi
 		clear(styles) // Removed nodes must not retain detached DOM subtrees.
 	}
 	queries := QueryEnvironment{Viewport: viewport, Styles: styles, ContainerMetrics: cache.ContainerMetrics}
-	scratch := acquireCascadeScratch()
-	scratch.compiled = cache.matcher(stylesheet)
-	cache.prepareStyleIndex()
-	scratch.persistent = &cache.styles
+	scratch := cache.acquireScratch(stylesheet, nil)
 	scratch.previous = cache.previous
 	defer releaseCascadeScratch(scratch)
 	if err := computeStyleSubtree(root, nil, false, 16, stylesheet, input, &queries, styles, definitions, scratch, nil); err != nil {
@@ -175,7 +157,7 @@ func computeStyleSubtree(node *uinode.Node, parent *ComputedStyle, hasParent boo
 	}
 	// Resolve into a stack local, then keep whichever stored instance already
 	// carries these values, so nodes with an identical style share one block.
-	computed := defaultStyle(node)
+	computed := baseStyle(node)
 	if err := resolveComputedStyle(node, &computed, parent, hasParent, rootFontSize, stylesheet, input, queries, definitions, scratch); err != nil {
 		return err
 	}
@@ -252,10 +234,7 @@ func resolveComputedStyle(node *uinode.Node, computed *ComputedStyle, parent *Co
 		scratch.motion = motionStyle{}
 		computed.motion = &scratch.motion
 	}
-	specified, err := collectSpecifiedValuesInto(node, stylesheet, input, queries, scratch)
-	if err != nil {
-		return err
-	}
+	specified := collectSpecifiedValuesInto(node, stylesheet, input, queries, scratch)
 
 	if hasParent {
 		inherit(parent, computed, specified)
@@ -284,9 +263,7 @@ func resolveComputedStyle(node *uinode.Node, computed *ComputedStyle, parent *Co
 			}
 		}
 	}
-	applyFormControlDefaults(node, computed)
-	// Form defaults are reapplied after inheritance, so restore the hidden UA rule before author CSS.
-	applyHiddenAttributeDefault(node, computed)
+	disabled := applyFormControlDefaults(node, computed)
 	parentFontSize := computed.FontSize.LengthPx
 	if hasParent && parent.FontSize.Kind == ValueLengthPx {
 		parentFontSize = parent.FontSize.LengthPx
@@ -300,7 +277,7 @@ func resolveComputedStyle(node *uinode.Node, computed *ComputedStyle, parent *Co
 	if err := applySpecifiedValues(node, computed, parent, specified, definitions, ctx); err != nil {
 		return err
 	}
-	resolvePaintColors(computed, parent, hasParent, node, specified)
+	resolvePaintColors(computed, parent, hasParent, disabled, specified)
 	if htmlfeatures.Motion {
 		computed.motion = scratch.internIndex().resolveMotion(computed.motion)
 		// A matching zero-duration declaration may replace the configuration of
@@ -469,11 +446,11 @@ func backgroundLayersRequireRebuild(previous, current *ComputedStyle) bool {
 	return previous.Background != current.Background || !slices.Equal(previous.ExtraBackgroundLayers, current.ExtraBackgroundLayers)
 }
 
-func collectSpecifiedValuesInto(node *uinode.Node, stylesheet *css.Stylesheet, input *css.State, queries *QueryEnvironment, scratch *cascadeScratch) (*cascadedValues, error) {
+func collectSpecifiedValuesInto(node *uinode.Node, stylesheet *css.Stylesheet, input *css.State, queries *QueryEnvironment, scratch *cascadeScratch) *cascadedValues {
 	values := &scratch.values
 	values.reset()
 	if node == nil || node.Type != uinode.ElementNode {
-		return values, nil
+		return values
 	}
 
 	if stylesheet != nil {
@@ -486,7 +463,7 @@ func collectSpecifiedValuesInto(node *uinode.Node, stylesheet *css.Stylesheet, i
 			if !compiledConditionsMatch(compiled.conditions[ref.ruleIndex], node, queries) {
 				continue
 			}
-			if !css.MatchWithStateAndContext(ref.selector, node, input, scratch.matcher) {
+			if !css.Match(ref.selector, node, input, scratch.matcher) {
 				continue
 			}
 
@@ -504,48 +481,13 @@ func collectSpecifiedValuesInto(node *uinode.Node, stylesheet *css.Stylesheet, i
 
 	inlineStyle, ok := node.Attr("style")
 	if !ok || strings.TrimSpace(inlineStyle) == "" {
-		return values, nil
+		return values
 	}
 
-	if err := applyInlineDeclarations(values, inlineStyle); err != nil {
-		return nil, err
+	for i, declaration := range inlineStyleCache.parse(inlineStyle) {
+		updateCascadedValue(values, declaration.value, declaration.order, declaration.parsed, cascadeWeight{important: boolInt(declaration.important), inline: 1, order: i})
 	}
-	return values, nil
-}
-
-func splitTopLevelQueryList(input string) []string {
-	var parts []string
-	start := 0
-	depthParen := 0
-	depthBracket := 0
-	for i := 0; i < len(input); i++ {
-		switch input[i] {
-		case '(':
-			depthParen++
-		case ')':
-			if depthParen > 0 {
-				depthParen--
-			}
-		case '[':
-			depthBracket++
-		case ']':
-			if depthBracket > 0 {
-				depthBracket--
-			}
-		case ',':
-			if depthParen == 0 && depthBracket == 0 {
-				part := strings.TrimSpace(input[start:i])
-				if part != "" {
-					parts = append(parts, part)
-				}
-				start = i + 1
-			}
-		}
-	}
-	if tail := strings.TrimSpace(input[start:]); tail != "" {
-		parts = append(parts, tail)
-	}
-	return parts
+	return values
 }
 
 func extractQueryFeatureClauses(query string) []string {
@@ -714,15 +656,10 @@ func compareWeights(left, right cascadeWeight) int {
 	}
 }
 
-type cachedInlineStyle struct {
-	err          error
-	declarations []preparedDeclaration
-}
-
 // Parsed inline styles own their source and share immutable declarations.
 // Both entry count and retained payload are bounded; table storage is reused.
 type inlineDeclarationCache struct {
-	entries map[string]cachedInlineStyle
+	entries map[string][]preparedDeclaration
 	bytes   int
 	sync.Mutex
 }
@@ -735,52 +672,40 @@ const (
 	inlineStyleCacheSourceLimit = 64 << 10
 )
 
-func applyInlineDeclarations(values *cascadedValues, input string) error {
-	declarations, err := inlineStyleCache.parse(input)
-	if err != nil {
-		return err
-	}
-	for i := range declarations {
-		declaration := &declarations[i]
-		updateCascadedValue(values, declaration.value, declaration.order, declaration.parsed, cascadeWeight{important: boolInt(declaration.important), inline: 1, order: i})
-	}
-	return nil
-}
-
-func (cache *inlineDeclarationCache) parse(input string) ([]preparedDeclaration, error) {
+func (cache *inlineDeclarationCache) parse(input string) []preparedDeclaration {
 	if len(input) > inlineStyleCacheSourceLimit {
-		declarations, _, err := parseInlineDeclarations(input)
-		return declarations, err
+		declarations, _ := parseInlineDeclarations(input)
+		return declarations
 	}
 	cache.Lock()
 	cached, ok := cache.entries[input]
 	cache.Unlock()
 	if ok {
-		return cached.declarations, cached.err
+		return cached
 	}
 	// DOM attributes may borrow a whole HTML source or a reusable parser's
 	// decoding buffer. Clone before parsing so every substring is also owned.
 	input = strings.Clone(input)
-	declarations, bytes, err := parseInlineDeclarations(input)
+	declarations, bytes := parseInlineDeclarations(input)
 	if bytes > inlineStyleCacheBytesLimit {
-		return declarations, err
+		return declarations
 	}
 	cache.Lock()
 	defer cache.Unlock()
 	// Another miss may have finished while this input was being parsed.
 	if cached, ok := cache.entries[input]; ok {
-		return cached.declarations, cached.err
+		return cached
 	}
 	if cache.entries == nil {
-		cache.entries = make(map[string]cachedInlineStyle, 64)
+		cache.entries = make(map[string][]preparedDeclaration, 64)
 	}
 	if len(cache.entries) >= inlineStyleCacheLimit || cache.bytes+bytes > inlineStyleCacheBytesLimit {
 		clear(cache.entries)
 		cache.bytes = 0
 	}
-	cache.entries[input] = cachedInlineStyle{declarations: declarations, err: err}
+	cache.entries[input] = declarations
 	cache.bytes += bytes
-	return declarations, err
+	return declarations
 }
 
 // Count backing storage conservatively: borrowed strings can be counted more
@@ -803,95 +728,16 @@ func inlineDeclarationBytes(declaration preparedDeclaration) int {
 	return bytes
 }
 
-func parseInlineDeclarations(input string) ([]preparedDeclaration, int, error) {
+func parseInlineDeclarations(input string) ([]preparedDeclaration, int) {
 	bytes := len(input)
 	var declarations []preparedDeclaration
-	start := 0
-	parenDepth := 0
-	bracketDepth := 0
-	var quote byte
-	escaped := false
-	inComment := false
-	flush := func(end int) error {
-		part, err := css.StripComments(input[start:end])
-		if err != nil {
-			return nil
-		}
-		part = strings.TrimSpace(part)
-		if part == "" {
-			return nil
-		}
-		before, after, ok := strings.Cut(part, ":")
-		if !ok {
-			return nil
-		}
-		property := strings.ToLower(strings.TrimSpace(before))
-		value, important := css.SplitImportant(after)
-		declaration, ok := prepareDeclaration(property, value, important)
-		if !ok {
-			return nil
-		}
-		declarations = append(declarations, declaration)
-		bytes += inlineDeclarationBytes(declaration)
-		return nil
-	}
-	for index := 0; index < len(input); index++ {
-		ch := input[index]
-		if inComment {
-			if ch == '*' && index+1 < len(input) && input[index+1] == '/' {
-				inComment = false
-				index++
-			}
-			continue
-		}
-		if quote != 0 {
-			if escaped {
-				escaped = false
-				continue
-			}
-			switch ch {
-			case '\\':
-				escaped = true
-			case quote:
-				quote = 0
-			}
-			continue
-		}
-		if ch == '/' && index+1 < len(input) && input[index+1] == '*' {
-			inComment = true
-			index++
-			continue
-		}
-		switch ch {
-		case '\'', '"':
-			quote = ch
-		case '(':
-			parenDepth++
-		case ')':
-			if parenDepth > 0 {
-				parenDepth--
-			}
-		case '[':
-			bracketDepth++
-		case ']':
-			if bracketDepth > 0 {
-				bracketDepth--
-			}
-		case ';':
-			if parenDepth == 0 && bracketDepth == 0 {
-				if err := flush(index); err != nil {
-					return nil, 0, err
-				}
-				start = index + 1
-			}
+	for d := range css.InlineDeclarations(input) {
+		if declaration, ok := prepareDeclaration(d.Property, d.Value, d.Important); ok {
+			declarations = append(declarations, declaration)
+			bytes += inlineDeclarationBytes(declaration)
 		}
 	}
-	if !inComment {
-		if err := flush(len(input)); err != nil {
-			return nil, 0, err
-		}
-	}
-	return declarations, bytes + cap(declarations)*int(unsafe.Sizeof(preparedDeclaration{})), nil
+	return declarations, bytes + cap(declarations)*int(unsafe.Sizeof(preparedDeclaration{}))
 }
 
 func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, specified *cascadedValues, definitions filterDefinitions, ctx parseContext) error {
@@ -913,7 +759,7 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 		}
 		id := entry.order.id
 		ctx.FontSize = computed.FontSize.LengthPx
-		if isCSSWideKeyword(entry.value) {
+		if htmlfeatures.WideKeywords && isCSSWideKeyword(entry.value) {
 			applyCSSWideKeyword(computed, parent, node, id, entry.value)
 			markAnimationImportance(computed, entry)
 			continue
@@ -995,7 +841,7 @@ func applyCascadedLineHeight(node *uinode.Node, computed, parent *ComputedStyle,
 		computed.LineHeightNormal = strings.EqualFold(strings.TrimSpace(linePart), "normal")
 		return nil
 	}
-	if isCSSWideKeyword(lineHeight.value) {
+	if htmlfeatures.WideKeywords && isCSSWideKeyword(lineHeight.value) {
 		if isWideKeywordOf(lineHeight.value, "inherit") || isWideKeywordOf(lineHeight.value, "unset") {
 			if parent != nil {
 				computed.LineHeight, computed.LineHeightNormal = parent.LineHeight, parent.LineHeightNormal
@@ -1025,11 +871,8 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		}
 		return err
 	}
-	if htmlfeatures.Motion && property.isTransition() {
-		return applyTransitionProperty(style, property, raw)
-	}
-	if htmlfeatures.Motion && property.isAnimation() {
-		return applyAnimationProperty(style, property, raw)
+	if htmlfeatures.Motion && (property.isTransition() || property.isAnimation()) {
+		return applyMotionProperty(style, property, raw)
 	}
 	switch property {
 	case propertyFont:
@@ -1356,14 +1199,7 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			}
 			return err
 		}
-		first, extra, color, hasColor, err := parseBackgroundLayers(raw, ctx)
-		if err != nil {
-			return err
-		}
-		if hasColor {
-			style.BackgroundColor = color
-		}
-		style.Background, style.ExtraBackgroundLayers = first, extra
+		return applyLayerProperty(style, property, raw, ctx)
 	case propertyColor, propertyPlaceholderColor, propertyBackgroundColor,
 		propertyBorderTopColor, propertyBorderRightColor, propertyBorderBottomColor, propertyBorderLeftColor:
 		value, err := parseColorValue(raw)
@@ -1437,90 +1273,6 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 	return nil
 }
 
-func applyLayerProperty(style *ComputedStyle, property propertyID, raw string, ctx parseContext) error {
-	switch property {
-	case propertyBackgroundImage:
-		images, err := parseBackgroundImageList(raw)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(images))
-		for i, imageURL := range images {
-			style.BackgroundLayer(i).Image = imageURL
-		}
-	case propertyBackgroundPosition:
-		positions, err := parseBackgroundPositionList(raw, ctx)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(positions))
-		for i, position := range positions {
-			style.BackgroundLayer(i).PosX = position.X
-			style.BackgroundLayer(i).PosY = position.Y
-			style.BackgroundLayer(i).PosXOrigin = position.XOrigin
-			style.BackgroundLayer(i).PosYOrigin = position.YOrigin
-		}
-	case propertyBackgroundRepeat:
-		repeats, err := parseBackgroundRepeatList(raw)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(repeats))
-		for i, repeat := range repeats {
-			style.BackgroundLayer(i).RepeatX = repeat.X
-			style.BackgroundLayer(i).RepeatY = repeat.Y
-		}
-	case propertyBackgroundSize:
-		sizes, err := parseBackgroundSizeList(raw, ctx)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(sizes))
-		for i, size := range sizes {
-			style.BackgroundLayer(i).SizeX = size.X
-			style.BackgroundLayer(i).SizeY = size.Y
-		}
-	case propertyBackgroundOrigin:
-		origins, err := parseBackgroundBoxList(raw)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(origins))
-		for i, origin := range origins {
-			style.BackgroundLayer(i).Origin = origin
-		}
-	case propertyBackgroundClip:
-		clips, err := parseBackgroundBoxList(raw)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(clips))
-		for i, clip := range clips {
-			style.BackgroundLayer(i).Clip = clip
-		}
-	case propertyBackgroundAttachment:
-		attachments, err := parseBackgroundAttachmentList(raw)
-		if err != nil {
-			return err
-		}
-		ensureBackgroundLayerCount(style, len(attachments))
-		for i, attachment := range attachments {
-			style.BackgroundLayer(i).Attachment = attachment
-		}
-	case propertyObjectPosition:
-		x, y, xOrigin, yOrigin, err := parseBackgroundPosition(raw, ctx)
-		if err != nil {
-			return err
-		}
-		style.ObjectPosX = x
-		style.ObjectPosY = y
-		style.ObjectPosXOrigin = xOrigin
-		style.ObjectPosYOrigin = yOrigin
-	}
-
-	return nil
-}
-
 func parseKeyword(input string, allowed ...string) (Value, error) {
 	trimmed := strings.ToLower(strings.TrimSpace(input))
 	for _, candidate := range allowed {
@@ -1577,7 +1329,7 @@ func parseGridLineShorthand(input string) (int64, int64, error) {
 func parseFlexFlow(input string) (Value, Value, error) {
 	direction := Keyword("row")
 	wrap := Keyword("nowrap")
-	for part := range cssValues(input, true) {
+	for part := range css.Values(input, css.Whitespace) {
 		switch strings.ToLower(part) {
 		case "row", "row-reverse", "column", "column-reverse":
 			direction = Keyword(strings.ToLower(part))
@@ -1602,7 +1354,7 @@ func parseFlex(input string, ctx parseContext) (Value, Value, Value, error) {
 	}
 
 	var tokens [3]string
-	count, ok := cssFieldsInto(input, tokens[:])
+	count, ok := cssValuesInto(input, css.Whitespace, tokens[:])
 	if !ok || count == 0 {
 		return Value{}, Value{}, Value{}, errutil.Quoted("invalid flex shorthand ", input)
 	}
@@ -1655,7 +1407,7 @@ func parseFlex(input string, ctx parseContext) (Value, Value, Value, error) {
 
 func parseGap(input string, ctx parseContext) (Value, Value, error) {
 	var tokens [2]string
-	count, ok := cssFieldsInto(input, tokens[:])
+	count, ok := cssValuesInto(input, css.Whitespace, tokens[:])
 	if !ok || count == 0 {
 		return Value{}, Value{}, errutil.Quoted("invalid gap ", input)
 	}
@@ -1675,7 +1427,7 @@ func parseGap(input string, ctx parseContext) (Value, Value, error) {
 
 func parseOverflow(input string) (Value, Value, error) {
 	var tokens [2]string
-	count, ok := cssFieldsInto(input, tokens[:])
+	count, ok := cssValuesInto(input, css.Whitespace, tokens[:])
 	if !ok || count == 0 {
 		return Value{}, Value{}, errutil.Quoted("invalid overflow ", input)
 	}
@@ -1757,7 +1509,7 @@ func normalizeContainerName(input string) string {
 
 func parseLength(input string, ctx parseContext) (Value, error) {
 	input = strings.ToLower(strings.TrimSpace(input))
-	if strings.HasPrefix(input, "calc(") {
+	if htmlfeatures.Calc && strings.HasPrefix(input, "calc(") {
 		return parseCalcLength(input, ctx)
 	}
 	if input == "0" {
@@ -1846,7 +1598,7 @@ func parseBoxValues(input string, allowAuto bool, ctx parseContext) (Edges, erro
 func parseEdgeValues(input, name string, parse func(string) (Value, error)) (Edges, error) {
 	var values [4]Value
 	count := 0
-	for part := range cssValues(input, true) {
+	for part := range css.Values(input, css.Whitespace) {
 		if count == len(values) {
 			return Edges{}, errors.New("invalid " + name + " " + strconv.Quote(input))
 		}
@@ -1876,7 +1628,7 @@ func parseBorder(input string, ctx parseContext) (Edges, Edges, Edges, error) {
 	borderStyle := uniformEdges(Keyword("solid"))
 	colors := uniformEdges(currentColor)
 
-	for part := range cssValues(input, true) {
+	for part := range css.Values(input, css.Whitespace) {
 		part = strings.ToLower(part)
 		if part == "none" || part == "solid" {
 			borderStyle = uniformEdges(Keyword(part))
@@ -1951,7 +1703,7 @@ func parseCornerValues(input string, ctx parseContext) (Corners, error) {
 
 func parseCornerRadius(input string, ctx parseContext) (Radius, error) {
 	var tokens [2]string
-	count, ok := cssFieldsInto(input, tokens[:])
+	count, ok := cssValuesInto(input, css.Whitespace, tokens[:])
 	if !ok || count == 0 {
 		return Radius{}, errutil.Quoted("invalid corner radius ", input)
 	}
@@ -2163,7 +1915,7 @@ func parseFilterFunction(input string, ctx parseContext) (Filter, error) {
 		}
 		return Filter{Kind: FilterInvert, Amount: amount}, nil
 	case "hue-rotate":
-		amount, err := parseAngleDegrees(arg)
+		amount, err := ParseAngleDegrees(arg)
 		if err != nil {
 			return Filter{}, err
 		}
@@ -2229,308 +1981,13 @@ func parseFilterURLReference(input string) (string, error) {
 	return inner[1:], nil
 }
 
-type backgroundValue struct {
-	Color           *Value
-	Origin          string
-	Image           string
-	Attachment      string
-	Clip            string
-	PositionXOrigin string
-	PositionYOrigin string
-	RepeatX         Value
-	SizeX           Value
-	SizeY           Value
-	RepeatY         Value
-	PositionY       Value
-	PositionX       Value
-}
-
-type backgroundPositionValue struct {
-	XOrigin string
-	YOrigin string
-	X       Value
-	Y       Value
-}
-
-type backgroundRepeatValue struct {
-	X Value
-	Y Value
-}
-
-type backgroundSizeValue struct {
-	X Value
-	Y Value
-}
-
-func parseBackgroundAttachmentList(input string) ([]string, error) {
-	parts := splitCSSList(input)
-	if len(parts) == 0 {
-		parts = []string{input}
-	}
-	values := make([]string, 0, len(parts))
-	for _, part := range parts {
-		value := strings.ToLower(strings.TrimSpace(part))
-		switch value {
-		case "scroll", "fixed", "local":
-			values = append(values, value)
-		default:
-			return nil, errutil.Quoted("invalid background attachment ", input)
-		}
-	}
-	return values, nil
-}
-
-func parseBackgroundBoxList(input string) ([]string, error) {
-	parts := splitCSSList(input)
-	if len(parts) == 0 {
-		parts = []string{input}
-	}
-	values := make([]string, 0, len(parts))
-	for _, part := range parts {
-		value := strings.ToLower(strings.TrimSpace(part))
-		switch value {
-		case "border-box", "padding-box", "content-box":
-			values = append(values, value)
-		default:
-			return nil, errutil.Quoted("invalid background box ", input)
-		}
-	}
-	return values, nil
-}
-
-func parseBackgroundLayers(input string, ctx parseContext) (first BackgroundLayer, extra []BackgroundLayer, color Value, hasColor bool, err error) {
-	first = initialStyle.Background
-	if trimmed := strings.TrimSpace(input); looksLikeColor(trimmed) {
-		color, err = parseColorValue(trimmed)
-		return first, nil, color, err == nil, err
-	}
-	count := 0
-	for part := range cssValues(input, false) {
-		background, parseErr := parseBackground(part, ctx)
-		if parseErr != nil {
-			return first, nil, Value{}, false, parseErr
-		}
-		if background.Color != nil {
-			color, hasColor = *background.Color, true
-		}
-		layer := BackgroundLayer{
-			Image: background.Image,
-			SizeX: background.SizeX, SizeY: background.SizeY,
-			PosX: background.PositionX, PosY: background.PositionY,
-			PosXOrigin: background.PositionXOrigin, PosYOrigin: background.PositionYOrigin,
-			RepeatX: background.RepeatX, RepeatY: background.RepeatY,
-			Origin: background.Origin, Clip: background.Clip, Attachment: background.Attachment,
-		}
-		if count == 0 {
-			first = layer
-		} else {
-			extra = append(extra, layer)
-		}
-		count++
-	}
-	if count == 0 {
-		err = errutil.Quoted("invalid background ", input)
-	}
-	return
-}
-
-func looksLikeColor(input string) bool {
-	if input == "" {
-		return false
-	}
-	if input[0] == '#' {
-		// Hex colors cannot contain whitespace; a space means this is a
-		// shorthand containing another component (usually an image).
-		return !strings.ContainsAny(input, " \t\n\r")
-	}
-	lower := strings.ToLower(input)
-	if strings.HasPrefix(lower, "rgb(") || strings.HasPrefix(lower, "rgba(") || isColorMix(lower) {
-		// A functional color is a single CSS component.  Checking the
-		// closing delimiter keeps a complete background shorthand such as
-		// `rgba(...) linear-gradient(...)` on the layer parser path instead
-		// of trying to parse the whole shorthand as one color.
-		return strings.HasSuffix(lower, ")")
-	}
-	switch lower {
-	case "black", "white", "red", "green", "blue", "transparent", "currentcolor":
-		return true
-	default:
-		return false
-	}
-}
-
-func parseBackgroundImageList(input string) ([]string, error) {
-	parts := splitCSSList(input)
-	if len(parts) == 0 {
-		parts = []string{input}
-	}
-	images := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if isBackgroundImageFunction(part) {
-			images = append(images, strings.TrimSpace(part))
-			continue
-		}
-		imageURL, err := parseImageURL(part)
-		if err != nil {
-			return nil, err
-		}
-		images = append(images, imageURL)
-	}
-	return images, nil
-}
-
-func parseBackgroundPositionList(input string, ctx parseContext) ([]backgroundPositionValue, error) {
-	parts := splitCSSList(input)
-	if len(parts) == 0 {
-		parts = []string{input}
-	}
-	positions := make([]backgroundPositionValue, 0, len(parts))
-	for _, part := range parts {
-		x, y, xOrigin, yOrigin, err := parseBackgroundPosition(part, ctx)
-		if err != nil {
-			return nil, err
-		}
-		positions = append(positions, backgroundPositionValue{X: x, Y: y, XOrigin: xOrigin, YOrigin: yOrigin})
-	}
-	return positions, nil
-}
-
-func parseBackgroundRepeatList(input string) ([]backgroundRepeatValue, error) {
-	parts := splitCSSList(input)
-	if len(parts) == 0 {
-		parts = []string{input}
-	}
-	repeats := make([]backgroundRepeatValue, 0, len(parts))
-	for _, part := range parts {
-		x, y, err := parseBackgroundRepeat(part)
-		if err != nil {
-			return nil, err
-		}
-		repeats = append(repeats, backgroundRepeatValue{X: x, Y: y})
-	}
-	return repeats, nil
-}
-
-func parseBackgroundSizeList(input string, ctx parseContext) ([]backgroundSizeValue, error) {
-	parts := splitCSSList(input)
-	if len(parts) == 0 {
-		parts = []string{input}
-	}
-	sizes := make([]backgroundSizeValue, 0, len(parts))
-	for _, part := range parts {
-		x, y, err := parseBackgroundSize(part, ctx)
-		if err != nil {
-			return nil, err
-		}
-		sizes = append(sizes, backgroundSizeValue{X: x, Y: y})
-	}
-	return sizes, nil
-}
-
-func parseBackground(input string, ctx parseContext) (backgroundValue, error) {
-	trimmed := strings.TrimSpace(input)
-	if trimmed == "" {
-		return backgroundValue{}, errutil.Quoted("invalid background ", input)
-	}
-	background := backgroundValue{
-		PositionX:       Number(0),
-		PositionY:       Number(0),
-		PositionXOrigin: "left",
-		PositionYOrigin: "top",
-		RepeatX:         Keyword("repeat"),
-		RepeatY:         Keyword("repeat"),
-		SizeX:           Keyword("auto"),
-		SizeY:           Keyword("auto"),
-		Origin:          "padding-box",
-		Clip:            "border-box",
-		Attachment:      "scroll",
-	}
-	if strings.EqualFold(trimmed, "none") {
-		return background, nil
-	}
-
-	parts := splitBackgroundFields(trimmed)
-	positionParts := make([]string, 0, 2)
-	sizeParts := make([]string, 0, 2)
-	boxParts := make([]string, 0, 2)
-	parsingSize := false
-	for _, part := range parts {
-		lower := strings.ToLower(strings.TrimSpace(part))
-		if lower == "/" {
-			parsingSize = true
-			continue
-		}
-		if isBackgroundImageFunction(lower) {
-			background.Image = strings.TrimSpace(part)
-			continue
-		}
-		if strings.HasPrefix(lower, "url(") && strings.HasSuffix(lower, ")") {
-			imageURL, err := parseImageURL(part)
-			if err != nil {
-				return backgroundValue{}, err
-			}
-			background.Image = imageURL
-			continue
-		}
-		if repeatX, repeatY, err := parseBackgroundRepeat(part); err == nil {
-			background.RepeatX = repeatX
-			background.RepeatY = repeatY
-			continue
-		}
-		if attachment, err := parseBackgroundAttachmentList(part); err == nil && len(attachment) == 1 {
-			background.Attachment = attachment[0]
-			continue
-		}
-		if boxValues, err := parseBackgroundBoxList(part); err == nil && len(boxValues) == 1 {
-			boxParts = append(boxParts, boxValues[0])
-			continue
-		}
-		if color, err := parseColorValue(part); err == nil {
-			background.Color = &color
-			continue
-		}
-		if parsingSize {
-			sizeParts = append(sizeParts, part)
-			continue
-		}
-		positionParts = append(positionParts, part)
-	}
-	if len(positionParts) > 0 {
-		x, y, xOrigin, yOrigin, err := parseBackgroundPosition(strings.Join(positionParts, " "), ctx)
-		if err != nil {
-			return backgroundValue{}, err
-		}
-		background.PositionX = x
-		background.PositionY = y
-		background.PositionXOrigin = xOrigin
-		background.PositionYOrigin = yOrigin
-	}
-	if len(sizeParts) > 0 {
-		x, y, err := parseBackgroundSize(strings.Join(sizeParts, " "), ctx)
-		if err != nil {
-			return backgroundValue{}, err
-		}
-		background.SizeX = x
-		background.SizeY = y
-	}
-	if len(boxParts) == 1 {
-		background.Origin = boxParts[0]
-		background.Clip = boxParts[0]
-	}
-	if len(boxParts) >= 2 {
-		background.Origin = boxParts[0]
-		background.Clip = boxParts[1]
-	}
-	return background, nil
-}
-
 func parseImageURL(input string) (string, error) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" || strings.EqualFold(trimmed, "none") {
 		return "", nil
 	}
 	lower := strings.ToLower(trimmed)
-	if !strings.HasPrefix(lower, "url(") || !strings.HasSuffix(trimmed, ")") {
+	if !strings.HasPrefix(lower, "url(") || !strings.HasSuffix(trimmed, ")") || !balancedCSSFunction(trimmed[3:]) {
 		return "", errutil.Quoted("unsupported image ", input)
 	}
 	inner := strings.TrimSpace(trimmed[len("url(") : len(trimmed)-1])
@@ -2612,13 +2069,15 @@ func balancedCSSFunction(input string) bool {
 				return false
 			}
 			depth--
+			if depth == 0 && index+1 != len(input) {
+				return false
+			}
 		}
 	}
 	return !comment && quote == 0 && depth == 0
 }
 
-func parseBackgroundRepeat(input string) (Value, Value, error) {
-	parts := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
+func parseBackgroundRepeat(input string, parts []string) (Value, Value, error) {
 	if len(parts) == 0 || len(parts) > 2 {
 		return Value{}, Value{}, errutil.Quoted("invalid background-repeat ", input)
 	}
@@ -2645,8 +2104,7 @@ func parseBackgroundRepeat(input string) (Value, Value, error) {
 	return x, y, nil
 }
 
-func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, string, string, error) {
-	parts := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
+func parseBackgroundPosition(input string, parts []string, ctx parseContext) (Value, Value, string, string, error) {
 	if len(parts) == 0 || len(parts) > 4 {
 		return Value{}, Value{}, "", "", errutil.Quoted("invalid background-position ", input)
 	}
@@ -2700,8 +2158,8 @@ func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, stri
 			x = value
 			xOrigin = origin
 			xSet = true
-			if i+1 < len(parts) {
-				if offset, ok := parseBackgroundPositionOffset(parts[i+1], ctx); ok && !isBackgroundKeyword(parts[i+1]) {
+			if len(parts) > 2 && i+1 < len(parts) && !isBackgroundKeyword(parts[i+1]) {
+				if offset, ok := parseBackgroundPositionOffset(parts[i+1], ctx); ok {
 					x = offset
 					i++
 				}
@@ -2713,8 +2171,8 @@ func parseBackgroundPosition(input string, ctx parseContext) (Value, Value, stri
 			y = value
 			yOrigin = origin
 			ySet = true
-			if i+1 < len(parts) {
-				if offset, ok := parseBackgroundPositionOffset(parts[i+1], ctx); ok && !isBackgroundKeyword(parts[i+1]) {
+			if len(parts) > 2 && i+1 < len(parts) && !isBackgroundKeyword(parts[i+1]) {
+				if offset, ok := parseBackgroundPositionOffset(parts[i+1], ctx); ok {
 					y = offset
 					i++
 				}
@@ -2796,8 +2254,7 @@ func isBackgroundKeyword(input string) bool {
 	return isBackgroundHorizontalKeyword(input) || isBackgroundVerticalKeyword(input) || input == "center"
 }
 
-func parseBackgroundSize(input string, ctx parseContext) (Value, Value, error) {
-	parts := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
+func parseBackgroundSize(input string, parts []string, ctx parseContext) (Value, Value, error) {
 	if len(parts) == 0 || len(parts) > 2 {
 		return Value{}, Value{}, errutil.Quoted("invalid background-size ", input)
 	}
@@ -2841,46 +2298,6 @@ func parseBackgroundSizeToken(input string, ctx parseContext) (Value, error) {
 	return value, nil
 }
 
-func splitBackgroundFields(input string) []string {
-	input = strings.TrimSpace(input)
-	if input == "" {
-		return nil
-	}
-	parts := make([]string, 0, 6)
-	var builder strings.Builder
-	depth := 0
-	for _, r := range input {
-		switch {
-		case r == '(':
-			depth++
-			builder.WriteRune(r)
-		case r == ')':
-			if depth > 0 {
-				depth--
-			}
-			builder.WriteRune(r)
-		case depth == 0 && (r == ' ' || r == '\t' || r == '\n' || r == '\r'):
-			if builder.Len() == 0 {
-				continue
-			}
-			parts = append(parts, builder.String())
-			builder.Reset()
-		case depth == 0 && r == '/':
-			if builder.Len() > 0 {
-				parts = append(parts, builder.String())
-				builder.Reset()
-			}
-			parts = append(parts, "/")
-		default:
-			builder.WriteRune(r)
-		}
-	}
-	if builder.Len() > 0 {
-		parts = append(parts, builder.String())
-	}
-	return parts
-}
-
 func parseFilterMultiplier(input string) (float64, error) {
 	trimmed := strings.TrimSpace(strings.ToLower(input))
 	percentage := strings.HasSuffix(trimmed, "%")
@@ -2894,19 +2311,20 @@ func parseFilterMultiplier(input string) (float64, error) {
 	return value, nil
 }
 
-func parseAngleDegrees(input string) (float64, error) {
+// ParseAngleDegrees converts a CSS angle to degrees.
+func ParseAngleDegrees(input string) (float64, error) {
 	trimmed := strings.TrimSpace(strings.ToLower(input))
 	if trimmed == "0" {
 		return 0, nil
 	}
 
-	for _, suffix := range []string{"deg", "rad", "turn", "grad"} {
+	for _, suffix := range []string{"deg", "grad", "rad", "turn"} {
 		if !strings.HasSuffix(trimmed, suffix) {
 			continue
 		}
 		number := strings.TrimSpace(strings.TrimSuffix(trimmed, suffix))
 		value, err := strconv.ParseFloat(number, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
 			return 0, errutil.Quoted("invalid angle ", input)
 		}
 		switch suffix {
@@ -2928,11 +2346,8 @@ func collectFilterDefinitions(root *uinode.Node) (filterDefinitions, error) {
 	if !htmlfeatures.Filter {
 		return nil, nil
 	}
-	var definitions filterDefinitions
-	if err := collectFilterDefinitionsInto(root, &definitions); err != nil {
-		return nil, err
-	}
-	return definitions, nil
+	_, definitions, err := collectFilterDefinitionsAndCount(root)
+	return definitions, err
 }
 
 func collectFilterDefinitionsAndCount(root *uinode.Node) (int, filterDefinitions, error) {
@@ -2960,21 +2375,6 @@ func collectFilterDefinitionsAndCountInto(node *uinode.Node, definitions *filter
 		nodeCount += childCount
 	}
 	return nodeCount, nil
-}
-
-func collectFilterDefinitionsInto(node *uinode.Node, definitions *filterDefinitions) error {
-	if node == nil {
-		return nil
-	}
-	if err := collectFilterDefinition(node, definitions); err != nil {
-		return err
-	}
-	for _, child := range node.Children {
-		if err := collectFilterDefinitionsInto(child, definitions); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func collectFilterDefinition(node *uinode.Node, definitions *filterDefinitions) error {
@@ -3131,39 +2531,58 @@ func compileDropShadowPrimitive(node *uinode.Node) (Shadow, error) {
 	}, nil
 }
 
-func parseColorMatrixValues(input string) ([20]float64, error) {
-	parts := splitNumericFields(input)
-	if len(parts) != 20 {
-		return [20]float64{}, errutil.Quoted("feColorMatrix expects 20 values, got ", input)
-	}
-	var matrix [20]float64
-	for i, part := range parts {
-		value, err := strconv.ParseFloat(part, 64)
-		if err != nil {
-			return [20]float64{}, errutil.Quoted("invalid feColorMatrix value ", part)
+// SVG number lists use comma-wsp separators. Write directly into the
+// destination so an extra component or an empty comma field is rejected.
+func parseSVGNumbers(input string, dst []float64) (int, error) {
+	count := 0
+	input = strings.Trim(input, " \t\r\n")
+	for input != "" {
+		if count == len(dst) {
+			return 0, errors.New("too many SVG numbers")
 		}
-		matrix[i] = value
+		end := 0
+		for end < len(input) && input[end] != ',' && !isCSSWhitespace(input[end]) {
+			end++
+		}
+		number, err := parseSVGNumber(input[:end])
+		if err != nil {
+			return 0, err
+		}
+		dst[count] = number
+		count++
+		input = strings.TrimLeft(input[end:], " \t\r\n")
+		if len(input) > 0 && input[0] == ',' {
+			input = strings.TrimLeft(input[1:], " \t\r\n")
+			if input == "" {
+				return 0, errors.New("missing SVG number after comma")
+			}
+		}
+	}
+	return count, nil
+}
+
+func parseColorMatrixValues(input string) ([20]float64, error) {
+	var matrix [20]float64
+	n, err := parseSVGNumbers(input, matrix[:])
+	if err != nil || n != len(matrix) {
+		return [20]float64{}, errutil.Quoted("feColorMatrix expects 20 numbers, got ", input)
 	}
 	return matrix, nil
 }
 
 func parseSVGNumberPair(input string) (float64, error) {
-	parts := splitNumericFields(input)
-	if len(parts) == 0 {
-		return 0, nil
-	}
-	if len(parts) == 1 {
-		return parseSVGNumber(parts[0])
-	}
-	left, err := parseSVGNumber(parts[0])
+	var pair [2]float64
+	n, err := parseSVGNumbers(input, pair[:])
 	if err != nil {
 		return 0, err
 	}
-	right, err := parseSVGNumber(parts[1])
-	if err != nil {
-		return 0, err
+	if pair[0] < 0 || pair[1] < 0 {
+		return 0, errors.New("negative SVG standard deviation")
 	}
-	return (left + right) / 2, nil
+	if n < 2 {
+		return pair[0], nil
+	}
+	return pair[0]/2 + pair[1]/2, nil
 }
 
 func parseSVGNumberOrDefault(input string, fallback float64) (float64, error) {
@@ -3174,13 +2593,12 @@ func parseSVGNumberOrDefault(input string, fallback float64) (float64, error) {
 }
 
 func parseSVGNumber(input string) (float64, error) {
-	trimmed := strings.TrimSpace(strings.ToLower(input))
-	trimmed = strings.TrimSuffix(trimmed, "px")
-	if trimmed == "" {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" || strings.ContainsAny(trimmed, "xX_") {
 		return 0, errutil.Quoted("invalid svg number ", input)
 	}
 	value, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil {
+	if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
 		return 0, errutil.Quoted("invalid svg number ", input)
 	}
 	return value, nil
@@ -3200,11 +2618,6 @@ func firstAttr(node *uinode.Node, names ...string) string {
 		}
 	}
 	return ""
-}
-
-func splitNumericFields(input string) []string {
-	replacer := strings.NewReplacer(",", " ", "\n", " ", "\t", " ", "\r", " ")
-	return strings.Fields(replacer.Replace(strings.TrimSpace(input)))
 }
 
 func identityColorMatrix() [20]float64 {
@@ -3231,9 +2644,9 @@ func componentTransferChannel(name string) (int, bool) {
 	}
 }
 
-func cssFieldsInto(input string, fields []string) (int, bool) {
+func cssValuesInto(input string, separator css.ValueSeparator, fields []string) (int, bool) {
 	count := 0
-	for part := range cssValues(input, true) {
+	for part := range css.Values(input, separator) {
 		if count == len(fields) {
 			return count, false
 		}
@@ -3243,80 +2656,18 @@ func cssFieldsInto(input string, fields []string) (int, bool) {
 	return count, true
 }
 
-func splitCSSList(input string) []string   { return splitCSSValues(input, false) }
-func splitCSSFields(input string) []string { return splitCSSValues(input, true) }
+func splitCSSList(input string) []string   { return splitCSSValues(input, css.Commas) }
+func splitCSSFields(input string) []string { return splitCSSValues(input, css.Whitespace) }
 
-// Split only at top-level separators; quoted animation names and function
-// arguments keep their original token boundaries without copying strings.
-func splitCSSValues(input string, fields bool) []string {
+func splitCSSValues(input string, separator css.ValueSeparator) []string {
 	if strings.TrimSpace(input) == "" {
 		return nil
 	}
 	parts := make([]string, 0, 4)
-	for value := range cssValues(input, fields) {
-		parts = append(parts, value)
+	for part := range css.Values(input, separator) {
+		parts = append(parts, part)
 	}
 	return parts
-}
-
-func cssValues(input string, fields bool) iter.Seq[string] {
-	input = strings.TrimSpace(input)
-	return func(yield func(string) bool) {
-		if input == "" {
-			return
-		}
-		depth, start := 0, 0
-		var quote byte
-		escaped := false
-		for i := 0; i < len(input); i++ {
-			c := input[i]
-			if escaped {
-				escaped = false
-				continue
-			}
-			if c == '\\' {
-				escaped = true
-				continue
-			}
-			if quote != 0 {
-				if c == quote {
-					quote = 0
-				}
-				continue
-			}
-			if c == '\'' || c == '"' {
-				quote = c
-				continue
-			}
-			if c == '(' {
-				depth++
-				continue
-			}
-			if c == ')' {
-				if depth > 0 {
-					depth--
-				}
-				continue
-			}
-			separator := c == ','
-			if fields {
-				separator = isCSSWhitespace(c)
-			}
-			if depth == 0 && separator {
-				value := strings.TrimSpace(input[start:i])
-				if !fields || value != "" {
-					if !yield(value) {
-						return
-					}
-				}
-				start = i + 1
-			}
-		}
-		value := strings.TrimSpace(input[start:])
-		if !fields || value != "" {
-			yield(value)
-		}
-	}
 }
 
 func parseLineHeight(input string, fontSize Value, ctx parseContext) (Value, error) {

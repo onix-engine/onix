@@ -1,8 +1,8 @@
 package ecs
 
-type patchPlan struct {
+type patchBinding struct {
 	world       *World
-	transitions transitionCache[patchTransition]
+	transitions transitionCache
 	writes      []patchWrite // sorted IDs with their caller argument positions
 	removed     componentMask
 }
@@ -14,8 +14,8 @@ type patchWrite struct {
 
 type patchTransition struct {
 	source, target *archetype
-	columns        []removalColumn
-	removed        []int // indices into columns
+	retained       []patchColumn
+	removed        []*columnState
 	writes         []patchColumn
 }
 
@@ -26,12 +26,10 @@ type patchColumn struct {
 type patchRow struct {
 	transition *patchTransition
 	sourceRow  int
-	targetRow  int
-	index      uint32
 	tick       Tick
 }
 
-func newPatchPlan(world *World, writes []componentID, removed []ComponentType) *patchPlan {
+func newPatchBinding(world *World, writes []componentID, removed []ComponentType) *patchBinding {
 	requireWorld(world)
 	world.assertStructuralMutationAllowed()
 	entries := make([]patchWrite, len(writes))
@@ -52,10 +50,10 @@ func newPatchPlan(world *World, writes []componentID, removed []ComponentType) *
 	for _, entry := range entries {
 		mask = mask.without(entry.id)
 	}
-	return &patchPlan{world: world, writes: entries, removed: mask}
+	return &patchBinding{world: world, writes: entries, removed: mask}
 }
 
-func (p *patchPlan) reserve(capacity int) {
+func (p *patchBinding) reserve(capacity int) {
 	p.require()
 	p.world.assertStructuralMutationAllowed()
 	if capacity <= 0 {
@@ -73,32 +71,33 @@ func (p *patchPlan) reserve(capacity int) {
 	}
 }
 
-func (p *patchPlan) require() {
+func (p *patchBinding) require() {
 	if p == nil || p.world == nil {
 		panic("ecs: patch is not initialized")
 	}
 }
 
-func (p *patchPlan) begin(entity Entity) (patchRow, error) {
+// Hooks must see the complete original row before any storage moves.
+// A nil transition lets typed patches reject stale handles and removals skip them.
+func (p *patchBinding) begin(entity Entity) patchRow {
 	p.require()
 	w := p.world
-	index, meta, err := w.structuralEntity(entity)
-	if err != nil {
-		return patchRow{}, err
+	_, meta, ok := w.structuralEntity(entity)
+	if !ok {
+		return patchRow{}
 	}
 	t := p.transition(w.archetypes[meta.archetypeID])
 	row := int(meta.row)
 	if t.source.hasCleanup {
-		for _, index := range t.removed {
-			entry := t.columns[index]
-			w.cleanupComponent(entry.id, entity, entry.source, row)
+		for _, column := range t.removed {
+			w.cleanupComponent(column.id, entity, column, row)
 		}
 	}
-	targetRow := row
-	if t.source != t.target {
-		targetRow = t.target.appendEntity(entity)
+	var tick Tick
+	if len(t.writes) > 0 {
+		tick = w.mutationTick()
 	}
-	return patchRow{transition: t, index: index, sourceRow: row, targetRow: targetRow, tick: w.mutationTick()}, nil
+	return patchRow{transition: t, sourceRow: row, tick: tick}
 }
 
 func (row patchRow) writePatchColumn[T any](index int, value T) {
@@ -106,89 +105,116 @@ func (row patchRow) writePatchColumn[T any](index int, value T) {
 	entry := t.writes[index]
 	target := entry.target.typed[T]()
 	if t.source == t.target {
-		target.values[row.targetRow] = value
-		target.state.markChanged(row.targetRow, row.tick)
+		target.values[row.sourceRow] = value
+		target.state.markChanged(row.sourceRow, row.tick)
 		return
 	}
-	added := row.tick
-	if entry.source != nil {
-		added = entry.source.ticks(filterAdded)[row.sourceRow]
+	if entry.source == nil {
+		target.append(value, row.tick)
+		return
 	}
+	added := entry.source.added[row.sourceRow]
+	entry.source.removeRow(row.sourceRow)
 	target.appendValue(value)
 	entry.target.appendTicks(added, row.tick)
-	entry.target.world.componentInfos[entry.target.id].values++
-	if entry.source == nil {
-		entry.target.world.componentInfos[entry.target.id].members++
-	}
+	entry.target.recordRows(2).values++
 }
 
-func (p *patchPlan) finish(row patchRow) {
+// finish reports whether the entity moved to another archetype.
+func (p *patchBinding) finish(row patchRow) bool {
 	t := row.transition
-	if t.source == t.target {
-		return
+	if t == nil || t.source == t.target {
+		return false
 	}
 	w := p.world
-	moveColumns(w, t.columns, row.sourceRow)
-	w.removeArchetypeEntity(t.source, row.sourceRow)
-	w.commitMigration(row.index, t.target, row.targetRow)
+	for _, column := range t.retained {
+		column.source.moveTo(column.target, row.sourceRow)
+	}
+	for _, column := range t.removed {
+		column.swapRemove(row.sourceRow)
+		w.componentInfos[column.id].detached++
+	}
+	w.moveEntity(t.source, t.target, row.sourceRow)
+	return true
 }
 
-func (p *patchPlan) transition(source *archetype) *patchTransition {
-	if t := p.transitions.get(source.id); t != nil {
+// A single source needs no map. Additional archetype IDs can be sparse.
+type transitionCache struct {
+	first *patchTransition
+	rest  map[uint32]*patchTransition
+}
+
+func (p *patchBinding) transition(source *archetype) *patchTransition {
+	cache := &p.transitions
+	if cache.first != nil && cache.first.source == source {
+		return cache.first
+	}
+	if t := cache.rest[source.id]; t != nil {
+		return t
+	}
+	t := p.bindTransition(source)
+	if cache.first == nil {
+		cache.first = t
+	} else {
+		if cache.rest == nil {
+			cache.rest = make(map[uint32]*patchTransition)
+		}
+		cache.rest[source.id] = t
+	}
+	return t
+}
+
+func (p *patchBinding) bindTransition(source *archetype) *patchTransition {
+	t := &patchTransition{source: source, target: source}
+	if len(p.writes) == 0 && !source.mask.intersects(p.removed) {
 		return t
 	}
 	ids := make([]componentID, 0, len(source.ids)+len(p.writes))
-	t := &patchTransition{source: source, columns: make([]removalColumn, len(source.ids)), writes: make([]patchColumn, len(p.writes))}
+	columns := make([]patchColumn, len(p.writes)+len(source.ids))
+	t.writes = columns[:len(p.writes)]
+	t.retained = columns[len(p.writes):len(p.writes)]
 	writeIndex := 0
 	for i, id := range source.ids {
-		// Source IDs and write IDs are sorted; each cursor only moves forward.
+		// Merge sorted IDs and classify each source column exactly once.
 		for writeIndex < len(p.writes) && p.writes[writeIndex].id < id {
 			ids = append(ids, p.writes[writeIndex].id)
 			writeIndex++
 		}
-		written := writeIndex < len(p.writes) && p.writes[writeIndex].id == id
-		if written {
-			t.writes[p.writes[writeIndex].index].source = source.columns[i]
+		column := source.columns[i]
+		switch {
+		case writeIndex < len(p.writes) && p.writes[writeIndex].id == id:
+			t.writes[p.writes[writeIndex].index].source = column
 			writeIndex++
+		case p.removed.has(id):
+			t.removed = append(t.removed, column)
+			continue
+		default:
+			t.retained = append(t.retained, patchColumn{source: column})
 		}
-		entry := removalColumn{id: id, source: source.columns[i], overwritten: written}
-		if p.removed.has(id) {
-			t.removed = append(t.removed, i)
-		} else {
-			ids = append(ids, id)
-		}
-		t.columns[i] = entry
+		ids = append(ids, id)
 	}
 	for _, write := range p.writes[writeIndex:] {
 		ids = append(ids, write.id)
 	}
 	t.target = p.world.archetypeForOwned(ids)
-	// Bind targets with forward cursors. Overwritten and removed source
-	// columns keep nil targets, while writes retain their caller order.
 	writeIndex = 0
-	sourceIndex := 0
 	for i, id := range t.target.ids {
 		if writeIndex < len(p.writes) && p.writes[writeIndex].id == id {
 			t.writes[p.writes[writeIndex].index].target = t.target.columns[i]
 			writeIndex++
-			continue
+		} else {
+			t.retained[i-writeIndex].target = t.target.columns[i]
 		}
-		for source.ids[sourceIndex] < id {
-			sourceIndex++
-		}
-		t.columns[sourceIndex].target = t.target.columns[i]
-		sourceIndex++
 	}
-	p.transitions.put(source.id, t)
 	return t
 }
 
-func (commands *Commands) queuePatch[T commandValue](entity Entity, plan *patchPlan, value T) {
+func (commands *Commands) queuePatch[T commandValue](entity Entity, binding *patchBinding, value T) {
 	if commands == nil {
 		panic("ecs: commands is nil")
 	}
-	plan.require()
-	if commands.world != plan.world {
+	binding.require()
+	if commands.world != binding.world {
 		panic("ecs: patch belongs to a different world")
 	}
 	commands.queueCommandValue(entity, value)

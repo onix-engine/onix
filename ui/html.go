@@ -11,6 +11,7 @@ import (
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/text/piecetree"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
@@ -45,6 +46,51 @@ type htmlSelectorRetirements struct {
 	bound    bool
 }
 type htmlAutofocusApplied struct{}
+
+// Shared controls only need document operations when HTML is installed.
+// Bind them once per world so native widgets don't link the DOM and CSS state.
+type htmlControlHandlers struct {
+	editing     *htmlEditHandlers
+	keyboard    func(*ecs.World, ecs.Entity, *input.State)
+	focus       func(*ecs.World, ecs.Entity, bool, bool) bool
+	scroll      func(*ecs.World)
+	optionColor func(*ecs.World, ecs.Entity) (graphics.ColorRGBA, bool)
+}
+
+type htmlEditHandlers struct {
+	beforeInput func(*ecs.World, ecs.Entity, string, string) bool
+	input       func(*ecs.World, ecs.Entity, string, string)
+	submit      func(*ecs.World, ecs.Entity)
+}
+
+var htmlEditing = htmlEditHandlers{
+	beforeInput: dispatchHTMLEditableBeforeInput,
+	input:       publishHTMLTextInput,
+	submit:      submitHTMLControl,
+}
+
+func (systems *runtimeSystems) bindHTMLControls() {
+	handlers := &systems.html
+	handlers.keyboard = updateHTMLKeyboard
+	handlers.focus = htmlui.SetFocusableFocusVisible
+	handlers.scroll = syncHTMLScroll
+	if htmlfeatures.Select {
+		handlers.optionColor = htmlOptionColor
+		systems.widgets.selectors = &nativeSelectors
+	}
+	if htmlfeatures.TextEditing {
+		handlers.editing = &htmlEditing
+		systems.widgets.fields = &nativeFields
+	}
+}
+
+func htmlHandlersFor(world *ecs.World) *htmlControlHandlers {
+	systems, _ := world.GetResource[*runtimeSystems]()
+	if systems == nil || systems.html.keyboard == nil {
+		return nil
+	}
+	return &systems.html
+}
 
 func SetHTMLControlChecked(world *ecs.World, control ecs.Entity, checked bool) bool {
 	if !htmlui.SetControlChecked(world, control, checked) {
@@ -96,11 +142,22 @@ func SyncHTMLSystem(name string) ecs.SystemConfig {
 	if name == "" {
 		name = "sync_html"
 	}
-	return ecs.SystemConfig{Name: name, System: syncHTMLRuntime}
+	return ecs.SystemConfig{Name: name, System: func(context *ecs.SystemContext) error {
+		// Explicit sync can also supply HTML controls to a widget-only world.
+		if context != nil && context.World != nil && htmlHandlersFor(context.World) == nil {
+			runtimeSystemsFor(context.World).bindHTMLControls()
+		}
+		return syncHTMLRuntime(context)
+	}}
 }
 
 func SyncHTML(world *ecs.World) error {
 	return SyncHTMLSystem("").Run(world)
+}
+
+func syncHTMLScroll(world *ecs.World) {
+	htmlui.SyncScrollContent(world)
+	htmlui.SyncScrollbars(world)
 }
 
 // RefreshHTMLScope includes newly created UI children in the current scene query scope.
@@ -761,6 +818,25 @@ func htmlSelectStyleFor(world *ecs.World, selector ecs.Entity) *HTMLSelectStyle 
 	return world.GetRef[HTMLSelectStyle](control.Owner)
 }
 
+func htmlOptionColor(world *ecs.World, owner ecs.Entity) (graphics.ColorRGBA, bool) {
+	item := world.GetRef[SelectorItem](owner)
+	if item == nil {
+		return graphics.ColorRGBA{}, false
+	}
+	color, ok := htmlui.ControlTextColor(world, item.Owner)
+	if !ok {
+		return color, false
+	}
+	if state, exists := controlViewFor(world, owner); exists {
+		if authored := htmlSelectStyleFor(world, item.Owner); authored != nil {
+			color = authored.Text.resolveOr(controlState(&state, false), &color)
+		} else if (state.Selected || state.Hovered || state.Pressed) && !state.Disabled {
+			color = graphics.White
+		}
+	}
+	return color, true
+}
+
 func htmlControlStackIndex(world *ecs.World, entity ecs.Entity) int {
 	if stack, ok := world.Get[scene.UIStackIndex](entity); ok {
 		return int(stack)
@@ -878,8 +954,8 @@ func syncHTMLControlText(text ecs.ComponentAccess[scene.Text2D], control *htmlui
 	if control.Tag == "select" && control.Selected >= 0 && control.Selected < len(control.Options) {
 		value = control.Options[control.Selected].Label
 	}
-	if text.Ref().Value != value {
-		text.Mut().Value = value
+	if snapshot := piecetree.FromString(value); !text.Ref().Value.Equal(snapshot) {
+		text.Mut().Value = snapshot
 	}
 }
 
@@ -926,6 +1002,7 @@ func dispatchHTMLEditableBeforeInput(world *ecs.World, target ecs.Entity, inputT
 }
 
 func publishHTMLTextInput(world *ecs.World, target ecs.Entity, inputType, data string) {
+	htmlui.CommitTextEdit(world, target)
 	field := world.GetRef[TextField](target)
 	if field == nil {
 		return
@@ -941,6 +1018,13 @@ func publishHTMLTextInput(world *ecs.World, target ecs.Entity, inputType, data s
 		} else {
 			writeHTMLEvent(world, target, control, htmlui.EventInput)
 		}
+	}
+}
+
+func submitHTMLControl(world *ecs.World, entity ecs.Entity) {
+	if control, ok := world.Get[htmlui.Control](entity); ok {
+		commitHTMLControl(world, entity, control)
+		writeHTMLEvent(world, entity, control, htmlui.EventSubmit)
 	}
 }
 

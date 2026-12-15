@@ -34,7 +34,7 @@ func TestHTMLMetadataPassPreservesCSSSourceOrder(t *testing.T) {
 		}
 	}
 	visit(root)
-	if text.String() != "visibleend" || findHTMLNodeByID(root, "keep") == nil {
+	if text.String() != "visibleend" || root.FindByID("keep") == nil {
 		t.Fatalf("retained DOM text=%q", text.String())
 	}
 }

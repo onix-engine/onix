@@ -311,3 +311,102 @@ func TestWorld2DSensorStepReusesStorage(t *testing.T) {
 		t.Fatalf("sensor Step allocations = %v, want 0", allocations)
 	}
 }
+
+func TestIntegrationTracksBodyTypeAndSlotReuse(t *testing.T) {
+	w, v := NewWorld(), NewWorld3D()
+	w.Gravity, v.Gravity = Vector{}, Vector3D{}
+	var bodies [4]Body
+	var bodies3D [4]Body3D
+	for i := range bodies {
+		bodies[i] = w.CreateBody(NewBodyDef(BodyDynamic))
+		bodies3D[i] = v.CreateBody(NewBodyDef3D(BodyDynamic))
+		bodies[i].SetVelocity(V(1, 0))
+		bodies3D[i].SetVelocity(V3(1, 0, 0))
+	}
+	step := func(want [4]float64) {
+		t.Helper()
+		w.Step(1)
+		v.Step(1)
+		for i, x := range want {
+			if bodies[i].Position().X != x || bodies3D[i].Position().X != x {
+				t.Fatalf("body %d positions %v / %v, want x=%g", i, bodies[i].Position(), bodies3D[i].Position(), x)
+			}
+		}
+	}
+	bodies[0].SetType(BodyStatic)
+	bodies3D[0].SetType(BodyStatic)
+	bodies[2].SetType(BodyKinematic)
+	bodies3D[2].SetType(BodyKinematic)
+	step([4]float64{0, 1, 1, 1})
+	w.RemoveBody(bodies[3])
+	v.RemoveBody(bodies3D[3])
+	bodies[3] = w.CreateBody(NewBodyDef(BodyStatic))
+	bodies3D[3] = v.CreateBody(NewBodyDef3D(BodyStatic))
+	bodies[0].SetType(BodyDynamic)
+	bodies3D[0].SetType(BodyDynamic)
+	w.Reserve(32, 0)
+	v.Reserve(32, 0)
+	step([4]float64{1, 2, 2, 0})
+	bodies[3].SetVelocity(V(3, 0))
+	bodies3D[3].SetVelocity(V3(3, 0, 0))
+	bodies[3].SetType(BodyKinematic)
+	bodies3D[3].SetType(BodyKinematic)
+	step([4]float64{2, 3, 3, 3})
+}
+
+func TestCachedContactUsesCurrentMaterial(t *testing.T) {
+	w, v := NewWorld(), NewWorld3D()
+	w.Gravity, v.Gravity = Vector{}, Vector3D{}
+	a := w.CreateBody(NewBodyDef(BodyDynamic))
+	b := v.CreateBody(NewBodyDef3D(BodyDynamic))
+	w.AddCollider(a, NewColliderDef(Circle{Radius: 1}))
+	v.AddCollider(b, NewColliderDef(Sphere{Radius: 1}))
+	c := w.AddCollider(w.CreateBody(NewBodyDef(BodyStatic)), NewColliderDef(Circle{Center: V(2, 0), Radius: 1}))
+	d := v.AddCollider(v.CreateBody(NewBodyDef3D(BodyStatic)), NewColliderDef(Sphere{Center: V3(2, 0, 0), Radius: 1}))
+	w.Step(1.0 / 60)
+	v.Step(1.0 / 60)
+	c.SetMaterial(0, 1)
+	d.SetMaterial(0, 1)
+	a.SetVelocity(V(3, 0))
+	b.SetVelocity(V3(3, 0, 0))
+	w.Step(1.0 / 60)
+	v.Step(1.0 / 60)
+	if a.Velocity().X != -3 || b.Velocity().X != -3 {
+		t.Fatalf("restitution after material edit: %v / %v", a.Velocity(), b.Velocity())
+	}
+}
+
+func TestEventMergeKeepsActivePairsAndEndsInSlotOrder(t *testing.T) {
+	w := NewWorld()
+	w.Gravity = Vector{}
+	sensor := NewColliderDef(Circle{Radius: 1})
+	sensor.Sensor = true
+	w.AddCollider(w.CreateBody(NewBodyDef(BodyDynamic)), sensor)
+	var targets [4]Body
+	for i := range targets {
+		targets[i] = w.CreateBody(NewBodyDef(BodyStatic))
+		w.AddCollider(targets[i], NewColliderDef(Circle{Radius: 1}))
+	}
+	targets[1].SetPosition(V(4, 0))
+	w.Step(1.0 / 60)
+	// Editing the returned slice must not overwrite the private history.
+	clear(w.Events())
+	targets[0].SetPosition(V(4, 0))
+	targets[1].SetPosition(Vector{})
+	targets[3].SetPosition(V(4, 0))
+	w.Step(1.0 / 60)
+	events := w.Events()
+	if len(events) != 4 {
+		t.Fatalf("unexpected contacts: %+v", events)
+	}
+	for i, phase := range [...]CollisionPhase{CollisionEnd, CollisionBegin, CollisionStay, CollisionEnd} {
+		if events[i].Phase != phase || events[i].BodyB != targets[i].ID() {
+			t.Fatalf("incorrect event at %d: %+v", i, events[i])
+		}
+	}
+	w.Step(1.0 / 60)
+	events = w.Events()
+	if len(events) != 2 || events[0].Phase != CollisionStay || events[1].Phase != CollisionStay {
+		t.Fatalf("incorrect active contacts after merge: %+v", events)
+	}
+}

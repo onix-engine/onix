@@ -154,7 +154,7 @@ func TestMarkdownCodeBlockKeepsIndentedLinesTogether(t *testing.T) {
 
 		if parent.Entity == owner {
 			fragments = append(fragments, fragment{
-				value: text.Value,
+				value: text.Value.String(),
 				x:     transform.Translation.X.Value,
 				y:     transform.Translation.Y.Value,
 			})
@@ -213,7 +213,7 @@ func TestMarkdownCodeBlockRendersUnhighlightedText(t *testing.T) {
 
 		parent, parentOK := world.Get[scene.Parent](entity)
 		if parentOK && parent.Entity == owner {
-			rendered.WriteString(text.Value)
+			rendered.WriteString(text.Value.String())
 		}
 	}
 	if !strings.Contains(rendered.String(), "    ") || !strings.Contains(rendered.String(), "raw") || !strings.Contains(rendered.String(), "<code>") {
@@ -244,7 +244,7 @@ func TestMarkdownSyncConvertsDirectComponentChangesBeforeHTML(t *testing.T) {
 	for _, access := range world.Query[scene.Text2D]().All {
 		text := access.Get()
 
-		found = found || text.Value == "After"
+		found = found || text.Value.String() == "After"
 		if !(!found) {
 			break
 		}
@@ -284,7 +284,7 @@ func TestMarkdownRendersBoldAndDeletedTextStyles(t *testing.T) {
 	boldFound, lineFound := false, false
 	for _, child := range markdownHTMLChildren(world, owner) {
 		if text := world.GetRef[scene.Text2D](child); text != nil {
-			switch text.Value {
+			switch text.Value.String() {
 			case "bold":
 				boldFound = text.Font == style.BoldFont
 			case "deleted":
@@ -376,7 +376,7 @@ $$`
 		size, sizeOK := world.Get[scene.Size2D](entity)
 		if transformOK && sizeOK {
 			placements = append(placements, placement{
-				value: text.Value,
+				value: text.Value.String(),
 				x:     transform.Translation.X.Value,
 				y:     transform.Translation.Y.Value,
 				width: size.Width,
@@ -430,13 +430,13 @@ func TestMarkdownRadicandMovesInsideRootWithoutMovingRadical(t *testing.T) {
 		parent := access.A.Get()
 		text := access.B.Get()
 
-		if parent.Entity != owner || (text.Value != "√" && text.Value != "x" && text.Value != "≤") {
+		if parent.Entity != owner || (text.Value.String() != "√" && text.Value.String() != "x" && text.Value.String() != "≤") {
 			continue
 		}
 		transform, transformOK := world.Get[scene.UITransform](entity)
 		size, sizeOK := world.Get[scene.Size2D](entity)
 		if transformOK && sizeOK {
-			positions[text.Value] = placement{x: transform.Translation.X.Value, width: size.Width}
+			positions[text.Value.String()] = placement{x: transform.Translation.X.Value, width: size.Width}
 		}
 	}
 	root, rootOK := positions["√"]

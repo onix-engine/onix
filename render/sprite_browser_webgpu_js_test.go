@@ -1,4 +1,4 @@
-//go:build js && wasm && !wechat && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
+//go:build js && wasm && !wechat && !harmonyos && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
 
 package render
 
@@ -16,8 +16,8 @@ func newSpriteBrowserDriver(t *testing.T, canvas js.Value) (Driver, [2]ShaderDes
 	device := driver.(*webGPUDriver).device
 	device.Call("pushErrorScope", "validation")
 	return driver, [2]ShaderDescriptor{
-		{WebGPUVertexSource: webGPUSpriteVertex},
-		{WebGPUFragmentSource: "@fragment fn sprite_fragment(@location(2) @interpolate(flat) custom: vec4<f32>) -> @location(0) vec4<f32> { return custom; }"},
+		{Vertex: []byte(webGPUSpriteVertex)},
+		{Fragment: []byte("@fragment fn sprite_fragment(@location(2) @interpolate(flat) custom: vec4<f32>) -> @location(0) vec4<f32> { return custom; }")},
 	}, func() {
 		t.Helper()
 		value, err := awaitWebGPU(device.Call("popErrorScope"))
@@ -32,7 +32,7 @@ func newSpriteBrowserDriver(t *testing.T, canvas js.Value) (Driver, [2]ShaderDes
 }
 
 func meshBrowserFragment() ShaderDescriptor {
-	return ShaderDescriptor{WebGPUFragmentSource: "@fragment fn mesh_fragment() -> @location(0) vec4<f32> { return vec4<f32>(0.0,0.0,1.0,1.0); }"}
+	return ShaderDescriptor{Fragment: []byte("@fragment fn mesh_fragment() -> @location(0) vec4<f32> { return vec4<f32>(0.0,0.0,1.0,1.0); }")}
 }
 
 func prepareLazyBrowserCapture(driver Driver) {

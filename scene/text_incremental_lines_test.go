@@ -16,7 +16,7 @@ func TestTextReusesUnchangedPlainLineMetrics(t *testing.T) {
 		text.WrapMode, text.WrapWidth = mode, 160
 		text.glyphBand = textGlyphBand{top: 100, bottom: 180, valid: true}
 		for _, value := range []string{base, "longer first line\n" + base, base + "tail", strings.Replace(base, "中文", "a very long replacement", 1), base[:len(base)/2], "", base} {
-			text.Value = value
+			text.SetValue(value)
 			for _, spacing := range []float32{0, 1, 0} {
 				text.LetterSpacing = spacing
 				if !text.ensureLayout() {

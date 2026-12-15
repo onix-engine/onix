@@ -22,6 +22,11 @@ type workspaceElementKey struct {
 	Element string
 }
 
+type workspaceEditParent struct {
+	workspaceElementKey
+	scroll [2]float32
+}
+
 type workspaceElementBranch struct {
 	Index, First, Last, Count int // indices are one-based; zero means absent
 }
@@ -65,6 +70,7 @@ type workspaceOutliner struct {
 	collapsedScenes  map[project.SceneID]bool
 	lastRow          workspaceModuleKey
 	editingModule    workspaceModuleKey // non-empty scene while the double-clicked module owns the tree
+	editingElement   string             // subtree root, independent of the current selection
 	selectedSlot     string
 	contextFile      string
 	selectedResource string
@@ -76,7 +82,9 @@ type workspaceOutliner struct {
 	contextMod       project.ModID
 	selectedElement  string // element row the Details panel edits
 	elementTreeIndex workspaceElementTree
+	editParents      []workspaceEditParent
 	declarationNames []string // reused while rendering each module's declarations
+	editingIndex     int      // one-based definition index, zero outside element editing
 	lastRowTime      float64
 	scrollPosition   [2]float32
 	contextY         float32
@@ -156,33 +164,113 @@ func (a *ModuleEditor) doubleClickRow(scene project.SceneID, id string) bool {
 // enterModuleEdit gives the double-clicked instance its own editing space:
 // the tree keeps only its subtree and elements while the canvas previews the module.
 func (a *ModuleEditor) enterModuleEdit(scene project.SceneID, id string) {
+	a.editingElement, a.editingIndex, a.editParents = "", 0, a.editParents[:0]
 	a.editingModule = workspaceModuleKey{Scene: scene, ID: id}
 	a.selectScene(string(scene))
 	a.selectInstance(id)
 	delete(a.collapsedScenes, scene)
 	a.expandModule(a.editingModule)
+	a.status = "Editing module " + id + " · Esc to exit"
+	a.resetEditView()
+}
+
+func (a *ModuleEditor) resetEditView() {
+	a.lastRow = workspaceModuleKey{}
+	a.contextOpen = false
 	a.zoom = 1
 	a.viewport2D.offset, a.viewport2D.panning = [2]float32{}, false
 	a.viewport2D.focusPending = true
-	// Consume the double-click so the very next click toggles the row.
-	a.lastRow = workspaceModuleKey{}
-	a.contextOpen = false
-	a.status = "Editing module " + id + " · Esc to exit"
 	a.changed()
+}
+
+func (a *ModuleEditor) enterElementEdit(key workspaceElementKey) {
+	instance := a.Document.Instance(key.ID)
+	if instance == nil || key.Scene != a.Document.Active || a.editingModule.Scene == "" {
+		return
+	}
+	a.elementTreeIndex.reset(a.modElements(instance.Mod))
+	branch := a.elementTreeIndex.branches[key.Element]
+	if branch.Index == 0 {
+		return
+	}
+	if a.editingElement != key.Element || a.editingModule != key.workspaceModuleKey {
+		parent := workspaceEditParent{workspaceElementKey: workspaceElementKey{a.editingModule, a.editingElement}}
+		if a.world != nil {
+			if scroll := a.outlinerScroll(a.world); scroll != nil {
+				parent.scroll = scroll.Position
+			}
+		}
+		a.editParents = append(a.editParents, parent)
+		a.editingModule, a.editingElement = key.workspaceModuleKey, key.Element
+		a.Local, a.editingIndex = instance.Mod, branch.Index
+		a.scrollPosition, a.resetScroll = [2]float32{}, true
+	}
+	if branch.Count != 0 {
+		a.expandElement(key)
+	}
+	a.status = "Editing element " + key.Element + " · Esc to go back"
+	a.resetEditView()
+	a.openAnimation()
+}
+
+func (a *ModuleEditor) backFromEdit() {
+	if len(a.editParents) == 0 {
+		a.exitModuleEdit()
+		return
+	}
+	last := len(a.editParents) - 1
+	parent := a.editParents[last]
+	a.editParents = a.editParents[:last]
+	a.scrollPosition, a.resetScroll = parent.scroll, true
+	a.editingModule, a.editingElement = parent.workspaceModuleKey, parent.Element
+	a.editingIndex = a.elementTreeIndex.branches[parent.Element].Index
+	a.Local = a.editLocal()
+	a.status = "Editing module " + parent.ID + " · Esc to exit"
+	if parent.Element != "" {
+		a.status = "Editing element " + parent.Element + " · Esc to go back"
+	}
+	a.resetEditView()
+}
+
+// Reuse the tree index for both the isolated row and its viewport root. Undo,
+// deletion and reload can remove the root or move it to another index.
+func (a *ModuleEditor) syncElementEdit() {
+	if a.editingModule.Scene != a.Document.Active || a.editLocal() == "" {
+		a.exitModuleEdit()
+		return
+	}
+	elements := a.modElements(a.Local)
+	a.elementTreeIndex.reset(elements)
+	a.editingIndex = a.elementTreeIndex.branches[a.editingElement].Index
+	for a.editingElement != "" && a.editingIndex == 0 {
+		a.backFromEdit()
+	}
+	if a.elementTreeIndex.branches[a.selectedElement].Index == 0 {
+		a.selectedElement = a.editingElement
+		return
+	}
+	// Reparenting or an explicit selection can move the edited item outside
+	// the current subtree. Keep the closest scope that still contains it.
+	for a.editingElement != "" {
+		for index := a.elementTreeIndex.branches[a.selectedElement].Index; index != 0; {
+			if index == a.editingIndex {
+				return
+			}
+			index = a.elementTreeIndex.branches[elements[index-1].Parent].Index
+		}
+		a.backFromEdit()
+	}
 }
 
 // exitModuleEdit leaves the exclusive module space and restores the scene tree.
 func (a *ModuleEditor) exitModuleEdit() {
+	a.editingElement, a.editingIndex, a.editParents = "", 0, a.editParents[:0]
 	a.editingModule = workspaceModuleKey{}
 	a.Local = ""
 	a.selectedElement, a.selectedResource = "", ""
 	a.selectedSlot, a.slotCreating = "", false
-	// Re-frame the scene the way entering module edit framed the module.
-	a.zoom = 1
-	a.viewport2D.offset, a.viewport2D.panning = [2]float32{}, false
-	a.viewport2D.focusPending = true
 	a.status = "Exited module editing"
-	a.changed()
+	a.resetEditView()
 }
 
 // editLocal pins the canvas module preview while the exclusive space is open.
@@ -238,11 +326,19 @@ func (a *ModuleEditor) toggleElement(key workspaceElementKey) {
 	if a.elementTreeIndex.branches[key.Element].Count == 0 {
 		return
 	}
+	if a.expandedElements[key] {
+		delete(a.expandedElements, key)
+	} else {
+		a.expandElement(key)
+	}
+	a.changed()
+}
+
+func (a *ModuleEditor) expandElement(key workspaceElementKey) {
 	if a.expandedElements == nil {
 		a.expandedElements = make(map[workspaceElementKey]bool)
 	}
-	a.expandedElements[key] = !a.expandedElements[key]
-	a.changed()
+	a.expandedElements[key] = true
 }
 
 func (a *ModuleEditor) revealElement(owner string, mod project.ModID, id string) {
@@ -254,10 +350,7 @@ func (a *ModuleEditor) revealElement(owner string, mod project.ModID, id string)
 		if key.Element == "" {
 			break
 		}
-		if a.expandedElements == nil {
-			a.expandedElements = make(map[workspaceElementKey]bool)
-		}
-		a.expandedElements[key] = true
+		a.expandElement(key)
 		index = a.elementTreeIndex.branches[key.Element].Index
 	}
 }
@@ -289,7 +382,7 @@ func (a *ModuleEditor) updateOutlinerMenu(in *input.State) {
 	} else if a.dimension == previewDimension3D && (a.viewport3D.view.settingsOpen || a.viewport3D.view.orientation.dragging) && in.KeyPressed(input.KeyEscape) {
 		return
 	} else if a.editingModule.Scene != "" && in.KeyPressed(input.KeyEscape) && !a.componentPickerOpen && a.componentMenu == "" && a.menuOpen == "" && a.elementPicker.Field == "" {
-		a.exitModuleEdit()
+		a.backFromEdit()
 	}
 	if !in.MousePressed(input.MouseRight) {
 		return
@@ -376,7 +469,7 @@ func (a *ModuleEditor) outlinerAction(action string) bool {
 	switch {
 	case action == "outliner-exit-module":
 		if a.editingModule.Scene != "" {
-			a.exitModuleEdit()
+			a.backFromEdit()
 		}
 		return true
 	case action == "outliner-duplicate-module":
@@ -454,15 +547,8 @@ func (a *ModuleEditor) outlinerAction(action string) bool {
 			}
 			parts[i] = value
 		}
-		if kind == "element" && a.Selected == parts[1] && a.selectedElement == parts[2] {
-			if a.doubleClickRow(project.SceneID(parts[0]), action) {
-				a.openAnimation()
-			} else {
-				a.toggleElement(workspaceElementKey{workspaceModuleKey: workspaceModuleKey{Scene: project.SceneID(parts[0]), ID: parts[1]}, Element: parts[2]})
-			}
-			return true
-		}
-		if a.hasDrafts() {
+		selected := kind == "element" && a.Selected == parts[1] && a.selectedElement == parts[2]
+		if !selected && a.hasDrafts() {
 			a.pendingAction = action
 			a.changed()
 			return true
@@ -476,14 +562,16 @@ func (a *ModuleEditor) outlinerAction(action string) bool {
 			a.selectedResource = parts[2]
 			a.status = "Module resource " + parts[2]
 		} else {
-			double := a.doubleClickRow(project.SceneID(parts[0]), action)
-			a.selectElement(parts[1], parts[2])
-			if double {
-				a.openAnimation()
-			} else {
-				a.toggleElement(workspaceElementKey{workspaceModuleKey: workspaceModuleKey{Scene: project.SceneID(parts[0]), ID: parts[1]}, Element: parts[2]})
+			key := workspaceElementKey{workspaceModuleKey{Scene: project.SceneID(parts[0]), ID: parts[1]}, parts[2]}
+			if !selected {
+				a.selectElement(key.ID, key.Element)
+				a.status = "Module element " + key.Element
 			}
-			a.status = "Module element " + parts[2]
+			if a.doubleClickRow(key.Scene, action) {
+				a.enterElementEdit(key)
+			} else {
+				a.toggleElement(key)
+			}
 		}
 		a.changed()
 		return true
@@ -598,14 +686,31 @@ func (a *ModuleEditor) outlinerAction(action string) bool {
 			if a.contextMod == "" {
 				break
 			}
+			parent := a.editingElement
+			if a.contextElement != "" && a.contextElement != a.editingElement {
+				for _, element := range a.modElements(a.contextMod) {
+					if element.ID == a.contextElement {
+						parent = element.Parent
+						break
+					}
+				}
+			}
 			var id string
-			if id, err = a.Document.AddElement(a.contextMod); err == nil {
+			if id, err = a.Document.AddElement(a.contextMod, parent); err == nil {
 				a.expandModule(workspaceModuleKey{Scene: a.contextScene, ID: a.contextParent})
+				if parent != "" {
+					a.expandElement(workspaceElementKey{workspaceModuleKey{Scene: a.contextScene, ID: a.contextParent}, parent})
+				}
 				a.status = "Added element " + id + ". Press Ctrl+S to save"
 			}
 		case "outliner-delete-element":
 			err = a.Document.RemoveElement(a.contextMod, a.contextElement)
 			if err == nil {
+				if a.editingElement != "" {
+					a.syncElementEdit()
+				} else if a.selectedElement == a.contextElement {
+					a.selectedElement = ""
+				}
 				a.status = "Deleted element " + a.contextElement + ". Press Ctrl+S to save"
 			}
 		}

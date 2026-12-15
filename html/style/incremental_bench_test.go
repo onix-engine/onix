@@ -18,18 +18,19 @@ func BenchmarkComputeHoverStylesFull(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := ComputeWithViewportAndStateAndQueries(doc, stylesheet, viewport, input, nil); err != nil {
+		if _, err := ComputeFresh(doc, stylesheet, viewport, input, nil); err != nil {
 			b.Fatalf("compute styles: %v", err)
 		}
 	}
 }
 
 func BenchmarkComputeHoverStylesIncremental(b *testing.B) {
+	var cache MutationCache
 	doc, stylesheet, hovered := buildHoverBenchmarkFixture(b)
 	viewport := Viewport{Width: 800, Height: 600}
 	input := &css.State{Hovered: hovered}
 
-	baseStyles, err := ComputeWithViewportAndStateAndQueries(doc, stylesheet, viewport, nil, nil)
+	baseStyles, err := ComputeFresh(doc, stylesheet, viewport, nil, nil)
 	if err != nil {
 		b.Fatalf("compute base styles: %v", err)
 	}
@@ -37,46 +38,28 @@ func BenchmarkComputeHoverStylesIncremental(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := RecomputeSubtreesInPlaceWithViewportAndStateAndQueries(doc, stylesheet, viewport, input, nil, baseStyles, []*uinode.Node{hovered}); err != nil {
-			b.Fatalf("recompute styles: %v", err)
-		}
-	}
-}
-
-func BenchmarkComputeHoverStylesIncrementalInPlace(b *testing.B) {
-	doc, stylesheet, hovered := buildHoverBenchmarkFixture(b)
-	viewport := Viewport{Width: 800, Height: 600}
-	input := &css.State{Hovered: hovered}
-
-	baseStyles, err := ComputeWithViewportAndStateAndQueries(doc, stylesheet, viewport, nil, nil)
-	if err != nil {
-		b.Fatalf("compute base styles: %v", err)
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if _, err := RecomputeSubtreesInPlaceWithViewportAndStateAndQueries(doc, stylesheet, viewport, input, nil, baseStyles, []*uinode.Node{hovered}); err != nil {
+		if _, _, err := cache.RecomputeSubtrees(doc, stylesheet, viewport, input, baseStyles, []*uinode.Node{hovered}, nil); err != nil {
 			b.Fatalf("recompute styles: %v", err)
 		}
 	}
 }
 
 func TestRecomputeHoverStylesInPlaceWarmPathDoesNotAllocate(t *testing.T) {
+	var cache MutationCache
 	doc, stylesheet, hovered := buildHoverBenchmarkFixture(t)
 	viewport := Viewport{Width: 800, Height: 600}
-	styles, err := ComputeWithViewportAndStateAndQueries(doc, stylesheet, viewport, nil, nil)
+	styles, err := ComputeFresh(doc, stylesheet, viewport, nil, nil)
 	if err != nil {
 		t.Fatalf("compute base styles: %v", err)
 	}
 	input := &css.State{Hovered: hovered}
 	roots := []*uinode.Node{hovered}
-	if _, err := RecomputeSubtreesInPlaceWithViewportAndStateAndQueries(doc, stylesheet, viewport, input, nil, styles, roots); err != nil {
+	if _, _, err := cache.RecomputeSubtrees(doc, stylesheet, viewport, input, styles, roots, nil); err != nil {
 		t.Fatalf("warm style scratch: %v", err)
 	}
 
 	allocations := testing.AllocsPerRun(100, func() {
-		if _, err := RecomputeSubtreesInPlaceWithViewportAndStateAndQueries(doc, stylesheet, viewport, input, nil, styles, roots); err != nil {
+		if _, _, err := cache.RecomputeSubtrees(doc, stylesheet, viewport, input, styles, roots, nil); err != nil {
 			t.Fatalf("recompute styles: %v", err)
 		}
 	})
@@ -86,6 +69,7 @@ func TestRecomputeHoverStylesInPlaceWarmPathDoesNotAllocate(t *testing.T) {
 }
 
 func TestRecomputeFocusWithinInvalidatesAncestorBranch(t *testing.T) {
+	var cache MutationCache
 	doc, err := parse.Parse(`<div id="wrap"><input id="field"></div>`)
 	if err != nil {
 		t.Fatal(err)
@@ -96,12 +80,12 @@ func TestRecomputeFocusWithinInvalidatesAncestorBranch(t *testing.T) {
 	}
 	wrap := doc.Children[0]
 	field := wrap.Children[0]
-	styles, err := ComputeWithState(doc, stylesheet, nil)
+	styles, err := ComputeFresh(doc, stylesheet, Viewport{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := &css.State{Focused: field}
-	styles, _, err = RecomputeSubtreesInPlaceWithImpact(doc, stylesheet, Viewport{}, input, nil, styles, []*uinode.Node{doc})
+	_, _, err = cache.RecomputeSubtrees(doc, stylesheet, Viewport{}, input, styles, []*uinode.Node{doc}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +95,7 @@ func TestRecomputeFocusWithinInvalidatesAncestorBranch(t *testing.T) {
 }
 
 func TestRecomputeReportsLayoutImpact(t *testing.T) {
+	var cache MutationCache
 	doc, stylesheet, hovered := buildHoverBenchmarkFixture(t)
 	stylesheet, err := css.Parse(`.item { width:100px } .item:hover { width:200px }`)
 	if err != nil {
@@ -120,7 +105,7 @@ func TestRecomputeReportsLayoutImpact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	styles, impact, err := RecomputeSubtreesInPlaceWithImpact(doc, stylesheet, Viewport{}, &css.State{Hovered: hovered}, nil, styles, []*uinode.Node{doc})
+	impact, _, err := cache.RecomputeSubtrees(doc, stylesheet, Viewport{}, &css.State{Hovered: hovered}, styles, []*uinode.Node{doc}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +115,7 @@ func TestRecomputeReportsLayoutImpact(t *testing.T) {
 }
 
 func TestRecomputeReportsPaintImpact(t *testing.T) {
+	var cache MutationCache
 	doc, err := parse.Parse(`<button id="button">Button</button>`)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +129,7 @@ func TestRecomputeReportsPaintImpact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, impact, err := RecomputeSubtreesInPlaceWithImpact(doc, stylesheet, Viewport{}, &css.State{Hovered: button}, nil, styles, []*uinode.Node{doc})
+	impact, _, err := cache.RecomputeSubtrees(doc, stylesheet, Viewport{}, &css.State{Hovered: button}, styles, []*uinode.Node{doc}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

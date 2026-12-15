@@ -56,19 +56,20 @@ const (
 //
 //go:embed all:templates/android/app all:templates/android/gradle all:templates/android/native
 //go:embed templates/android/build.gradle templates/android/settings.gradle templates/android/gradle.properties templates/android/gradlew templates/android/gradlew.bat
-//go:embed all:templates/ios all:templates/web all:templates/wechat
+//go:embed all:templates/ios all:templates/harmonyos all:templates/web all:templates/wechat
 var buildTemplates embed.FS
 
 type BuildPlatform string
 
 const (
-	BuildPlatformWindows BuildPlatform = "windows"
-	BuildPlatformMacOS   BuildPlatform = "macos"
-	BuildPlatformLinux   BuildPlatform = "linux"
-	BuildPlatformAndroid BuildPlatform = "android"
-	BuildPlatformIOS     BuildPlatform = "ios"
-	BuildPlatformWeb     BuildPlatform = "web"
-	BuildPlatformWeChat  BuildPlatform = "wechat"
+	BuildPlatformWindows   BuildPlatform = "windows"
+	BuildPlatformMacOS     BuildPlatform = "macos"
+	BuildPlatformLinux     BuildPlatform = "linux"
+	BuildPlatformAndroid   BuildPlatform = "android"
+	BuildPlatformIOS       BuildPlatform = "ios"
+	BuildPlatformHarmonyOS BuildPlatform = "harmonyos"
+	BuildPlatformWeb       BuildPlatform = "web"
+	BuildPlatformWeChat    BuildPlatform = "wechat"
 )
 
 type BuildMode string
@@ -85,6 +86,8 @@ const (
 	BuildPackageApp      BuildPackageFormat = "app"
 	BuildPackageDMG      BuildPackageFormat = "dmg"
 	BuildPackageMSI      BuildPackageFormat = "msi"
+	BuildPackageHAP      BuildPackageFormat = "hap"
+	BuildPackageProject  BuildPackageFormat = "project"
 )
 
 type BuildArchitecture string
@@ -102,20 +105,23 @@ type macOSArchitectureConfig struct {
 }
 
 type BuildOptions struct {
-	Progress      func(BuildProgress)
-	AppName       string
-	JavaPackage   string
-	Mode          BuildMode
-	PackageFormat BuildPackageFormat
-	Architecture  BuildArchitecture
-	Backend       render.Backend
-	Platform      BuildPlatform
-	ProjectDir    string
-	AndroidSDK    string
-	AndroidNDK    string
-	WebTitle      string
-	WeChatAppID   string
-	AndroidMinSDK int
+	Progress          func(BuildProgress)
+	AppName           string
+	JavaPackage       string
+	HarmonyBundleName string
+	HarmonyTools      string
+	HarmonyGoRoot     string
+	Mode              BuildMode
+	PackageFormat     BuildPackageFormat
+	Architecture      BuildArchitecture
+	Backend           render.Backend
+	Platform          BuildPlatform
+	ProjectDir        string
+	AndroidSDK        string
+	AndroidNDK        string
+	WebTitle          string
+	WeChatAppID       string
+	AndroidMinSDK     int
 }
 
 // BuildProgress reports completed work within build phases. Indeterminate
@@ -142,16 +148,18 @@ func DefaultBuildOptions(projectDir string) BuildOptions {
 	if name == "." || name == string(filepath.Separator) || name == "" {
 		name = "Onix"
 	}
+	bundle := "dev.onix." + sanitizeJavaPackagePart(name)
 	return BuildOptions{
-		ProjectDir:    projectDir,
-		Platform:      BuildPlatformAndroid,
-		Mode:          BuildModeDebug,
-		Architecture:  defaultBuildArchitecture(),
-		AppName:       name,
-		JavaPackage:   "dev.onix." + sanitizeJavaPackagePart(name),
-		AndroidMinSDK: defaultAndroidAPI,
-		WebTitle:      name,
-		WeChatAppID:   "touristappid",
+		ProjectDir:        projectDir,
+		Platform:          BuildPlatformAndroid,
+		Mode:              BuildModeDebug,
+		Architecture:      defaultBuildArchitecture(),
+		AppName:           name,
+		JavaPackage:       bundle,
+		HarmonyBundleName: bundle,
+		AndroidMinSDK:     defaultAndroidAPI,
+		WebTitle:          name,
+		WeChatAppID:       "touristappid",
 	}
 }
 
@@ -387,6 +395,8 @@ type buildOmissions struct {
 	omitMarkdownHighlighting bool
 	omitUltraHDR             bool
 	omitPNGGlyphs            bool
+	omitCFFGlyphs            bool
+	omitTextLayout           bool
 	dynamicPackages          bool
 }
 
@@ -403,10 +413,13 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 			tags = append(tags, family.tag)
 		}
 	}
-	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size", "float", "composite", "forms", "overflow", "transform", "background_layers"} {
+	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size", "float", "composite", "forms", "overflow", "transform", "background_layers", "calc", "wide_keywords"} {
 		if omitted.html&(1<<i) != 0 {
 			tags = append(tags, "onix_no_html_"+name)
 		}
+	}
+	if omitted.html&htmlImageSize != 0 {
+		tags = append(tags, "onix_no_html_images")
 	}
 	if omitted.html&htmlSourceParser != 0 {
 		tags = append(tags, "onix_compiled_html")
@@ -422,6 +435,12 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 	}
 	if omitted.omitPNGGlyphs {
 		tags = append(tags, "onix_no_png_glyphs")
+	}
+	if omitted.omitCFFGlyphs {
+		tags = append(tags, "onix_no_cff_glyphs")
+	}
+	if omitted.omitTextLayout {
+		tags = append(tags, "onix_no_text_layout")
 	}
 	if omitted.renderOutputs {
 		tags = append(tags, "onix_no_render_outputs")
@@ -458,7 +477,13 @@ func BuildProject(options BuildOptions) (artifact string, resultErr error) {
 		return "", err
 	}
 	options.Backend = backend
-	if _, err := GenerateModuleProject(options.ProjectDir); err != nil {
+	// Resolve CLI paths before converting them to module-relative Go imports.
+	options.ProjectDir, err = filepath.Abs(options.ProjectDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve project directory: %w", err)
+	}
+	build, err := prepareModuleBuild(options.ProjectDir, options.Mode, true)
+	if err != nil {
 		return "", fmt.Errorf("generate module project: %w", err)
 	}
 	packageFormat, err := normalizedBuildPackageFormat(options.Platform, options.PackageFormat)
@@ -475,17 +500,19 @@ func BuildProject(options BuildOptions) (artifact string, resultErr error) {
 	}
 	switch options.Platform {
 	case BuildPlatformWindows:
-		return buildWindows(root, options)
+		return build.buildWindows(root, options)
 	case BuildPlatformMacOS:
-		return buildMacOS(root, options)
+		return build.buildMacOS(root, options)
 	case BuildPlatformLinux:
-		return buildLinux(root, options)
+		return build.buildLinux(root, options)
 	case BuildPlatformAndroid:
-		return buildAndroid(root, options)
+		return build.buildAndroid(root, options)
 	case BuildPlatformIOS:
-		return buildIOS(root, options)
+		return build.buildIOS(root, options)
+	case BuildPlatformHarmonyOS:
+		return build.buildHarmonyOS(root, options)
 	case BuildPlatformWeb, BuildPlatformWeChat:
-		return buildWASM(root, options)
+		return build.buildWASM(root, options)
 	default:
 		return "", fmt.Errorf("unsupported build platform %q", options.Platform)
 	}
@@ -499,6 +526,8 @@ func buildPackageFormats(platform BuildPlatform) []BuildPackageFormat {
 		return []BuildPackageFormat{BuildPackageApp, BuildPackageDMG}
 	case BuildPlatformLinux:
 		return []BuildPackageFormat{BuildPackagePortable}
+	case BuildPlatformHarmonyOS:
+		return []BuildPackageFormat{BuildPackageHAP, BuildPackageProject}
 	default:
 		return nil
 	}
@@ -521,18 +550,6 @@ func normalizedBuildPackageFormat(platform BuildPlatform, format BuildPackageFor
 		}
 	}
 	return "", fmt.Errorf("platform %q does not support package format %q", platform, format)
-}
-
-func buildWindows(root string, options BuildOptions) (string, error) {
-	return buildWindowsPackage(root, options)
-}
-
-func buildMacOS(root string, options BuildOptions) (string, error) {
-	return buildMacOSPackage(root, options)
-}
-
-func buildLinux(root string, options BuildOptions) (string, error) {
-	return buildLinuxPackage(root, options)
 }
 
 func macOSBuildEnvironment(hostOS string, architecture BuildArchitecture, lookPath func(string) (string, error)) ([]string, error) {
@@ -625,40 +642,60 @@ func windowsBuildArgs(mode BuildMode, resourceFile string, tags ...string) []str
 	return appendBuildTags(append(args, "-ldflags", strings.Join(ldflags, " ")), mode, tags...)
 }
 
-func buildWASM(root string, options BuildOptions) (string, error) {
+func (build *moduleBuild) buildWASM(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing WebAssembly...", Value: 0.08, Indeterminate: true})
 	}
-	icon, err := loadBuildIcon(options.ProjectDir)
+	icon, err := loadBuildIcon(options.ProjectDir, build.inputs.Spec.Window.Icon)
 	if err != nil {
 		return "", err
 	}
-	layout, err := stageWASMProject(root, options.ProjectDir, options, icon.vector != nil)
+	layout, err := newProjectBuildLayout(root, options.ProjectDir, options.Platform, "main")
 	if err != nil {
 		return "", err
 	}
-	if options.Platform == BuildPlatformWeChat {
-		err = writeWeChatIconAssets(layout.BaseDir, icon)
+	layout.Backend = options.Backend
+	if err := layout.resetOutput(); err != nil {
+		return "", err
+	}
+	return build.buildWASMContent(root, layout, options, icon)
+}
+
+// buildWASMContent keeps the loader, runtime and packaged resources together,
+// including when the web root is nested inside a mobile host.
+func (build *moduleBuild) buildWASMContent(root string, layout projectBuildLayout, options BuildOptions, icon buildIcon) (string, error) {
+	webDir := filepath.Dir(layout.ResourceDir)
+	vars := wasmTemplateVars(options, icon.vector != nil && layout.Platform != BuildPlatformWeChat)
+	if layout.Platform == BuildPlatformWeChat {
+		if err := copyTemplateDir("templates/wechat", webDir, vars, true); err != nil {
+			return "", err
+		}
+		if err := writeWeChatIconAssets(webDir, icon); err != nil {
+			return "", err
+		}
 	} else {
-		err = writeWebIconAssets(layout.BaseDir, icon)
+		if err := copyTemplateDir("templates/web", webDir, vars, true); err != nil {
+			return "", err
+		}
+		if layout.Backend == render.BackendWebGL {
+			if err := os.Remove(filepath.Join(webDir, "runtime", "webgpu.js")); err != nil && !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+		if err := writeWebIconAssets(webDir, icon); err != nil {
+			return "", err
+		}
 	}
-	if err != nil {
+	if err := build.prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
 		return "", err
 	}
 	return layout.withResourceOverlay(func() (string, error) {
-		output := filepath.Join(layout.BaseDir, "resources", wasmFilename)
-		if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
-			return "", fmt.Errorf("create output directory: %w", err)
-		}
+		output := filepath.Join(layout.ResourceDir, wasmFilename)
 		args := []string{"build", "-buildvcs=false", "-overlay", layout.OverlayPath}
-		if options.Platform == BuildPlatformWeb && options.Mode == BuildModeRelease {
+		if options.Platform != BuildPlatformWeChat && options.Mode == BuildModeRelease {
 			args = append(args, "-trimpath")
 		}
-		tags := layout.omitted.buildTags(layout.Backend)
-		if options.Platform == BuildPlatformWeChat {
-			tags = append(tags, "wechat")
-		}
-		args = appendBuildFlags(args, options.Mode, tags...)
+		args = appendBuildFlags(args, options.Mode, layout.buildTags()...)
 		args = append(args, "-o", output, layout.ProjectImportPath)
 		env := append(append([]string{}, os.Environ()...), "GOOS=js", "GOARCH=wasm")
 		if err := runCommandWithProgress(options.Progress, root, env, "go", args...); err != nil {
@@ -715,7 +752,8 @@ func PrepareDevelopmentBuild(projectDir string, progress func(BuildProgress)) (D
 	if err != nil {
 		return DevelopmentBuild{}, err
 	}
-	if _, err := GenerateModuleProject(projectDir); err != nil {
+	build, err := prepareModuleBuild(projectDir, BuildModeDebug, true)
+	if err != nil {
 		return DevelopmentBuild{}, fmt.Errorf("generate module project: %w", err)
 	}
 	layout, err := newCachedProjectBuildLayout(root, projectDir)
@@ -725,7 +763,7 @@ func PrepareDevelopmentBuild(projectDir string, progress func(BuildProgress)) (D
 	if err := layout.resetOutput(); err != nil {
 		return DevelopmentBuild{}, err
 	}
-	if err := prepareExternalProjectResources(root, &layout, BuildModeDebug, resourceBuildProgress(progress)); err != nil {
+	if err := build.prepareExternalProjectResources(root, &layout, BuildModeDebug, resourceBuildProgress(progress)); err != nil {
 		return DevelopmentBuild{}, err
 	}
 	return DevelopmentBuild{
@@ -742,7 +780,7 @@ func (build DevelopmentBuild) Cleanup() error {
 	return cleanupResourceOverlay(build.layout)
 }
 
-func buildAndroid(root string, options BuildOptions) (string, error) {
+func (build *moduleBuild) buildAndroid(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing Android native library...", Value: 0.08, Indeterminate: true})
 	}
@@ -750,7 +788,7 @@ func buildAndroid(root string, options BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	layout, err := stageAndroidProject(root, options.ProjectDir, options.Mode, resourceBuildProgress(options.Progress), options.Backend)
+	layout, err := build.stageAndroidProject(root, options.ProjectDir, options.Mode, resourceBuildProgress(options.Progress), options.Backend)
 	if err != nil {
 		return "", err
 	}
@@ -758,7 +796,7 @@ func buildAndroid(root string, options BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := generateAndroidProject(config, layout.Backend, layout.ProjectDir); err != nil {
+	if err := generateAndroidProject(config, layout.Backend, layout.ProjectDir, build.inputs.Spec.Window.Icon); err != nil {
 		return "", err
 	}
 	libPath := filepath.Join(layout.BaseDir, filepath.FromSlash(androidJNILibDir), "libonix.so")
@@ -798,14 +836,14 @@ func buildAndroid(root string, options BuildOptions) (string, error) {
 	return resolveAPKOutput(layout.BaseDir, task)
 }
 
-func buildIOS(root string, options BuildOptions) (string, error) {
+func (build *moduleBuild) buildIOS(root string, options BuildOptions) (string, error) {
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing iOS application...", Value: 0.08, Indeterminate: true})
 	}
 	if runtime.GOOS != "darwin" {
 		return "", fmt.Errorf("iOS builds require macOS")
 	}
-	layout, err := stageIOSProject(root, options.ProjectDir, options.Mode, resourceBuildProgress(options.Progress))
+	layout, err := build.stageIOSProject(root, options.ProjectDir, options.Mode, resourceBuildProgress(options.Progress))
 	if err != nil {
 		return "", err
 	}
@@ -813,7 +851,7 @@ func buildIOS(root string, options BuildOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := generateIOSProject(config, layout.ProjectDir); err != nil {
+	if err := generateIOSProject(config, layout.ProjectDir, build.inputs.Spec.Window.Icon); err != nil {
 		return "", err
 	}
 	output := filepath.Join(layout.BaseDir, "libonix.a")
@@ -937,7 +975,7 @@ func newIOSProjectConfig(root, hostDir, appName, appPkg, nativePkg string) (iosP
 	}, nil
 }
 
-func generateAndroidProject(config androidProjectConfig, backend render.Backend, projectDir string) error {
+func generateAndroidProject(config androidProjectConfig, backend render.Backend, projectDir, iconName string) error {
 	vars := androidTemplateVars(config)
 	feature := ""
 	if backend == render.BackendVulkan {
@@ -952,7 +990,7 @@ func generateAndroidProject(config androidProjectConfig, backend render.Backend,
 	if err := copyTemplateDir("templates/android/native", config.NativePkgDir, vars, true); err != nil {
 		return err
 	}
-	icon, err := loadBuildIcon(projectDir)
+	icon, err := loadBuildIcon(projectDir, iconName)
 	if err != nil {
 		return err
 	}
@@ -965,7 +1003,7 @@ func generateAndroidProject(config androidProjectConfig, backend render.Backend,
 	return applyHostOverlay(projectDir, BuildPlatformAndroid, config.HostDir, vars)
 }
 
-func generateIOSProject(config iosProjectConfig, projectDir string) error {
+func generateIOSProject(config iosProjectConfig, projectDir, iconName string) error {
 	vars := iosTemplateVars(config)
 	if err := copyTemplateDir("templates/ios/host", config.HostDir, vars, true); err != nil {
 		return err
@@ -973,7 +1011,7 @@ func generateIOSProject(config iosProjectConfig, projectDir string) error {
 	if err := copyTemplateDir("templates/ios/native", config.NativePkgDir, vars, true); err != nil {
 		return err
 	}
-	icon, err := loadBuildIcon(projectDir)
+	icon, err := loadBuildIcon(projectDir, iconName)
 	if err != nil {
 		return err
 	}
@@ -983,7 +1021,7 @@ func generateIOSProject(config iosProjectConfig, projectDir string) error {
 	return applyHostOverlay(projectDir, BuildPlatformIOS, config.HostDir, vars)
 }
 
-func stageAndroidProject(root, project string, mode BuildMode, progress func(BuildProgress), backend render.Backend) (projectBuildLayout, error) {
+func (build *moduleBuild) stageAndroidProject(root, project string, mode BuildMode, progress func(BuildProgress), backend render.Backend) (projectBuildLayout, error) {
 	layout, err := newProjectBuildLayout(root, project, BuildPlatformAndroid, "")
 	if err != nil {
 		return projectBuildLayout{}, err
@@ -1002,13 +1040,13 @@ func stageAndroidProject(root, project string, mode BuildMode, progress func(Bui
 	if err := syncProjectAppPackage(layout); err != nil {
 		return projectBuildLayout{}, err
 	}
-	if err := prepareEmbeddedProjectResources(root, &layout, mode, progress); err != nil {
+	if err := build.prepareEmbeddedProjectResources(root, &layout, mode, progress); err != nil {
 		return projectBuildLayout{}, err
 	}
 	return layout, nil
 }
 
-func stageIOSProject(root, project string, mode BuildMode, progress func(BuildProgress)) (projectBuildLayout, error) {
+func (build *moduleBuild) stageIOSProject(root, project string, mode BuildMode, progress func(BuildProgress)) (projectBuildLayout, error) {
 	layout, err := newProjectBuildLayout(root, project, BuildPlatformIOS, "")
 	if err != nil {
 		return projectBuildLayout{}, err
@@ -1023,36 +1061,7 @@ func stageIOSProject(root, project string, mode BuildMode, progress func(BuildPr
 	if err := syncProjectAppPackage(layout); err != nil {
 		return projectBuildLayout{}, err
 	}
-	if err := prepareEmbeddedProjectResources(root, &layout, mode, progress); err != nil {
-		return projectBuildLayout{}, err
-	}
-	return layout, nil
-}
-
-func stageWASMProject(root, project string, options BuildOptions, vectorIcon bool) (projectBuildLayout, error) {
-	platform := options.Platform
-	layout, err := newProjectBuildLayout(root, project, platform, "main")
-	if err != nil {
-		return projectBuildLayout{}, err
-	}
-	if err := layout.resetOutput(); err != nil {
-		return projectBuildLayout{}, err
-	}
-	backend, err := render.ResolveBackend(string(platform), options.Backend)
-	if err != nil {
-		return projectBuildLayout{}, err
-	}
-	layout.Backend = backend
-	vars := wasmTemplateVars(options, vectorIcon && platform == BuildPlatformWeb)
-	if err := copyTemplateDir("templates/"+string(platform), layout.BaseDir, vars, true); err != nil {
-		return projectBuildLayout{}, err
-	}
-	if platform == BuildPlatformWeb && backend == render.BackendWebGL {
-		if err := os.Remove(filepath.Join(layout.BaseDir, "runtime", "webgpu.js")); err != nil && !os.IsNotExist(err) {
-			return projectBuildLayout{}, err
-		}
-	}
-	if err := prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
+	if err := build.prepareEmbeddedProjectResources(root, &layout, mode, progress); err != nil {
 		return projectBuildLayout{}, err
 	}
 	return layout, nil
@@ -1066,7 +1075,7 @@ func generateProjectResourceOverlay(root string, layout *projectBuildLayout, cat
 	if err := os.MkdirAll(layout.AppDir, 0o755); err != nil {
 		return fmt.Errorf("create resource overlay directory: %w", err)
 	}
-	sources := generatedResourceSources(packageName, runtimeResourceImport, layout.ProjectRelPath, layout.NativeResourceDir, catalog, layout.usesBasePackage(catalog, mode))
+	sources := generatedResourceSources(packageName, runtimeResourceImport, layout.NativeResourceDir, catalog, layout.usesBasePackage(catalog, mode))
 	replacements := make(map[string]string, len(sources))
 	for name, source := range sources {
 		generatedPath := filepath.Join(layout.AppDir, name)
@@ -1095,25 +1104,25 @@ func generateProjectResourceOverlay(root string, layout *projectBuildLayout, cat
 	return nil
 }
 
-func prepareExternalProjectResources(root string, layout *projectBuildLayout, mode BuildMode, progress func(BuildProgress)) (resultErr error) {
+func (build *moduleBuild) prepareExternalProjectResources(root string, layout *projectBuildLayout, mode BuildMode, progress func(BuildProgress)) (resultErr error) {
 	defer func() {
 		if resultErr != nil {
 			resultErr = errors.Join(resultErr, cleanupResourceOverlay(*layout))
 		}
 	}()
-	catalog, _, err := writeModuleResourcePackages(root, layout.ProjectDir, layout.ResourceDir, resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
+	catalog, _, err := build.writePackages(root, layout.ResourceDir, resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
 	if err != nil {
 		return err
 	}
 	return generateProjectResourceOverlay(root, layout, catalog, mode)
 }
 
-func prepareEmbeddedProjectResources(root string, layout *projectBuildLayout, mode BuildMode, progress func(BuildProgress)) error {
-	catalog, _, err := writeModuleResourcePackages(root, layout.ProjectDir, filepath.Join(layout.AppDir, "zz_generated_resources"), resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
+func (build *moduleBuild) prepareEmbeddedProjectResources(root string, layout *projectBuildLayout, mode BuildMode, progress func(BuildProgress)) error {
+	catalog, _, err := build.writePackages(root, filepath.Join(layout.AppDir, "zz_generated_resources"), resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
 	if err != nil {
 		return err
 	}
-	for name, source := range generatedResourceSources(layout.PackageName, runtimeResourceImport, layout.ProjectRelPath, layout.NativeResourceDir, catalog, layout.usesBasePackage(catalog, mode)) {
+	for name, source := range generatedResourceSources(layout.PackageName, runtimeResourceImport, layout.NativeResourceDir, catalog, layout.usesBasePackage(catalog, mode)) {
 		if err := os.WriteFile(filepath.Join(layout.AppDir, name), []byte(source), 0o644); err != nil {
 			return fmt.Errorf("write embedded project resource source %s: %w", name, err)
 		}
@@ -1121,9 +1130,8 @@ func prepareEmbeddedProjectResources(root string, layout *projectBuildLayout, mo
 	return nil
 }
 
-func generatedResourceSources(packageName, resourceImportPath, projectRoot, nativeResourceDir string, catalog resource.Catalog, baseOnly bool) map[string]string {
+func generatedResourceSources(packageName, resourceImportPath, nativeResourceDir string, catalog resource.Catalog, baseOnly bool) map[string]string {
 	quotedImport := strconv.Quote(resourceImportPath)
-	quotedRoot := strconv.Quote(filepath.ToSlash(projectRoot))
 	quotedNativeResourceDir := strconv.Quote(filepath.ToSlash(nativeResourceDir))
 	var mobileEmbeds, mobilePackages strings.Builder
 	for index, info := range catalog.Packages {
@@ -1172,7 +1180,7 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	if err := onixresource.SetDefaultProject(source, %s); err != nil {
+	if err := onixresource.SetDefault(source); err != nil {
 		panic(err)
 	}
 }
@@ -1185,9 +1193,9 @@ func onixResourceBytes(value js.Value) []byte {
 	js.CopyBytesToGo(data, value)
 	return data
 }
-`, packageName, quotedImport, webOpen, quotedRoot),
+`, packageName, quotedImport, webOpen),
 		"zz_generated_onix_resources_native.go": fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
-//go:build !js && !android && !ios
+//go:build !js && !android && !ios && !openharmony
 
 package %s
 
@@ -1211,13 +1219,13 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	if err := onixresource.SetDefaultProject(source, %s); err != nil {
+	if err := onixresource.SetDefault(source); err != nil {
 		panic(err)
 	}
 }
-`, packageName, quotedImport, quotedNativeResourceDir, desktopOpen, quotedRoot),
+`, packageName, quotedImport, quotedNativeResourceDir, desktopOpen),
 		"zz_generated_onix_resources_mobile.go": fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
-//go:build android || ios
+//go:build android || ios || openharmony
 
 package %s
 
@@ -1237,11 +1245,11 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	if err := onixresource.SetDefaultProject(source, %s); err != nil {
+	if err := onixresource.SetDefault(source); err != nil {
 		panic(err)
 	}
 }
-`, packageName, quotedImport, mobileEmbeds.String(), mobileOpen, quotedRoot),
+`, packageName, quotedImport, mobileEmbeds.String(), mobileOpen),
 	}
 }
 
@@ -1401,8 +1409,6 @@ func syncProjectAppPackage(layout projectBuildLayout) error {
 	}
 
 	var hasGoFiles bool
-	var hasEntryStart bool
-	var entryStartDeclared bool
 	var hasMain bool
 
 	err := filepath.WalkDir(layout.ProjectDir, func(srcPath string, d fs.DirEntry, walkErr error) error {
@@ -1444,13 +1450,11 @@ func syncProjectAppPackage(layout projectBuildLayout) error {
 		if filepath.Dir(srcPath) == layout.ProjectDir && strings.HasSuffix(d.Name(), ".go") {
 			hasGoFiles = true
 
-			data, meta, err := rewriteProjectGoFile(srcPath, layout.PackageName)
+			data, entry, err := rewriteProjectGoFile(srcPath, layout.PackageName)
 			if err != nil {
 				return err
 			}
-			hasEntryStart = hasEntryStart || meta.hasEntryStart
-			entryStartDeclared = entryStartDeclared || meta.entryStartDeclared
-			hasMain = hasMain || meta.hasMain
+			hasMain = hasMain || entry
 			if err := os.WriteFile(dstPath, data, 0o644); err != nil {
 				return fmt.Errorf("write staged Go file %s: %w", dstPath, err)
 			}
@@ -1473,93 +1477,37 @@ func syncProjectAppPackage(layout projectBuildLayout) error {
 	if !hasGoFiles {
 		return fmt.Errorf("project %s does not contain any Go source files", layout.ProjectDir)
 	}
-	if entryStartDeclared && !hasEntryStart {
-		return fmt.Errorf("project %s must define OnixEntryStart(surfaceWidth, surfaceHeight int) error", layout.ProjectDir)
-	}
-	if hasEntryStart {
-		return nil
-	}
 	if !hasMain {
-		return fmt.Errorf("project %s must define main() or OnixEntryStart(surfaceWidth, surfaceHeight int) error", layout.ProjectDir)
+		return fmt.Errorf("project %s must define main()", layout.ProjectDir)
 	}
-	return writeGeneratedMobileEntry(layout.AppDir, layout.PackageName)
+	return nil
 }
 
-type projectGoFileMeta struct {
-	hasEntryStart      bool
-	entryStartDeclared bool
-	hasMain            bool
-}
-
-func rewriteProjectGoFile(path, packageName string) ([]byte, projectGoFileMeta, error) {
+func rewriteProjectGoFile(path, packageName string) ([]byte, bool, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 	if err != nil {
-		return nil, projectGoFileMeta{}, fmt.Errorf("parse Go file %s: %w", path, err)
+		return nil, false, fmt.Errorf("parse Go file %s: %w", path, err)
 	}
 
-	meta := projectGoFileMeta{}
+	hasMain := false
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil {
-			continue
-		}
-		if fn.Name.Name == "OnixEntryStart" {
-			meta.entryStartDeclared = true
-			meta.hasEntryStart = isProjectEntryStartSignature(fn)
-		}
-		if fn.Name.Name == "main" {
-			meta.hasMain = isProjectMainSignature(fn)
+		if ok && fn.Recv == nil && fn.Name.Name == "main" {
+			if fn.Type.Params.NumFields() != 0 || fn.Type.Results.NumFields() != 0 || fn.Type.TypeParams != nil {
+				return nil, false, fmt.Errorf("%s must define main() without parameters or results", path)
+			}
+			fn.Name.Name = "OnixMain"
+			hasMain = true
 		}
 	}
-
 	file.Name = ast.NewIdent(packageName)
 
 	var buf bytes.Buffer
 	if err := format.Node(&buf, fset, file); err != nil {
-		return nil, projectGoFileMeta{}, fmt.Errorf("format staged Go file %s: %w", path, err)
+		return nil, false, fmt.Errorf("format staged Go file %s: %w", path, err)
 	}
-	return buf.Bytes(), meta, nil
-}
-
-func writeGeneratedMobileEntry(directory, packageName string) error {
-	source := fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
-
-package %s
-
-func OnixEntryStart(_, _ int) error {
-	main()
-	return nil
-}
-`, packageName)
-	formatted, err := format.Source([]byte(source))
-	if err != nil {
-		return fmt.Errorf("format generated mobile entry: %w", err)
-	}
-	path := filepath.Join(directory, "onix_mobile_entry.go")
-	if err := os.WriteFile(path, formatted, 0o644); err != nil {
-		return fmt.Errorf("write generated mobile entry %s: %w", path, err)
-	}
-	return nil
-}
-
-func isProjectMainSignature(fn *ast.FuncDecl) bool {
-	return fn.Type.Params != nil && len(fn.Type.Params.List) == 0 && fn.Type.Results == nil
-}
-
-func isProjectEntryStartSignature(fn *ast.FuncDecl) bool {
-	if fn.Type.Params == nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 2 {
-		return false
-	}
-	paramsType, ok := fn.Type.Params.List[0].Type.(*ast.Ident)
-	if !ok || paramsType.Name != "int" {
-		return false
-	}
-	if fn.Type.Results == nil || len(fn.Type.Results.List) != 1 {
-		return false
-	}
-	resultType, ok := fn.Type.Results.List[0].Type.(*ast.Ident)
-	return ok && resultType.Name == "error"
+	return buf.Bytes(), hasMain, nil
 }
 
 func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
@@ -2024,8 +1972,8 @@ func resolveAndroidCompileSDK(sdkRoot string, preferred int) (int, error) {
 
 func resolveAndroidBuildToolsVersion(sdkRoot, preferred string) (string, error) {
 	return resolveAndroidPackageVersion(filepath.Join(sdkRoot, "build-tools"), preferred, "Android Build Tools", func(directory string) bool {
-		return isRegularFile(filepath.Join(directory, androidExecutableName("aapt2"))) &&
-			isRegularFile(filepath.Join(directory, androidExecutableName("zipalign")))
+		return isRegularFile(filepath.Join(directory, hostExecutableName("aapt2"))) &&
+			isRegularFile(filepath.Join(directory, hostExecutableName("zipalign")))
 	})
 }
 
@@ -2046,7 +1994,7 @@ func parseAndroidPlatformVersion(s string) (int, bool) {
 
 func resolveAndroidCMakeVersion(sdkRoot, preferred string) (string, error) {
 	return resolveAndroidPackageVersion(filepath.Join(sdkRoot, "cmake"), preferred, "Android CMake", func(directory string) bool {
-		return isRegularFile(filepath.Join(directory, "bin", androidExecutableName("cmake")))
+		return isRegularFile(filepath.Join(directory, "bin", hostExecutableName("cmake")))
 	})
 }
 
@@ -2227,7 +2175,7 @@ func resolveAndroidJavaHome() (string, error) {
 	if value := strings.TrimSpace(os.Getenv("JAVA_HOME")); value != "" {
 		return validateAndroidJavaHome(value, "JAVA_HOME")
 	}
-	if compiler, err := exec.LookPath(androidExecutableName("javac")); err == nil {
+	if compiler, err := exec.LookPath(hostExecutableName("javac")); err == nil {
 		if resolved, err := filepath.EvalSymlinks(compiler); err == nil {
 			compiler = resolved
 		}
@@ -2292,7 +2240,7 @@ func validateAndroidJavaHome(home, label string) (string, error) {
 		return "", fmt.Errorf("%s directory not found: %s", label, home)
 	}
 	for _, tool := range []string{"java", "javac"} {
-		if !isRegularFile(filepath.Join(directory, "bin", androidExecutableName(tool))) {
+		if !isRegularFile(filepath.Join(directory, "bin", hostExecutableName(tool))) {
 			return "", fmt.Errorf("%s is not a JDK: %s is missing", label, tool)
 		}
 	}
@@ -2347,7 +2295,7 @@ func versionDigits(value string) string {
 	return value
 }
 
-func androidExecutableName(name string) string {
+func hostExecutableName(name string) string {
 	if runtime.GOOS == "windows" {
 		return name + ".exe"
 	}

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -59,7 +60,7 @@ func TestWorkspacePatchBatchOrderAndPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	actual, err := decodeDocument[map[string]json.RawMessage](got)
+	actual, err := strictjson.Read[map[string]json.RawMessage](got)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -212,7 +212,7 @@ func TestCSSAnimationStepsPhaseBoundaries(t *testing.T) {
 
 func TestCSSAnimationColorTransitionShorthandMatching(t *testing.T) {
 	computed := defaultStyle(nil)
-	if err := applyTransitionProperty(&computed, propertyTransition, "all 1s linear, border 2s ease-in, border-left-color 3s steps(2), background 4s"); err != nil {
+	if err := applyMotionProperty(&computed, propertyTransition, "all 1s linear, border 2s ease-in, border-left-color 3s steps(2), background 4s"); err != nil {
 		t.Fatal(err)
 	}
 	resolveMotion(computed.mutableMotion())
@@ -221,7 +221,7 @@ func TestCSSAnimationColorTransitionShorthandMatching(t *testing.T) {
 			t.Fatalf("transition %s = %+v; want duration %v", animatedColorNames[i], transition, want)
 		}
 	}
-	if err := applyTransitionProperty(&computed, propertyTransitionProperty, "none"); err != nil {
+	if err := applyMotionProperty(&computed, propertyTransitionProperty, "none"); err != nil {
 		t.Fatal(err)
 	}
 	resolveMotion(computed.mutableMotion())
@@ -240,7 +240,7 @@ func TestTransitionListCyclingAndLastMatchingEntry(t *testing.T) {
 		{Property: "transition-delay", Value: "-100ms, 200ms"},
 		{Property: "transition-timing-function", Value: "linear, cubic-bezier(.25, .1, .25, 1)"},
 	} {
-		if err := applyTransitionProperty(&computed, lookupCascadeProperty(declaration.Property).id, declaration.Value); err != nil {
+		if err := applyMotionProperty(&computed, lookupCascadeProperty(declaration.Property).id, declaration.Value); err != nil {
 			t.Fatal(err)
 		}
 	}

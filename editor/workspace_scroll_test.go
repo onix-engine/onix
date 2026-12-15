@@ -12,6 +12,37 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
+func TestWorkspaceBuildOutputWrapsBeforeSubmit(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	a.action("debug.build")
+	a.buildOptions.Platform, a.buildOptions.PackageFormat = BuildPlatformHarmonyOS, BuildPackageHAP
+	a.buildOptions.ProjectDir = "/home/developer/workspace/onix/examples/flappybird"
+	for _, long := range []bool{false, true} {
+		if long {
+			a.buildOptions.ProjectDir += strings.Repeat("/nested-directory", 16)
+			a.changed()
+		}
+		syncWorkspaceTest(t, a, world)
+		dialog := a.dialogUI.htmlDialogs["build"]
+		output, _ := htmlui.NodeByID(world, dialog, "build-output")
+		submit, _ := htmlui.NodeByID(world, dialog, "build-submit")
+		path, visible := output.Bounds()
+		button, ok := submit.Bounds()
+		if !visible || !ok || path.X+path.Width >= button.X {
+			t.Fatalf("output overlaps submit: %+v, %+v", path, button)
+		}
+		area, ok := output.ScrollContainer()
+		if !ok {
+			t.Fatal("build output has no overflow protection")
+		}
+		scroll, _ := world.Get[scene.UIScroll](area)
+		if scroll.Horizontal || scroll.Vertical != long {
+			t.Fatalf("unexpected wrapping for %q: %+v", a.buildOptions.outputDir(), scroll)
+		}
+	}
+}
+
 func TestWorkspaceBuildErrorScrollbars(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	world := ecs.NewWorld()

@@ -399,12 +399,12 @@ func (a *ModuleEditor) drawTilemapPalette(c *graphics.Canvas2D) {
 	a.drawTilemapHover(c, t)
 	c.DrawShapeMatrices(mgl32.Translate3D(t.palette.X, t.palette.Y, 0).Mul4(mgl32.Scale3D(t.palette.W, t.palette.H, 1)), mgl32.Ident3(), t.palette.W, t.palette.H, render.ShapeRoundedRect, tilemapPanelFill, tilemapPanelBorder, 8, 1, 1)
 	c.DrawShapeMatrices(mgl32.Translate3D(t.exit.X, t.exit.Y, 0).Mul4(mgl32.Scale3D(t.exit.W, t.exit.H, 1)), mgl32.Ident3(), t.exit.W, t.exit.H, render.ShapeRoundedRect, tilemapEraserFill, tilemapPanelBorder, 4, 1, 1)
-	if t.exitText.Value == "" {
+	if t.exitText.Value.Len() == 0 {
 		t.exitText = scene.NewText2D("Exit")
 		t.exitText.Font, t.exitText.FontSize, t.exitText.Color = a.font, 12, tilemapExitColor
 	}
 	scene.DrawScreenText2D(c, &t.exitText, mgl32.Translate3D(t.exit.X+t.exit.W/2, t.exit.Y+t.exit.H/2, 0), scene.AnchorCenter)
-	bottomLeft := render.CurrentRendererInfo().RenderTargetBottomLeft
+	bottomLeft := c.Device().RendererInfo().RenderTargetBottomLeft
 	for k := range t.total {
 		bounds := t.swatchRect(k)
 		model := mgl32.Translate3D(bounds.X, bounds.Y, 0).Mul4(mgl32.Scale3D(bounds.W, bounds.H, 1))
@@ -430,7 +430,7 @@ func (a *ModuleEditor) drawTilemapSwatch(c *graphics.Canvas2D, bottomLeft bool, 
 		height = -height
 	}
 	c.BindTexture(t.texture)
-	c.DrawTintedMatrices(model, mgl32.Translate2D(u, v).Mul3(mgl32.Scale2D(width, height)), graphics.White, 1)
+	c.DrawTintedMatrices(model, mgl32.Translate2D(u, v).Mul3(mgl32.Scale2D(width, height)), graphics.White, 1, [4][4]float32{})
 }
 
 func (a *ModuleEditor) drawTilemapHover(c *graphics.Canvas2D, t *workspaceTilemap) {

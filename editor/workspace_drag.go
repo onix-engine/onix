@@ -13,6 +13,7 @@ import (
 type workspacePlacementDrag struct {
 	ID             string
 	Element        string
+	ClickElement   string
 	Mod            project.ModID
 	Version        uint64
 	Entity         ecs.Entity
@@ -37,6 +38,18 @@ type workspacePlacementDrag struct {
 	Definition     bool
 }
 
+func (a *ModuleEditor) selectCanvasTarget(id, element string, mod project.ModID) {
+	if element != "" {
+		a.selectElement(id, element)
+		a.expandModule(workspaceModuleKey{Scene: a.Document.Active, ID: id})
+		delete(a.sectionsCollapsed, a.treeRowControlID(workspaceTreeRow{Scene: a.Document.Active, ID: id, Group: "elements"}))
+		a.revealElement(id, mod, element)
+	} else {
+		a.selectInstance(id)
+	}
+	delete(a.collapsedScenes, a.Document.Active)
+}
+
 func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 	if a.Document == nil || a.hasDrafts() || a.modalVisible() || a.workspaceMenuOpen() {
 		return
@@ -45,15 +58,7 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 	if instance == nil {
 		return
 	}
-	if element != "" {
-		a.selectElement(id, element)
-		a.expandModule(workspaceModuleKey{Scene: a.Document.Active, ID: id})
-		delete(a.sectionsCollapsed, a.treeRowControlID(workspaceTreeRow{Scene: a.Document.Active, ID: id, Group: "elements"}))
-		a.revealElement(id, instance.Mod, element)
-	} else {
-		a.selectInstance(id)
-	}
-	delete(a.collapsedScenes, a.Document.Active)
+	a.selectCanvasTarget(id, element, instance.Mod)
 	if a.dimension == previewDimension3D {
 		if a.viewport3D.view.tool == viewport3DMove {
 			a.beginViewport3DDrag(id, element, x, y)
@@ -68,7 +73,11 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 			a.expandModule(workspaceModuleKey{Scene: a.Document.Active, ID: a.Preview.Items[parent].ID})
 		}
 		mod := a.Document.Mods[item.Mod]
-		drag := workspacePlacementDrag{ID: id, Element: element, Mod: item.Mod, Index: index, End: index + 1, StartX: x, StartY: y, Definition: a.Local != "" || element != "", WorldSpace: mod.Spec.Space == project.CoordinateSpaceWorld, Version: a.canvasDrag.Version + 1}
+		drag := workspacePlacementDrag{
+			ID: id, Element: element, ClickElement: element, Mod: item.Mod, Index: index, End: index + 1,
+			StartX: x, StartY: y, Definition: a.Local != "" || element != "",
+			WorldSpace: mod.Spec.Space == project.CoordinateSpaceWorld, Version: a.canvasDrag.Version + 1,
+		}
 		parent := mgl32.Ident4()
 		if element != "" {
 			row := &a.viewport2D.rows[index]
@@ -76,8 +85,8 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 			if drag.Entity == 0 {
 				return
 			}
-			for _, part := range mod.Plan.Elements {
-				if part.Spec.ID == element {
+			for _, part := range mod.Compiled.Elements {
+				if part.ID == element {
 					drag.Transform = part.Transform
 					break
 				}
@@ -100,12 +109,12 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 			drag.Position = drag.Transform.Position
 		} else if a.Local != "" {
 			drag.Entity = a.viewport2D.rows[index].root
-			drag.Transform = mod.Plan.Transform
+			drag.Transform = mod.Compiled.Transform
 			drag.Position = drag.Transform.Position
 		} else if item.Parent >= 0 {
 			parent = a.Preview.Items[item.Parent].Placement
 		} else {
-			parent = previewTransformMatrix(a.Document.Scene().Plan.Transform, mod.Spec.Space)
+			parent = previewTransformMatrix(a.Document.Scene().Compiled.Transform, mod.Spec.Space)
 		}
 		determinant := parent[0]*parent[5] - parent[1]*parent[4]
 		if math.Abs(float64(determinant)) < 1e-7 {
@@ -175,6 +184,10 @@ func (a *ModuleEditor) updatePlacementDrag(pointer input.Pointer) {
 		}
 	}
 	if !pointer.Released {
+		return
+	}
+	if !drag.Moved && drag.ClickElement != drag.Element {
+		a.selectCanvasTarget(drag.ID, drag.ClickElement, drag.Mod)
 		return
 	}
 	a.finishPlacementDrag()

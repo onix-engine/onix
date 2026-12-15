@@ -160,19 +160,27 @@ func htmlStickyTableInternal(display string) bool {
 // SyncScrollContent applies HTML scroll and sticky offsets after scroll input,
 // before global transforms and hit-test bounds are synchronized.
 func SyncScrollContent(world *ecs.World) {
-	work := world.FrameValue[htmlStickyWorkTag, htmlStickyWork]()
+	// SetNodeScroll works independently of CSS overflow and sticky positioning.
+	var revision, generation uint64
+	if htmlfeatures.Overflow {
+		work := world.FrameValue[htmlStickyWorkTag, htmlStickyWork]()
+		work.generation++
+		revision, generation = work.revision, work.generation
+	}
 	index := world.ScopeValue[htmlScrollContentTag, htmlScrollIndex[ScrollContent, htmlScrollPosition]]()
 	contents, _ := world.ComponentValueRevision[ScrollContent]()
 	transformWrites, transforms := world.ComponentValueRevision[scene.UITransform]()
-	if index.rebuild(world, [7]uint64{contents, transforms}, work.revision) {
+	if index.rebuild(world, [7]uint64{contents, transforms}, revision) {
 		for entity, access := range world.Query[ScrollContent](ecs.With[scene.UITransform]()).All {
 			content := access.Get()
 			entry := len(index.entries)
 			index.entries = append(index.entries, htmlScrollEntry[ScrollContent]{entity: entity, value: content})
 			index.add(content.Area, entry)
-			index.addSticky(content.sticky, entry)
-			index.addSticky(content.parentSticky, entry)
-			clear(index.seen)
+			if htmlfeatures.Overflow && (content.sticky != nil || content.parentSticky != nil) {
+				index.addSticky(content.sticky, entry)
+				index.addSticky(content.parentSticky, entry)
+				clear(index.seen)
+			}
 		}
 		index.trim()
 	} else {
@@ -180,7 +188,6 @@ func SyncScrollContent(world *ecs.World) {
 		index.dirtyOutput(world, transformWrites, 0, index.context.Changed[scene.UITransform](), htmlScrollContentArea)
 	}
 	index.generation++
-	work.generation++
 	for area, group := range index.groups {
 		snapshot := htmlScrollPosition{}
 		if scroll := world.GetRef[scene.UIScroll](area); scroll != nil {
@@ -198,10 +205,11 @@ func SyncScrollContent(world *ecs.World) {
 			entry.applied = index.generation
 			content := entry.value
 			offset, ok := scene.GetUIScrollOffset(world, content.Area)
-			if !ok && content.sticky == nil && content.parentSticky == nil {
+			if htmlfeatures.Overflow && (content.sticky != nil || content.parentSticky != nil) {
+				offset = offset.Add(content.sticky.resolve(world, generation)).Sub(content.parentSticky.resolve(world, generation))
+			} else if !ok {
 				continue
 			}
-			offset = offset.Add(content.sticky.resolve(world, work.generation)).Sub(content.parentSticky.resolve(world, work.generation))
 			transform, _ := world.Get[scene.UITransform](entry.entity)
 			transform.Translation.X.Value = content.X + offset.X()
 			transform.Translation.Y.Value = content.Y + offset.Y()

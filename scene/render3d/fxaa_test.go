@@ -36,7 +36,7 @@ func TestFXAACompleteCameraPhasesReuseAndLifecycle(t *testing.T) {
 	entity := world.Spawn(b)
 	mesh := graphics.CubeMesh(.5)
 	t.Cleanup(func() { _ = mesh.Dispose() })
-	shader, err := graphics.NewMeshShader(render.ShaderDescriptor{WebGL2FragmentSource: "void main(){}"})
+	shader, err := graphics.NewMeshShader(render.ShaderDescriptor{Fragment: []byte("void main(){}   ")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestFXAACompleteCameraPhasesReuseAndLifecycle(t *testing.T) {
 	if normal.Lighting.FogParams[3] != 1 || normal.Lighting.ToneMapping != 1 || driver.batches[4].Lighting.FogColor != normal.Lighting.FogColor || driver.batches[4].Lighting.ToneMapping != 1 || final.Lighting.FogParams[3] != 0 || final.Lighting.ToneMapping != 0 {
 		t.Fatal("camera fog/curve did not reach SSR resolve or leaked into FXAA")
 	}
-	if len(normal.Instances) != 2 || normal.Draws[0].Shader != shader.RenderHandleFor(device) || normal.Draws[1].AlphaMode != uint32(graphics.AlphaBlend) {
+	if gotHandle, uploadErr := shader.RenderHandleFor(device); uploadErr != nil || len(normal.Instances) != 2 || normal.Draws[0].Shader != gotHandle || normal.Draws[1].AlphaMode != uint32(graphics.AlphaBlend) {
 		t.Fatal("source omitted custom or transparent materials")
 	}
 	if normal.ViewProjection != [16]float32(view.frame.Camera.screenProjection) || driver.meshViewports[5] != (render.Rect{Width: 160, Height: 120}) || driver.meshViewports[6] != view.frame.Viewport {

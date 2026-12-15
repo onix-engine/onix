@@ -57,7 +57,7 @@ func TestSSRRenderingPhasesReuseAndLifecycle(t *testing.T) {
 	entity := world.Spawn(b)
 	mesh := graphics.CubeMesh(.5)
 	t.Cleanup(func() { _ = mesh.Dispose() })
-	shader, err := graphics.NewMeshShader(render.ShaderDescriptor{WebGL2FragmentSource: "void main(){}"})
+	shader, err := graphics.NewMeshShader(render.ShaderDescriptor{Fragment: []byte("void main(){}   ")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestSSRRenderingPhasesReuseAndLifecycle(t *testing.T) {
 		invalid = invalid || instance.Material[1] < 0
 		excluded = excluded || uint32(instance.Material[3])&render.MeshFlagNoReflection != 0
 	}
-	if !invalid || !excluded || driver.batches[3].Draws[0].Shader != shader.RenderHandleFor(device) {
+	if gotHandle, uploadErr := shader.RenderHandleFor(device); uploadErr != nil || !invalid || !excluded || driver.batches[3].Draws[0].Shader != gotHandle {
 		t.Fatal("custom shader isolation or receiver exclusion failed")
 	}
 	pack := func() {

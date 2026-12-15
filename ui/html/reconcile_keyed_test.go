@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/html/css"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
@@ -29,7 +30,7 @@ func TestHTMLKeyedSlotPreservesStaticChildrenAndReleasesReplacedNodes(t *testing
 	if first.Parent != nil || list.Children[first] != nil {
 		t.Fatal("replaced node or its nested state was retained")
 	}
-	if value, _ := parent.Children[1].Attr("class"); !htmlClassContains(value, "scope") {
+	if value, _ := parent.Children[1].Attr("class"); !css.HasClassToken(value, "scope") {
 		t.Fatal("replacement lost component scope")
 	}
 	reconcileHTMLComponentKeyedList(world, page, parent, list, next, "scope")

@@ -61,7 +61,6 @@ func (a *ModuleEditor) showColorPicker(id, value string, anchor rect) {
 	p := &a.colorPicker
 	p.field, p.mode, p.anchor, p.rgba = id, "hex", anchor, rgba
 	p.hue, p.saturation, p.value = rgbToHSV(rgba[0], rgba[1], rgba[2])
-	p.rebuildTextures()
 }
 
 func workspacePickerRGBA(value string) ([4]uint8, error) {
@@ -123,6 +122,10 @@ func (a *ModuleEditor) layoutWorkspaceColorPicker(world *ecs.World, panel rect) 
 		a.dialogElement(name, "color-picker-preview", 16, 220, panel.W-32, 32).Style += ";background:" + p.hex()
 		return
 	}
+	if err := p.rebuildTextures(); err != nil {
+		a.dialogError = err.Error()
+		return
+	}
 	registerEditorHTMLDialogTexture(world, "color-picker-sv", p.sv)
 	registerEditorHTMLDialogTexture(world, "color-picker-hue", p.hues)
 	sv, hue := a.workspaceColorPickerAreas()
@@ -171,7 +174,6 @@ func (a *ModuleEditor) setWorkspacePickerValue(name, value string) error {
 		p.saturation, p.value = s, v
 	}
 	p.rgba = rgba
-	p.rebuildTextures()
 	a.stageWorkspacePickerColor()
 	// Preserve text while it is being typed: expanding #rgb here would change
 	// the input and caret before the user can finish a six/eight-digit color.
@@ -210,11 +212,10 @@ func (a *ModuleEditor) dragWorkspacePicker(x, y float32) {
 	}
 	p.hue, p.saturation, p.value = h, s, v
 	p.rgba[0], p.rgba[1], p.rgba[2] = hsvToRGB(h, s, v)
-	p.rebuildTextures()
 	a.stageWorkspacePickerColor()
 }
 
-func (p *workspaceColorPicker) rebuildTextures() {
+func (p *workspaceColorPicker) rebuildTextures() error {
 	const width, height = 192, 128
 	hue := math.Mod(p.hue, 360)
 	if p.sv == nil || p.textureHue != hue {
@@ -230,9 +231,10 @@ func (p *workspaceColorPicker) rebuildTextures() {
 		}
 		if p.sv == nil {
 			pixels := image.RGBA{Pix: p.pixels, Stride: width * 4, Rect: image.Rect(0, 0, width, height)}
-			p.sv = graphics.CreateTextureByImageNoMipmap(&pixels)
-		} else {
-			p.sv.UpdateRegions([]graphics.TextureRegionUpdate{{Width: width, Height: height, Pixels: p.pixels}})
+			p.sv = graphics.TextureFromSharedImage(&pixels, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
+		} else if err := p.sv.UpdateRegions([]graphics.TextureRegionUpdate{{Width: width, Height: height, Pixels: p.pixels}}); err != nil {
+			p.textureHue = math.NaN()
+			return err
 		}
 		p.textureHue = hue
 	}
@@ -245,8 +247,9 @@ func (p *workspaceColorPicker) rebuildTextures() {
 				pixel[0], pixel[1], pixel[2], pixel[3] = r, g, b, 255
 			}
 		}
-		p.hues = graphics.CreateTextureBySharedImage(pixels, false, graphics.ResourceUsageDefault)
+		p.hues = graphics.TextureFromSharedImage(pixels, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	}
+	return nil
 }
 
 func (a *ModuleEditor) updateWorkspacePopupPointer(pointer input.Pointer) {

@@ -7,6 +7,7 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
 	onixtext "github.com/onix-engine/onix/text"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 // UIStaticText2D describes a single prelaid-out run. The glyph positions are
@@ -222,9 +223,8 @@ func (slot *uiBoxPaintSlot2D) appendText(items []renderItem2D, snapshots *render
 		paint.cache = run.Font.GlyphCache(run.FontSize*scale, run.DPI)
 		paint.rasterScale = scale
 		previous := paint.glyphs
-		paint.glyphs, _ = appendPrelayoutGlyphs(resetLayoutBuffer(previous, len(run.Layout.Glyphs)), nil, run.Layout, paint.cache, scale, "", 0)
+		paint.glyphs, _ = appendPrelayoutGlyphs(resetLayoutBuffer(previous, len(run.Layout.Glyphs)), nil, run.Layout, paint.cache, scale, piecetree.Snapshot{}, 0)
 		clearSnapshotTail(paint.glyphs, len(previous))
-		paint.cache.FlushUploads()
 	}
 	paint.Alpha, paint.LCD = 1, run.LCD
 	if !snapshots.borrow {

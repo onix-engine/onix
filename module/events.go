@@ -111,8 +111,7 @@ func (m Message) ResultValue[T any]() (Result[T], bool) {
 
 type valueStore interface {
 	forward(*Runtime, envelope) error
-	length(uint8) int
-	truncate(uint8, int)
+	reset(uint8)
 }
 
 type store[T any] struct {
@@ -124,15 +123,14 @@ type store[T any] struct {
 func newStore[T any](capacity int) *store[T] {
 	return &store[T]{values: [4][]T{make([]T, 0, capacity), make([]T, 0, capacity)}}
 }
-func (s *store[T]) length(buffer uint8) int { return len(s.values[buffer]) }
-func (s *store[T]) truncate(buffer uint8, length int) {
+func (s *store[T]) reset(buffer uint8) {
 	if s.drop != nil {
-		for _, v := range s.values[buffer][length:] {
+		for _, v := range s.values[buffer] {
 			s.drop(v)
 		}
 	}
-	clear(s.values[buffer][length:])
-	s.values[buffer] = s.values[buffer][:length]
+	clear(s.values[buffer])
+	s.values[buffer] = s.values[buffer][:0]
 }
 func (e envelope) deliver(err error) error {
 	c := e.target

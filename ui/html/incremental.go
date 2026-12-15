@@ -187,6 +187,57 @@ func syncHTMLDocumentIndex(state *htmlRenderState) {
 	state.IndexDirty = false
 }
 
+// DOM mutations and live form changes must invalidate the same selector matches.
+type htmlStyleScope uint8
+
+const (
+	styleSubtree htmlStyleScope = iota
+	styleSiblings
+	styleDocument
+)
+
+func (state *htmlRenderState) styleScope() htmlStyleScope {
+	if state.StyleCache.NeedsDocumentStyle(state.Stylesheet) {
+		return styleDocument
+	}
+	if state.StyleCache.NeedsSiblingStyle(state.Stylesheet) {
+		return styleSiblings
+	}
+	return styleSubtree
+}
+
+func (scope htmlStyleScope) root(document, node *uinode.Node, kind htmlMutation) *uinode.Node {
+	if scope == styleDocument || node == document || node.Data == "html" || kind&(htmlMutationContent|htmlMutationDefinitions) != 0 {
+		return document
+	}
+	if scope == styleSiblings && node.Parent != nil && kind&(htmlMutationStyle|htmlMutationStructure|htmlMutationText|htmlMutationAttribute) != 0 {
+		return node.Parent
+	}
+	return node
+}
+
+// A live control update affects one control or a pair of radio buttons.
+// Keep this separate from the original nodes that need their visuals updated.
+func (state *htmlRenderState) controlStyleRoots(nodes, dst []*uinode.Node) []*uinode.Node {
+	scope := state.styleScope()
+	for _, node := range nodes {
+		root := scope.root(state.Root, node, htmlMutationAttribute)
+		if root == state.Root {
+			return append(dst[:0], root)
+		}
+		if len(dst) > 0 {
+			if root.Within(dst[0]) {
+				return dst
+			}
+			if dst[0].Within(root) {
+				return append(dst[:0], root)
+			}
+		}
+		dst = append(dst, root)
+	}
+	return dst
+}
+
 func prepareHTMLMutationRoots(state *htmlRenderState) bool {
 	clear(state.MutationRoots)
 	state.MutationRoots = state.MutationRoots[:0]
@@ -197,8 +248,8 @@ func prepareHTMLMutationRoots(state *htmlRenderState) bool {
 	defer state.NodeFlags.clear()
 	defer state.NodeAncestors.clear()
 	withinDocument := func(node *uinode.Node, inside bool) bool { return inside || node == state.Root }
-	document := state.StyleCache.NeedsDocumentStyle(state.Stylesheet)
-	siblingStyle := state.StyleCache.NeedsSiblingStyle(state.Stylesheet)
+	scope := state.styleScope()
+	document := scope == styleDocument
 	layoutDirty := false
 	for node, kind := range state.Mutations {
 		if kind&(htmlMutationContent|htmlMutationStructure|htmlMutationText|htmlMutationAttribute) != 0 {
@@ -209,17 +260,18 @@ func prepareHTMLMutationRoots(state *htmlRenderState) bool {
 			layoutDirty = true
 		}
 		if kind&(htmlMutationContent|htmlMutationDefinitions) != 0 {
-			layoutDirty, document = true, true
+			layoutDirty = true
 		}
-		if node == state.Root || node.Data == "html" {
-			document = true
-		}
-		if document || !state.NodeFlags.resolve(node, htmlNodeParent, withinDocument) {
+		if document {
 			continue
 		}
-		mutationRoot := node
-		if siblingStyle && kind&(htmlMutationStyle|htmlMutationStructure|htmlMutationText|htmlMutationAttribute) != 0 && node.Parent != nil {
-			mutationRoot = node.Parent
+		mutationRoot := scope.root(state.Root, node, kind)
+		if mutationRoot == state.Root {
+			document = true
+			continue
+		}
+		if !state.NodeFlags.resolve(node, htmlNodeParent, withinDocument) {
+			continue
 		}
 		state.MutationRootSet[mutationRoot] = struct{}{}
 	}

@@ -40,13 +40,13 @@ func TestGPUOnlyTextureRegionBeforeFirstExplicitUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer device.Destroy()
-	texture := CreateEmptyTexture(2, 2, render.TextureFormatR8, ResourceUsageGPU)
+	texture := CreateEmptyTexture(2, 2, render.TextureFormatR8, TextureOptions{Usage: ResourceUsageGPU})
 	defer texture.Dispose()
 	texture.UpdateRegions([]TextureRegionUpdate{{X: 1, Y: 1, Width: 1, Height: 1, Pixels: []byte{173}}})
 	if driver.next != 0 {
 		t.Fatal("CPU patch implicitly created GPU residency")
 	}
-	if !texture.RenderHandleFor(device).Valid() || len(driver.createdPixels) != 4 || driver.createdPixels[3] != 173 {
+	if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || len(driver.createdPixels) != 4 || driver.createdPixels[3] != 173 {
 		t.Fatal("first explicit upload lost pending GPU-only texture patch")
 	}
 }

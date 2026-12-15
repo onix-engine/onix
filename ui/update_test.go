@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"testing"
+
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
-	"testing"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func TestVisualSettersPreserveFieldsAndSkipEqualWrites(t *testing.T) {
@@ -12,7 +14,7 @@ func TestVisualSettersPreserveFieldsAndSkipEqualWrites(t *testing.T) {
 	spawner := world.NewSpawner3[scene.Text2D, scene.UITransform, scene.Size2D]()
 	transform := scene.NewUITransform()
 	transform.Scale, transform.Rotation = mgl32.Vec2{2, 3}, 0.5
-	entity := spawner.Spawn(scene.Text2D{Value: "old", FontSize: 18, Spans: []scene.TextSpan2D{{}}}, transform, scene.Size2D{Width: 10, Height: 20})
+	entity := spawner.Spawn(scene.Text2D{Value: piecetree.FromString("old"), FontSize: 18, Spans: []scene.TextSpan2D{{}}}, transform, scene.Size2D{Width: 10, Height: 20})
 	if !SetText(world, entity, "new") || !SetPosition(world, entity, scene.Px2(30, 40)) || !SetSize(world, entity, 50, 60) {
 		t.Fatal("changed fields did not submit")
 	}
@@ -28,8 +30,9 @@ func TestVisualSettersPreserveFieldsAndSkipEqualWrites(t *testing.T) {
 		return versions
 	}
 	before := componentVersions()
+	snapshot := piecetree.FromString("nw").Replace(1, 1, "e")
 	run := func() {
-		if SetText(world, entity, "new") || SetPosition(world, entity, scene.Px2(30, 40)) || SetSize(world, entity, 50, 60) {
+		if SetText(world, entity, "new") || SetText(world, entity, snapshot) || SetPosition(world, entity, scene.Px2(30, 40)) || SetSize(world, entity, 50, 60) {
 			panic("equal update submitted")
 		}
 	}
@@ -38,6 +41,10 @@ func TestVisualSettersPreserveFieldsAndSkipEqualWrites(t *testing.T) {
 	}
 	if before != componentVersions() {
 		t.Fatal("equal setter marked Changed")
+	}
+	edited := snapshot.Replace(3, 3, "!")
+	if !SetText(world, entity, edited) || text.Value != edited || SetText(world, entity, "new!") || edited.Materialized() {
+		t.Fatal("SetText did not retain the edited snapshot")
 	}
 	world.Despawn(entity)
 	if SetText(world, entity, "missing") || SetPosition(world, entity, scene.Px2(1, 2)) || SetSize(world, entity, 1, 2) {

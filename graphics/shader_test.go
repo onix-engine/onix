@@ -7,37 +7,35 @@ import (
 )
 
 func TestMeshShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
-	shader, err := NewMeshShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	shader, err := NewMeshShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatalf("create deferred mesh shader: %v", err)
 	}
-	if shader.RenderHandleFor(nil).Valid() {
+	if gotHandle, uploadErr := shader.RenderHandleFor(nil); uploadErr != nil || gotHandle.Valid() {
 		t.Fatal("deferred mesh shader unexpectedly has a GPU handle")
 	}
 	if err := shader.Dispose(); err != nil {
 		t.Fatalf("dispose deferred mesh shader: %v", err)
 	}
 	descriptor := shader.Descriptor()
-	if shader.UploadError() == nil || len(descriptor.VulkanVertexSPIRV) != 0 || len(descriptor.VulkanFragmentSPIRV) != 0 ||
-		descriptor.MetalSource != "" || descriptor.WebGL2VertexSource != "" || descriptor.WebGL2FragmentSource != "" {
+	if _, err := shader.RenderHandleFor(nil); err == nil || len(descriptor.Vertex) != 0 || len(descriptor.Fragment) != 0 {
 		t.Fatal("disposed mesh shader remained uploadable")
 	}
 }
 
 func TestMaterial2DShaderCanBeCreatedBeforeRendererAndDisposed(t *testing.T) {
-	shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+	shader, err := NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 	if err != nil {
 		t.Fatalf("create deferred Material2D shader: %v", err)
 	}
-	if shader.RenderHandleFor(nil).Valid() {
+	if gotHandle, uploadErr := shader.RenderHandleFor(nil); uploadErr != nil || gotHandle.Valid() {
 		t.Fatal("deferred Material2D shader unexpectedly has a GPU handle")
 	}
 	if err := shader.Dispose(); err != nil {
 		t.Fatalf("dispose deferred Material2D shader: %v", err)
 	}
 	descriptor := shader.Descriptor()
-	if shader.UploadError() == nil || len(descriptor.VulkanVertexSPIRV) != 0 || len(descriptor.VulkanFragmentSPIRV) != 0 ||
-		descriptor.MetalSource != "" || descriptor.WebGL2VertexSource != "" || descriptor.WebGL2FragmentSource != "" {
+	if _, err := shader.RenderHandleFor(nil); err == nil || len(descriptor.Vertex) != 0 || len(descriptor.Fragment) != 0 {
 		t.Fatal("disposed Material2D shader remained uploadable")
 	}
 }

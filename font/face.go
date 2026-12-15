@@ -166,21 +166,18 @@ func ParseIndex(data []byte, index int) (*Face, error) {
 		}
 		face.Kern = kern
 	}
-	if cffData, err := sfntData.table("CFF "); err == nil {
-		cffFont, err := parseCFF(cffData, maxp.NumGlyphs)
+	if cffGlyphsEnabled {
+		if data, ok := sfntData.lookup("CFF "); ok {
+			face.CFF, err = parseCFF(data, maxp.NumGlyphs)
+		} else if data, ok := sfntData.lookup("CFF2"); ok {
+			face.CFF, err = parseCFF2(data, maxp.NumGlyphs)
+		}
 		if err != nil {
 			return nil, err
 		}
-		face.CFF = cffFont
-		return face, nil
-	}
-	if cffData, err := sfntData.table("CFF2"); err == nil {
-		cffFont, err := parseCFF2(cffData, maxp.NumGlyphs)
-		if err != nil {
-			return nil, err
+		if face.CFF != nil {
+			return face, nil
 		}
-		face.CFF = cffFont
-		return face, nil
 	}
 
 	locaData, err := sfntData.table("loca")
@@ -286,7 +283,7 @@ func (f *Face) textEdgeHeight(height int16, character rune) int16 {
 
 func (f *Face) Glyph(glyphID uint16) (*Glyph, error) {
 	defer runtime.KeepAlive(f)
-	if f.CFF != nil {
+	if cffGlyphsEnabled && f.CFF != nil {
 		return nil, errors.New("glyph extraction is only available for glyf-based fonts")
 	}
 	if int(glyphID)+1 >= len(f.Loca) {
@@ -307,7 +304,7 @@ func (f *Face) GlyphBounds(glyphID uint16) (Bounds, error) {
 		bounds, err := f.italicSource.GlyphBounds(glyphID)
 		return italicBounds(bounds), err
 	}
-	if f.CFF != nil {
+	if cffGlyphsEnabled && f.CFF != nil {
 		outline, err := f.Outline(glyphID)
 		if err != nil || outline == nil {
 			return Bounds{}, err

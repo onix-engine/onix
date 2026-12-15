@@ -38,21 +38,20 @@ func (*incrementalTestDriver) EndRenderTarget() error { return nil }
 func incrementalRenderFixture(tb testing.TB, count int, covered bool) (*ecs.World, *graphics.Canvas2D, *incrementalTestDriver, []ecs.Entity) {
 	tb.Helper()
 	driver := &incrementalTestDriver{canvasTestDriver: canvasTestDriver{viewport: render.Rect{Width: 1280, Height: 720}}}
-	previous := render.ActiveDevice()
 	device, err := render.NewDevice(driver)
 	if err != nil {
 		tb.Fatal(err)
 	}
 	device.Activate()
 	canvas := graphics.NewCanvas2D(device, 1280, 720)
-	tb.Cleanup(func() { _ = canvas.FinishFrame(); device.Destroy(); previous.Activate() })
+	tb.Cleanup(func() { _ = canvas.FinishFrame(); device.Destroy() })
 	world := ecs.NewWorld()
 	graphics.BindFrame(world, canvas)
 	RegisterSpriteRenderer2D(world)
 	RegisterCameraRenderer2D(world)
 	state := RenderWorldFor(world)
 	tb.Cleanup(func() { _ = state.Dispose() })
-	state.Cameras = []ExtractedCamera{{Entity: 1, Camera: Camera{Clear: true, ClearColor: graphics.Black}, Pipeline: CameraPipeline2D}}
+	state.Cameras = []ExtractedCamera{{Entity: 1, defaultUI: 1, Camera: Camera{Clear: true, ClearColor: graphics.Black}, Pipeline: CameraPipeline2D}}
 	entities := make([]ecs.Entity, count)
 	for i := range entities {
 		bundle := ecs.NewBundle(5)

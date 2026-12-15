@@ -3,77 +3,55 @@ package project
 import (
 	"errors"
 	"io/fs"
-	"slices"
 
 	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/resource"
 )
 
-const ModulePlanFile = "resources/modules.bin"
+const CompiledProjectFile = "resources/modules.bin"
 
-// MarshalModulePlan is build-time work. The binary retains resolved indices,
-// typed slot defaults and behavior entries for every registered scene.
-func MarshalModulePlan(plan *ProjectPlan) ([]byte, error) {
-	if plan == nil {
-		return nil, errors.New("module project plan is nil")
+// MarshalCompiledProject encodes resolved indices, typed slot defaults and
+// behavior entries for every registered scene.
+func MarshalCompiledProject(compiled *CompiledProject) ([]byte, error) {
+	if compiled == nil {
+		return nil, errors.New("compiled project is nil")
 	}
-	// Project compilation also serves the editor, which needs the source
-	// trees. Only copy the slices whose headers we change for publication.
-	runtime := *plan
-	runtime.Scenes = slices.Clone(plan.Scenes)
-	for i := range runtime.Scenes {
-		runtime.Scenes[i].Spec.Modules = nil
-	}
-	runtime.Mods = slices.Clone(plan.Mods)
-	for i := range runtime.Mods {
-		runtime.Mods[i].Spec.Elements = nil
-		runtime.Mods[i].Spec.Slots = nil
-	}
-	return typedbin.Marshal(runtime)
+	return typedbin.Marshal(*compiled)
 }
 
-var modulePlanMaps = []typedbin.MapDecoder{
-	typedbin.Map[string, ModResourceSpec],
+var compiledProjectMaps = []typedbin.MapDecoder{
 	typedbin.Map[ValueType, ValueSchema],
 	typedbin.Map[string, ValueType],
-	typedbin.Map[string, SlotSpec],
-	typedbin.Map[string, rawSlotValue],
 }
 
-func ReadModulePlan(source fs.FS) (*ProjectPlan, error) {
-	blob, err := openProjectBlob(source, ModulePlanFile)
+// ReadCompiledProject loads the compiled project from resources/modules.bin.
+func ReadCompiledProject(source fs.FS) (*CompiledProject, error) {
+	blob, err := openProjectBlob(source, CompiledProjectFile)
 	if err != nil {
-		return nil, errutil.Wrap("load module plan: ", err)
+		return nil, errutil.Wrap("load compiled project: ", err)
 	}
 	defer blob.Close()
 	data, err := blob.Bytes()
 	if err != nil {
-		return nil, errutil.Wrap("load module plan: ", err)
+		return nil, errutil.Wrap("load compiled project: ", err)
 	}
-	plan, err := typedbin.UnmarshalResource[ProjectPlan](data, modulePlanMaps...)
+	compiled, err := typedbin.UnmarshalResource[CompiledProject](data, compiledProjectMaps...)
 	if err != nil {
-		return nil, errutil.Wrap(ModulePlanFile+": ", err)
+		return nil, errutil.Wrap(CompiledProjectFile+": ", err)
 	}
-	if uint64(plan.Entry) >= uint64(len(plan.Scenes)) || plan.Scenes[plan.Entry].ID != plan.Spec.Entry {
-		return nil, errors.New(ModulePlanFile + ": invalid entry index")
+	if uint64(compiled.Entry) >= uint64(len(compiled.Scenes)) || compiled.Scenes[compiled.Entry].ID != compiled.Spec.Entry {
+		return nil, errors.New(CompiledProjectFile + ": invalid entry index")
 	}
-	return &plan, nil
+	return &compiled, nil
 }
 
 // OpenModuleProject uses the mounted package source in published applications.
 // Authoring builds without a package mount read the current project directory.
-func OpenModuleProject() (*ProjectPlan, fs.FS, error) {
-	if source, root, ok := resource.Default(); ok {
-		if root != "." {
-			var err error
-			source, err = resource.Sub(source, root)
-			if err != nil {
-				return nil, nil, err
-			}
-		}
-		plan, err := ReadModulePlan(source)
-		return plan, source, err
+func OpenModuleProject() (*CompiledProject, fs.FS, error) {
+	if source, ok := resource.Default(); ok {
+		compiled, err := ReadCompiledProject(source)
+		return compiled, source, err
 	}
 	return openModuleAuthoringProject()
 }

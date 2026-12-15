@@ -114,7 +114,7 @@ func TestPreformattedTabUsesComputedTabSize(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compute styles: %v", err)
 		}
-		root, err := Build(doc, styles, face, 500, 100)
+		root, err := BuildWithFonts(doc, styles, face, nil, 500, 100)
 		if err != nil {
 			t.Fatalf("build layout: %v", err)
 		}
@@ -354,7 +354,7 @@ func TestLineHeightKeepsNegativeHalfLeading(t *testing.T) {
 		t.Fatalf("compute styles: %v", err)
 	}
 	face := loadLayoutTestFace(t)
-	root, err := Build(doc, styles, face, 120, 80)
+	root, err := BuildWithFonts(doc, styles, face, nil, 120, 80)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}
@@ -410,5 +410,22 @@ func TestUsedLineHeightUsesMetricsForNamedUIFont(t *testing.T) {
 	want := (float64(face.Hhea.Ascent) - descent + float64(face.Hhea.LineGap)) * (13 / float64(face.Head.UnitsPerEm))
 	if got := UsedLineHeight(computed, face); math.Abs(got-want) > 1e-9 {
 		t.Fatalf("named ui line-height = %v, want %v", got, want)
+	}
+}
+
+func TestCheckboxTextFollowsLiveState(t *testing.T) {
+	doc, err := parse.Parse(`<input type="CHECKBOX" checked>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := doc.Children[0]
+	input.States.Set(element.StateChecked, false)
+	if got, ok := syntheticControlText(input); !ok || got.Text != "" {
+		t.Fatalf("unchecked text = %q", got.Text)
+	}
+	input.RemoveAttr("checked")
+	input.States.Set(element.StateChecked, true)
+	if got, ok := syntheticControlText(input); !ok || got.Text != "✓" {
+		t.Fatalf("checked text = %q", got.Text)
 	}
 }

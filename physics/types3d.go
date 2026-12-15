@@ -103,7 +103,7 @@ func (body Body3D) Type() BodyType {
 
 func (body Body3D) SetType(value BodyType) {
 	if state := body.state(); state != nil {
-		body.world.setBodyType(state, value)
+		body.setBodyType(state, value)
 		state.updateInverseMass()
 	}
 }
@@ -234,7 +234,7 @@ func (collider ColliderHandle3D[S]) Shape() S {
 
 func (collider ColliderHandle3D[S]) SetShape(shape S) {
 	if collider.world != nil {
-		if index, state := collider.world.resolveCollider(collider.id); state != nil && state.setColliderShape3D(shape) {
+		if index, state := collider.world.resolveCollider(collider.id); state != nil && collider.world.setColliderShape3D(state, shape) {
 			collider.world.markProxy(index, true)
 		}
 	}

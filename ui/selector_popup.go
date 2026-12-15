@@ -122,10 +122,10 @@ func (p *selectorPopup) syncRows(world *ecs.World, owner ecs.Entity, layout sele
 		*world.GetMut[SelectorItem](slot.item) = SelectorItem{Owner: owner, Index: index, Label: label, Disabled: disabled}
 		SetControlDisabled(world, slot.item, disabled)
 		text := world.GetMut[scene.Text2D](slot.text)
-		text.Value = label
+		text.SetValue(label)
 		centerTextVertically(world, slot.text, layout.size.Height)
 		if p.authoredFont {
-			syncAuthoredTextContent(world, slot.text, slot.item, text, nil)
+			syncOptionColor(world, slot.item, text)
 		}
 	}
 }

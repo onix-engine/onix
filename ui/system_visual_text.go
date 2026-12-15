@@ -520,10 +520,8 @@ func textFieldVisualSnapshot(world *ecs.World, owner ecs.Entity, field TextField
 }
 func setTextFieldVisual(world *ecs.World, owner ecs.Entity, field TextField, text *scene.Text2D) {
 	if field.Buffer != nil {
-		text.Value = ""
-		text.Source = textFieldVisualSnapshot(world, owner, field)
+		text.Value = textFieldVisualSnapshot(world, owner, field)
 	} else {
-		text.Source = piecetree.Snapshot{}
-		text.Value = textFieldDisplay(world, owner, field)
+		text.SetValue(textFieldDisplay(world, owner, field))
 	}
 }

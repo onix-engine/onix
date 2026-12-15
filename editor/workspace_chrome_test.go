@@ -12,7 +12,6 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/project"
-	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -361,10 +360,10 @@ func TestWorkspaceEngineSettingsLayout(t *testing.T) {
 	if paths.Y+paths.Height > panel.Y+panel.Height {
 		t.Fatal("texture exclusions overflow the default panel")
 	}
-	graphics.BindFrame(world, graphics.NewCanvas2D(render.ActiveDevice(), 650, 520))
+	graphics.BindFrame(world, graphics.NewCanvas2D(nil, 650, 520))
 	syncWorkspaceTest(t, a, world)
-	first = bounds(htmlDialogFieldID("project", "project.engine.resources.images"))
-	second = bounds(htmlDialogFieldID("project", "project.engine.resources.fonts"))
+	first = bounds(htmlDialogFieldID("project", "project.engine.resources.font"))
+	second = bounds(htmlDialogFieldID("project", "project.engine.resources.audio"))
 	node, _ := htmlui.NodeByID(world, owner, "project-resources")
 	if _, ok := node.ScrollContainer(); !ok || second.Y < first.Y+first.Height {
 		t.Fatal("narrow panel must stack and scroll")
@@ -417,7 +416,7 @@ func TestWorkspaceProjectSettingsPages(t *testing.T) {
 	if keep.Y+keep.Height > packages.Y+packages.Height {
 		t.Fatal("package controls overflow the settings page")
 	}
-	graphics.BindFrame(world, graphics.NewCanvas2D(render.ActiveDevice(), 650, 520))
+	graphics.BindFrame(world, graphics.NewCanvas2D(nil, 650, 520))
 	syncWorkspaceTest(t, a, world)
 	packages = bounds("project-packages")
 	remove := bounds("project-resource-packages-remove")
@@ -581,7 +580,7 @@ func TestWorkspaceTextureExcludesDraft(t *testing.T) {
 	if !a.projectEngine.TextureCompression {
 		t.Fatal("clicking the compression label did not toggle its checkbox")
 	}
-	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", "project.engine.resources.spine"), "true", htmlui.EventChange)
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("project", "project.engine.resources.video"), "true", htmlui.EventChange)
 	workspaceDialogTestEvent(t, a, world, "project-category-features", "", htmlui.EventClick)
 	workspaceDialogTestEvent(t, a, world, "project-category-resources", "", htmlui.EventClick)
 	if a.dialogFields[paths].Value != draft || a.Document.Spec.Engine.TextureCompression {
@@ -590,7 +589,7 @@ func TestWorkspaceTextureExcludesDraft(t *testing.T) {
 	workspaceDialogTestEvent(t, a, world, "project-save", "", htmlui.EventClick)
 	engine := a.Document.Spec.Engine
 	want := []string{"resources/pixel,art.png", "resources/ui.png"}
-	if !engine.TextureCompression || !engine.HasResource(project.ResourceImages) || !slices.Equal(engine.TextureCompressionExcludes, want) {
+	if !engine.TextureCompression || !engine.HasResource(project.ResourceVideo) || !slices.Equal(engine.TextureCompressionExcludes, want) {
 		t.Fatal("saved engine settings", engine, a.status)
 	}
 	open()
@@ -679,6 +678,16 @@ func TestWorkspaceBuildOptionsAndResultDialogsUseResources(t *testing.T) {
 	if a.buildOptions.JavaPackage != "com.example.game" || a.buildOptions.AndroidMinSDK != 28 {
 		t.Fatal("platform-specific build fields ignored")
 	}
+	workspaceDialogTestEvent(t, a, world, "build-platform-harmonyos", "", htmlui.EventClick)
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("build", buildHarmonyBundleField), "com.example.harmony", htmlui.EventInput)
+	if a.buildOptions.Platform != BuildPlatformHarmonyOS || a.buildOptions.PackageFormat != BuildPackageHAP ||
+		a.buildOptions.HarmonyBundleName != "com.example.harmony" || a.buildOptions.JavaPackage != "com.example.game" {
+		t.Fatalf("unexpected HarmonyOS build options: %+v", a.buildOptions)
+	}
+	workspaceDialogTestEvent(t, a, world, "build-package-format-project", "", htmlui.EventClick)
+	if a.buildOptions.PackageFormat != BuildPackageProject {
+		t.Fatal("DevEco project export ignored")
+	}
 	workspaceDialogTestEvent(t, a, world, "build-platform-macos", "", htmlui.EventClick)
 	workspaceDialogTestEvent(t, a, world, "build-architecture-arm64", "", htmlui.EventClick)
 	workspaceDialogTestEvent(t, a, world, "build-package-format-dmg", "", htmlui.EventClick)
@@ -716,6 +725,15 @@ func TestWorkspaceDialogPathFieldsUseNativePickers(t *testing.T) {
 	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("build", buildAndroidSDKField)+"-browse", "", htmlui.EventClick)
 	if a.buildOptions.AndroidSDK != sdk || options.Title != "Android SDK" {
 		t.Fatalf("Android SDK field did not use the native folder picker: %q %+v", a.buildOptions.AndroidSDK, options)
+	}
+	workspaceDialogTestEvent(t, a, world, "build-platform-harmonyos", "", htmlui.EventClick)
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("build", buildHarmonyToolsField)+"-browse", "", htmlui.EventClick)
+	if a.buildOptions.HarmonyTools != sdk || options.Title != "HarmonyOS Command Line Tools" {
+		t.Fatalf("HarmonyOS tools directory was not selected: %q %+v", a.buildOptions.HarmonyTools, options)
+	}
+	workspaceDialogTestEvent(t, a, world, htmlDialogFieldID("build", buildHarmonyGoField)+"-browse", "", htmlui.EventClick)
+	if a.buildOptions.HarmonyGoRoot != sdk || options.Title != "OpenHarmony Go Root" {
+		t.Fatalf("HarmonyOS Go directory was not selected: %q %+v", a.buildOptions.HarmonyGoRoot, options)
 	}
 	workspaceDialogTestEvent(t, a, world, "build-close", "", htmlui.EventClick)
 	a.action("edit.project-settings")

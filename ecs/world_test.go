@@ -102,8 +102,6 @@ func TestWorldStateAPIsPanicForNilWorld(t *testing.T) {
 		"despawn":              func() { world.Despawn(0) },
 		"is alive":             func() { world.IsAlive(0) },
 		"entity count":         func() { world.EntityCount() },
-		"entity slot":          func() { world.Slot(0) },
-		"entity by slot":       func() { world.EntityBySlot(EntitySlot{}) },
 		"insert":               func() { _ = world.Insert(Entity(0), testPosition{}) },
 		"remove":               func() { world.Remove[testPosition](0) },
 		"has":                  func() { world.Has[testPosition](0) },
@@ -268,119 +266,11 @@ func TestEntityGenerationRejectsStaleEntity(t *testing.T) {
 	if stale == replacement {
 		t.Fatal("expected reused entity index to have a new generation")
 	}
-	if world.IsAlive(stale) {
+	if world.IsAlive(stale) || world.Has[testPosition](stale) || world.GetRef[testPosition](stale) != nil || world.GetMut[testPosition](stale) != nil {
 		t.Fatal("stale entity must remain invalid")
 	}
 	if position, ok := world.Get[testPosition](replacement); !ok || position.X != 7 {
 		t.Fatalf("unexpected replacement component: %#v ok=%v", position, ok)
-	}
-}
-
-func TestEntitySlotBindsWorldAndRejectsEmptyAndStaleEntities(t *testing.T) {
-	world := NewWorld()
-	bundle := NewBundle(1)
-	bundle.Put(testPosition{X: 4})
-	entity := world.Spawn(bundle)
-	slot := world.Slot(entity)
-	assertMissing := func(slot EntitySlot) {
-		t.Helper()
-		if slot.Has[testPosition]() {
-			t.Fatal("empty or stale slot has a component")
-		}
-		if value, ok := slot.Get[testPosition](); ok || value != (testPosition{}) {
-			t.Fatalf("empty or stale slot read = %+v/%v", value, ok)
-		}
-		if slot.GetRef[testPosition]() != nil || slot.GetMut[testPosition]() != nil {
-			t.Fatal("empty or stale slot returned a component pointer")
-		}
-	}
-	assertMissing(EntitySlot{})
-
-	if !slot.Valid() {
-		t.Fatal("alive entity slot must be valid")
-	}
-	if (EntitySlot{}).Valid() {
-		t.Fatal("zero entity slot must be invalid")
-	}
-	if got, ok := world.EntityBySlot(slot); !ok || got != entity {
-		t.Fatalf("slot resolved to %d/%v, want %d/true", got, ok, entity)
-	}
-	if slot.Entity() != entity || !slot.Has[testPosition]() {
-		t.Fatalf("slot does not expose entity %d with its component", entity)
-	}
-	if got, ok := NewWorld().EntityBySlot(slot); ok || got != 0 {
-		t.Fatalf("foreign world resolved slot to %d/%v", got, ok)
-	}
-	foreign := NewWorld()
-	foreignEntity := foreign.Spawn(bundle)
-	foreignSlot := foreign.Slot(foreignEntity)
-	if got, ok := world.EntityBySlot(foreignSlot); ok || got != 0 {
-		t.Fatalf("world accepted a foreign slot as %d/%v", got, ok)
-	}
-	if foreignEntity != entity {
-		t.Fatal("test requires identical handles in different worlds")
-	}
-	foreignSlot.MustMut[testPosition]().X = 9
-	tick := world.ChangeTick()
-	version, _ := world.ComponentRevision[testPosition]()
-	if value, ok := slot.Get[testPosition](); !ok || value.X != 4 {
-		t.Fatalf("slot read from wrong world: %+v/%v", value, ok)
-	}
-	if value := slot.GetRef[testPosition](); value == nil || value.X != 4 {
-		t.Fatalf("slot reference came from wrong world: %+v", value)
-	}
-	if current, _ := world.ComponentRevision[testPosition](); world.ChangeTick() != tick || current != version {
-		t.Fatal("slot reads marked the component changed")
-	}
-	slot.GetMut[testPosition]().X = 5
-	if value := foreignSlot.GetRef[testPosition](); value.X != 9 {
-		t.Fatal("slot mutation affected a different world")
-	}
-	if current, _ := world.ComponentRevision[testPosition](); world.ChangeTick() <= tick || current <= version {
-		t.Fatal("slot mutation did not mark the component changed")
-	}
-
-	if !world.Despawn(entity) {
-		t.Fatal("expected entity despawn")
-	}
-	if got, ok := world.EntityBySlot(slot); ok || got != 0 {
-		t.Fatalf("stale slot resolved after despawn to %d/%v", got, ok)
-	}
-	assertMissing(slot)
-
-	replacement := world.Spawn(bundle)
-	if got, ok := world.EntityBySlot(slot); ok || got != 0 {
-		t.Fatalf("stale slot resolved after index reuse to %d/%v (replacement %d)", got, ok, replacement)
-	}
-	assertMissing(slot)
-	if got, ok := world.EntityBySlot(world.Slot(replacement)); !ok || got != replacement {
-		t.Fatalf("replacement slot resolved to %d/%v, want %d/true", got, ok, replacement)
-	}
-}
-
-func TestEntitySlotLookupDoesNotAllocate(t *testing.T) {
-	world := NewWorld()
-	bundle := NewBundle(1)
-	bundle.Put(testPosition{})
-	entity := world.Spawn(bundle)
-	slot := world.Slot(entity)
-	if allocations := testing.AllocsPerRun(100, func() {
-		if resolved, ok := world.EntityBySlot(slot); !ok || resolved != entity {
-			t.Fatalf("slot resolved to %d/%v, want %d/true", resolved, ok, entity)
-		}
-	}); allocations != 0 {
-		t.Fatalf("slot lookup allocated %.0f objects, want 0", allocations)
-	}
-	if position, ok := slot.Get[testPosition](); !ok || position != (testPosition{}) {
-		t.Fatalf("slot component read = %+v/%v", position, ok)
-	}
-	if allocations := testing.AllocsPerRun(100, func() {
-		position := slot.GetMut[testPosition]()
-		if position == nil {
-			t.Fatal("slot mutable component read failed")
-		}
-	}); allocations != 0 {
-		t.Fatalf("slot component lookup allocated %.0f objects, want 0", allocations)
 	}
 }
 
@@ -1072,8 +962,8 @@ func TestResourceChangeDetection(t *testing.T) {
 	if err := schedule.Run(world); err != nil {
 		t.Fatalf("replacement run: %v", err)
 	}
-	value, ok := world.GetResourceMut[int]()
-	if !ok {
+	value := world.GetResourceMut[int]()
+	if value == nil {
 		t.Fatal("expected mutable resource")
 	}
 	*value = 3

@@ -82,10 +82,7 @@ func updateUIScroll(context *ecs.SystemContext) error {
 		return nil
 	}
 	pointer := inputState.Pointer()
-	deltaTime := float32(0)
-	if clock, exists := world.GetResource[*Time](); exists {
-		deltaTime = clock.DeltaSeconds()
-	}
+	deltaTime := frameDeltaSeconds(world)
 	scale := uiScrollScaleFactor(world)
 	request, _ := world.GetResource[*RenderRequest]()
 	wheel := pointer.WheelX != 0 || pointer.WheelY != 0

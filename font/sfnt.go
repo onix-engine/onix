@@ -72,9 +72,16 @@ func parseSFNT(data []byte, index int) (*sfnt, error) {
 }
 
 func (s *sfnt) table(tag string) ([]byte, error) {
+	if data, ok := s.lookup(tag); ok {
+		return data, nil
+	}
+	return nil, errutil.Quoted("missing table ", tag)
+}
+
+func (s *sfnt) lookup(tag string) ([]byte, bool) {
 	record, ok := s.Tables[tag]
 	if !ok {
-		return nil, errutil.Quoted("missing table ", tag)
+		return nil, false
 	}
-	return s.Data[record.Offset : record.Offset+record.Length], nil
+	return s.Data[record.Offset : record.Offset+record.Length], true
 }

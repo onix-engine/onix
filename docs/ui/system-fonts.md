@@ -18,6 +18,8 @@ Glyph records hold weak page references; returned glyphs pin their pages. After 
 
 ## Examples
 
+`scene.NewText2D`, `label.SetValue` and `ui.SetText` accept a string or a `piecetree.Snapshot`. The component stores a single immutable snapshot in `label.Value`. Use `label.Value.String()` only when a consumer needs a contiguous string.
+
 ```go
 label := scene.NewText2D("Hello")
 button := ui.SpawnButton(world, ui.ButtonOptions{

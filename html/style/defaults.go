@@ -108,6 +108,13 @@ var (
 )
 
 func defaultStyle(node *uinode.Node) ComputedStyle {
+	computed := baseStyle(node)
+	applyFormControlDefaults(node, &computed)
+	applyHiddenAttributeDefault(node, &computed)
+	return computed
+}
+
+func baseStyle(node *uinode.Node) ComputedStyle {
 	computed := initialStyle
 	if node == nil || node.Type == uinode.DocumentNode || isBlockTag(node.Data) {
 		computed.Display = Keyword("block")
@@ -140,8 +147,6 @@ func defaultStyle(node *uinode.Node) ComputedStyle {
 		}
 	}
 
-	applyFormControlDefaults(node, &computed)
-	applyHiddenAttributeDefault(node, &computed)
 	return computed
 }
 
@@ -163,9 +168,9 @@ func isBlockTag(tag string) bool {
 	}
 }
 
-func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) {
-	if computed == nil || !element.IsWidgetControl(node) {
-		return
+func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) (disabled bool) {
+	if !element.IsWidgetControl(node) {
+		return false
 	}
 	computed.Display = Keyword("inline-block")
 	computed.Padding = Edges{Top: LengthPx(2), Right: LengthPx(6), Bottom: LengthPx(2), Left: LengthPx(6)}
@@ -180,19 +185,19 @@ func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) {
 	case "input":
 		computed.WhiteSpace = Keyword("nowrap")
 		switch {
-		case isHiddenInput(node):
+		case element.HasInputType(node, "hidden"):
 			computed.Display = Keyword("none")
 			computed.Padding = uniformEdges(LengthPx(0))
 			computed.BorderWidth = uniformEdges(LengthPx(0))
 			computed.BorderStyle = uniformEdges(Keyword("none"))
 			computed.BackgroundColor = ColorValue(Color{A: 0})
-		case isButtonInput(node):
+		case element.IsButtonInput(node):
 			applyButtonAppearance(computed)
-		case isChoiceInput(node):
+		case element.IsChoiceInput(node):
 			computed.Padding = uniformEdges(LengthPx(0))
 			computed.Width = LengthPx(13)
 			computed.Height = LengthPx(13)
-			if isRadioInput(node) {
+			if element.HasInputType(node, "radio") {
 				computed.BorderRadius = uniformCorners(LengthPx(999))
 			}
 		default:
@@ -205,47 +210,17 @@ func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) {
 		computed.WhiteSpace = Keyword("pre-wrap")
 	}
 
-	if _, disabled := node.Attr("disabled"); disabled {
+	disabled = element.IsDisabled(node)
+	if disabled {
 		computed.Color = ColorValue(Color{R: 106, G: 106, B: 106, A: 255})
 		computed.BorderColor = uniformEdges(ColorValue(Color{R: 180, G: 180, B: 180, A: 255}))
 		computed.BackgroundColor = ColorValue(Color{R: 240, G: 240, B: 240, A: 255})
 	}
+	return disabled
 }
 
 func applyButtonAppearance(computed *ComputedStyle) {
 	computed.TextAlign = Keyword("center")
 	computed.BorderRadius = uniformCorners(LengthPx(4))
 	computed.BackgroundColor = ColorValue(Color{R: 239, G: 239, B: 239, A: 255})
-}
-
-func isCheckboxInput(node *uinode.Node) bool {
-	return isInputType(node, "checkbox")
-}
-
-func isRadioInput(node *uinode.Node) bool {
-	return isInputType(node, "radio")
-}
-
-func isButtonInput(node *uinode.Node) bool {
-	return isInputType(node, "button") || isInputType(node, "submit") || isInputType(node, "reset")
-}
-
-func isHiddenInput(node *uinode.Node) bool {
-	return isInputType(node, "hidden")
-}
-
-func isChoiceInput(node *uinode.Node) bool {
-	return isCheckboxInput(node) || isRadioInput(node)
-}
-
-func isInputType(node *uinode.Node, inputType string) bool {
-	return element.HasInputType(node, inputType)
-}
-
-func isDisabledControl(node *uinode.Node) bool {
-	if !element.IsWidgetControl(node) {
-		return false
-	}
-	_, disabled := node.Attr("disabled")
-	return disabled
 }

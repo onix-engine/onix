@@ -33,7 +33,8 @@ func TestNativeHTMLGPUBlurAndShadow(t *testing.T) {
 	cache := &htmlTextureCache{}
 	defer cache.dispose()
 	if !htmlGPUBlurAvailable(world, 0, cache, &layout.Box{}, 2) {
-		t.Fatalf("GPU blur shader was unavailable: renderer=%+v shader=%+v", context.Device.RendererInfo(), cache.blurShader.UploadError())
+		_, uploadErr := cache.blurShader.RenderHandleFor(context.Device)
+		t.Fatalf("GPU blur shader was unavailable: renderer=%+v upload=%v", context.Device.RendererInfo(), uploadErr)
 	}
 	const size = 25
 	target, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: size, Height: size})
@@ -55,14 +56,14 @@ func TestNativeHTMLGPUBlurAndShadow(t *testing.T) {
 		} else {
 			source.SetRGBA(12, 12, color.RGBA{255, 0, 0, 255})
 		}
-		texture := graphics.CreateTextureBySharedImage(source, false, graphics.ResourceUsageDefault)
+		texture := graphics.TextureFromSharedImage(source, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 		if coverage {
 			_ = texture.Dispose()
 			mask := image.NewAlpha(source.Rect)
 			for i := range mask.Pix {
 				mask.Pix[i] = source.Pix[i*4+3]
 			}
-			texture = graphics.CreateTextureR8(size, size, mask.Pix, false, graphics.ResourceUsageDefault)
+			texture = graphics.CreateTextureR8(size, size, mask.Pix, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 		}
 		key := htmlTextureKey{node: &uinode.Node{}}
 		cache.add(key, texture)
@@ -83,16 +84,14 @@ func TestNativeHTMLGPUBlurAndShadow(t *testing.T) {
 		parameters = htmlGPUBlurCompositeParameters(context.Device, blurred)
 		if err := canvas.DrawTo(target, render.RenderTargetClear{ClearColor: true}, func() error {
 			canvas.BindMaterial2D(cache.blurShader)
-			canvas.SetMaterial2DParameters(parameters)
 			canvas.BindTexture(blurred)
 			tint := graphics.White
 			if coverage {
 				tint = graphics.ColorRGBA{G: 1, A: 1}
 			}
-			canvas.DrawTintedAffine([6]float32{size, 0, 0, 0, size, 0}, [6]float32{1, 0, 0, 0, 1, 0}, tint, 1)
+			canvas.DrawTintedAffine([6]float32{size, 0, 0, 0, size, 0}, [6]float32{1, 0, 0, 0, 1, 0}, tint, 1, parameters)
 			canvas.DrawFrame()
 			canvas.BindMaterial2D(nil)
-			canvas.SetMaterial2DParameters([4][4]float32{})
 			return nil
 		}); err != nil {
 			t.Fatal(err)
@@ -104,12 +103,12 @@ func TestNativeHTMLGPUBlurAndShadow(t *testing.T) {
 			t.Fatal(err)
 		}
 		pixels := make([]byte, size*size*4)
-		if err := target.Read(render.RenderTargetRegion{Width: size, Height: size}, pixels); err != nil {
+		if err := target.ReadFor(context.Device, render.TextureRegion{Width: size, Height: size}, pixels); err != nil {
 			t.Fatal(err)
 		}
 		if coverage {
 			mask := make([]byte, size*size)
-			if err := cache.gpuBlur[key].target.Read(render.RenderTargetRegion{Width: size, Height: size}, mask); err != nil {
+			if err := cache.gpuBlur[key].target.ReadFor(context.Device, render.TextureRegion{Width: size, Height: size}, mask); err != nil {
 				t.Fatal(err)
 			}
 			for i, alpha := range mask {
@@ -227,7 +226,8 @@ func TestNativeHTMLGPUBlurCacheInvalidationAndOrientation(t *testing.T) {
 	cache := &htmlTextureCache{}
 	defer cache.dispose()
 	if !htmlGPUBlurAvailable(world, 0, cache, &layout.Box{}, 1) {
-		t.Fatalf("GPU blur shader unavailable: renderer=%+v shader=%+v", context.Device.RendererInfo(), cache.blurShader.UploadError())
+		_, uploadErr := cache.blurShader.RenderHandleFor(context.Device)
+		t.Fatalf("GPU blur shader unavailable: renderer=%+v upload=%v", context.Device.RendererInfo(), uploadErr)
 	}
 	const width, height = 31, 27
 	source := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -238,7 +238,7 @@ func TestNativeHTMLGPUBlurCacheInvalidationAndOrientation(t *testing.T) {
 			source.SetRGBA(x, y, color.RGBA{0, 255, 0, 128})
 		}
 	}
-	texture := graphics.CreateTextureBySharedImage(source, false, graphics.ResourceUsageDefault)
+	texture := graphics.TextureFromSharedImage(source, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	key := htmlTextureKey{node: &uinode.Node{}}
 	cache.add(key, texture)
 	parameters := [4][4]float32{{0, 0, 1, 1}}
@@ -267,7 +267,7 @@ func TestNativeHTMLGPUBlurCacheInvalidationAndOrientation(t *testing.T) {
 			t.Fatal(err)
 		}
 		pixels := make([]byte, width*height*4)
-		if err := target.Read(render.RenderTargetRegion{Width: width, Height: height}, pixels); err != nil {
+		if err := target.ReadFor(context.Device, render.TextureRegion{Width: width, Height: height}, pixels); err != nil {
 			t.Fatal(err)
 		}
 		return pixels
@@ -313,7 +313,7 @@ func TestNativeHTMLGPUBlurCacheInvalidationAndOrientation(t *testing.T) {
 	}
 	scratch := cache.blurScratch.target
 	smallKey := htmlTextureKey{node: &uinode.Node{}}
-	small := graphics.CreateTextureBySharedImage(image.NewRGBA(image.Rect(0, 0, 17, 19)), false, graphics.ResourceUsageDefault)
+	small := graphics.TextureFromSharedImage(image.NewRGBA(image.Rect(0, 0, 17, 19)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	cache.add(smallKey, small)
 	if cache.blurTexture(canvas, smallKey, small, 1, [4][4]float32{{0, 0, 1, 1}}) == nil || cache.blurScratch.target != scratch {
 		t.Fatal("effects did not share the intermediate target")

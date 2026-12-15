@@ -84,11 +84,11 @@ static void check_mesh_retry_and_picking(OnixGPUDriver *driver) {
     require(target != 0, "create picking target");
     const float clear[] = {0,0,0,0};
     OnixGPUMeshPush push = {.view_projection = {[0]=1,[5]=1,[10]=1,[15]=1}};
-    OnixGPUVertex3D vertices[] = {
+    OnixNativeVertex3D vertices[] = {
         {.position={-1,-1,.5f}}, {.position={1,-1,.5f}}, {.position={0,1,.5f}},
     };
     uint32_t indices[] = {0,1,2}, identifier = 1234567, pixel = 0;
-    OnixGPUInstance3D instance = {.model = {[0]=1,[5]=1,[10]=1,[15]=1}};
+    OnixNativeInstance3D instance = {.model = {[0]=1,[5]=1,[10]=1,[15]=1}};
     memcpy(&instance.custom[3][3], &identifier, sizeof(identifier));
     OnixNativeMeshDraw3D draw = {.index_count=3,.instance_count=1};
     require(onix_gpu_begin_frame(driver, clear), "begin picking frame");
@@ -126,10 +126,10 @@ static void check_sprite_uploads(OnixGPUDriver *driver) {
     require(texture && shader, "create sprite layout resources");
     require(driver->material2d_pipelines[shader-1].pipeline == VK_NULL_HANDLE, "custom sprite pipeline starts lazy");
     OnixGPUSpritePush push = {.projection = {[0]=.125f,[5]=.125f,[10]=1,[12]=-1,[13]=-1,[15]=1}};
-    OnixGPUInstance instances[4];
+    OnixNativeInstance instances[4];
     const float colors[4][4] = {{1,0,0,1},{0,1,0,1},{0,0,1,1},{1,1,0,1}};
     for (int i = 0; i < 4; i++) {
-        instances[i] = (OnixGPUInstance){.model={4,0,(float)i*4,0,16,0},.texture_model={1,0,0,0,1,0}};
+        instances[i] = (OnixNativeInstance){.model={4,0,(float)i*4,0,16,0},.texture_model={1,0,0,0,1,0}};
         memcpy(instances[i].color, colors[i], sizeof(colors[i]));
         // Nonzero discarded lanes must not move clipping or texture slots.
         instances[i].custom[0][0] = 123;
@@ -238,7 +238,7 @@ int main(void) {
     const int faces[6][4] = {{4,5,7,6},{1,0,2,3},{5,1,3,7},{0,4,6,2},{6,7,3,2},{0,1,5,4}};
     const float normals[6][3] = {{0,0,1},{0,0,-1},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0}};
     const float uv[4][2] = {{0,1},{1,1},{1,0},{0,0}};
-    OnixGPUVertex3D vertices[24] = {0};
+    OnixNativeVertex3D vertices[24] = {0};
     uint32_t indices[36];
     for (int f = 0; f < 6; f++) {
         for (int v = 0; v < 4; v++) {
@@ -252,7 +252,7 @@ int main(void) {
         const int offsets[] = {0,1,2,0,2,3};
         for (int i = 0; i < 6; i++) indices[f*6+i] = f*4+offsets[i];
     }
-    OnixGPUInstance3D instance = {.model = {[0]=1,[5]=1,[10]=1,[15]=1}, .base_color = {1,1,1,1}, .material = {.5f,1.5f,.5f,8388608+2048+512}, .uv_transform = {1,1,0,0}};
+    OnixNativeInstance3D instance = {.model = {[0]=1,[5]=1,[10]=1,[15]=1}, .base_color = {1,1,1,1}, .material = {.5f,1.5f,.5f,8388608+2048+512}, .uv_transform = {1,1,0,0}};
     OnixNativeMeshDraw3D draw = {.texture = texture, .index_count = 36, .instance_count = 1};
     draw.mesh = onix_gpu_create_mesh(driver, vertices, 24, indices, 36);
     require(draw.mesh != 0, "create sky mesh");

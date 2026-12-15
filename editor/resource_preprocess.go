@@ -37,23 +37,6 @@ type resourcePreprocessContext struct {
 	Config     resourcePackageConfig
 }
 
-func shaderTargetForBackend(backend render.Backend) project.ShaderTarget {
-	switch backend {
-	case render.BackendVulkan:
-		return project.ShaderTargetVulkan
-	case render.BackendMetal:
-		return project.ShaderTargetMetal
-	case render.BackendOpenGL, render.BackendWebGL:
-		return project.ShaderTargetWebGL2
-	case render.BackendWebGPU:
-		return project.ShaderTargetWebGPU
-	case render.BackendDirectX:
-		return project.ShaderTargetDirectX
-	default:
-		return project.ShaderTargetAll
-	}
-}
-
 // store keeps transformed blobs file-backed so a build retains metadata instead
 // of every optimized image, compiled model and manifest until packaging ends.
 func (context resourcePreprocessContext) store(name string, data []byte) (resourceInput, error) {

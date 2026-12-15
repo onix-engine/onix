@@ -2,9 +2,11 @@ package css
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
+	"iter"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 func Parse(input string) (*Stylesheet, error) {
@@ -125,10 +127,7 @@ func parseRule(tokenizer *Tokenizer, inherited []RuleCondition) (Rule, error) {
 		return Rule{}, errors.New("expected '{' after selectors")
 	}
 
-	declarations, err := parseDeclarations(tokenizer)
-	if err != nil {
-		return Rule{}, err
-	}
+	declarations := parseDeclarations(tokenizer)
 
 	return Rule{Selectors: selectors, Declarations: declarations, Conditions: cloneConditions(inherited)}, nil
 }
@@ -663,149 +662,50 @@ func readPseudoFunctionValue(tokenizer *Tokenizer) (string, error) {
 	}
 }
 
-func parseDeclarations(tokenizer *Tokenizer) ([]Declaration, error) {
-	declarations := []Declaration{}
+func parseDeclarations(tokenizer *Tokenizer) []Declaration {
+	var declarations []Declaration
+	for declaration := range tokenizer.declarations(true) {
+		declarations = append(declarations, declaration)
+	}
+	return declarations
+}
 
-	for {
-		token, err := tokenizer.Peek()
-		if err != nil {
-			return nil, err
-		}
+// InlineDeclarations streams a style attribute with the same declaration
+// boundaries and error recovery as a stylesheet or keyframe block.
+func InlineDeclarations(input string) iter.Seq[Declaration] {
+	return func(yield func(Declaration) bool) {
+		t := Tokenizer{input: input}
+		t.declarations(false)(yield)
+	}
+}
 
-		switch token.Type {
-		case TokenWhitespace, TokenSemicolon:
-			if _, err := tokenizer.Next(); err != nil {
-				return nil, err
-			}
-		case TokenRBrace:
-			if _, err := tokenizer.Next(); err != nil {
-				return nil, err
-			}
-			return declarations, nil
-		case TokenEOF:
-			return declarations, nil
-		default:
-			declaration, err := parseDeclaration(tokenizer)
+func (t *Tokenizer) declarations(block bool) iter.Seq[Declaration] {
+	return func(yield func(Declaration) bool) {
+		for done := false; !done; {
+			var raw string
+			raw, done = t.readDeclaration(block)
+			clean, err := StripComments(raw)
 			if err != nil {
-				closed, recoverErr := recoverDeclaration(tokenizer)
-				if recoverErr != nil {
-					return nil, recoverErr
-				}
-				if closed {
-					return declarations, nil
-				}
 				continue
 			}
-			declarations = append(declarations, declaration)
-		}
-	}
-}
-
-// recoverDeclaration consumes one malformed declaration. CSS error recovery
-// resumes at the next semicolon or closes the current block at the next '}'.
-func recoverDeclaration(tokenizer *Tokenizer) (bool, error) {
-	parenDepth, bracketDepth := 0, 0
-	var quote byte
-	for {
-		token, err := tokenizer.Next()
-		if err != nil {
-			return false, err
-		}
-		switch token.Type {
-		case TokenEOF:
-			return false, errors.New("unexpected end of input inside declaration block")
-		case TokenLBracket:
-			bracketDepth++
-		case TokenRBracket:
-			if bracketDepth > 0 {
-				bracketDepth--
+			name, value, ok := strings.Cut(clean, ":")
+			name = strings.TrimSpace(name)
+			if !ok || !isIdentStart(name) {
+				continue
 			}
-		case TokenDelim:
-			switch token.Value {
-			case "(":
-				parenDepth++
-			case ")":
-				if parenDepth > 0 {
-					parenDepth--
-				}
-			case "'", "\"":
-				if quote == 0 {
-					quote = token.Value[0]
-				} else if quote == token.Value[0] {
-					quote = 0
-				}
+			ident := Tokenizer{input: name}
+			if ident.scanIdent().Value != name {
+				continue
 			}
-		case TokenSemicolon:
-			if parenDepth == 0 && bracketDepth == 0 && quote == 0 {
-				return false, nil
-			}
-		case TokenRBrace:
-			if parenDepth == 0 && bracketDepth == 0 && quote == 0 {
-				return true, nil
+			value, important := splitImportant(value)
+			if value != "" && !yield(Declaration{Property: strings.ToLower(name), Value: value, Important: important}) {
+				return
 			}
 		}
 	}
 }
 
-func parseDeclaration(tokenizer *Tokenizer) (Declaration, error) {
-	name, err := tokenizer.Next()
-	if err != nil {
-		return Declaration{}, err
-	}
-	if name.Type != TokenIdent {
-		return Declaration{}, errutil.Quoted("expected property name, got ", name.Value)
-	}
-
-	token, err := tokenizer.Peek()
-	if err != nil {
-		return Declaration{}, err
-	}
-	if token.Type == TokenWhitespace {
-		if _, err := tokenizer.Next(); err != nil {
-			return Declaration{}, err
-		}
-		token, err = tokenizer.Peek()
-		if err != nil {
-			return Declaration{}, err
-		}
-	}
-	if token.Type != TokenColon {
-		return Declaration{}, errutil.Quoted("expected ':' after property ", name.Value)
-	}
-	if _, err := tokenizer.Next(); err != nil {
-		return Declaration{}, err
-	}
-
-	value := tokenizer.ReadDeclarationValue()
-	if value == "" {
-		return Declaration{}, errutil.Quoted("missing value for property ", name.Value)
-	}
-
-	end, err := tokenizer.Peek()
-	if err != nil {
-		return Declaration{}, err
-	}
-	if end.Type == TokenSemicolon {
-		if _, err := tokenizer.Next(); err != nil {
-			return Declaration{}, err
-		}
-	}
-
-	value, important := SplitImportant(value)
-	if value == "" {
-		return Declaration{}, errutil.Quoted("missing value for property ", name.Value)
-	}
-	return Declaration{Property: strings.ToLower(name.Value), Value: value, Important: important}, nil
-}
-
-// SplitImportant removes the terminal CSS !important flag while preserving
-// the authored value. It only recognizes a flag outside a quoted/function
-// token because strings such as content:"!important" are ordinary values.
-func SplitImportant(input string) (string, bool) {
-	value, err := StripComments(input)
-	if err != nil {
-		return strings.TrimSpace(input), false
-	}
+func splitImportant(value string) (string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if len(trimmed) < len("!important") {
 		return trimmed, false

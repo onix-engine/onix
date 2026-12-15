@@ -19,10 +19,6 @@ const (
 	StateDirtySelected
 )
 
-func InitializeElementStates(root *uinode.Node) {
-	InitializeDocument(root, nil, nil)
-}
-
 // InitializeDocument sets document order and form state. Visit observes each
 // retained node in preorder. Keep can inspect and exclude a child before its
 // subtree is initialized. Removed metadata can be consumed by Keep.
@@ -50,6 +46,14 @@ func HasInputType(node *uinode.Node, inputType string) bool {
 	return strings.EqualFold(strings.TrimSpace(typeValue), inputType)
 }
 
+func IsChoiceInput(node *uinode.Node) bool {
+	return HasInputType(node, "checkbox") || HasInputType(node, "radio")
+}
+
+func IsButtonInput(node *uinode.Node) bool {
+	return HasInputType(node, "button") || HasInputType(node, "submit") || HasInputType(node, "reset")
+}
+
 // IsTextControl reports whether the native HTML renderer uses a text field
 // for this form control. An unknown input type uses the text state.
 func IsTextControl(tag, inputType string) bool {
@@ -57,9 +61,11 @@ func IsTextControl(tag, inputType string) bool {
 	case "textarea":
 		return true
 	case "input":
-		switch strings.ToLower(strings.TrimSpace(inputType)) {
-		case "button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit":
-			return false
+		inputType = strings.TrimSpace(inputType)
+		for _, kind := range [...]string{"button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"} {
+			if len(inputType) == len(kind) && strings.EqualFold(inputType, kind) {
+				return false
+			}
 		}
 		return true
 	}
@@ -78,85 +84,136 @@ type radioGroup struct {
 }
 
 type radioDefaults struct {
-	forms   map[string]*uinode.Node
+	byID    map[string]*uinode.Node
 	winners map[radioGroup]*uinode.Node
 	checked []checkedRadio
 }
 
 var radioDefaultsPool = sync.Pool{New: func() any { return new(radioDefaults) }}
 
+func restoreChecked(node, form *uinode.Node, radios **radioDefaults, reset bool) {
+	radio := HasInputType(node, "radio")
+	if !radio && !HasInputType(node, "checkbox") {
+		return
+	}
+	if reset {
+		node.States.Clear(StateDirtyChecked)
+	}
+	_, checked := node.Attr("checked")
+	node.States.Set(StateChecked, checked)
+	if !radio || !checked {
+		return
+	}
+	name := node.AttrValue("name")
+	if name == "" {
+		return
+	}
+	if *radios == nil {
+		*radios = radioDefaultsPool.Get().(*radioDefaults)
+	}
+	r := *radios
+	if reset {
+		r.selectRadio(form, node, name, true)
+	} else {
+		// Explicit owners may occur later during document initialization.
+		r.checked = append(r.checked, checkedRadio{form: form, node: node, name: name})
+	}
+}
+
 func (r *radioDefaults) finish(root *uinode.Node) {
 	if len(r.checked) > 1 {
 		r.normalize(root)
 	}
-	// Drop oversized scratch rather than retaining a whole imported document's peak.
-	if max(cap(r.checked), len(r.forms)) > 4096 {
+	r.release()
+}
+
+func (r *radioDefaults) release() {
+	if max(cap(r.checked), len(r.byID), len(r.winners)) > 4096 {
 		return
 	}
 	clear(r.checked)
 	r.checked = r.checked[:0]
-	clear(r.forms)
+	clear(r.byID)
 	clear(r.winners)
 	radioDefaultsPool.Put(r)
 }
 
-func (r *radioDefaults) normalize(root *uinode.Node) {
+// In tree order the last checked radio wins. Reset clears dirtyness, while
+// initial group resolution marks both participants of a conflict dirty.
+func (r *radioDefaults) selectRadio(form, node *uinode.Node, name string, reset bool) {
 	if r.winners == nil {
 		r.winners = make(map[radioGroup]*uinode.Node)
 	}
+	key := radioGroup{form: form, name: name}
+	if previous := r.winners[key]; previous != nil {
+		previous.States.Set(StateChecked, false)
+		if !reset {
+			previous.States.Set(StateDirtyChecked, true)
+			node.States.Set(StateDirtyChecked, true)
+		}
+	}
+	r.winners[key] = node
+}
+
+func (r *radioDefaults) normalize(root *uinode.Node) {
 	indexed := false
 	for _, radio := range r.checked {
 		owner := radio.form
 		if id, explicit := radio.node.Attr("form"); explicit {
 			if !indexed {
-				if r.forms == nil {
-					r.forms = make(map[string]*uinode.Node)
+				if r.byID == nil {
+					r.byID = make(map[string]*uinode.Node)
 				}
-				indexForms(treeRoot(root), r.forms)
+				indexIDs(treeRoot(root), r.byID)
 				indexed = true
 			}
-			owner = r.forms[id]
+			owner = indexedForm(r.byID[id])
 		}
-		key := radioGroup{form: owner, name: radio.name}
-		if previous := r.winners[key]; previous != nil {
-			previous.States.Set(StateChecked, false)
-			previous.States.Set(StateDirtyChecked, true)
-			// Each originally checked member was unchecked by another group member
-			// during normalization, including the final winner.
-			radio.node.States.Set(StateDirtyChecked, true)
-		}
-		r.winners[key] = radio.node
+		r.selectRadio(owner, radio.node, radio.name, false)
 	}
 }
 
-func indexForms(node *uinode.Node, forms map[string]*uinode.Node) {
+func indexIDs(node *uinode.Node, byID map[string]*uinode.Node) {
 	if node == nil {
 		return
 	}
-	if node.Type == uinode.ElementNode && node.Data == "form" {
-		if id, _ := node.Attr("id"); id != "" && forms[id] == nil {
-			forms[id] = node
+	if node.Type == uinode.ElementNode {
+		if id, _ := node.Attr("id"); id != "" && byID[id] == nil {
+			byID[id] = node
 		}
 	}
 	for _, child := range node.Children {
-		indexForms(child, forms)
+		indexIDs(child, byID)
 	}
 }
 
-func clearCheckedRadio(node, except *uinode.Node, name string) {
-	if node == nil {
+// UncheckRadioGroup clears the other checked radios and reports affected nodes.
+func UncheckRadioGroup(except *uinode.Node, byID map[string]*uinode.Node, changed func(*uinode.Node)) {
+	if !HasInputType(except, "radio") {
 		return
 	}
-	if node != except && node.Type == uinode.ElementNode && HasInputType(node, "radio") {
-		candidateName, _ := node.Attr("name")
-		if candidateName == name && FormOwner(node) == FormOwner(except) && IsChecked(node) {
+	name := except.AttrValue("name")
+	if name == "" {
+		return
+	}
+	owner := FormOwner(except, byID)
+	var walk func(*uinode.Node)
+	walk = func(node *uinode.Node) {
+		if node == nil {
+			return
+		}
+		if node != except && HasInputType(node, "radio") && node.AttrValue("name") == name && IsChecked(node) && FormOwner(node, byID) == owner {
 			node.States.Set(StateChecked, false)
 			node.States.Set(StateDirtyChecked, true)
+			if changed != nil {
+				changed(node)
+			}
+		}
+		for _, child := range node.Children {
+			walk(child)
 		}
 	}
-	for _, child := range node.Children {
-		clearCheckedRadio(child, except, name)
-	}
+	walk(treeRoot(except))
 }
 
 func ancestorTag(node *uinode.Node, tag string) *uinode.Node {
@@ -170,29 +227,23 @@ func ancestorTag(node *uinode.Node, tag string) *uinode.Node {
 
 // FormOwner returns the form associated with a form control. An explicit form
 // attribute takes precedence over the nearest ancestor form.
-func FormOwner(node *uinode.Node) *uinode.Node {
+// A document index avoids searching the tree for each associated control.
+func FormOwner(node *uinode.Node, byID map[string]*uinode.Node) *uinode.Node {
 	if node == nil {
 		return nil
 	}
 	if id, explicit := node.Attr("form"); explicit {
-		return findFormByID(treeRoot(node), id)
+		if byID != nil {
+			return indexedForm(byID[id])
+		}
+		return indexedForm(treeRoot(node).FindByID(id))
 	}
 	return ancestorTag(node, "form")
 }
 
-func findFormByID(node *uinode.Node, id string) *uinode.Node {
-	if node == nil || id == "" {
-		return nil
-	}
-	if node.Type == uinode.ElementNode && node.Data == "form" {
-		if candidate, ok := node.Attr("id"); ok && candidate == id {
-			return node
-		}
-	}
-	for _, child := range node.Children {
-		if form := findFormByID(child, id); form != nil {
-			return form
-		}
+func indexedForm(node *uinode.Node) *uinode.Node {
+	if node != nil && node.Type == uinode.ElementNode && node.Data == "form" {
+		return node
 	}
 	return nil
 }
@@ -202,15 +253,6 @@ func treeRoot(node *uinode.Node) *uinode.Node {
 		node = node.Parent
 	}
 	return node
-}
-
-func SameRadioGroup(left, right *uinode.Node) bool {
-	if left == nil || right == nil || treeRoot(left) != treeRoot(right) || !HasInputType(left, "radio") || !HasInputType(right, "radio") {
-		return false
-	}
-	leftName, _ := left.Attr("name")
-	rightName, _ := right.Attr("name")
-	return leftName != "" && leftName == rightName && FormOwner(left) == FormOwner(right)
 }
 
 // TabIndex parses the global tabindex attribute as a valid signed integer.
@@ -274,20 +316,7 @@ func initializeElementStates(node *uinode.Node, order *uint32, visit func(*uinod
 		case "form":
 			form = node
 		case "input":
-			hasRadio := HasInputType(node, "radio")
-			if hasRadio || HasInputType(node, "checkbox") {
-				_, checked := node.Attr("checked")
-				node.States.Set(StateChecked, checked)
-				if hasRadio && checked {
-					if name, _ := node.Attr("name"); name != "" {
-						if *radios == nil {
-							*radios = radioDefaultsPool.Get().(*radioDefaults)
-						}
-						r := *radios
-						r.checked = append(r.checked, checkedRadio{form: form, node: node, name: name})
-					}
-				}
-			}
+			restoreChecked(node, form, radios, false)
 			value, _ := node.Attr("value")
 			SetLiveValue(node, value, false)
 		case "option":
@@ -320,21 +349,37 @@ func initializeElementStates(node *uinode.Node, order *uint32, visit func(*uinod
 
 func resetSelectStates(node *uinode.Node) {
 	if htmlfeatures.Select {
-		defaultSelectOption(node, true)
+		defaultSelectOption(node, true, nil)
 	}
 }
 
-// Visit options in tree order. Returning false stops at the matching option.
-func walkSelectOptions(node *uinode.Node, visit func(*uinode.Node) bool) bool {
+// WalkSelectOptions visits options in tree order. Disabledness here includes
+// the optgroup, independent of whether the select itself can receive input.
+// Returning false stops the traversal.
+func WalkSelectOptions(node *uinode.Node, visit func(*uinode.Node, bool) bool) bool {
+	return walkOptions(node, false, visit)
+}
+
+func walkOptions(node *uinode.Node, groupDisabled bool, visit func(*uinode.Node, bool) bool) bool {
+	if node == nil {
+		return true
+	}
 	for _, child := range node.Children {
 		if child == nil || child.Type != uinode.ElementNode {
 			continue
 		}
 		if child.Data == "option" {
-			if !visit(child) {
+			_, disabled := child.Attr("disabled")
+			if !visit(child, groupDisabled || disabled) {
 				return false
 			}
-		} else if !walkSelectOptions(child, visit) {
+			continue
+		}
+		disabled := groupDisabled
+		if child.Data == "optgroup" {
+			_, disabled = child.Attr("disabled")
+		}
+		if !walkOptions(child, disabled, visit) {
 			return false
 		}
 	}
@@ -353,36 +398,23 @@ func selectDisplaySize(node *uinode.Node) int {
 	return size
 }
 
-// SelectedIndex returns the first live selected option in tree order.
-func SelectedIndex(selectNode *uinode.Node) int {
-	index := 0
-	if walkSelectOptions(selectNode, func(option *uinode.Node) bool {
-		if IsChecked(option) {
-			return false
-		}
-		index++
-		return true
-	}) {
-		return -1
-	}
-	return index
+// WalkSelectDefaults visits options with their disabled and authored selected
+// flags and returns the effective default index without changing live state.
+func WalkSelectDefaults(node *uinode.Node, visit func(option *uinode.Node, disabled, selected bool)) int {
+	return defaultSelectOption(node, false, visit)
 }
 
-// DefaultSelectedIndex returns the effective selection produced by resetting
-// the select from its authored option attributes.
-func DefaultSelectedIndex(selectNode *uinode.Node) int {
-	return defaultSelectOption(selectNode, false)
-}
-
-func defaultSelectOption(node *uinode.Node, reset bool) int {
+func defaultSelectOption(node *uinode.Node, reset bool, visit func(*uinode.Node, bool, bool)) int {
 	_, multiple := node.Attr("multiple")
 	var firstEnabled, selected *uinode.Node
 	index, firstIndex, selectedIndex := 0, -1, -1
-	walkSelectOptions(node, func(option *uinode.Node) bool {
+	WalkSelectOptions(node, func(option *uinode.Node, disabled bool) bool {
 		_, authored := option.Attr("selected")
 		if reset {
 			option.States.Set(StateChecked, authored)
 			option.States.Clear(StateDirtySelected)
+		} else if visit != nil {
+			visit(option, disabled, authored)
 		}
 		if authored && (!multiple || selected == nil) {
 			if reset && selected != nil {
@@ -390,7 +422,7 @@ func defaultSelectOption(node *uinode.Node, reset bool) int {
 			}
 			selected, selectedIndex = option, index
 		}
-		if !multiple && firstEnabled == nil && !optionDisabledForSelection(option) {
+		if !multiple && firstEnabled == nil && !disabled {
 			firstEnabled, firstIndex = option, index
 		}
 		index++
@@ -409,7 +441,7 @@ func defaultSelectOption(node *uinode.Node, reset bool) int {
 // gets a dirty flag. Other options retain their previous dirtyness.
 func SetSelectedIndex(selectNode *uinode.Node, selected int) {
 	index := 0
-	walkSelectOptions(selectNode, func(option *uinode.Node) bool {
+	WalkSelectOptions(selectNode, func(option *uinode.Node, disabled bool) bool {
 		option.States.Set(StateChecked, index == selected)
 		if index == selected {
 			option.States.Set(StateDirtySelected, true)
@@ -425,66 +457,9 @@ func SetOptionSelected(option *uinode.Node, selected bool) bool {
 	if option == nil || option.Type != uinode.ElementNode || option.Data != "option" {
 		return false
 	}
-	option.States.Set(StateChecked, selected)
 	option.States.Set(StateDirtySelected, true)
-	selectNode := ancestorTag(option, "select")
-	if selectNode == nil {
-		return true
-	}
-	if _, multiple := selectNode.Attr("multiple"); selected && !multiple {
-		unselectOtherOptions(selectNode, option)
-		return true
-	}
-	if !selected {
-		ensureSelectSelection(selectNode)
-	}
+	setOptionSelected(option, selected)
 	return true
-}
-
-func SetOptionSelectedAt(selectNode *uinode.Node, optionIndex int, selected bool) bool {
-	return SetOptionSelected(optionAt(selectNode, optionIndex), selected)
-}
-
-// SetSelectedRange applies a user range selection to a multiple select in one
-// mutation pass. Disabled options retain their selectedness because keyboard
-// and pointer input cannot toggle them.
-func SetSelectedRange(selectNode *uinode.Node, start, end int) bool {
-	if selectNode == nil || selectNode.Type != uinode.ElementNode || selectNode.Data != "select" || start < 0 || end < 0 {
-		return false
-	}
-	if _, multiple := selectNode.Attr("multiple"); !multiple {
-		return false
-	}
-	if start > end {
-		start, end = end, start
-	}
-	if optionAt(selectNode, end) == nil {
-		return false
-	}
-	index := 0
-	walkSelectOptions(selectNode, func(option *uinode.Node) bool {
-		selected := index >= start && index <= end
-		if !optionDisabledForSelection(option) && IsChecked(option) != selected {
-			option.States.Set(StateChecked, selected)
-			option.States.Set(StateDirtySelected, true)
-		}
-		index++
-		return true
-	})
-	return true
-}
-
-func optionAt(node *uinode.Node, index int) *uinode.Node {
-	var found *uinode.Node
-	walkSelectOptions(node, func(option *uinode.Node) bool {
-		if index == 0 {
-			found = option
-			return false
-		}
-		index--
-		return true
-	})
-	return found
 }
 
 // SynchronizeSelectedAttribute applies an option selected content-attribute
@@ -497,17 +472,27 @@ func SynchronizeSelectedAttribute(option *uinode.Node, present bool) {
 	if dirty {
 		return
 	}
-	option.States.Set(StateChecked, present)
+	setOptionSelected(option, present)
+}
+
+func setOptionSelected(option *uinode.Node, selected bool) {
+	option.States.Set(StateChecked, selected)
 	selectNode := ancestorTag(option, "select")
 	if selectNode == nil {
 		return
 	}
-	if _, multiple := selectNode.Attr("multiple"); present && !multiple {
-		unselectOtherOptions(selectNode, option)
+	if _, multiple := selectNode.Attr("multiple"); multiple {
 		return
 	}
-	if !present {
-		ensureSelectSelection(selectNode)
+	if selected {
+		WalkSelectOptions(selectNode, func(other *uinode.Node, _ bool) bool {
+			if other != option {
+				other.States.Set(StateChecked, false)
+			}
+			return true
+		})
+	} else {
+		normalizeSelection(selectNode, preserveSelection)
 	}
 }
 
@@ -517,13 +502,14 @@ func SynchronizeSelectAttribute(selectNode *uinode.Node, name string) {
 	if !htmlfeatures.Select || selectNode == nil || selectNode.Type != uinode.ElementNode || selectNode.Data != "select" {
 		return
 	}
-	if name == "multiple" {
-		if _, multiple := selectNode.Attr("multiple"); multiple {
-			return
-		}
-		keepFirstSelectedOption(selectNode, nil)
+	if _, multiple := selectNode.Attr("multiple"); multiple {
+		return
 	}
-	ensureSelectSelection(selectNode)
+	if name == "multiple" {
+		normalizeSelection(selectNode, keepFirst)
+		return
+	}
+	normalizeSelection(selectNode, preserveSelection)
 }
 
 // SynchronizeSelectChildren normalizes live selection after an option list
@@ -541,166 +527,102 @@ func SynchronizeSelectChildren(node *uinode.Node) {
 	if _, multiple := node.Attr("multiple"); multiple {
 		return
 	}
-	var first, selected *uinode.Node
-	normalizeSelectChildren(node, &first, &selected)
-	if selected == nil && first != nil && selectDisplaySize(node) == 1 {
-		first.States.Set(StateChecked, true)
-	}
+	normalizeSelection(node, keepLast)
 }
 
-func normalizeSelectChildren(node *uinode.Node, first, selected **uinode.Node) {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			if *first == nil && !optionDisabledForSelection(child) {
-				*first = child
-			}
-			if IsChecked(child) {
-				if *selected != nil {
-					(*selected).States.Set(StateChecked, false)
-				}
-				*selected = child
-			}
-			continue
-		}
-		normalizeSelectChildren(child, first, selected)
-	}
-}
+type selectionPolicy uint8
 
-func keepFirstSelectedOption(node *uinode.Node, selected *uinode.Node) *uinode.Node {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			if IsChecked(child) {
-				if selected == nil {
-					selected = child
-				} else {
-					child.States.Set(StateChecked, false)
-				}
-			}
-			continue
-		}
-		selected = keepFirstSelectedOption(child, selected)
-	}
-	return selected
-}
+const (
+	preserveSelection selectionPolicy = iota
+	keepFirst
+	keepLast
+)
 
-func unselectOtherOptions(node, selected *uinode.Node) {
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
-		}
-		if child.Data == "option" {
-			if child != selected {
-				child.States.Set(StateChecked, false)
-			}
-			continue
-		}
-		unselectOtherOptions(child, selected)
-	}
-}
-
-func ensureSelectSelection(selectNode *uinode.Node) {
-	if _, multiple := selectNode.Attr("multiple"); multiple || selectDisplaySize(selectNode) != 1 {
+func normalizeSelection(node *uinode.Node, policy selectionPolicy) {
+	fallback := selectDisplaySize(node) == 1
+	if !fallback && policy == preserveSelection {
 		return
 	}
-	var first *uinode.Node
-	if walkSelectOptions(selectNode, func(option *uinode.Node) bool {
-		if first == nil && !optionDisabledForSelection(option) {
+	var first, selected *uinode.Node
+	WalkSelectOptions(node, func(option *uinode.Node, disabled bool) bool {
+		if first == nil && !disabled {
 			first = option
 		}
-		return !IsChecked(option)
-	}) && first != nil {
+		if !IsChecked(option) {
+			return true
+		}
+		if selected == nil {
+			selected = option
+		} else if policy == keepFirst {
+			option.States.Set(StateChecked, false)
+		} else {
+			selected.States.Set(StateChecked, false)
+			selected = option
+		}
+		return policy != preserveSelection
+	})
+	if fallback && selected == nil && first != nil {
 		first.States.Set(StateChecked, true)
 	}
-}
-
-func HasDirtySelectedOption(selectNode *uinode.Node) bool {
-	return !walkSelectOptions(selectNode, func(option *uinode.Node) bool {
-		dirty, _ := option.States.Get(StateDirtySelected)
-		return !dirty
-	})
 }
 
 // ResetForm restores controls owned by form to their authored defaults. The
 // traversal includes controls associated through an explicit form attribute.
-func ResetForm(form *uinode.Node) bool {
+// visit receives each owned control after its default values are restored.
+// Radio groups are finalized when the entire traversal completes.
+func ResetForm(form *uinode.Node, visit func(*uinode.Node)) bool {
 	if form == nil || form.Type != uinode.ElementNode || form.Data != "form" {
 		return false
 	}
 	root := treeRoot(form)
-	resetFormControls(root, form)
-	normalizeResetRadioGroups(root, root, form)
+	var radios *radioDefaults
+	id := form.AttrValue("id")
+	// The first element with this ID must be the form itself.
+	if id != "" && root.FindByID(id) != form {
+		id = ""
+	}
+	resetFormControls(root, form, id, false, &radios, visit)
+	if radios != nil {
+		radios.release()
+	}
 	return true
 }
 
-func resetFormControls(node, form *uinode.Node) {
+func resetFormControls(node, form *uinode.Node, id string, inside bool, radios **radioDefaults, visit func(*uinode.Node)) {
 	if node == nil {
 		return
 	}
-	if node.Type == uinode.ElementNode && FormOwner(node) == form {
+	if node.Type == uinode.ElementNode {
 		switch node.Data {
-		case "input":
-			node.States.Clear(StateDirtyValue)
-			SynchronizeValueAttribute(node)
-			if HasInputType(node, "checkbox") || HasInputType(node, "radio") {
-				node.States.Clear(StateDirtyChecked)
-				_, checked := node.Attr("checked")
-				node.States.Set(StateChecked, checked)
+		case "form":
+			inside = node == form
+		case "input", "textarea", "select", "button":
+			owned := inside
+			if target, explicit := node.Attr("form"); explicit {
+				owned = id != "" && id == target
 			}
-		case "textarea":
-			node.States.Clear(StateDirtyValue)
-			SynchronizeTextContent(node)
-		case "select":
-			resetSelectStates(node)
+			if !owned {
+				break
+			}
+			switch node.Data {
+			case "input":
+				node.States.Clear(StateDirtyValue)
+				SynchronizeValueAttribute(node)
+				restoreChecked(node, form, radios, true)
+			case "textarea":
+				node.States.Clear(StateDirtyValue)
+				SynchronizeTextContent(node)
+			case "select":
+				resetSelectStates(node)
+			}
+			if visit != nil {
+				visit(node)
+			}
 		}
 	}
 	for _, child := range node.Children {
-		resetFormControls(child, form)
+		resetFormControls(child, form, id, inside, radios, visit)
 	}
-}
-
-func normalizeResetRadioGroups(root, node, form *uinode.Node) {
-	if node == nil {
-		return
-	}
-	if node.Type == uinode.ElementNode && HasInputType(node, "radio") && FormOwner(node) == form {
-		name, _ := node.Attr("name")
-		_, checked := node.Attr("checked")
-		if checked && name != "" {
-			clearCheckedRadio(root, node, name)
-			node.States.Set(StateChecked, true)
-		}
-	}
-	for _, child := range node.Children {
-		normalizeResetRadioGroups(root, child, form)
-	}
-}
-
-func optionDisabledForSelection(option *uinode.Node) bool {
-	if option == nil || option.Type != uinode.ElementNode || option.Data != "option" {
-		return true
-	}
-	if _, disabled := option.Attr("disabled"); disabled {
-		return true
-	}
-	for ancestor := option.Parent; ancestor != nil; ancestor = ancestor.Parent {
-		if ancestor.Type != uinode.ElementNode {
-			continue
-		}
-		if ancestor.Data == "optgroup" {
-			_, disabled := ancestor.Attr("disabled")
-			return disabled
-		}
-		if ancestor.Data == "select" {
-			break
-		}
-	}
-	return false
 }
 
 func IsChecked(node *uinode.Node) bool {
@@ -709,7 +631,7 @@ func IsChecked(node *uinode.Node) bool {
 	}
 	switch node.Data {
 	case "input":
-		if !HasInputType(node, "checkbox") && !HasInputType(node, "radio") {
+		if !IsChoiceInput(node) {
 			return false
 		}
 	case "option":
@@ -731,18 +653,15 @@ func IsChecked(node *uinode.Node) bool {
 // SynchronizeCheckedAttribute applies a checked content-attribute mutation to
 // live checkedness while the control's dirty checkedness flag is clear.
 func SynchronizeCheckedAttribute(node *uinode.Node, present bool) {
-	if node == nil || node.Type != uinode.ElementNode || node.Data != "input" || !HasInputType(node, "checkbox") && !HasInputType(node, "radio") {
+	if !IsChoiceInput(node) {
 		return
 	}
 	dirty, _ := node.States.Get(StateDirtyChecked)
 	if dirty {
 		return
 	}
-	if present && HasInputType(node, "radio") {
-		name, _ := node.Attr("name")
-		if name != "" {
-			clearCheckedRadio(treeRoot(node), node, name)
-		}
+	if present {
+		UncheckRadioGroup(node, nil, nil)
 	}
 	node.States.Set(StateChecked, present)
 }
@@ -816,12 +735,7 @@ func withinFirstLegend(node, fieldset *uinode.Node) bool {
 	if legend == nil {
 		return false
 	}
-	for current := node; current != nil && current != fieldset; current = current.Parent {
-		if current == legend {
-			return true
-		}
-	}
-	return false
+	return node.Within(legend)
 }
 
 func SupportsPlaceholder(node *uinode.Node) bool {

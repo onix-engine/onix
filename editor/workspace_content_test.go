@@ -58,8 +58,8 @@ func TestWorkspaceContentAddEditRemoveAndHistory(t *testing.T) {
 	if _, exists := a.fields["content-add:"+url.PathEscape(string(target))+"|"+pointer+"/sprite"]; exists {
 		t.Fatal("attached sprite is still available in the add list")
 	}
-	edit("/sprite/color", "", "#123456")
-	edit("/sprite/size", "Width", "212.5")
+	edit("/sprite/texture/color", "", "#123456")
+	edit("/size", "Width", "212.5")
 	edit("/sprite/alpha", "", "0.5")
 	// Adding another component must retain pending scalar and vector edits.
 	add("input")
@@ -73,18 +73,18 @@ func TestWorkspaceContentAddEditRemoveAndHistory(t *testing.T) {
 	a.action("save")
 	workspaceShellTest(t, a)
 	content := a.Document.Mods["button"].Spec.Elements[0].Components
-	if a.hasDrafts() || content.Sprite == nil || content.Sprite.Color != "#123456" || content.Sprite.Size[0] != 212.5 || content.Sprite.Size[1] != 100 || content.Sprite.Alpha == nil || *content.Sprite.Alpha != .5 || content.Input == nil || !content.Input.Pointer {
+	if a.hasDrafts() || content.Sprite == nil || content.Sprite.Texture.Color != "#123456" || content.Size[0] != 212.5 || content.Size[1] != 100 || content.Sprite.Alpha == nil || *content.Sprite.Alpha != .5 || content.Input == nil || !content.Input.Pointer {
 		t.Fatalf("component edits were not saved: %+v (%s)", content, a.status)
 	}
 	if content.Layout == nil || content.Layout.Type != engineui.LayoutHorizontal {
 		t.Fatal("layout selector did not save the selected enum")
 	}
 	mod := a.Document.Mods["button"].Spec
-	if mod.Elements[0].Transform.Position[0] != 4 || mod.Elements[1].Components.Sprite != nil || mod.Components.Sprite.Color != "#3264d9" {
+	if mod.Elements[0].Transform.Position[0] != 4 || mod.Elements[1].Components.Sprite != nil || mod.Components.Sprite.Texture.Color != "#3264d9" {
 		t.Fatal("component edits changed unrelated content")
 	}
 	reloaded, err := LoadWorkspaceDocument(a.Document.ProjectDir)
-	if err != nil || reloaded.Mods["button"].Spec.Elements[0].Components.Sprite.Color != "#123456" {
+	if err != nil || reloaded.Mods["button"].Spec.Elements[0].Components.Sprite.Texture.Color != "#123456" {
 		t.Fatalf("saved components did not reload: %v", err)
 	}
 	click("remove:" + url.PathEscape(string(target)) + "|" + pointer + "/sprite")
@@ -141,7 +141,7 @@ func TestWorkspaceModuleRootComponentsEditInDetails(t *testing.T) {
 }
 
 func TestWorkspaceContentNestedPropertiesAndValidation(t *testing.T) {
-	a := contentEditorFixture(t, project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{40, 20}}})
+	a := contentEditorFixture(t, project.ModComponents{Size: []float32{40, 20}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}})
 	target := modDocumentID("button")
 	base := "/elements/0/components/sprite"
 	a.handleEvent(htmlui.Event{ID: "content-texture:" + workspaceFieldID(target, base+"/texture", "") + ":Image", Kind: htmlui.EventClick})
@@ -149,8 +149,8 @@ func TestWorkspaceContentNestedPropertiesAndValidation(t *testing.T) {
 	a.handleEvent(htmlui.Event{ID: "content-texture:" + workspaceFieldID(target, base+"/texture", "") + ":Color", Kind: htmlui.EventClick})
 	workspaceShellTest(t, a)
 	sprite := a.viewMod("button").Elements[0].Components.Sprite
-	if sprite.Texture == nil || sprite.Color != "" {
-		t.Fatal("adding a texture did not switch away from solid sprite color")
+	if sprite.Texture == nil || sprite.Texture.Color != "#ffffff" {
+		t.Fatal("switching back to color did not set the default texture color")
 	}
 	id := workspaceFieldID(target, base+"/texture/color", "")
 	a.handleEvent(htmlui.Event{ID: id, Kind: htmlui.EventInput, Value: "#456789"})
@@ -231,7 +231,7 @@ func TestWorkspaceContentTypedVectorsAndStableSync(t *testing.T) {
 func TestWorkspaceContentLegacyPanelsAndControls(t *testing.T) {
 	layout := project.LayoutSpec(engineui.NewLayout())
 	a := contentEditorFixture(t, project.ModComponents{
-		Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{40, 20}},
+		Size: []float32{40, 20}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}},
 		Text:   &project.TextComponentSpec{Value: "First line\nSecond line", FontSize: 16, Color: "#112233"},
 		Layout: &layout,
 	})
@@ -287,7 +287,8 @@ func TestWorkspaceContentTextureModesPreservePendingEdits(t *testing.T) {
 		}
 	}
 	if err := a.Document.EditMod("button", "Texture fixture", func(mod *project.ModSpec) error {
-		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Size: []float32{40, 20}, Texture: &project.TextureSpec{Image: "resources/face.png", Slice: &project.NineSlice{Left: 2, Right: 3}}}
+		mod.Elements[0].Components.Size = []float32{40, 20}
+		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Image: "resources/face.png", Slice: &project.NineSlice{Left: 2, Right: 3}}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -303,13 +304,13 @@ func TestWorkspaceContentTextureModesPreservePendingEdits(t *testing.T) {
 		workspaceShellTest(t, a)
 	}
 	edit("/alpha", "", "0.6")
-	edit("/size", "Width", "88.5")
+	a.handleEvent(htmlui.Event{ID: workspaceFieldID(target, "/elements/0/components/size", "Width"), Kind: htmlui.EventInput, Value: "88.5"})
 	edit("/texture/slice/left", "", "6")
 	a.handleEvent(htmlui.Event{ID: workspaceFieldID(target, base+"/texture/mipmap", ""), Kind: htmlui.EventChange, Checked: true})
 	click("content-scale:" + workspaceFieldID(target, base+"/texture/slice", "") + ":9-Slice")
 	click("content-texture:" + workspaceFieldID(target, base+"/texture", "") + ":Atlas")
 	sprite := a.viewMod("button").Elements[0].Components.Sprite
-	if sprite.Texture.Image != "" || !sprite.Texture.Mipmap || sprite.Texture.Slice.Left != 6 || *sprite.Alpha != .6 || sprite.Size[0] != 88.5 {
+	if sprite.Texture.Image != "" || !sprite.Texture.Mipmap || sprite.Texture.Slice.Left != 6 || *sprite.Alpha != .6 || a.viewMod("button").Elements[0].Components.Size[0] != 88.5 {
 		t.Fatalf("switching texture source lost unrelated drafts: %+v", sprite)
 	}
 	if _, exists := a.fields[workspaceFieldID(target, base+"/texture/image", "")]; exists {
@@ -331,7 +332,7 @@ func TestWorkspaceContentTextureModesPreservePendingEdits(t *testing.T) {
 	click("content-texture:" + workspaceFieldID(target, base+"/texture", "") + ":Color")
 	a.action("save")
 	sprite = a.Document.Mods["button"].Spec.Elements[0].Components.Sprite
-	if a.hasDrafts() || sprite.Color != "" || sprite.Texture.Color != "#ffffff" || sprite.Texture.Atlas != "" || sprite.Texture.Frame != "" || sprite.Texture.Slice != nil || !sprite.Texture.Mipmap || *sprite.Alpha != .6 || sprite.Size[0] != 88.5 {
+	if a.hasDrafts() || sprite.Texture.Color != "#ffffff" || sprite.Texture.Atlas != "" || sprite.Texture.Frame != "" || sprite.Texture.Slice != nil || !sprite.Texture.Mipmap || *sprite.Alpha != .6 || a.viewMod("button").Elements[0].Components.Size[0] != 88.5 {
 		t.Fatalf("color mode did not save one valid source: %+v (%s)", sprite, a.status)
 	}
 }
@@ -371,7 +372,7 @@ func TestWorkspaceContentAtlasFrameSelectsDeclaredRegions(t *testing.T) {
 }
 
 func TestWorkspaceContentResourcePickerUsesModulePathsAndNames(t *testing.T) {
-	a := contentEditorFixture(t, project.ModComponents{Text: &project.TextComponentSpec{Value: "Label", FontSize: 16}, Sprite: &project.ModSpriteSpec{Color: "#ffffff"}})
+	a := contentEditorFixture(t, project.ModComponents{Text: &project.TextComponentSpec{Value: "Label", FontSize: 16}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}})
 	for _, file := range []string{"button/resources/ui.ttf", "button/resources/icon.png"} {
 		if err := writeWorkspaceFile(a.Document.Absolute(file), []byte("resource")); err != nil {
 			t.Fatal(err)

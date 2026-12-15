@@ -54,6 +54,7 @@ const (
 	systemSetWebView
 	systemSetPhysicsTransforms
 	systemSetFocusedInput
+	systemSetRenderUITransform
 )
 
 type Transforms struct{}
@@ -75,6 +76,10 @@ type Spine2D struct{}
 type Physics2D struct{}
 type Physics3D struct{}
 type UIControls struct{}
+
+// UIWidgets installs the native widget stages. The ui.Spawn and ui.Bind
+// helpers enable their own behaviors. Applications that assemble widgets
+// directly with ECS also call ui.RegisterRuntimeFeature[ui.AllWidgets](app.World).
 type UIWidgets struct{}
 type UITextInput struct{}
 
@@ -191,7 +196,7 @@ func (app *App) ensureRenderCore() error {
 	}
 	cameras := scene.ExtractCamerasSystem("extract_cameras")
 	cameras.After = []string{"sync_render_transform"}
-	if app.hasSystemSet(systemSetUIRuntime) {
+	if app.hasSystemSet(systemSetRenderUITransform) {
 		cameras.After = append(cameras.After, "sync_render_ui_transform")
 	}
 	if err := app.AddSystem(StageRender, cameras); err != nil {
@@ -452,6 +457,22 @@ func (UIWidgets) install(app *App) error {
 	return nil
 }
 
+func (app *App) ensureRenderUITransform() error {
+	if app.hasSystemSet(systemSetRenderUITransform) {
+		return nil
+	}
+	final := scene.SyncUIGlobalTransformSystem("sync_render_ui_transform")
+	final.After = []string{"sync_render_transform"}
+	if app.hasSystemSet(systemSetRenderCore) {
+		final.Before = []string{"extract_cameras"}
+	}
+	if err := app.AddSystem(StageRender, final); err != nil {
+		return err
+	}
+	app.installedSystemSets |= systemSetRenderUITransform
+	return nil
+}
+
 func (app *App) ensureUIRuntime() error {
 	if app.hasSystemSet(systemSetUIRuntime) {
 		return nil
@@ -471,15 +492,20 @@ func (app *App) ensureUIRuntime() error {
 		return err
 	}
 	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
-		Name: "sync_ui_global_transform", After: []string{"sync_ui"},
+		Name: "sync_ui_layout", After: []string{"sync_ui"},
 		System: func(context *ecs.SystemContext) error {
 			// UI reconciliation can create descendants after the stage's scope
 			// snapshot. Include them before transforms and scroll offsets sync.
 			if app.moduleRuntime != nil {
 				app.moduleRuntime.SyncScopes()
 			}
-			return scene.SyncUIGlobalTransformSystem("").System(context)
+			return engineui.SyncLayoutSystem("").System(context)
 		},
+	}); err != nil {
+		return err
+	}
+	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+		Name: "sync_ui_global_transform", After: []string{"sync_ui_layout"}, System: scene.SyncUIGlobalTransformSystem("").System,
 	}); err != nil {
 		return err
 	}
@@ -489,22 +515,11 @@ func (app *App) ensureUIRuntime() error {
 		return err
 	}
 	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
-		// Generic Layout/Widget constraints are authoritative after legacy UI sync.
-		Name: "sync_ui_layout", After: []string{"sync_ui_after_layout"}, System: engineui.SyncLayoutSystem("").System,
+		Name: "sync_ui_global_transform_after_layout", After: []string{"sync_ui_after_layout"}, System: scene.SyncUIGlobalTransformSystem("").System,
 	}); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
-		Name: "sync_ui_global_transform_after_layout", After: []string{"sync_ui_layout"}, System: scene.SyncUIGlobalTransformSystem("").System,
-	}); err != nil {
-		return err
-	}
-	final := scene.SyncUIGlobalTransformSystem("sync_render_ui_transform")
-	final.After = []string{"sync_render_transform"}
-	if app.hasSystemSet(systemSetRenderCore) {
-		final.Before = []string{"extract_cameras"}
-	}
-	if err := app.AddSystem(StageRender, final); err != nil {
+	if err := app.ensureRenderUITransform(); err != nil {
 		return err
 	}
 	app.World.InsertResource(engineui.RefreshHTMLScope(func() {

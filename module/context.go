@@ -19,7 +19,7 @@ import (
 type Context struct {
 	enter            func(SceneStartup) error
 	destroy          func() error
-	definition       *project.ModPlan
+	definition       *project.CompiledMod
 	update           func(Tick) error
 	resume           func(SceneStartup) error
 	resources        *privateResources
@@ -277,33 +277,23 @@ func (c *Context) Dispose() error {
 // OpenResource accepts a declared private resource name, not an arbitrary path.
 // The module chooses its file layout; no resources/ directory is imposed.
 func (c *Context) OpenResource(name string) (fs.File, error) {
-	if !c.usable() || c.definition == nil {
+	if !c.usable() || c.definition == nil || c.resources == nil {
 		return nil, ErrDisposed
 	}
-	if c.runtime.options.Source == nil {
-		return nil, errors.New("module: resource source is not configured")
-	}
-	index, ok := slices.BinarySearchFunc(c.definition.Resources, name, func(p project.ModResourcePlan, name string) int { return cmp.Compare(p.Name, name) })
+	index, ok := slices.BinarySearchFunc(c.definition.Resources, name, func(p project.CompiledModResource, name string) int { return cmp.Compare(p.Name, name) })
 	if !ok {
 		return nil, errors.New("module: resource " + strconv.Quote(name) + " is not declared")
 	}
-	return c.runtime.options.Source.Open(c.definition.Resources[index].Path)
+	return c.resources.store.OpenFile(c.definition.Resources[index].Path)
 }
 
 // OpenFile serves inline component paths and other module-private files.
 // Resolution uses the same ownership boundary as the project compiler.
 func (c *Context) OpenFile(name string) (fs.File, error) {
-	if !c.usable() || c.definition == nil {
+	if !c.usable() || c.definition == nil || c.resources == nil {
 		return nil, ErrDisposed
 	}
-	if c.runtime.options.Source == nil {
-		return nil, errors.New("module: resource source is not configured")
-	}
-	path, err := project.ResolveModResourcePath(c.definition.ID, name)
-	if err != nil {
-		return nil, err
-	}
-	return c.runtime.options.Source.Open(path)
+	return c.resources.store.OpenFile(name)
 }
 
 // Input removes raw cross-module ECS identities from the engine input event.

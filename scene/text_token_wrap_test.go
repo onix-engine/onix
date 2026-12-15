@@ -4,10 +4,8 @@ import (
 	"math"
 	"slices"
 	"testing"
-	"unicode/utf8"
 
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
-	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func TestTokenWrapPreservesWordsWhitespaceAndNewlines(t *testing.T) {
@@ -27,7 +25,7 @@ func TestTokenWrapPreservesWordsWhitespaceAndNewlines(t *testing.T) {
 		}
 		var got []string
 		for _, line := range text.lines {
-			got = append(got, text.Value[line.start:line.end])
+			got = append(got, text.Value.Slice(line.start, line.end))
 		}
 		if !slices.Equal(got, fixture.lines) {
 			t.Fatalf("%q: lines=%q want=%q", fixture.value, got, fixture.lines)
@@ -44,12 +42,12 @@ func TestTokenWrapMetricsCaretAndCache(t *testing.T) {
 		t.Fatal("layout failed")
 	}
 	for _, line := range text.lines {
-		reference := NewText2D(text.Value[line.start:line.end])
+		reference := NewText2D(text.Value.Slice(line.start, line.end))
 		reference.Font, reference.WrapMode = text.Font, TextWrapNone
 		reference.LetterSpacing, reference.TabWidth = text.LetterSpacing, text.TabWidth
 		want, _, _ := MeasureText2D(&reference)
 		if math.Abs(float64(line.width-want)) > .01 {
-			t.Fatalf("%q: line width=%g want=%g", text.Value[line.start:line.end], line.width, want)
+			t.Fatalf("%q: line width=%g want=%g", text.Value.Slice(line.start, line.end), line.width, want)
 		}
 	}
 	_, startY, _, _, startOK := TextCaretRect2D(&text, text.Value, len("prefix ")+1)
@@ -57,7 +55,7 @@ func TestTokenWrapMetricsCaretAndCache(t *testing.T) {
 	if !startOK || !endOK || startY != endY || startY == 0 {
 		t.Fatal("long identifier did not move intact onto the next visual line")
 	}
-	for caret := range utf8.RuneCountInString(text.Value) + 1 {
+	for caret := range text.Value.Runes() + 1 {
 		x, y, _, height, ok := TextCaretRect2D(&text, text.Value, caret)
 		// A shared soft-wrap boundary belongs to the preceding line.
 		if !ok || TextCaretIndex2D(&text, text.Value, x, y+height/2) != caret {
@@ -65,7 +63,7 @@ func TestTokenWrapMetricsCaretAndCache(t *testing.T) {
 		}
 	}
 	if allocs := testing.AllocsPerRun(100, func() {
-		text.wrapPreservedRanges(piecetree.FromString(text.Value), nil, text.WrapWidth, false)
+		text.wrapPreservedRanges(text.Value, nil, text.WrapWidth, false)
 	}); allocs != 0 {
 		t.Fatalf("token wrapping allocated %g times after warmup", allocs)
 	}

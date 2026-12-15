@@ -18,7 +18,7 @@ import (
 // Run through builder test to exercise packaged resources as well as source
 // assets. This loads the real model and HDR without opening a window.
 func TestDamagedHelmetComparison(t *testing.T) {
-	plan, source, err := project.OpenModuleProject()
+	compiled, source, err := project.OpenModuleProject()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,8 +27,11 @@ func TestDamagedHelmetComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := onix.NewApp()
+	if err := OnixInstallSystems(app); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(app.Destroy)
-	if _, err := app.LoadModules[OnixContentProfile](plan, registry, OnixModuleOptions(source)); err != nil {
+	if _, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(source)); err != nil {
 		t.Fatal(err)
 	}
 	var camera, helmet ecs.Entity

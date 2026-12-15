@@ -117,13 +117,7 @@ func buildSchemaFingerprint(root reflect.Type) (uint64, error) {
 		}
 		seen[typeOf] = uint64(len(seen))
 		_, _ = hash.Write([]byte{byte(typeOf.Kind())})
-		pkg := typeOf.PkgPath()
-		// The package name participates in the ONIXBIN2 wire fingerprint.
-		// Keep the published geometry schema independent of its Go import path.
-		if pkg == "github.com/onix-engine/onix/mgl32" {
-			pkg = "github.com/go-gl/mathgl/mgl32"
-		}
-		appendString(pkg)
+		appendString(typeOf.PkgPath())
 		appendString(typeOf.Name())
 		switch typeOf.Kind() {
 		case reflect.Bool,

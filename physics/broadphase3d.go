@@ -21,10 +21,12 @@ func (world *World3D) setPose(body *bodyState3D, position Vector3D, rotation Qua
 	}
 }
 
-func (world *World3D) setBodyType(body *bodyState3D, value BodyType) {
+func (handle Body3D) setBodyType(body *bodyState3D, value BodyType) {
 	if body.bodyType != value {
+		index, _ := splitID(uint64(handle.id))
+		handle.world.moving.set(index, value)
 		body.bodyType = value
-		world.markBody(body, false)
+		handle.world.markBody(body, false)
 	}
 }
 

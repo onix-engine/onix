@@ -6,7 +6,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -36,12 +35,12 @@ type Options struct {
 	PayloadCapacity int
 }
 
-// Runtime is single-threaded. Plans and registration are immutable for its life.
+// Runtime is single-threaded. The compiled project and registry stay immutable throughout its lifetime.
 type Runtime struct {
 	registry            Registry
 	inputStore          *store[Input]
 	contentResources    map[project.ModID]*privateResources
-	plan                *project.ProjectPlan
+	compiled            *project.CompiledProject
 	typedStores         map[reflect.Type]valueStore
 	transforms          *transformSpawners
 	world               *ecs.World
@@ -97,30 +96,31 @@ type Runtime struct {
 }
 
 type Scene struct {
-	uploads           graphics.UploadQueue
-	runtime           *Runtime
-	plan              *project.ScenePlan
-	instances         map[string]int
-	startup           SceneStartup
-	modules           []Context
-	entities          []ecs.Entity
-	context           Context
-	layer             scene.SceneLayer
-	uiRoot, worldRoot ecs.Entity
-	rendered          bool
-	foreground        bool
-	state             SceneState
-	disposeQueued     bool
+	uploads             graphics.UploadQueue
+	runtime             *Runtime
+	compiled            *project.CompiledScene
+	instances           map[string]int
+	startup             SceneStartup
+	modules             []Context
+	entities            []ecs.Entity
+	context             Context
+	layer               scene.SceneLayer
+	uiRoot, worldRoot   ecs.Entity
+	rendered            bool
+	foreground          bool
+	state               SceneState
+	disposeQueued       bool
+	hasEnter, hasResume bool
 }
 
 // New creates a runtime with statically selected content capabilities.
-func New[P ContentProfile](world *ecs.World, plan *project.ProjectPlan, registry Registry, options Options) (*Runtime, error) {
+func New[P ContentProfile](world *ecs.World, compiled *project.CompiledProject, registry Registry, options Options) (*Runtime, error) {
 	var profile P
-	return newRuntime(world, plan, registry, options, profile.contentSupport())
+	return newRuntime(world, compiled, registry, options, profile.contentSupport())
 }
 
-func newRuntime(world *ecs.World, plan *project.ProjectPlan, registry Registry, options Options, content contentSupport) (*Runtime, error) {
-	if world == nil || plan == nil || int(plan.Entry) >= len(plan.Scenes) {
+func newRuntime(world *ecs.World, compiled *project.CompiledProject, registry Registry, options Options, content contentSupport) (*Runtime, error) {
+	if world == nil || compiled == nil || int(compiled.Entry) >= len(compiled.Scenes) {
 		return nil, ErrInvalid
 	}
 	if options.EventCapacity == 0 {
@@ -153,7 +153,10 @@ func newRuntime(world *ecs.World, plan *project.ProjectPlan, registry Registry, 
 	if options.EventCapacity < 1 || options.PayloadCapacity < 1 || options.PayloadCapacity > options.EventCapacity || options.RequestCapacity < 1 || options.CommandCapacity < 1 || options.OutputCapacity < 1 || options.TextCacheCapacity < 1 || options.StartupBatches < 1 || options.StartupEvents < 1 {
 		return nil, ErrInvalid
 	}
-	r := &Runtime{world: world, plan: plan, options: options, content: content, pendingFirst: -1, pendingLast: -1,
+	if content.registerText != nil {
+		content.registerText(world)
+	}
+	r := &Runtime{world: world, compiled: compiled, options: options, content: content, pendingFirst: -1, pendingLast: -1,
 		typedStores: make(map[reflect.Type]valueStore), commands: make([]structuralCommand, 0, options.CommandCapacity)}
 	r.slotBuffers = make(map[project.ValueType]*slotBuffer)
 	r.privateSpawns = make(map[ecs.Entity]privateSpawn, options.CommandCapacity)
@@ -194,18 +197,18 @@ func (r *Runtime) buffer() uint8 {
 
 func (r *Runtime) resetBuffer(buffer uint8) {
 	for _, storage := range r.usedStores[buffer] {
-		storage.truncate(buffer, 0)
+		storage.reset(buffer)
 	}
 	clear(r.usedStores[buffer])
 	r.usedStores[buffer] = r.usedStores[buffer][:0]
 	for _, slots := range r.usedSlots[buffer] {
-		slots.truncate(buffer, 0)
+		slots.reset(buffer)
 	}
 	clear(r.usedSlots[buffer])
 	r.usedSlots[buffer] = r.usedSlots[buffer][:0]
 }
 
-func (r *Runtime) initContext(c *Context, s *Scene, mod *project.ModPlan, enabled bool) {
+func (r *Runtime) initContext(c *Context, s *Scene, mod *project.CompiledMod, enabled bool) {
 	r.nextIdentity++
 	if r.nextIdentity == 0 {
 		panic("module: instance identity exhausted")
@@ -213,73 +216,24 @@ func (r *Runtime) initContext(c *Context, s *Scene, mod *project.ModPlan, enable
 	*c = Context{runtime: r, scene: s, definition: mod, identity: r.nextIdentity, live: true, enabled: enabled, orderDirty: mod != nil}
 }
 
-func (r *Runtime) MountEntry() (*Scene, error) { return r.Mount(r.plan.Spec.Entry) }
-
-// Mount is a loading operation; event callbacks enqueue disposal, never mount
-// new scenes while a frozen batch is being traversed.
-func (r *Runtime) Mount(id project.SceneID) (*Scene, error) {
-	return r.mount(id, SceneActive)
-}
-
-func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
-	if r.closed {
-		return nil, ErrDisposed
-	}
-	if r.busy || r.loading || r.manager.preload != nil && r.manager.preload.request.Scene == id && r.preparedContent == nil {
-		return nil, ErrBusy
-	}
-	index := slices.IndexFunc(r.plan.Scenes, func(p project.ScenePlan) bool { return p.ID == id })
-	if index < 0 {
-		return nil, errors.New("scene " + strconv.Quote(string(id)) + " is not registered")
-	}
-	p := &r.plan.Scenes[index]
-	s := &Scene{runtime: r, plan: p, modules: make([]Context, len(p.Instances)), instances: make(map[string]int, len(p.Instances)), state: state}
-	if r.preparation != nil {
-		r.preparation.scene = s
-	}
-	s.rendered = state == SceneActive
+// mount runs inside the manager's isolated preparation batch. Only activation
+// makes a fully prepared scene visible and eligible for updates.
+func (r *Runtime) mount(p *project.CompiledScene) (*Scene, error) {
+	id := p.ID
+	s := &Scene{runtime: r, compiled: p, modules: make([]Context, len(p.Instances)), instances: make(map[string]int, len(p.Instances)), state: SceneLoading}
+	r.preparation.scene = s
 	s.layer = scene.SceneLayer{ID: r.nextIdentity + 1, Order: r.nextIdentity + 1}
 	r.scopeDirty = true
 	r.loading = true
-	queueLength := len(r.queues[r.write])
-	buffer := r.buffer()
-	storeCount, slotCount := len(r.usedStores[buffer]), len(r.usedSlots[buffer])
-	lengths := make([]int, storeCount)
-	slotLengths := make([]int, slotCount)
-	for i, storage := range r.usedStores[buffer] {
-		lengths[i] = storage.length(buffer)
-	}
-	for i, slots := range r.usedSlots[buffer] {
-		slotLengths[i] = slots.lengths[buffer]
-	}
+	// prepareScene releases the isolated queues and payload buffers on return.
 	fail := func(err error) (*Scene, error) {
 		r.loading = false
-		clear(r.queues[r.write][queueLength:])
-		r.queues[r.write] = r.queues[r.write][:queueLength]
-		for i, storage := range r.usedStores[buffer] {
-			length := 0
-			if i < storeCount {
-				length = lengths[i]
-			}
-			storage.truncate(buffer, length)
-		}
-		for i, slots := range r.usedSlots[buffer] {
-			length := 0
-			if i < slotCount {
-				length = slotLengths[i]
-			}
-			slots.truncate(buffer, length)
-		}
-		clear(r.usedStores[buffer][storeCount:])
-		r.usedStores[buffer] = r.usedStores[buffer][:storeCount]
-		clear(r.usedSlots[buffer][slotCount:])
-		r.usedSlots[buffer] = r.usedSlots[buffer][:slotCount]
 		cleanup := r.disposeScene(s)
 		r.pruneDisposed()
 		r.commands = slices.DeleteFunc(r.commands, func(command structuralCommand) bool {
 			return command.scene == s || command.context != nil && command.context.scene == s
 		})
-		return nil, errors.Join(err, cleanup)
+		return nil, wrapErrors(err, cleanup)
 	}
 	r.initContext(&s.context, s, nil, true)
 	r.scenes = append(r.scenes, s)
@@ -288,16 +242,16 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 	_ = r.world.Insert(s.uiRoot, s.layer)
 	_ = r.world.Insert(s.worldRoot, s.layer)
 	for i, instance := range p.Instances {
-		if int(instance.Mod) >= len(r.plan.Mods) || instance.Parent >= int32(i) || instance.Parent < -1 {
+		if int(instance.Mod) >= len(r.compiled.Mods) || instance.Parent >= int32(i) || instance.Parent < -1 {
 			return fail(ErrInvalid)
 		}
-		definition := &r.plan.Mods[instance.Mod]
+		definition := &r.compiled.Mods[instance.Mod]
 		c := &s.modules[i]
 		r.initContext(c, s, definition, instance.Enabled)
 		c.name = instance.ID
 		c.index = i
 		c.end = i + 1
-		c.ui = definition.Spec.Space != project.CoordinateSpaceWorld
+		c.ui = definition.Space != project.CoordinateSpaceWorld
 		c.visible = instance.Visible
 		parent := s.worldRoot
 		if c.ui {
@@ -309,7 +263,7 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 		// Child placement inherits placement, never its parent's local content.
 		c.placement = r.spawnTransform(instance.Placement, c.ui, parent, i+1, instance.Visible)
 		var err error
-		c.root, err = r.spawnContent(c, definition.Transform, definition.Spec.Components, c.placement, 0, c.ui)
+		c.root, err = r.spawnContent(c, definition.Transform, definition.Components, c.placement, 0, c.ui, c.visible)
 		if err != nil {
 			return fail(errutil.Wrap(string(definition.ID)+": content: ", err))
 		}
@@ -320,8 +274,8 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 		if len(instance.Slots) != len(c.slots) {
 			return fail(ErrInvalid)
 		}
-		for j, plan := range definition.Slots {
-			entity := r.spawnTransform(plan.Placement, c.ui, c.root, j+1, instance.Visible)
+		for j, slot := range definition.Slots {
+			entity := r.spawnTransform(slot.Placement, c.ui, c.root, j+1, instance.Visible)
 			_ = r.world.Insert(entity, entityOwner{context: c})
 			c.entities = append(c.entities, entity)
 			c.slots[j] = slotState{value: instance.Slots[j].Clone(), revision: 1, entity: entity}
@@ -334,11 +288,10 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 		for j, slot := range definition.Slots {
 			c.elements[slot.Name] = c.slots[j].entity
 		}
-		for j, element := range definition.Elements {
-			ui := c.ui
-			if element.Spec.Space != "" {
-				ui = element.Spec.Space == project.CoordinateSpaceUI
-			}
+		elementBase := len(c.entities)
+		for j := range definition.Elements {
+			element := &definition.Elements[j]
+			ui := element.Space == project.CoordinateSpaceUI
 			if ui != c.ui {
 				installAlternateTransform(r.world, c.root, definition.Transform, ui)
 				installAlternateTransform(r.world, c.placement, instance.Placement, ui)
@@ -347,18 +300,18 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 			}
 			parent := c.root
 			if element.Parent >= 0 {
-				parent = c.elements[definition.Elements[element.Parent].Spec.ID]
+				if int(element.Parent) >= j {
+					return fail(ErrInvalid)
+				}
+				parent = c.entities[elementBase+int(element.Parent)]
 			}
-			entity, err := r.spawnContent(c, element.Transform, element.Spec.Components, parent, j+len(c.slots)+1, ui)
+			entity, err := r.spawnContent(c, element.Transform, element.Components, parent, j+len(c.slots)+1, ui, c.visible && element.Visible)
 			if err != nil {
-				return fail(errutil.Wrap(string(definition.ID)+" element "+element.Spec.ID+": ", err))
+				return fail(errutil.Wrap(string(definition.ID)+" element "+element.ID+": ", err))
 			}
 			_ = r.world.Insert(entity, entityOwner{context: c})
-			_ = r.world.Insert(entity, scene.Name{Value: element.Spec.ID})
-			if element.Spec.Visible != nil {
-				_ = r.world.Insert(entity, scene.Visibility{Visible: c.visible && *element.Spec.Visible})
-			}
-			c.elements[element.Spec.ID] = entity
+			_ = r.world.Insert(entity, scene.Name{Value: element.ID})
+			c.elements[element.ID] = entity
 			c.entities = append(c.entities, entity)
 		}
 		s.instances[instance.ID] = i
@@ -374,14 +327,14 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 	for i := -1; i < len(s.modules); i++ {
 		c := &s.context
 		install := r.registry.scenes[id]
-		if i == -1 && p.Spec.Behavior != "" && install == nil {
-			return fail(errors.New(string(id) + ": behavior " + p.Spec.Behavior + " has no registration"))
+		if i == -1 && p.Behavior != "" && install == nil {
+			return fail(errors.New(string(id) + ": behavior " + p.Behavior + " has no registration"))
 		}
 		if i >= 0 {
 			c = &s.modules[i]
 			install = r.registry.mods[c.definition.ID]
-			if c.definition.Spec.Behavior != "" && install == nil {
-				return fail(errors.New(string(c.definition.ID) + ": behavior " + c.definition.Spec.Behavior + " has no registration"))
+			if c.definition.Behavior != "" && install == nil {
+				return fail(errors.New(string(c.definition.ID) + ": behavior " + c.definition.Behavior + " has no registration"))
 			}
 			if err := r.installContent(c); err != nil {
 				return fail(err)
@@ -395,6 +348,8 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 			}
 		}
 		c.installing = false
+		s.hasEnter = s.hasEnter || c.enter != nil
+		s.hasResume = s.hasResume || c.resume != nil
 	}
 	r.loading = false
 	r.scopeDirty = true
@@ -403,9 +358,6 @@ func (r *Runtime) mount(id project.SceneID, state SceneState) (*Scene, error) {
 	}
 	if !s.Alive() {
 		return nil, ErrDisposed
-	}
-	if state == SceneActive && r.manager.active == nil {
-		r.manager.active = s
 	}
 	return s, nil
 }
@@ -598,7 +550,7 @@ func (r *Runtime) NeedsTick() bool {
 	}
 	return false
 }
-func (s *Scene) ID() project.SceneID { return s.plan.ID }
+func (s *Scene) ID() project.SceneID { return s.compiled.ID }
 func (s *Scene) Generation() uint64  { return s.context.identity }
 func (s *Scene) Alive() bool         { return s != nil && s.context.usable() }
 
@@ -618,8 +570,13 @@ func joinError(a, b error) error {
 	if b == nil {
 		return a
 	}
-	return errors.Join(a, b)
+	return wrapErrors(a, b)
 }
+
+// Keep the nil checks inline without expanding errors.Join at every hook.
+//
+//go:noinline
+func wrapErrors(a, b error) error { return errors.Join(a, b) }
 
 type structuralCommand struct {
 	context *Context
@@ -941,7 +898,7 @@ func (r *Runtime) Close() error {
 	for buffer := range 4 {
 		r.resetBuffer(uint8(buffer))
 	}
-	if scope := r.world.QueryScope(); scope == &r.runningScope || scope == &r.renderScope {
+	if scope, _ := r.world.QueryScopeKey(); scope == &r.runningScope || scope == &r.renderScope {
 		r.world.SetQueryScope(nil)
 	}
 	r.runningScope.Reset(nil)

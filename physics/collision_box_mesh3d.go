@@ -15,22 +15,23 @@ func collideBoxTriangleMesh(box worldBox3D, collider colliderState3D, body bodyS
 	extent := V3(projectedBoxRadius3D(box, V3(1, 0, 0)), projectedBoxRadius3D(box, V3(0, 1, 0)), projectedBoxRadius3D(box, V3(0, 0, 1)))
 	bounds := aabb3D{box.center.Sub(extent), box.center.Add(extent)}
 	patch := manifold3D{penetration: -1}
-	collider.mesh.visit(func(node Bounds3D) bool { return overlapAABB3D(bounds, boundsToAABB3D(node)) }, func(index uint32) {
+	collider.mesh.visit(func(node Bounds3D) bool { return overlapAABB3D(bounds, boundsToAABB3D(node)) }, func(index uint32) bool {
 		a, b, c := collider.mesh.triangle(index)
 		contact, ok := boxTriangleContact(box, a, b, c)
 		if !ok {
-			return
+			return true
 		}
 		if patch.pointCount == 0 || patch.normal.Dot(contact.normal) < 1-1e-7 {
 			if contact.penetration > patch.penetration {
 				patch = contact
 			}
-			return
+			return true
 		}
 		patch.penetration = max(patch.penetration, contact.penetration)
 		for i := range contact.pointCount {
 			addConvexContactPoint3D(&patch, contact.points[i])
 		}
+		return true
 	})
 	if patch.pointCount == 0 {
 		return manifold3D{}, false

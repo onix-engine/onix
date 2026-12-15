@@ -1,3 +1,5 @@
+//go:build !onix_release || !onix_no_project_source
+
 package project
 
 import (
@@ -7,62 +9,48 @@ import (
 	"github.com/onix-engine/onix/scene"
 )
 
-func validateModAnimationTargets(plan *ModPlan) error {
-	content := make(map[string]ModComponents, len(plan.Elements)+len(plan.Slots)+1)
-	content[""] = plan.Spec.Components
-	for _, element := range plan.Elements {
-		content[element.Spec.ID] = element.Spec.Components
+func (indices *modValidation) validateAnimation(mod *CompiledMod, owner string, animation *AnimationComponentSpec) error {
+	if indices.claims == nil {
+		indices.claims = make(map[scene.AnimationBinding]string)
 	}
-	for _, slot := range plan.Slots {
-		content[slot.Name] = ModComponents{}
-	}
-	claims := make(map[scene.AnimationBinding]string)
-	validate := func(owner string, c ModComponents) error {
-		if c.Animation == nil {
-			return nil
+	claim := func(binding scene.AnimationBinding) error {
+		if binding.Path == "" {
+			binding.Path = owner
 		}
-		claim := func(binding scene.AnimationBinding) error {
-			if binding.Path == "" {
-				binding.Path = owner
-			}
-			target, exists := content[binding.Path]
-			if !exists {
+		target, space := &mod.Components, mod.Space
+		if binding.Path != "" {
+			if index, ok := indices.elements[binding.Path]; ok {
+				e := &mod.Elements[index]
+				target, space = &e.Components, e.Space
+			} else if _, ok := indices.slots[binding.Path]; ok {
+				target = nil
+			} else {
 				return errors.New("animation " + strconv.Quote(owner) + ": target " + strconv.Quote(binding.Path) + " is not private content")
 			}
-			switch binding.Target {
-			case scene.AnimationTargetSpriteTexture, scene.AnimationTargetSpriteAlpha:
-				implicitSprite := target.Animation != nil && len(target.Animation.Clip.TextureTracks) > 0
-				if target.Sprite == nil && !implicitSprite {
-					return errors.New("animation target " + strconv.Quote(binding.Path) + " requires a sprite")
-				}
-			case scene.AnimationTargetTransformPositionZ, scene.AnimationTargetTransformScaleZ, scene.AnimationTargetTransformRotationX, scene.AnimationTargetTransformRotationY:
-				if effectiveModSpace(plan.Spec.Space) != CoordinateSpaceWorld {
-					return errors.New("animation target " + string(binding.Target) + " requires world space")
-				}
+		}
+		switch binding.Target {
+		case scene.AnimationTargetSpriteTexture, scene.AnimationTargetSpriteAlpha:
+			if target == nil || target.Sprite == nil && (target.Animation == nil || len(target.Animation.Clip.TextureTracks) == 0) {
+				return errors.New("animation target " + strconv.Quote(binding.Path) + " requires a sprite")
 			}
-			if previous, exists := claims[binding]; exists && previous != owner {
-				return errors.New("animation target " + strconv.Quote(binding.Path) + " " + string(binding.Target) + " is controlled by both " + strconv.Quote(previous) + " and " + strconv.Quote(owner))
+		case scene.AnimationTargetTransformPositionZ, scene.AnimationTargetTransformScaleZ, scene.AnimationTargetTransformRotationX, scene.AnimationTargetTransformRotationY:
+			if space != CoordinateSpaceWorld {
+				return errors.New("animation target " + string(binding.Target) + " requires world space")
 			}
-			claims[binding] = owner
-			return nil
 		}
-		if err := validateModTrackClaims(c.Animation.Clip.FloatTracks, claim); err != nil {
-			return err
+		if previous, exists := indices.claims[binding]; exists && previous != owner {
+			return errors.New("animation target " + strconv.Quote(binding.Path) + " " + string(binding.Target) + " is controlled by both " + strconv.Quote(previous) + " and " + strconv.Quote(owner))
 		}
-		if err := validateModTrackClaims(c.Animation.Clip.TextureTracks, claim); err != nil {
-			return err
-		}
-		return validateModTrackClaims(c.Animation.Clip.BoolTracks, claim)
+		indices.claims[binding] = owner
+		return nil
 	}
-	if err := validate("", plan.Spec.Components); err != nil {
+	if err := validateModTrackClaims(animation.Clip.FloatTracks, claim); err != nil {
 		return err
 	}
-	for _, element := range plan.Elements {
-		if err := validate(element.Spec.ID, element.Spec.Components); err != nil {
-			return err
-		}
+	if err := validateModTrackClaims(animation.Clip.TextureTracks, claim); err != nil {
+		return err
 	}
-	return nil
+	return validateModTrackClaims(animation.Clip.BoolTracks, claim)
 }
 
 func validateModTrackClaims[T AnimationSpecValue](tracks []AnimationTrackSpec[T], claim func(scene.AnimationBinding) error) error {

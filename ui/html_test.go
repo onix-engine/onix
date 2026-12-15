@@ -91,7 +91,7 @@ func TestHTMLInputEditsAndEmitsEvents(t *testing.T) {
 		relation := access.A.Get()
 		text := access.B.Get()
 
-		if relation.Owner == field && text.Value == "Onix!" {
+		if relation.Owner == field && text.Value.String() == "Onix!" {
 			foundValue = true
 		}
 	}
@@ -464,7 +464,7 @@ line 10</textarea><style>textarea{width:120px;height:64px;padding:8px;overflow-x
 		if relation.Owner != textarea {
 			continue
 		}
-		background, _ := world.Get[scene.UIBackground2D](entity)
+		background, _ := world.Get[scene.UIShape2D[scene.UIBackground]](entity)
 		switch {
 		case world.Has[Part[ScrollTrackVerticalPart]](entity):
 			verticalTrack = size.Width == 10 && size.Height > 0 && transform.Translation.X.Value+size.Width <= controlSize.Width
@@ -528,7 +528,7 @@ func TestHTMLTextareaTransparentScrollbarColors(t *testing.T) {
 			if access.A.Get().Owner != textarea || access.B.Get().Height <= 0 {
 				continue
 			}
-			background, _ := world.Get[scene.UIBackground2D](entity)
+			background, _ := world.Get[scene.UIShape2D[scene.UIBackground]](entity)
 			if world.Has[Part[ScrollTrackVerticalPart]](entity) {
 				seenTrack = true
 				if background.Shape.Fill != test.track {
@@ -606,8 +606,8 @@ func TestEmptyHTMLInputCreatesValueVisual(t *testing.T) {
 			continue
 		}
 		count++
-		if text.Value != "输入你的名字" || !world.Has[Part[ValuePart]](entity) {
-			t.Fatalf("HTML input value visual = value:%q entity:%d", text.Value, entity)
+		if text.Value.String() != "输入你的名字" || !world.Has[Part[ValuePart]](entity) {
+			t.Fatalf("HTML input value visual = value:%q entity:%d", text.Value.String(), entity)
 		}
 	}
 	if count != 1 {
@@ -1462,7 +1462,7 @@ func TestHTMLControlValueFilledAfterEmptyRenderKeepsCSSColor(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, found = readEditorText()
-	if !found || text.Value != content || text.Color.A != 0 {
+	if !found || text.Value.String() != content || text.Color.A != 0 {
 		t.Fatalf("filled editor text = %#v, found=%v; want source with transparent CSS color", text, found)
 	}
 }
@@ -1501,7 +1501,7 @@ func TestHTMLOrdinaryElementHoverUpdatesDescendantStyle(t *testing.T) {
 	for _, access := range world.Query[scene.Text2D]().All {
 		text := access.Get()
 
-		if text.Value == "Label" && text.Color == graphics.ColorFromRGB(0x44, 0x55, 0x66) {
+		if text.Value.String() == "Label" && text.Color == graphics.ColorFromRGB(0x44, 0x55, 0x66) {
 			found = true
 		}
 	}
@@ -1528,7 +1528,7 @@ func TestHTMLHoverCreatesPreviouslyTransparentSurface(t *testing.T) {
 	for entity, access := range world.Query[scene.Text2D]().All {
 		text := access.Get()
 
-		if text.Value == "Label" && world.Has[scene.InputTarget2D](entity) {
+		if text.Value.String() == "Label" && world.Has[scene.InputTarget2D](entity) {
 			target = entity
 			break
 		}
@@ -1775,7 +1775,7 @@ func TestHTMLFocusOwnerPreservesDescendantHoverTarget(t *testing.T) {
 	for entity, access := range world.Query[scene.Text2D]().All {
 		text := access.Get()
 
-		if text.Value == "Child" {
+		if text.Value.String() == "Child" {
 			childText = entity
 			break
 		}
@@ -1923,11 +1923,11 @@ func TestHTMLResetButtonSynchronizesRuntimeControls(t *testing.T) {
 	for _, access := range world.Query2[htmlui.ControlText, scene.Text2D]().All {
 		switch access.A.Ref().Control {
 		case check:
-			if access.B.Ref().Value != "✓" {
+			if access.B.Ref().Value.String() != "✓" {
 				t.Fatal("reset did not restore the checkbox mark")
 			}
 		case mode:
-			if access.B.Ref().Value != "B" {
+			if access.B.Ref().Value.String() != "B" {
 				t.Fatal("reset did not restore the selected label")
 			}
 		}
@@ -2438,7 +2438,7 @@ func TestHTMLSelectKeepsOneCurrentLabelVisualAcrossSyncs(t *testing.T) {
 
 		if link.Control == selectEntity {
 			count++
-			value = text.Value
+			value = text.Value.String()
 		}
 	}
 	if count != 1 || value != "默认妆造" {
@@ -2471,7 +2471,7 @@ func TestHTMLSelectOpensAndSelectsOption(t *testing.T) {
 			text := access.B.Get()
 
 			if link.Control == selectEntity {
-				value = text.Value
+				value = text.Value.String()
 				break
 			}
 		}
@@ -2499,7 +2499,7 @@ func TestHTMLSelectOpensAndSelectsOption(t *testing.T) {
 		parent := access.A.Get()
 		text := access.B.Get()
 
-		if parent.Entity == selectEntity && text.Value == "v" {
+		if parent.Entity == selectEntity && text.Value.String() == "v" {
 			textIndicatorFound = true
 			break
 		}
@@ -2569,7 +2569,7 @@ func TestHTMLSelectOpensAndSelectsOption(t *testing.T) {
 		text := access.B.Get()
 
 		item, itemOK := world.Get[SelectorItem](parent.Entity)
-		if !itemOK || item.Owner != selectEntity || text.Value != "Alpha" {
+		if !itemOK || item.Owner != selectEntity || text.Value.String() != "Alpha" {
 			continue
 		}
 		visibility, visibleOK := world.Get[scene.Visibility](entity)
@@ -2787,7 +2787,7 @@ func TestHTMLSelectPopupUsesControlSurfaceRadiusAndBorder(t *testing.T) {
 	if panel == 0 {
 		t.Fatal("select popup panel was not generated")
 	}
-	background, _ := world.Get[scene.UIBackground2D](panel)
+	background, _ := world.Get[scene.UIShape2D[scene.UIBackground]](panel)
 	radius, _ := world.Get[CornerRadius](panel)
 	borderSurface := selectorBorderFragment(t, world, panel)
 	if background.Shape.Fill != control.Shape.Fill {
@@ -3139,7 +3139,7 @@ func TestHTMLTextReparentUpdatesRuntimeRelations(t *testing.T) {
 		link := access.A.Get()
 		text := access.B.Get()
 
-		if strings.Contains(text.Value, "Label") {
+		if strings.Contains(text.Value.String(), "Label") {
 			relation, _ := world.Get[Relation[Control]](entity)
 			if link.Control != second || relation.Owner != second {
 				t.Fatalf("text kept old control relation: link=%+v relation=%+v", link, relation)
@@ -3172,7 +3172,7 @@ func TestHTMLLocalScrollTextUpdateKeepsOffsetsAcrossFrames(t *testing.T) {
 		text := access.A.Get()
 		content := access.B.Get()
 
-		if text.Value == "Unchanged" {
+		if text.Value.String() == "Unchanged" {
 			area, unchanged = content.Area, entity
 		}
 	}

@@ -44,6 +44,9 @@ func TestTargetsKeepDeviceResidencyAndIndependentResize(t *testing.T) {
 	if firstDriver.resized != 1 || secondDriver.resized != 0 || firstDriver.ends != 1 || secondDriver.ends != 0 {
 		t.Fatal("target operations used wrong device")
 	}
+	if err := target.ReadFor(first, TextureRegion{Width: 1, Height: 1}, make([]byte, 4)); err != nil || secondDriver.resized != 0 {
+		t.Fatalf("readback crossed devices: %v", err)
+	}
 	if _, err := target.ColorTextureFor(second); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +56,37 @@ func TestTargetsKeepDeviceResidencyAndIndependentResize(t *testing.T) {
 	}
 	if firstDriver.destroyed != 0 || secondDriver.destroyed != 1 {
 		t.Fatal("target dispose used a destroyed device")
+	}
+}
+
+func TestRenderTargetRejectsOverlappingDevices(t *testing.T) {
+	a, b := &renderTargetTestDriver{}, &renderTargetTestDriver{}
+	first, second := activateRenderTargetTestDriver(t, a), activateRenderTargetTestDriver(t, b)
+	target, err := NewRenderTarget(RenderTargetDescriptor{Width: 16, Height: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Dispose()
+	if err := target.BeginFor(first, RenderTargetClear{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, device := range []*Device{second, first} {
+		if err := target.BeginFor(device, RenderTargetClear{}); err == nil {
+			t.Fatal("accepted overlapping render passes")
+		}
+	}
+	if err := target.End(); err != nil || a.begins != 1 || a.ends != 1 || b.created != 0 {
+		t.Fatalf("failed begin changed the active pass: %v", err)
+	}
+	if err := target.BeginFor(first, RenderTargetClear{}); err != nil {
+		t.Fatal(err)
+	}
+	first.Destroy()
+	if err := target.BeginFor(second, RenderTargetClear{}); err != nil {
+		t.Fatal("lost device prevented reuse", err)
+	}
+	if err := target.End(); err != nil || b.ends != 1 {
+		t.Fatal("new owner did not end its pass", err)
 	}
 }
 
@@ -87,7 +121,7 @@ type statisticsTestDriver struct {
 	driverStatistics
 }
 
-func TestDestroyingInactiveDevicePreservesActiveOwner(t *testing.T) {
+func TestDestroyingDevicePreservesOtherOwner(t *testing.T) {
 	firstDriver, secondDriver := &deviceLifecycleTestDriver{}, &deviceLifecycleTestDriver{}
 	first, _ := NewDevice(firstDriver)
 	second, _ := NewDevice(secondDriver)
@@ -97,7 +131,7 @@ func TestDestroyingInactiveDevicePreservesActiveOwner(t *testing.T) {
 	second.Activate()
 	first.Destroy()
 	first.Destroy()
-	if firstDriver.destroyedDevice != 1 || secondDriver.destroyedDevice != 0 || Current() != secondDriver {
+	if firstDriver.destroyedDevice != 1 || secondDriver.destroyedDevice != 0 || second.Driver() != secondDriver {
 		t.Fatal("destroying an inactive device affected the active owner")
 	}
 }

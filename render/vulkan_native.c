@@ -1,4 +1,4 @@
-//go:build cgo && (onix_vulkan || android) && (windows || linux || android || (darwin && !ios)) && !onix_directx && !onix_metal && !onix_opengl && !onix_webgpu && !onix_webgl
+//go:build cgo && (onix_vulkan || android || openharmony) && (windows || linux || android || (darwin && !ios)) && !onix_directx && !onix_metal && !onix_opengl && !onix_webgpu && !onix_webgl
 
 
 #if defined(_WIN32)
@@ -10,7 +10,7 @@
 #elif defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR
 #define VK_NO_PROTOTYPES
-#elif !defined(__APPLE__) && !defined(ONIX_VK_DRM)
+#elif !defined(__APPLE__) && !defined(ONIX_VK_DRM) && !defined(VK_USE_PLATFORM_OHOS)
 #define VK_USE_PLATFORM_XLIB_KHR
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #endif
@@ -28,7 +28,11 @@
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
+#if defined(VK_USE_PLATFORM_OHOS)
+#include <vulkan.h>
+#else
 #include "vulkan/vulkan.h"
+#endif
 
 #if defined(__ANDROID__)
 #include <android/native_window.h>
@@ -37,7 +41,7 @@
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #else
-#if !defined(__APPLE__) && !defined(ONIX_VK_DRM)
+#if !defined(__APPLE__) && !defined(ONIX_VK_DRM) && !defined(VK_USE_PLATFORM_OHOS)
 #include <X11/Xlib.h>
 #include <wayland-client.h>
 #endif
@@ -811,13 +815,13 @@ static void onix_vk_image_barrier(
         &barrier);
 }
 
-_Static_assert(sizeof(OnixGPUInstance) == 132, "OnixGPUInstance ABI must be 132 bytes");
-_Static_assert(sizeof(OnixGPUShapeInstance) == 100, "OnixGPUShapeInstance ABI must be 100 bytes");
+_Static_assert(sizeof(OnixNativeInstance) == 132, "OnixNativeInstance ABI must be 132 bytes");
+_Static_assert(sizeof(OnixNativeShapeInstance) == 100, "OnixNativeShapeInstance ABI must be 100 bytes");
 _Static_assert(sizeof(OnixGPUSpritePush) == 96, "OnixGPUSpritePush ABI must be 96 bytes");
-_Static_assert(sizeof(OnixGPUVertex3D) == 48, "OnixGPUVertex3D ABI must be 48 bytes");
-_Static_assert(sizeof(OnixGPUInstance3D) == 192, "OnixGPUInstance3D ABI must be 192 bytes");
+_Static_assert(sizeof(OnixNativeVertex3D) == 48, "OnixNativeVertex3D ABI must be 48 bytes");
+_Static_assert(sizeof(OnixNativeInstance3D) == 192, "OnixNativeInstance3D ABI must be 192 bytes");
 _Static_assert(sizeof(OnixGPUMeshPush) == 100, "OnixGPUMeshPush must match vulkan_mesh.vert");
-_Static_assert(sizeof(OnixNativeMeshDraw3D) == 104, "OnixNativeMeshDraw3D ABI must be 104 bytes");
+_Static_assert(sizeof(OnixNativeMeshDraw3D) == 100, "OnixNativeMeshDraw3D ABI must be 100 bytes");
 
 #if defined(ONIX_VK_DRM)
 #include "vulkan_display.h"
@@ -835,6 +839,16 @@ static int onix_vk_create_surface(OnixGPUDriver *driver) {
         .window = (ANativeWindow *)driver->native_surface.window,
     };
     result = vkCreateAndroidSurfaceKHR(driver->instance, &info, NULL, &driver->surface);
+#elif defined(VK_USE_PLATFORM_OHOS)
+    if (driver->native_surface.kind != ONIX_GPU_SURFACE_OHOS) {
+        onix_vk_set_error("HarmonyOS Vulkan requires an OHNativeWindow");
+        return 0;
+    }
+    VkSurfaceCreateInfoOHOS info = {
+        .sType = VK_STRUCTURE_TYPE_SURFACE_CREATE_INFO_OHOS,
+        .window = (OHNativeWindow *)driver->native_surface.window,
+    };
+    result = vkCreateSurfaceOHOS(driver->instance, &info, NULL, &driver->surface);
 #elif defined(_WIN32)
     if (driver->native_surface.kind != ONIX_GPU_SURFACE_WIN32) {
         onix_vk_set_error("Windows Vulkan driver requires a Win32 window surface");
@@ -881,6 +895,8 @@ static int onix_vk_create_surface(OnixGPUDriver *driver) {
 static int onix_vk_create_instance(OnixGPUDriver *driver) {
 #if defined(__ANDROID__)
     const char *surface_extension = VK_KHR_ANDROID_SURFACE_EXTENSION_NAME;
+#elif defined(VK_USE_PLATFORM_OHOS)
+    const char *surface_extension = VK_OHOS_SURFACE_EXTENSION_NAME;
 #elif defined(_WIN32)
     const char *surface_extension = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 #elif defined(__APPLE__)
@@ -1031,7 +1047,7 @@ static int onix_vk_create_device(OnixGPUDriver *driver) {
 #elif defined(_WIN32)
         VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,
         VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME,
-#elif defined(__linux__) && !defined(__ANDROID__)
+#elif defined(__linux__) && !defined(__ANDROID__) && !defined(VK_USE_PLATFORM_OHOS)
         VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
         VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME,
         VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME,
@@ -1044,7 +1060,7 @@ static int onix_vk_create_device(OnixGPUDriver *driver) {
     }
 #if defined(_WIN32)
     driver->external_d3d11_supported = extension_count > 1;
-#elif defined(__linux__) && !defined(__ANDROID__)
+#elif defined(__linux__) && !defined(__ANDROID__) && !defined(VK_USE_PLATFORM_OHOS)
     driver->external_dmabuf_supported = extension_count > 1;
 #endif
     VkDeviceCreateInfo device = {
@@ -1527,7 +1543,7 @@ static VkPipeline onix_vk_create_pipeline(
     };
     VkVertexInputBindingDescription sprite_bindings[] = {
         {.binding = 0, .stride = 20, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-        {.binding = 1, .stride = sizeof(OnixGPUInstance), .inputRate = VK_VERTEX_INPUT_RATE_INSTANCE},
+        {.binding = 1, .stride = sizeof(OnixNativeInstance), .inputRate = VK_VERTEX_INPUT_RATE_INSTANCE},
     };
 	VkVertexInputAttributeDescription sprite_attributes[] = {
 		{.location = 0, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = 0},
@@ -1549,7 +1565,7 @@ static VkPipeline onix_vk_create_pipeline(
 	}
 	VkVertexInputBindingDescription shape_bindings[] = {
 		{.binding = 0, .stride = 20, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-		{.binding = 1, .stride = sizeof(OnixGPUShapeInstance), .inputRate = VK_VERTEX_INPUT_RATE_INSTANCE},
+		{.binding = 1, .stride = sizeof(OnixNativeShapeInstance), .inputRate = VK_VERTEX_INPUT_RATE_INSTANCE},
 	};
 	VkVertexInputAttributeDescription shape_attributes[] = {
 		{.location = 0, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = 0},
@@ -1564,8 +1580,8 @@ static VkPipeline onix_vk_create_pipeline(
 		{.location = 9, .binding = 1, .format = VK_FORMAT_R32_UINT, .offset = 96},
 	};
 	VkVertexInputBindingDescription mesh_bindings[] = {
-		{.binding = 0, .stride = sizeof(OnixGPUVertex3D), .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
-		{.binding = 1, .stride = sizeof(OnixGPUInstance3D), .inputRate = VK_VERTEX_INPUT_RATE_INSTANCE},
+		{.binding = 0, .stride = sizeof(OnixNativeVertex3D), .inputRate = VK_VERTEX_INPUT_RATE_VERTEX},
+		{.binding = 1, .stride = sizeof(OnixNativeInstance3D), .inputRate = VK_VERTEX_INPUT_RATE_INSTANCE},
 	};
 	VkVertexInputAttributeDescription mesh_attributes[] = {
 		{.location = 0, .binding = 0, .format = VK_FORMAT_R32G32B32_SFLOAT, .offset = 0},
@@ -1948,8 +1964,8 @@ static VkDescriptorSet onix_vk_surface_descriptor(OnixGPUDriver *driver, OnixVkF
 
 // Compile only the variant consumed by this draw. Guides, sky and unlit
 // sprites never pull the PBR lighting loops into their first pipeline.
-static VkPipeline onix_vk_mesh_pipeline(OnixGPUDriver *driver, const OnixNativeMeshDraw3D *draw, const OnixGPUInstance3D *instances, int pass) {
-    int variant = draw->shader ? ONIX_MESH_FULL : onix_mesh_builtin_variant(instances, draw->first_instance, draw->instance_count, pass);
+static VkPipeline onix_vk_mesh_pipeline(OnixGPUDriver *driver, const OnixNativeMeshDraw3D *draw) {
+    int variant = draw->variant;
     OnixVkMeshPipeline *variants = draw->shader ? &driver->mesh_pipelines[draw->shader - 1] : &driver->mesh_builtin[variant];
 	int kind = draw->alpha_mode == 2 ? 4 + (int)draw->blend_mode : driver->active_render_target == 0 ? 9 : 2;
 	VkPipeline *pipeline = draw->alpha_mode == 2 ? &variants->transparent[draw->blend_mode]
@@ -3557,7 +3573,7 @@ static int onix_vk_apply_corner_mask(OnixGPUDriver *driver, VkCommandBuffer comm
 	}
 	if ((uint32_t)(radius * 2) > driver->extent.width) radius = (int)driver->extent.width / 2;
 	if ((uint32_t)(radius * 2) > driver->extent.height) radius = (int)driver->extent.height / 2;
-	OnixGPUShapeInstance instance = {
+	OnixNativeShapeInstance instance = {
 		.model = {2, 0, -1, 0, 2, -1},
 		.local_model = {1, 0, 0, 0, 1, 0},
 		.fill = {1, 1, 1, 1},
@@ -4371,7 +4387,7 @@ uint32_t onix_gpu_create_external_d3d11_texture(OnixGPUDriver *driver, uintptr_t
 }
 
 uint32_t onix_gpu_create_external_dmabuf_texture(OnixGPUDriver *driver, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t offset, uint64_t modifier) {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(VK_USE_PLATFORM_OHOS)
     if (driver == NULL || !driver->external_dmabuf_supported || fd < 0 || width == 0 || height == 0 || stride < width * 4) {
         onix_vk_set_error("Vulkan DMA-BUF external textures are unavailable");
         if (fd >= 0) close(fd);
@@ -4468,13 +4484,13 @@ int onix_gpu_refresh_external_texture(OnixGPUDriver *driver, uint32_t handle) {
     return 1;
 }
 
-static int onix_vk_validate_texture_updates(OnixGPUDriver *driver, const OnixGPUTextureUpdate *updates, uint32_t update_count, size_t length, int aligned) {
+static int onix_vk_validate_texture_updates(OnixGPUDriver *driver, const OnixNativeTextureUpdate *updates, uint32_t update_count, size_t length, int aligned) {
 	if (driver == NULL || updates == NULL || update_count == 0 || length == 0) {
 		onix_vk_set_error("invalid Vulkan texture updates");
 		return 0;
 	}
 	for (uint32_t index = 0; index < update_count; index++) {
-		const OnixGPUTextureUpdate *update = &updates[index];
+		const OnixNativeTextureUpdate *update = &updates[index];
 		if (update->texture == 0 || update->texture > driver->texture_slots.count || update->x < 0 || update->y < 0 || update->width == 0 || update->height == 0 ||
 			update->data_offset > length || update->data_length > length - update->data_offset || (aligned && (update->data_offset & 3u) != 0)) {
 			onix_vk_set_error("invalid Vulkan texture update");
@@ -4499,7 +4515,7 @@ static int onix_vk_validate_texture_updates(OnixGPUDriver *driver, const OnixGPU
 	return 1;
 }
 
-uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *driver, const OnixGPUTextureUpdate *updates, uint32_t update_count, size_t length) {
+uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *driver, const OnixNativeTextureUpdate *updates, uint32_t update_count, size_t length) {
 	if (!onix_vk_validate_texture_updates(driver, updates, update_count, length, 1)) return NULL;
 	// Reserve the entire queue before acquiring storage, so failure cannot leave
 	// pending uploads pointing at a batch Go has not filled yet.
@@ -4508,7 +4524,7 @@ uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *driver, const OnixGPUTe
 	OnixVkStagingBuffer *staging = onix_vk_acquire_staging_buffer(driver, length, &offset);
 	if (staging == NULL) return NULL;
 	for (uint32_t index = 0; index < update_count; index++) {
-		const OnixGPUTextureUpdate *update = &updates[index];
+		const OnixNativeTextureUpdate *update = &updates[index];
 		OnixVkTexture *texture = &driver->textures[update->texture - 1];
 		onix_vk_append_texture_upload(driver, texture, (OnixVkTextureUpload){
 			.image = texture->image,
@@ -4535,14 +4551,14 @@ int onix_gpu_commit_texture_updates(OnixGPUDriver *driver) {
 	return 1;
 }
 
-int onix_gpu_update_textures(OnixGPUDriver *driver, const OnixGPUTextureUpdate *updates, uint32_t update_count, const uint8_t *pixels, size_t length) {
+int onix_gpu_update_textures(OnixGPUDriver *driver, const OnixNativeTextureUpdate *updates, uint32_t update_count, const uint8_t *pixels, size_t length) {
 	if (pixels == NULL) {
 		onix_vk_set_error("invalid Vulkan texture update pixels");
 		return 0;
 	}
 	if (!onix_vk_validate_texture_updates(driver, updates, update_count, length, 0)) return 0;
 	for (uint32_t index = 0; index < update_count; index++) {
-		const OnixGPUTextureUpdate *update = &updates[index];
+		const OnixNativeTextureUpdate *update = &updates[index];
 		OnixVkTexture *texture = &driver->textures[update->texture - 1];
 		if (!onix_vk_enqueue_texture_upload(
 			driver,
@@ -4598,7 +4614,7 @@ int onix_gpu_destroy_texture(OnixGPUDriver *driver, uint32_t handle) {
 
 uint32_t onix_gpu_create_mesh(
 	OnixGPUDriver *driver,
-	const OnixGPUVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count) {
@@ -4609,7 +4625,7 @@ uint32_t onix_gpu_create_mesh(
 	uint32_t slot;
 	if (!onix_vk_acquire_mesh_slot(driver, &slot)) return 0;
 	OnixVkMesh mesh = {.vertex_count = vertex_count, .index_count = index_count};
-	VkDeviceSize vertex_size = (VkDeviceSize)vertex_count * sizeof(OnixGPUVertex3D);
+	VkDeviceSize vertex_size = (VkDeviceSize)vertex_count * sizeof(OnixNativeVertex3D);
 	unsigned stride = onix_index_stride(indices, index_count, UINT16_MAX);
 	mesh.index_type = stride == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
 	VkDeviceSize index_size = (VkDeviceSize)index_count * stride;
@@ -4660,7 +4676,7 @@ int onix_gpu_destroy_mesh(OnixGPUDriver *driver, uint32_t handle) {
 int onix_gpu_draw_sprites(
 	OnixGPUDriver *driver,
 	const OnixGPUSpritePush *push,
-	const OnixGPUInstance *instances,
+	const OnixNativeInstance *instances,
 	uint32_t instance_count,
 	const OnixNativeSpriteDraw *draws,
 	uint32_t draw_count) {
@@ -4754,7 +4770,7 @@ int onix_gpu_draw_sprites(
 int onix_gpu_draw_shapes(
 	OnixGPUDriver *driver,
 	const OnixGPUSpritePush *push,
-	const OnixGPUShapeInstance *instances,
+	const OnixNativeShapeInstance *instances,
 	uint32_t instance_count) {
 	if (driver == NULL || !driver->frame_active || push == NULL || instances == NULL || instance_count == 0) {
 		onix_vk_set_error("invalid Vulkan shape draw");
@@ -4770,7 +4786,7 @@ int onix_gpu_draw_shapes(
 	if (!onix_vk_prepare_draw(driver)) {
 		return 0;
 	}
-	VkDeviceSize size = (VkDeviceSize)instance_count * sizeof(OnixGPUShapeInstance);
+	VkDeviceSize size = (VkDeviceSize)instance_count * sizeof(OnixNativeShapeInstance);
 	VkDeviceSize offset;
 	OnixVkInstanceBuffer *instance_buffer = onix_vk_acquire_instance_buffer(driver, size, &offset);
 	if (instance_buffer == NULL) {
@@ -4802,11 +4818,11 @@ int onix_gpu_draw_shapes(
 int onix_gpu_draw_meshes(
 	OnixGPUDriver *driver,
 	const OnixGPUMeshPush *push,
-	const OnixGPUVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count,
-	const OnixGPUInstance3D *instances,
+	const OnixNativeInstance3D *instances,
 	uint32_t instance_count,
 	const uint32_t *deformation_words,
 	uint32_t deformation_word_count,
@@ -4875,7 +4891,7 @@ int onix_gpu_draw_meshes(
 		if (draw->texture == 0 || draw->texture > driver->texture_slots.count || draw->normal_texture > driver->texture_slots.count ||
 			driver->textures[draw->texture - 1].image == VK_NULL_HANDLE || driver->textures[draw->texture - 1].destroy_pending || draw->index_count == 0 || draw->instance_count == 0 ||
 			(draw->normal_texture != 0 && (driver->textures[draw->normal_texture - 1].image == VK_NULL_HANDLE || driver->textures[draw->normal_texture - 1].destroy_pending)) ||
-			(uint64_t)draw->first_instance + draw->instance_count > instance_count || draw->alpha_mode > 2 || draw->blend_mode >= ONIX_MESH_BLEND_MODE_COUNT ||
+			(uint64_t)draw->first_instance + draw->instance_count > instance_count || draw->variant >= ONIX_MESH_VARIANT_COUNT || draw->alpha_mode > 2 || draw->blend_mode >= ONIX_MESH_BLEND_MODE_COUNT ||
 			(draw->shader > 0 && (draw->shader > driver->mesh_shader_slots.count || driver->mesh_pipelines[draw->shader - 1].vertex == VK_NULL_HANDLE ||
 				driver->mesh_pipelines[draw->shader - 1].destroy_pending))) {
 			onix_vk_set_error("invalid Vulkan mesh draw range");
@@ -4911,7 +4927,7 @@ int onix_gpu_draw_meshes(
 			vkCmdBindIndexBuffer(command_buffer, geometry_index, geometry_index_offset, draw->mesh ? driver->meshes[draw->mesh - 1].index_type : VK_INDEX_TYPE_UINT32);
 			bound_mesh = draw->mesh;
 		}
-		VkPipeline next_pipeline = onix_vk_mesh_pipeline(driver, draw, instances, (int)((const OnixNativeMeshUniforms *)lighting_dst)->lighting[5]);
+		VkPipeline next_pipeline = onix_vk_mesh_pipeline(driver, draw);
 		if (next_pipeline == VK_NULL_HANDLE) return 0;
 		if (pipeline != next_pipeline) {
 			pipeline = next_pipeline;
@@ -4936,11 +4952,11 @@ int onix_gpu_draw_meshes(
 int onix_gpu_draw_mesh_picking(
 	OnixGPUDriver *driver,
 	const OnixGPUMeshPush *push,
-	const OnixGPUVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count,
-	const OnixGPUInstance3D *instances,
+	const OnixNativeInstance3D *instances,
 	uint32_t instance_count,
 	const OnixNativeMeshDraw3D *draws,
 	uint32_t draw_count) {

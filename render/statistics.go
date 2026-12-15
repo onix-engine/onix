@@ -39,7 +39,7 @@ type RendererInfo struct {
 	Backend string
 	Device  string
 	// RenderTargetBottomLeft reports whether sampled color attachments use a
-	// bottom-left origin. RenderTarget.Read always uses a top-left origin.
+	// bottom-left origin. RenderTarget.ReadFor always uses a top-left origin.
 	RenderTargetBottomLeft bool
 }
 
@@ -61,9 +61,6 @@ func (device *Device) Statistics() FrameStatistics {
 	state.RUnlock()
 	return frame
 }
-
-// CurrentRendererInfo returns metadata reported by the active render driver.
-func CurrentRendererInfo() RendererInfo { return ActiveDevice().RendererInfo() }
 
 func (device *Device) RendererInfo() RendererInfo {
 	driver := device.Driver()
@@ -155,17 +152,6 @@ func (statisticsState *driverStatistics) recordTextureUploadStatistics(count int
 	statisticsState.frame.TextureUploads += uint64(max(count, 0))
 	statisticsState.frame.TextureUploadBytes += bytes
 	statisticsState.Unlock()
-}
-
-func (statisticsState *driverStatistics) recordTextureUpdates(updates []TextureUpdate) {
-	if len(updates) == 0 {
-		return
-	}
-	var bytes uint64
-	for _, update := range updates {
-		bytes += uint64(len(update.Pixels))
-	}
-	statisticsState.recordTextureUploadStatistics(len(updates), bytes)
 }
 
 func sliceByteSize[T any](values []T) uint64 {

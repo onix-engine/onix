@@ -1,4 +1,4 @@
-//go:build js && wasm && !wechat && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
+//go:build js && wasm && !wechat && !harmonyos && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
 
 package render
 
@@ -35,7 +35,7 @@ func TestWebGPUCustomMeshPipelinesAreCreatedOnDemand(t *testing.T) {
 		device:      webGPUObject("createShaderModule", module, "createRenderPipeline", pipeline),
 		frameActive: true, format: "rgba8unorm", sampleCount: 1,
 	}
-	handle, err := d.CreateMeshShader(ShaderDescriptor{WebGPUVertexSource: webGPUMeshVertex, WebGPUFragmentSource: webGPUMeshFragment})
+	handle, err := d.CreateMeshShader(ShaderDescriptor{Vertex: []byte(webGPUMeshVertex), Fragment: []byte(webGPUMeshFragment)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,11 +78,11 @@ func TestWebGPUMeshShadersShareMissingStages(t *testing.T) {
 		shader, _ := d.meshShaders.Get(handle)
 		return shader
 	}
-	fragment := custom(ShaderDescriptor{WebGPUFragmentSource: "custom fragment"})
+	fragment := custom(ShaderDescriptor{Fragment: []byte("custom fragment")})
 	if modules != 2 || d.meshFragmentModule.Truthy() || fragment.vertex.Get("code").String() != webGPUMeshVertex {
 		t.Fatal("fragment-only shader should compile only the built-in vertex and the custom fragment")
 	}
-	vertex := custom(ShaderDescriptor{WebGPUVertexSource: "custom vertex"})
+	vertex := custom(ShaderDescriptor{Vertex: []byte("custom vertex")})
 	if modules != 4 || vertex.fragment.Get("code").String() != webGPUMeshFragment {
 		t.Fatal("vertex-only shader should inherit the built-in fragment")
 	}

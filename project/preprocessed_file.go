@@ -40,11 +40,11 @@ type ShaderCompileRequest struct {
 	Target     ShaderTarget
 }
 
+// ShaderCompileResult uses the same stage layout as render.ShaderDescriptor.
+// Metal returns its complete library in Vertex.
 type ShaderCompileResult struct {
 	Vertex           []byte
 	Fragment         []byte
-	Metal            []byte
 	HasVertexEntry   bool
 	HasFragmentEntry bool
-	WebGL2Generated  bool
 }

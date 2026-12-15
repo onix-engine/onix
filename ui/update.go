@@ -3,16 +3,18 @@ package ui
 import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 // SetText changes an existing text visual without replacing its layout caches.
 // Equal values and missing components return false and do not mark Changed.
-func SetText(world *ecs.World, entity ecs.Entity, value string) bool {
+func SetText[V piecetree.Value](world *ecs.World, entity ecs.Entity, value V) bool {
+	snapshot := piecetree.Text(value)
 	text := world.GetRef[scene.Text2D](entity)
-	if text == nil || text.Value == value {
+	if text == nil || text.Value.Equal(snapshot) {
 		return false
 	}
-	world.MustMut[scene.Text2D](entity).Value = value
+	world.MustMut[scene.Text2D](entity).Value = snapshot
 	return true
 }
 

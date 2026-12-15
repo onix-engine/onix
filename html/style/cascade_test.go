@@ -805,9 +805,9 @@ func TestComputeSelectorBucketsPreserveCascadeOrder(t *testing.T) {
 	}
 
 	card := doc.Children[0].Children[1].Children[0]
-	styles, err := ComputeWithState(doc, stylesheet, &css.State{
+	styles, err := ComputeFresh(doc, stylesheet, Viewport{}, &css.State{
 		Hovered: card,
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
@@ -1397,7 +1397,7 @@ func TestComputeInputPseudoClassSelectorsWithExplicitState(t *testing.T) {
 		Active:  pressed,
 	}
 
-	styles, err := ComputeWithState(doc, stylesheet, input)
+	styles, err := ComputeFresh(doc, stylesheet, Viewport{}, input, nil)
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
@@ -1823,7 +1823,7 @@ func TestComputeResponsiveLengthUnits(t *testing.T) {
 		t.Fatalf("parse css: %v", err)
 	}
 
-	styles, err := ComputeWithViewport(doc, stylesheet, Viewport{Width: 400, Height: 200})
+	styles, err := ComputeFresh(doc, stylesheet, Viewport{Width: 400, Height: 200}, nil, nil)
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
@@ -1845,6 +1845,7 @@ func TestComputeResponsiveLengthUnits(t *testing.T) {
 }
 
 func TestFragmentRootFontSizeControlsRem(t *testing.T) {
+	var cache MutationCache
 	doc, err := parse.Parse(`<div id="root" style="font-size:14px"><span id="label">Label</span></div>`)
 	if err != nil {
 		t.Fatal(err)
@@ -1863,7 +1864,7 @@ func TestFragmentRootFontSizeControlsRem(t *testing.T) {
 		t.Fatalf("initial font size = %#v, want 13px", got)
 	}
 	root.SetAttr("style", "font-size:18px")
-	styles, err = RecomputeSubtreesInPlaceWithViewportAndStateAndQueries(doc, stylesheet, Viewport{}, nil, nil, styles, []*uinode.Node{root})
+	_, _, err = cache.RecomputeSubtrees(doc, stylesheet, Viewport{}, nil, styles, []*uinode.Node{root}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2042,5 +2043,46 @@ func TestPointerEventsInheritanceAndOverrides(t *testing.T) {
 				t.Errorf("%s text did not inherit pointer-events:%s", id, want)
 			}
 		}
+	}
+}
+
+func TestInlineAndStylesheetDeclarationBoundaries(t *testing.T) {
+	const declarations = `x:foo\;color:red;broken; /* : ; */width:17px; height:4px ! /* flag */important; height:1px; x:';color:blue;'`
+	root, err := parse.Parse(`<div></div><span style="` + declarations + `"></span>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet, err := css.Parse("div{" + declarations + "}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles, err := Compute(root, sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range root.Children {
+		s := styles[node]
+		if s.Color.Color != (Color{A: 255}) || s.Width != LengthPx(17) || s.Height != LengthPx(4) {
+			t.Errorf("%s color=%v width=%v height=%v", node.Data, s.Color, s.Width, s.Height)
+		}
+	}
+}
+
+func TestFieldsetDisabledDefaultsRespectFirstLegend(t *testing.T) {
+	doc, err := parse.Parse(`<fieldset disabled><legend><input></legend><input><input disabled><input style="color:red"></fieldset>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles, err := Compute(doc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controls := doc.Children[0].Children
+	legend, inherited, explicit := styles[controls[0].Children[0]], styles[controls[1]], styles[controls[2]]
+	if inherited.Color != explicit.Color || inherited.BackgroundColor != explicit.BackgroundColor || inherited.BorderColor != explicit.BorderColor || inherited.ColorInherited || legend.Color == inherited.Color {
+		t.Fatalf("disabled fieldset colors: legend=%v inherited=%v explicit=%v", legend.Color, inherited.Color, explicit.Color)
+	}
+	if styles[controls[3]].Color.Color != (Color{R: 255, A: 255}) {
+		t.Fatal("disabled default overrode author color")
 	}
 }

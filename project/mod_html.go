@@ -19,7 +19,7 @@ func (p modHTMLImages) ResolveHTMLImage(source string, width, height float32) (*
 	if !ok {
 		return nil, false
 	}
-	texture, err := p.store.texture(&TextureSpec{Image: file})
+	texture, _, err := p.store.textureFromPath(file, graphics.TextureOptions{Usage: graphics.ResourceUsageGPU})
 	return texture, err == nil && texture != nil
 }
 

@@ -146,7 +146,7 @@ func TestPreparedRemovalCommandsAndIterationGuard(t *testing.T) {
 	removal.Reserve(2)
 	before := world.structureVersion
 	for entity := range world.Query[testPosition]().All {
-		world.Commands().RemovePrepared(entity, removal)
+		removal.Queue(world.Commands(), entity)
 	}
 	if !world.Has[testVelocity](first) || !world.Has[testVelocity](second) {
 		t.Fatal("queued removal executed during iteration")
@@ -162,7 +162,7 @@ func TestPreparedRemovalCommandsAndIterationGuard(t *testing.T) {
 			removal.Apply(entity)
 		}
 	})
-	assertRemovalPanic(t, func() { NewWorld().Commands().RemovePrepared(first, removal) })
+	assertRemovalPanic(t, func() { removal.Queue(NewWorld().Commands(), first) })
 	assertRemovalPanic(t, func() { PreparedRemoval{}.Apply(first) })
 	assertRemovalPanic(t, func() { world.PrepareRemoval(ComponentType{}) })
 }
@@ -215,9 +215,9 @@ func TestPreparedRemovalCommandFailureDropsRemainingWork(t *testing.T) {
 	first := nodes.Spawn(testPosition{}, testVelocity{})
 	second := nodes.Spawn(testPosition{}, testVelocity{})
 	removal := world.PrepareRemoval(Type[testVelocity]())
-	world.Commands().RemovePrepared(first, removal)
+	removal.Queue(world.Commands(), first)
 	world.Commands().Insert(Entity(0), testName{})
-	world.Commands().RemovePrepared(second, removal)
+	removal.Queue(world.Commands(), second)
 	if err := world.FlushCommands(); err == nil {
 		t.Fatal("invalid insert did not fail")
 	}
@@ -228,7 +228,7 @@ func TestPreparedRemovalCommandFailureDropsRemainingWork(t *testing.T) {
 		t.Fatal("discarded removal reappeared on a later flush")
 	}
 	world.OnComponentRemove[testVelocity](func(*World, Entity, *testVelocity) { panic("cleanup failed") })
-	world.Commands().RemovePrepared(second, removal)
+	removal.Queue(world.Commands(), second)
 	reserved := world.Commands().Spawn(NewBundle(0))
 	assertRemovalPanic(t, func() { world.FlushCommands() })
 	_, meta, ok := world.entityMeta(second)

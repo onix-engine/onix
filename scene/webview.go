@@ -2,21 +2,18 @@ package scene
 
 import (
 	"errors"
+	"math"
 	"strconv"
+	"sync"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/errutil"
-	"math"
-	"sync"
 )
 
 // WebViewHandler handles a named invocation from a web page. Payload is the
 // JSON text supplied by the page and the returned string is resolved back to
 // the JavaScript Promise. Returning an error rejects that Promise.
 type WebViewHandler func(payload string) (result string, err error)
-
-// WebViewMessageHandler handles every bridge invocation, including its name.
-type WebViewMessageHandler func(name, payload string) (result string, err error)
 
 // WebView is a native browser surface owned by an ECS entity. URL and HTML are
 // mutually exclusive; URL takes precedence when both are set. Bounds are
@@ -25,24 +22,19 @@ type WebViewMessageHandler func(name, payload string) (result string, err error)
 // The component is deliberately independent of any platform UI type. Install
 // a WebViewRuntime resource and WebViewSystem to materialize it.
 type WebView struct {
-	OnInvoke    WebViewMessageHandler
-	Bindings    map[string]WebViewHandler
-	HTML        string
-	URL         string
-	Bounds      WebViewBounds
-	Visible     bool
-	DevTools    bool
-	Transparent bool
+	OnInvoke WebViewInvoke
+	Bindings map[string]WebViewHandler
+	WebViewOptions
 }
 
 // NewWebView creates a visible WebView that navigates to url.
 func NewWebView(url string) WebView {
-	return WebView{URL: url, Visible: true}
+	return WebView{WebViewOptions: WebViewOptions{URL: url, Visible: true}}
 }
 
 // NewWebViewHTML creates a visible WebView containing inline HTML.
 func NewWebViewHTML(html string) WebView {
-	return WebView{HTML: html, Visible: true}
+	return WebView{WebViewOptions: WebViewOptions{HTML: html, Visible: true}}
 }
 
 // Bind adds or replaces a named JavaScript invocation handler. Bindings are
@@ -150,18 +142,13 @@ type WebViewRuntime struct {
 }
 
 type webViewEntry struct {
-	handle      WebViewHandle
-	url         string
-	html        string
-	bounds      WebViewBounds
-	visible     bool
-	devTools    bool
-	transparent bool
+	handle  WebViewHandle
+	options WebViewOptions
 }
 
 type webViewInvocation struct {
 	bindings map[string]WebViewHandler
-	onInvoke WebViewMessageHandler
+	onInvoke WebViewInvoke
 }
 
 // NewWebViewRuntime creates a runtime using backend. A nil backend is valid
@@ -219,9 +206,7 @@ func (r *WebViewRuntime) Eval(entity ecs.Entity, script string) error {
 	return handle.Eval(script)
 }
 
-// Navigate requests navigation without changing the authored component. The
-// component's URL is updated as well, so the request remains stable across the
-// next synchronization pass.
+// Navigate updates the component and immediately navigates an existing view.
 func (r *WebViewRuntime) Navigate(world *ecs.World, entity ecs.Entity, url string) error {
 	if world == nil {
 		return errors.New("ecs: webview world is nil")
@@ -236,7 +221,7 @@ func (r *WebViewRuntime) Navigate(world *ecs.World, entity ecs.Entity, url strin
 			return err
 		}
 		entry := r.entries[entity]
-		entry.url, entry.html = url, ""
+		entry.options.URL, entry.options.HTML = url, ""
 		r.entries[entity] = entry
 	}
 	return nil
@@ -288,11 +273,6 @@ func WebViewTaskCount(world *ecs.World) int {
 		count++
 	}
 	return count
-}
-
-// SyncWebViews runs one WebView synchronization pass immediately.
-func SyncWebViews(world *ecs.World) error {
-	return WebViewSystem("").Run(world)
 }
 
 // EvalWebView evaluates script in a materialized WebView.
@@ -364,87 +344,88 @@ func (r *WebViewRuntime) syncEntity(world *ecs.World, entity ecs.Entity, value W
 	r.mu.Lock()
 	r.invokes[entity] = webViewInvocation{bindings: value.Bindings, onInvoke: value.OnInvoke}
 	r.mu.Unlock()
-	url, html := value.URL, value.HTML
-	if url != "" {
-		html = ""
-	}
-	bounds := value.Bounds
-	bounds.X, bounds.Y = webViewCoordinate(bounds.X), webViewCoordinate(bounds.Y)
-	bounds.Width, bounds.Height = webViewDimension(bounds.Width), webViewDimension(bounds.Height)
+	next := value.WebViewOptions.normalized()
 	entry, exists := r.entries[entity]
-	if !exists {
-		if r.Backend == nil {
-			world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: ErrWebViewUnavailable.Error()})
-			r.entries[entity] = webViewEntry{url: url, html: html, bounds: bounds, visible: value.Visible, devTools: value.DevTools, transparent: value.Transparent}
-			return
+	if exists && entry.options == next {
+		return
+	}
+	report := func(err error) {
+		world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
+	}
+	applied := &entry.options
+	if entry.handle == nil || applied.DevTools != next.DevTools || applied.Transparent != next.Transparent {
+		if entry.handle != nil {
+			if err := entry.handle.Destroy(); err != nil {
+				report(err)
+				return
+			}
 		}
-		invoke := func(name, payload string) (string, error) {
-			r.enqueue(entity, WebViewEvent{Kind: WebViewEventMessage, Name: name, Payload: payload})
-			return r.invoke(entity, name, payload)
+		handle, err := r.create(entity, next)
+		if err != nil {
+			report(err)
+			handle = nil
 		}
-		events := func(event WebViewEvent) { r.enqueue(entity, event) }
-		handle, err := r.Backend.Create(WebViewOptions{URL: url, HTML: html, Bounds: bounds, Visible: value.Visible, DevTools: value.DevTools, Transparent: value.Transparent}, invoke, events)
-		if err == nil && handle == nil {
-			err = errors.New("ecs: webview backend returned a nil handle")
+		// Remember failed creations until an option changes.
+		r.entries[entity] = webViewEntry{handle: handle, options: next}
+		return
+	}
+	if applied.URL != next.URL || applied.HTML != next.HTML {
+		var err error
+		if next.URL != "" {
+			err = entry.handle.Navigate(next.URL)
+		} else {
+			err = entry.handle.SetHTML(next.HTML)
 		}
 		if err != nil {
-			world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
-			r.entries[entity] = webViewEntry{url: url, html: html, bounds: bounds, visible: value.Visible, devTools: value.DevTools, transparent: value.Transparent}
-			return
+			report(err)
+		} else {
+			applied.URL, applied.HTML = next.URL, next.HTML
 		}
-		entry = webViewEntry{handle: handle, url: url, html: html, bounds: bounds, visible: value.Visible, devTools: value.DevTools, transparent: value.Transparent}
-		r.entries[entity] = entry
-		return
 	}
-	if entry.handle == nil {
-		if entry.url != url || entry.html != html || entry.bounds != bounds || entry.visible != value.Visible || entry.devTools != value.DevTools || entry.transparent != value.Transparent {
-			delete(r.entries, entity)
-			r.syncEntity(world, entity, value)
+	if applied.Bounds != next.Bounds {
+		if err := entry.handle.SetBounds(next.Bounds); err != nil {
+			report(err)
+		} else {
+			applied.Bounds = next.Bounds
 		}
-		return
 	}
-	if entry.devTools != value.DevTools || entry.transparent != value.Transparent {
-		_ = entry.handle.Destroy()
-		delete(r.entries, entity)
-		r.syncEntity(world, entity, value)
-		return
-	}
-	if url != "" && entry.url != url {
-		if err := entry.handle.Navigate(url); err != nil {
-			world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
+	if applied.Visible != next.Visible {
+		if err := entry.handle.SetVisible(next.Visible); err != nil {
+			report(err)
+		} else {
+			applied.Visible = next.Visible
 		}
-		entry.url, entry.html = url, html
-	} else if url == "" && (entry.url != "" || entry.html != html) {
-		if err := entry.handle.SetHTML(html); err != nil {
-			world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
-		}
-		entry.html = html
 	}
-	if entry.bounds != bounds {
-		if err := entry.handle.SetBounds(bounds); err != nil {
-			world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
-		}
-		entry.bounds = bounds
-	}
-	if entry.visible != value.Visible {
-		if err := entry.handle.SetVisible(value.Visible); err != nil {
-			world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
-		}
-		entry.visible = value.Visible
-	}
-	entry.devTools, entry.transparent = value.DevTools, value.Transparent
 	r.entries[entity] = entry
+}
+
+func (r *WebViewRuntime) create(entity ecs.Entity, options WebViewOptions) (WebViewHandle, error) {
+	if r.Backend == nil {
+		return nil, ErrWebViewUnavailable
+	}
+	invoke := func(name, payload string) (string, error) {
+		r.enqueue(entity, WebViewEvent{Kind: WebViewEventMessage, Name: name, Payload: payload})
+		return r.invoke(entity, name, payload)
+	}
+	handle, err := r.Backend.Create(options, invoke, func(event WebViewEvent) { r.enqueue(entity, event) })
+	if err == nil && handle == nil {
+		return nil, errors.New("ecs: webview backend returned a nil handle")
+	}
+	return handle, err
+}
+
+func (o WebViewOptions) normalized() WebViewOptions {
+	if o.URL != "" {
+		o.HTML = ""
+	}
+	b := &o.Bounds
+	b.X, b.Y = webViewCoordinate(b.X), webViewCoordinate(b.Y)
+	b.Width, b.Height = max(0, webViewCoordinate(b.Width)), max(0, webViewCoordinate(b.Height))
+	return o
 }
 
 func webViewCoordinate(value float32) float32 {
 	if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-		return 0
-	}
-	return value
-}
-
-func webViewDimension(value float32) float32 {
-	if value <= 0 || math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
 		return 0
 	}
 	return value

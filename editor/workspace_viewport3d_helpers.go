@@ -281,9 +281,9 @@ func (a *ModuleEditor) drawViewport3DHelpers(c *graphics.Canvas2D, projection *s
 		mod := a.previewDocument().Mods[row.mod]
 		for i := range row.parts {
 			part := &row.parts[i]
-			part.selected = row.selected && (a.selectedElement == "" || i > 0 && mod.Plan.Elements[i-1].Spec.ID == a.selectedElement)
-			if i > 0 && mod.Plan.Elements[i-1].Parent >= 0 {
-				part.selected = part.selected || row.parts[mod.Plan.Elements[i-1].Parent+1].selected
+			part.selected = row.selected && (a.selectedElement == "" || i > 0 && mod.Compiled.Elements[i-1].ID == a.selectedElement)
+			if i > 0 && mod.Compiled.Elements[i-1].Parent >= 0 {
+				part.selected = part.selected || row.parts[mod.Compiled.Elements[i-1].Parent+1].selected
 			}
 			helper := part.helper && !v.view.hideHelpers
 			if (!helper && !part.selected) || part.entity == 0 || !v.world.GetRef[scene.Visibility](part.entity).Visible {

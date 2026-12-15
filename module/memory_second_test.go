@@ -58,7 +58,7 @@ func TestContentStoreUpdatesExistingResourceInPlace(t *testing.T) {
 
 func TestDestroyCanReadContentBeforeCleanup(t *testing.T) {
 	for _, closeRuntime := range []bool{false, true} {
-		plan, _ := compileFixture(t, map[string]string{
+		compiled, _ := compileFixture(t, map[string]string{
 			"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 			"box/mod.json":               `{}`,
 		})
@@ -83,8 +83,8 @@ func TestDestroyCanReadContentBeforeCleanup(t *testing.T) {
 				return nil
 			},
 		}))
-		r := newFixture(t, plan, registry, Options{})
-		s, err := r.MountEntry()
+		r := newFixture(t, compiled, registry, Options{})
+		s, err := r.Manager().StartEntry()
 		must(t, err)
 		if closeRuntime {
 			must(t, r.Close())

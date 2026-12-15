@@ -86,7 +86,7 @@ type flexBasisMeasurement struct {
 
 func layoutFlexContainer(box *Box, height style.Value, layoutContaining Rect, absoluteContaining Rect, face *font.Face, styles style.Map, ctx *layoutContext) {
 	if style.IsLength(height) {
-		box.Content.Height = resolveLength(height, layoutContaining.Height)
+		box.Content.Height = style.ResolveLength(height, layoutContaining.Height)
 		if isBorderBox(box.Style) {
 			box.Content.Height -= verticalBoxExtras(box.Padding, box.Border)
 		}
@@ -153,7 +153,7 @@ func layoutFlexContainer(box *Box, height style.Value, layoutContaining Rect, ab
 		if definiteHeight {
 			box.Content.Height = contentDimension(height, layoutContaining.Height, verticalBoxExtras(box.Padding, box.Border), isBorderBox(box.Style))
 			if height.Kind == style.ValueAuto {
-				box.Content.Height = maxFloat(layoutContaining.Height-resolveLength(box.Style.Top, layoutContaining.Height)-resolveLength(box.Style.Bottom, layoutContaining.Height)-verticalBoxExtras(box.Padding, box.Border)-box.Margin.Top-box.Margin.Bottom, 0)
+				box.Content.Height = maxFloat(layoutContaining.Height-style.ResolveLength(box.Style.Top, layoutContaining.Height)-style.ResolveLength(box.Style.Bottom, layoutContaining.Height)-verticalBoxExtras(box.Padding, box.Border)-box.Margin.Top-box.Margin.Bottom, 0)
 			}
 			box.Content.Height = max(box.Content.Height-box.ScrollbarGutter.Bottom, 0)
 		} else {
@@ -164,7 +164,7 @@ func layoutFlexContainer(box *Box, height style.Value, layoutContaining Rect, ab
 		if definiteHeight {
 			box.Content.Height = contentDimension(height, layoutContaining.Height, verticalBoxExtras(box.Padding, box.Border), isBorderBox(box.Style))
 			if height.Kind == style.ValueAuto {
-				box.Content.Height = maxFloat(layoutContaining.Height-resolveLength(box.Style.Top, layoutContaining.Height)-resolveLength(box.Style.Bottom, layoutContaining.Height)-verticalBoxExtras(box.Padding, box.Border)-box.Margin.Top-box.Margin.Bottom, 0)
+				box.Content.Height = maxFloat(layoutContaining.Height-style.ResolveLength(box.Style.Top, layoutContaining.Height)-style.ResolveLength(box.Style.Bottom, layoutContaining.Height)-verticalBoxExtras(box.Padding, box.Border)-box.Margin.Top-box.Margin.Bottom, 0)
 			}
 			box.Content.Height = max(box.Content.Height-box.ScrollbarGutter.Bottom, 0)
 		} else {
@@ -232,16 +232,16 @@ func resolveFlexConfig(box *Box, height style.Value) flexConfig {
 		mainSize:         box.Content.Width,
 		crossSize:        box.Content.Height,
 		hasDefiniteCross: style.IsLength(height) || style.IsLength(box.Style.MinHeight) || (isAbsolutePositioned(box) && style.IsLength(box.Style.Top) && style.IsLength(box.Style.Bottom)),
-		mainGap:          resolveLength(box.Style.ColumnGap, box.Content.Width),
-		crossGap:         resolveLength(box.Style.RowGap, box.Content.Width),
+		mainGap:          style.ResolveLength(box.Style.ColumnGap, box.Content.Width),
+		crossGap:         style.ResolveLength(box.Style.RowGap, box.Content.Width),
 	}
 	if !config.isRow {
 		config.hasDefiniteMain = style.IsLength(height)
 		config.mainSize = box.Content.Height
 		config.crossSize = box.Content.Width
 		config.hasDefiniteCross = true
-		config.mainGap = resolveLength(box.Style.RowGap, box.Content.Width)
-		config.crossGap = resolveLength(box.Style.ColumnGap, box.Content.Width)
+		config.mainGap = style.ResolveLength(box.Style.RowGap, box.Content.Width)
+		config.crossGap = style.ResolveLength(box.Style.ColumnGap, box.Content.Width)
 	}
 	return config
 }
@@ -523,7 +523,7 @@ func flexIntrinsicWidths(box *Box, face *font.Face, styles style.Map, ctx *layou
 	row := box.Style.FlexDirection.Keyword == "row" || box.Style.FlexDirection.Keyword == "row-reverse"
 	wrap := box.Style.FlexWrap.Keyword != "nowrap"
 	minimum, preferred, count := 0.0, 0.0, 0
-	gap := resolveLength(box.Style.ColumnGap, 0)
+	gap := style.ResolveLength(box.Style.ColumnGap, 0)
 	for _, child := range box.Children {
 		if isAbsolutePositioned(child) {
 			continue
@@ -602,7 +602,7 @@ func intrinsicFlexContentWidth(box *Box, face *font.Face, ctx *layoutContext, st
 			inFlowCount++
 			if row {
 				if inFlowCount > 1 {
-					extent += resolveLength(box.Style.ColumnGap, box.Content.Width)
+					extent += style.ResolveLength(box.Style.ColumnGap, box.Content.Width)
 				}
 				extent += childWidth
 				continue
@@ -613,7 +613,7 @@ func intrinsicFlexContentWidth(box *Box, face *font.Face, ctx *layoutContext, st
 		}
 		return extent
 	}
-	text := descendantText(box.Node)
+	text := box.Node.TextContent()
 	mode := whiteSpaceMode(box.Style, false)
 	// Preformatted flex items need their leading whitespace in the intrinsic
 	// width; trimming it makes indented code lines too narrow and pre-wrap then

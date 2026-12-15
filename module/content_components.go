@@ -37,21 +37,21 @@ type ContentBehavior[P, S any] struct {
 }
 
 func (c *Content) Define[P, S any](template html.Template, css string, b ContentBehavior[P, S]) (*html.Definition[P, S], error) {
-	return html.Define(template, css, html.Behavior[P, S]{
-		Render: func(ctx html.RenderContext[P, S], v *html.View) {
-			if b.Render != nil {
-				b.Render(ContentRenderContext[P, S]{World: c, Component: ctx.Component, Props: ctx.Props, State: ctx.State}, v)
-			}
-		},
-		Unmount: func(ctx *html.ComponentContext[P, S]) {
-			if b.Unmount != nil {
-				b.Unmount(&ContentRenderContext[P, S]{World: c, Component: ctx.Component, Props: ctx.Props, State: ctx.State})
-			}
-		},
-		HandleEvent: func(ctx *html.ComponentEventContext[P, S]) {
-			if b.HandleEvent != nil {
-				b.HandleEvent(&ContentEventContext[P, S]{World: c, Component: ctx.Component, Ref: ctx.Ref, Event: ctx.Event, Pointer: ctx.Pointer, Props: ctx.Props, State: ctx.State, event: ctx})
-			}
-		},
-	})
+	var behavior html.Behavior[P, S]
+	if render := b.Render; render != nil {
+		behavior.Render = func(ctx html.RenderContext[P, S], v *html.View) {
+			render(ContentRenderContext[P, S]{World: c, Component: ctx.Component, Props: ctx.Props, State: ctx.State}, v)
+		}
+	}
+	if unmount := b.Unmount; unmount != nil {
+		behavior.Unmount = func(ctx *html.ComponentContext[P, S]) {
+			unmount(&ContentRenderContext[P, S]{World: c, Component: ctx.Component, Props: ctx.Props, State: ctx.State})
+		}
+	}
+	if handle := b.HandleEvent; handle != nil {
+		behavior.HandleEvent = func(ctx *html.ComponentEventContext[P, S]) {
+			handle(&ContentEventContext[P, S]{World: c, Component: ctx.Component, Ref: ctx.Ref, Event: ctx.Event, Pointer: ctx.Pointer, Props: ctx.Props, State: ctx.State, event: ctx})
+		}
+	}
+	return html.Define(template, css, behavior)
 }

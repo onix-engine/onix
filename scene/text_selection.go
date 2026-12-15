@@ -30,7 +30,7 @@ func TextSelectionRects2D[V piecetree.Value](text *Text2D, inputValue V, start, 
 		if cull {
 			first = max(first, sort.Search(len(text.lines), func(i int) bool { return text.lines[i].y+text.lines[i].height > top }))
 		}
-		matching := value == text.Text()
+		matching := value == text.Value
 		for _, line := range text.lines[first:] {
 			if line.start >= endByte || cull && line.y >= bottom {
 				break

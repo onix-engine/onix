@@ -46,47 +46,12 @@ func (s SSAOSettings) Validate() error {
 // depth prepass and from receiving screen-space ambient occlusion.
 type NoAmbientOcclusion struct{}
 
-func disposeViewTargets3D(view *renderView3D) error {
-	var targets [5]*render.RenderTarget
-	if view.shadow != nil {
-		targets[0] = view.shadow.target
-	}
-	if view.occlusion != nil {
-		targets[1] = view.occlusion.frame.Target
-	}
-	if view.reflection != nil {
-		targets[2] = view.reflection.depth.frame.Target
-		targets[3] = view.reflection.radiance.frame.Target
-	}
-	if view.fxaa != nil {
-		targets[4] = view.fxaa.target
-	}
-	var first error
-	for _, target := range targets {
-		if target != nil {
-			if err := target.Dispose(); err != nil && first == nil {
-				first = err
-			}
-		}
-	}
-	return first
-}
-
 func setupViewSSAO3D(view *renderView3D, settings SSAOSettings) error {
-	view.occlusionActive = false
-	// Picking and temporary unlit views preserve the lit camera's target.
-	if view.frame.Mode != render.RenderViewLit {
-		return nil
-	}
-	if err := settings.Validate(); err != nil {
-		return err
-	}
 	if !settings.Enabled || settings.Strength == 0 {
 		if view.occlusion != nil {
-			if err := view.occlusion.frame.Target.Dispose(); err != nil {
-				return err
-			}
+			err := view.occlusion.frame.Target.Dispose()
 			view.occlusion = nil
+			return err
 		}
 		return nil
 	}
@@ -94,28 +59,27 @@ func setupViewSSAO3D(view *renderView3D, settings SSAOSettings) error {
 	if view.fxaaActive {
 		matrix = view.frame.Camera.screenProjection
 	}
-	if determinant := matrix.Det(); math.IsNaN(float64(determinant)) || math.IsInf(float64(determinant), 0) || determinant == 0 {
-		return errors.New("ecs: SSAO requires an invertible camera projection")
+	inverse, err := view.inverseProjection(matrix)
+	if err != nil {
+		return err
 	}
 	width := max(1, int(math.Ceil(float64(view.frame.Viewport.Width)*float64(settings.ResolutionScale))))
 	height := max(1, int(math.Ceil(float64(view.frame.Viewport.Height)*float64(settings.ResolutionScale))))
-	if view.occlusion == nil {
-		target, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: width, Height: height, ColorFormat: render.RenderTargetDepth, Depth: true})
-		if err != nil {
-			return err
-		}
-		view.occlusion = &renderView3D{geometry: make(map[meshGeometryKey3D]meshGeometry3D)}
-		view.occlusion.frame.Target = target
-	}
 	pass := view.occlusion
-	pass.frame.Target.Resize(width, height)
+	if pass == nil {
+		pass = &renderView3D{}
+	}
+	if err := pass.ensureTarget(width, height, render.RenderTargetDepth); err != nil {
+		return err
+	}
+	view.occlusion = pass
 	pass.frame.Camera, pass.frame.Mode = view.frame.Camera, render.RenderViewLit
 	pass.frame.Camera.viewProjection = matrix
 	pass.frame.Viewport = render.Rect{Width: int32(width), Height: int32(height)}
 	pass.frame.Clear = render.RenderTargetClear{ClearColor: true, ClearDepth: true}
 	pass.ground = view.ground
 	pass.lighting = render.MeshLighting{Params: [4]float32{1, 2}}
-	view.lighting.OcclusionInverseProjection = [16]float32(matrix.Inv())
+	view.lighting.OcclusionInverseProjection = [16]float32(inverse)
 	view.lighting.OcclusionParams = [4]float32{settings.Radius, settings.Bias, settings.Strength, float32(settings.Samples)}
 	view.occlusionActive = true
 	return nil

@@ -9,17 +9,14 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
-	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-type contentPNGDecoder = graphics.ImageDecoderSet[graphicspng.Decoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
-
 func TestModuleHTMLDocumentOwnershipAndChildInput(t *testing.T) {
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"page"},{"id":"b","mod":"page"}]}`,
 		"page/mod.json":              `{"components":{"size":[200,100],"html":{"resource":"page"}},"resources":{"page":{"kind":"html","path":"index.html"}}}`,
 		"page/index.html":            `<button id="click">Click</button><span id="label">Waiting</span>`,
@@ -58,7 +55,7 @@ func TestModuleHTMLDocumentOwnershipAndChildInput(t *testing.T) {
 		}
 		return c.Forward(target, m)
 	}}))
-	r := newFixture(t, plan, registry, Options{Source: source})
+	r := newFixture(t, compiled, registry, Options{Source: source})
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	a, b := &s.modules[0], &s.modules[1]
@@ -114,9 +111,9 @@ func TestModuleHTMLDocumentOwnershipAndChildInput(t *testing.T) {
 }
 
 func TestModulePrivateContentSharesAssetsAndIsolatesMutableState(t *testing.T) {
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"panel"},{"id":"b","mod":"panel","placement":{"position":[100,0]}}]}`,
-		"panel/mod.json":             `{"elements":[{"id":"image","components":{"sprite":{"texture":{"image":"pixel.png"},"size":[20,20]},"animation":{"clip":{"duration":1,"sampleRate":60,"floatTracks":[{"binding":{"target":"transform.position.x"},"keyframes":[{"time":0,"value":0},{"time":1,"value":10}]}]}}}},{"id":"child","parent":"image","transform":{"position":[5,0]},"components":{"sprite":{"color":"#ffffff","size":[2,2]}}},{"id":"map","components":{"tilemap":{"id":"tiles","tileset":"pixel.png","width":1,"height":1,"tileWidth":1,"tileHeight":1,"tiles":[0]}}}]}`,
+		"panel/mod.json":             `{"elements":[{"id":"image","components":{"size":[20,20],"sprite":{"texture":{"image":"pixel.png"}},"animation":{"clip":{"duration":1,"sampleRate":60,"floatTracks":[{"binding":{"target":"transform.position.x"},"keyframes":[{"time":0,"value":0},{"time":1,"value":10}]}]}}}},{"id":"child","parent":"image","transform":{"position":[5,0]},"components":{"size":[2,2],"sprite":{"texture":{"color":"#ffffff"}}}},{"id":"map","components":{"tilemap":{"id":"tiles","tileset":"pixel.png","width":1,"height":1,"tileWidth":1,"tileHeight":1,"tiles":[0]}}}]}`,
 		"panel/pixel.png":            "placeholder",
 	})
 	var data bytes.Buffer
@@ -124,8 +121,8 @@ func TestModulePrivateContentSharesAssetsAndIsolatesMutableState(t *testing.T) {
 	bitmap.SetRGBA(0, 0, color.RGBA{255, 0, 0, 255})
 	must(t, png.Encode(&data, bitmap))
 	source["panel/pixel.png"].Data = data.Bytes()
-	r := newFixture(t, plan, Registry{}, Options{Source: source, Resources: project.ImageFeature[contentPNGDecoder]{}})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, Registry{}, Options{Source: source, Resources: project.ImageFeature[imagecodec.RasterDecoder]{}})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	a, b := &s.modules[0], &s.modules[1]
 	imageA, err := a.Element("image")
@@ -182,9 +179,9 @@ func TestModulePrivateContentSharesAssetsAndIsolatesMutableState(t *testing.T) {
 }
 
 func TestModuleHTMLPrivateURLsPauseResumeAndUnload(t *testing.T) {
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json","next.json"]}`,
-		"resources/scenes/main.json": `{"modules":[{"id":"page","mod":"page"}]}`,
+		"resources/scenes/main.json": `{"exitPolicy":"retain","modules":[{"id":"page","mod":"page"}]}`,
 		"resources/scenes/next.json": `{"modules":[]}`,
 		"page/mod.json":              `{"components":{"size":[100,80],"html":{"resource":"page"}},"resources":{"page":{"kind":"html","path":"pages/index.html"}}}`,
 		"page/pages/index.html":      `<div style="width:40px;height:30px;background:red"></div><img src="pixel.png" style="width:2px;height:2px">`,
@@ -193,7 +190,7 @@ func TestModuleHTMLPrivateURLsPauseResumeAndUnload(t *testing.T) {
 	var data bytes.Buffer
 	must(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	source["page/pages/pixel.png"].Data = data.Bytes()
-	r := newFixture(t, plan, Registry{}, Options{Source: source, Resources: project.ImageFeature[contentPNGDecoder]{}})
+	r := newFixture(t, compiled, Registry{}, Options{Source: source, Resources: project.ImageFeature[imagecodec.RasterDecoder]{}})
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	c := &s.modules[0]
@@ -213,7 +210,7 @@ func TestModuleHTMLPrivateURLsPauseResumeAndUnload(t *testing.T) {
 	if baseline <= len(c.entities)+3 {
 		t.Fatal("HTML did not create retained content")
 	}
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json"}))
 	must(t, r.Dispatch())
 	must(t, htmlui.Sync(r.world))
 	for entity, access := range r.world.Query[scene.Sprite2D]().All {
@@ -238,9 +235,9 @@ func TestModuleHTMLPrivateURLsPauseResumeAndUnload(t *testing.T) {
 }
 
 func TestModuleGlobalInputAndAnimationHonorSceneActivity(t *testing.T) {
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json","next.json"]}`,
-		"resources/scenes/main.json": `{"modules":[{"id":"live","mod":"box"},{"id":"disabled","mod":"box","enabled":false}]}`,
+		"resources/scenes/main.json": `{"exitPolicy":"retain","modules":[{"id":"live","mod":"box"},{"id":"disabled","mod":"box","enabled":false}]}`,
 		"resources/scenes/next.json": `{"modules":[]}`,
 		"box/mod.json":               `{"components":{"input":{"keyboard":true},"animation":{"clip":{"duration":1,"sampleRate":60,"loop":true,"floatTracks":[{"binding":{"target":"transform.position.x"},"keyframes":[{"time":0,"value":0},{"time":1,"value":10}]}]}}}}`,
 	})
@@ -270,7 +267,7 @@ func TestModuleGlobalInputAndAnimationHonorSceneActivity(t *testing.T) {
 		}
 		return c.Forward(target, m)
 	}}))
-	r := newFixture(t, plan, registry, Options{Source: source})
+	r := newFixture(t, compiled, registry, Options{Source: source})
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	event := scene.InputEvent{Kind: scene.InputEventKeyDown, Path: []ecs.Entity{s.modules[0].root}}
@@ -287,7 +284,7 @@ func TestModuleGlobalInputAndAnimationHonorSceneActivity(t *testing.T) {
 	if a.Time() != .25 || disabled.Time() != 0 {
 		t.Fatal("animation ignored enabled state")
 	}
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json"}))
 	must(t, r.Dispatch())
 	must(t, r.HandleInput(event))
 	must(t, r.Dispatch())

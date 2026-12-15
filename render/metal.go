@@ -27,13 +27,11 @@ package render
 #cgo noescape onix_metal_buffer_memory
 #cgo nocallback onix_metal_buffer_memory
 #include "metal_native.h"
-#include <stdlib.h>
 */
 import "C"
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
 	"unsafe"
 )
 
@@ -44,18 +42,15 @@ type MetalSurface struct {
 }
 
 type metalDriver struct {
-	driverStatistics
-	native     *C.OnixMetalDriver
-	deviceName string
+	native        *C.OnixMetalDriver
+	deviceName    string
+	textureUpload nativeTextureUpload
 	nativeDrawState
+	driverStatistics
 	spriteUniforms C.OnixMetalSpriteUniforms
-	updates        []C.OnixMetalTextureUpdate
-	textureUpload  nativeTextureUpload
 	width          int
 	height         int
 	nativeRasterState
-
-	updateRetention scratchRetention
 }
 
 func NewMetalDriver(surface MetalSurface) (Driver, error) {
@@ -90,8 +85,7 @@ func (d *metalDriver) BufferMemoryStatistics() BufferMemoryStatistics {
 		StagingBytes:       uint64(memory.staging),
 		ReadbackBytes:      uint64(memory.readback),
 		NativeScratchBytes: uint64(memory.scratch) + uint64(d.textureUpload.capacity),
-		ScratchBytes: sliceCapacityBytes(d.draws) + sliceCapacityBytes(d.draws3D) +
-			sliceCapacityBytes(d.deformationWords) + sliceCapacityBytes(d.updates),
+		ScratchBytes:       d.scratchBytes(),
 	}
 }
 
@@ -100,10 +94,7 @@ func (d *metalDriver) TrimIdleBuffers() error {
 		return metalError("trim idle buffers")
 	}
 	d.textureUpload.release()
-	d.draws = nil
-	d.draws3D = nil
-	d.deformationWords = nil
-	d.updates = nil
+	d.releaseScratch()
 	return nil
 }
 
@@ -117,7 +108,6 @@ func (d *metalDriver) BeginFrame(clear Color) error {
 		return metalError("begin frame")
 	}
 	d.textureUpload.trim()
-	d.updates = (&d.updateRetention).trimScratch(d.updates, 32)
 	d.trimScratch()
 	d.beginFrameStatistics(d.width, d.height)
 	return nil
@@ -160,12 +150,7 @@ func (d *metalDriver) CreateTexture(descriptor TextureDescriptor, pixels []byte)
 	if err := descriptor.Validate(pixels); err != nil {
 		return TextureHandle{}, err
 	}
-	levels := 1
-	if descriptor.Format.Compressed() {
-		levels = descriptor.MipLevels()
-	} else if descriptor.Filter == TextureFilterLinearMipmapLinear {
-		levels = MipLevels(descriptor.Width, descriptor.Height)
-	}
+	levels := descriptor.nativeMipLevels()
 	handle := C.onix_metal_create_texture_with_format(
 		d.native,
 		C.uint32_t(descriptor.Width),
@@ -188,7 +173,7 @@ func (d *metalDriver) CreateExternalTexture(descriptor ExternalTextureDescriptor
 	if err := descriptor.Validate(); err != nil {
 		return TextureHandle{}, err
 	}
-	if descriptor.Kind != ExternalTextureMetal || descriptor.Format != ExternalTextureBGRA8 {
+	if descriptor.Kind != ExternalTextureMetal {
 		return TextureHandle{}, errors.New("render: Metal external texture requires a CoreVideo BGRA surface")
 	}
 	handle := C.onix_metal_create_external_cv_texture(
@@ -215,43 +200,18 @@ func (d *metalDriver) UpdateTextures(updates []TextureUpdate) error {
 	if len(updates) == 0 {
 		return nil
 	}
-	d.updates = (&d.updateRetention).resetScratch(d.updates)
-	pixels := updates[0].Pixels
-	var uploadBytes uint64
-	var length int
-	for _, update := range updates {
-		native, ok := d.textures.Get(update.Texture)
-		region := update.Region
-		if !ok || region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0 ||
-			len(update.Pixels) == 0 {
-			return errors.New("render: invalid Metal texture update")
-		}
-		offset := length
-		if len(update.Pixels) > int(^uint(0)>>1)-length {
-			return errors.New("render: texture updates are too large")
-		}
-		length += len(update.Pixels)
-		uploadBytes += uint64(len(update.Pixels))
-		d.updates = append(d.updates, C.OnixMetalTextureUpdate{
-			texture:     C.uint32_t(native),
-			x:           C.int32_t(region.X),
-			y:           C.int32_t(region.Y),
-			width:       C.uint32_t(region.Width),
-			height:      C.uint32_t(region.Height),
-			data_offset: C.uint64_t(offset),
-			data_length: C.uint64_t(len(update.Pixels)),
-		})
+	length, uploadBytes, err := d.packTextureUpdates(updates)
+	if err != nil {
+		return err
 	}
+	pixels := updates[0].Pixels
 	if len(updates) > 1 {
 		var ok bool
 		pixels, ok = d.textureUpload.reserve(length)
 		if !ok {
 			return errors.New("render: Metal texture upload storage is unavailable")
 		}
-		for index, update := range updates {
-			offset := int(d.updates[index].data_offset)
-			copy(pixels[offset:offset+len(update.Pixels)], update.Pixels)
-		}
+		d.copyTextureUpdates(pixels, updates)
 	}
 	if C.onix_metal_update_textures(
 		d.native,
@@ -276,62 +236,30 @@ func (d *metalDriver) DestroyTexture(handle TextureHandle) error {
 }
 
 func (d *metalDriver) CreateRenderTarget(descriptor RenderTargetDescriptor) (RenderTargetHandle, TextureHandle, error) {
-	if err := descriptor.Validate(); err != nil {
-		return RenderTargetHandle{}, TextureHandle{}, err
-	}
-	var color C.uint32_t
-	target := C.onix_metal_create_render_target(
-		d.native,
-		C.uint32_t(descriptor.Width),
-		C.uint32_t(descriptor.Height),
-		C.uint32_t(descriptor.ColorFormat),
-		C.int(boolInt(descriptor.Depth)),
-		&color,
-	)
-	if target == 0 || color == 0 {
-		return RenderTargetHandle{}, TextureHandle{}, metalError("create render target")
-	}
-	colorHandle := d.textures.Insert(uint32(color))
-	targetHandle := d.targets.Insert(nativeRenderTarget{native: uint32(target), color: colorHandle})
-	return targetHandle, colorHandle, nil
+	return d.createTarget(descriptor, func() (C.uint32_t, C.uint32_t) {
+		var color C.uint32_t
+		target := C.onix_metal_create_render_target(d.native, C.uint32_t(descriptor.Width), C.uint32_t(descriptor.Height), C.uint32_t(descriptor.ColorFormat), C.int(boolInt(descriptor.Depth)), &color)
+		return target, color
+	}, metalError)
 }
 
 func (d *metalDriver) ResizeRenderTarget(handle RenderTargetHandle, descriptor RenderTargetDescriptor) (TextureHandle, error) {
-	if err := descriptor.Validate(); err != nil {
-		return TextureHandle{}, err
-	}
-	target := d.targets.getRef(handle)
-	if target == nil {
-		return TextureHandle{}, errors.New("render: invalid Metal render target handle " + handle.String())
-	}
-	var color C.uint32_t
-	if C.onix_metal_resize_render_target(
-		d.native,
-		C.uint32_t(target.native),
-		C.uint32_t(descriptor.Width),
-		C.uint32_t(descriptor.Height),
-		C.uint32_t(descriptor.ColorFormat),
-		C.int(boolInt(descriptor.Depth)),
-		&color,
-	) == 0 || color == 0 {
-		return TextureHandle{}, metalError("resize render target")
-	}
-	d.textures.Remove(target.color)
-	target.color = d.textures.Insert(uint32(color))
-	return target.color, nil
+	return d.resizeTarget(handle, descriptor, func(target C.uint32_t) C.uint32_t {
+		var color C.uint32_t
+		if C.onix_metal_resize_render_target(d.native, target, C.uint32_t(descriptor.Width), C.uint32_t(descriptor.Height), C.uint32_t(descriptor.ColorFormat), C.int(boolInt(descriptor.Depth)), &color) == 0 {
+			return 0
+		}
+		return color
+	}, metalError)
 }
 
 func (d *metalDriver) DestroyRenderTarget(handle RenderTargetHandle) error {
-	target := d.targets.getRef(handle)
-	if target == nil {
-		return errors.New("render: invalid Metal render target handle " + handle.String())
-	}
-	if C.onix_metal_destroy_render_target(d.native, C.uint32_t(target.native)) == 0 {
-		return metalError("destroy render target")
-	}
-	d.textures.Remove(target.color)
-	d.targets.Remove(handle)
-	return nil
+	return d.destroyTarget(handle, func(target C.uint32_t) error {
+		if C.onix_metal_destroy_render_target(d.native, target) == 0 {
+			return metalError("destroy render target")
+		}
+		return nil
+	})
 }
 
 func (d *metalDriver) BeginRenderTarget(handle RenderTargetHandle, clear RenderTargetClear) error {
@@ -360,7 +288,7 @@ func (d *metalDriver) EndRenderTarget() error {
 	return nil
 }
 
-func (d *metalDriver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
+func (d *metalDriver) ReadRenderTarget(handle RenderTargetHandle, region TextureRegion, destination []byte) error {
 	target := d.targets.getRef(handle)
 	if target == nil {
 		return errors.New("render: invalid Metal render target readback " + handle.String())
@@ -384,7 +312,7 @@ func (d *metalDriver) DrawSprites(batch SpriteBatch) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	sprites, err := d.packSpriteDraws(&batch, nativeMetal)
+	sprites, err := d.packSpriteDraws(&batch)
 	if err != nil {
 		return err
 	}
@@ -393,7 +321,7 @@ func (d *metalDriver) DrawSprites(batch SpriteBatch) error {
 	if C.onix_metal_draw_sprites(
 		d.native,
 		uniforms,
-		(*C.OnixMetalInstance)(unsafe.Pointer(&batch.Instances[0])),
+		(*C.OnixNativeInstance)(unsafe.Pointer(&batch.Instances[0])),
 		C.uint32_t(len(batch.Instances)),
 		&d.draws[0],
 		C.uint32_t(len(d.draws)),
@@ -423,12 +351,11 @@ func createMetalShader[R ShaderResource](descriptor ShaderDescriptor, kind strin
 	if err := descriptor.Validate(); err != nil {
 		return Handle[R]{}, err
 	}
-	if descriptor.MetalSource == "" {
-		return Handle[R]{}, errors.New("render: " + kind + " shader has no Metal source")
+	if len(descriptor.Vertex) == 0 || len(descriptor.Fragment) != 0 {
+		return Handle[R]{}, errors.New("render: Metal requires one shader library in Vertex")
 	}
-	source := C.CString(descriptor.MetalSource)
-	defer C.free(unsafe.Pointer(source))
-	shader := create(source, C.size_t(len(descriptor.MetalSource)))
+	source := descriptor.Vertex
+	shader := create((*C.char)(unsafe.Pointer(&source[0])), C.size_t(len(source)))
 	if shader == 0 {
 		return Handle[R]{}, metalError("create " + kind + " shader")
 	}
@@ -444,7 +371,7 @@ func (d *metalDriver) DrawShapes(batch ShapeBatch) error {
 	if C.onix_metal_draw_shapes(
 		d.native,
 		&uniforms,
-		(*C.OnixMetalShapeInstance)(unsafe.Pointer(&batch.Instances[0])),
+		(*C.OnixNativeShapeInstance)(unsafe.Pointer(&batch.Instances[0])),
 		C.uint32_t(len(batch.Instances)),
 	) == 0 {
 		return metalError("draw shapes")
@@ -459,7 +386,7 @@ func (d *metalDriver) CreateMesh(vertices []Vertex3D, indices []uint32) (MeshHan
 	}
 	mesh := C.onix_metal_create_mesh(
 		d.native,
-		(*C.OnixMetalVertex3D)(unsafe.Pointer(&vertices[0])), C.uint32_t(len(vertices)),
+		(*C.OnixNativeVertex3D)(unsafe.Pointer(&vertices[0])), C.uint32_t(len(vertices)),
 		(*C.uint32_t)(unsafe.Pointer(&indices[0])), C.uint32_t(len(indices)),
 	)
 	if mesh == 0 {
@@ -480,32 +407,28 @@ func (d *metalDriver) DestroyMesh(handle MeshHandle) error {
 	return nil
 }
 
-func (d *metalDriver) DrawMeshes(batch MeshBatch3D) error {
-	return d.drawMeshes(batch, false)
-}
-
 func (d *metalDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	err := d.packMeshPickingDraws(&batch, nativeMetal)
+	_, err := d.packMeshDraws(&batch, true)
 	if err != nil {
 		return err
 	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
+	dynamic := len(batch.Vertices) != 0
 	uniforms := C.OnixNativeMeshUniforms{}
 	copyFloat32ToC(uniforms.view_projection[:], batch.ViewProjection[:])
-	var vertices *C.OnixMetalVertex3D
+	var vertices *C.OnixNativeVertex3D
 	var indices *C.uint32_t
 	if dynamic {
-		vertices = (*C.OnixMetalVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
+		vertices = (*C.OnixNativeVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
 		indices = (*C.uint32_t)(unsafe.Pointer(&batch.Indices[0]))
 	}
 	if C.onix_metal_draw_mesh_picking(
 		d.native, &uniforms,
 		vertices, C.uint32_t(len(batch.Vertices)),
 		indices, C.uint32_t(len(batch.Indices)),
-		(*C.OnixMetalInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
+		(*C.OnixNativeInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
 		&d.draws3D[0], C.uint32_t(len(d.draws3D)),
 	) == 0 {
 		return metalError("draw mesh picking")
@@ -513,40 +436,30 @@ func (d *metalDriver) DrawMeshPicking(batch MeshBatch3D) error {
 	return nil
 }
 
-func (d *metalDriver) DrawMeshesDeformed(batch MeshBatch3D) error {
-	var err error
-	d.deformationWords = (&d.deformationRetention).resetScratch(d.deformationWords)
-	d.deformationWords, err = packMeshDeformations(d.deformationWords, batch, d)
-	if err != nil {
-		return errutil.Wrap("render: invalid Metal deformation: ", err)
-	}
-	return d.drawMeshes(batch, true)
-}
-
-func (d *metalDriver) drawMeshes(batch MeshBatch3D, gpuDeformation bool) error {
+func (d *metalDriver) DrawMeshes(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	counts, err := d.packMeshDraws(&batch, nativeMetal, gpuDeformation)
+	counts, err := d.packMeshDraws(&batch, false)
 	if err != nil {
 		return err
 	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
+	dynamic := len(batch.Vertices) != 0
 	var uniforms nativeMeshUniforms
 	data := nativeMeshUniformData(&uniforms)
 	copy(data[:16], batch.ViewProjection[:])
 	writeMeshSceneUniforms(data, &batch)
-	var vertices *C.OnixMetalVertex3D
+	var vertices *C.OnixNativeVertex3D
 	var indices *C.uint32_t
 	if dynamic {
-		vertices = (*C.OnixMetalVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
+		vertices = (*C.OnixNativeVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
 		indices = (*C.uint32_t)(unsafe.Pointer(&batch.Indices[0]))
 	}
 	if C.onix_metal_draw_meshes(
 		d.native, &uniforms,
 		vertices, C.uint32_t(len(batch.Vertices)),
 		indices, C.uint32_t(len(batch.Indices)),
-		(*C.OnixMetalInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
+		(*C.OnixNativeInstance3D)(unsafe.Pointer(&batch.Instances[0])), C.uint32_t(len(batch.Instances)),
 		(*C.uint32_t)(unsafe.Pointer(&d.deformationWords[0])), C.uint32_t(len(d.deformationWords)),
 		&d.draws3D[0], C.uint32_t(len(d.draws3D)),
 	) == 0 {
@@ -611,11 +524,7 @@ func (d *metalDriver) Destroy() {
 	if d.native != nil {
 		C.onix_metal_destroy(d.native)
 		d.native = nil
-		d.textures.Clear()
-		d.targets.Clear()
-		d.meshes.Clear()
-		d.shaders.Clear()
-		d.shaders2D.Clear()
+		d.nativeDrawState = nativeDrawState{}
 	}
 }
 
@@ -627,29 +536,11 @@ func metalError(operation string) error {
 	return errors.New("render: " + operation + ": " + message)
 }
 
-func (d *metalDriver) deformationLayout(handle MeshHandle) (meshDeformationLayout, bool) {
-	mesh := d.meshes.getRef(handle)
-	if mesh == nil {
-		return meshDeformationLayout{}, false
-	}
-	return mesh.deformation, mesh.deformation.vertexCount != 0
-}
-
 func (d *metalDriver) SetMeshDeformation(handle MeshHandle, descriptor MeshDeformationDescriptor) error {
-	mesh := d.meshes.getRef(handle)
-	if mesh == nil {
-		return errors.New("render: invalid mesh handle " + handle.String())
-	}
-	scratch := meshDeformationBuffers.get()
-	defer meshDeformationBuffers.put(scratch)
-	words, layout, err := packMeshDeformationStatic(scratch.data, descriptor)
-	scratch.data = words
-	if err != nil {
-		return err
-	}
-	if C.onix_metal_set_mesh_deformation(d.native, C.uint32_t(mesh.native), (*C.uint32_t)(unsafe.Pointer(&words[0])), C.uint32_t(len(words)), C.uint32_t(descriptor.VertexCount)) == 0 {
-		return metalError("upload mesh deformation")
-	}
-	mesh.deformation = layout
-	return nil
+	return d.setMeshDeformation(handle, descriptor, func(mesh uint32, words []uint32) error {
+		if C.onix_metal_set_mesh_deformation(d.native, C.uint32_t(mesh), (*C.uint32_t)(unsafe.Pointer(&words[0])), C.uint32_t(len(words)), C.uint32_t(descriptor.VertexCount)) == 0 {
+			return metalError("upload mesh deformation")
+		}
+		return nil
+	})
 }

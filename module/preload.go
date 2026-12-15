@@ -2,8 +2,6 @@ package module
 
 import (
 	"context"
-	"errors"
-	"strconv"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
@@ -35,11 +33,12 @@ func (c *preparedSceneContent) discard() {
 // budgets GPU uploads on the owning render thread. Lifecycle callbacks always
 // run on the caller's thread and remain indivisible work units.
 type ScenePreloader struct {
-	manager *SceneManager
-	cpu     *resource.Preparation[*preparedSceneContent]
-	scene   *Scene
-	request ScenePreloadRequest
-	closed  bool
+	manager  *SceneManager
+	cpu      *resource.Preparation[*preparedSceneContent]
+	scene    *Scene
+	compiled *project.CompiledScene
+	startup  project.SlotValue
+	closed   bool
 }
 
 func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloader, error) {
@@ -55,15 +54,9 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 			return nil, ErrUnavailable
 		}
 	}
-	var plan *project.ScenePlan
-	for i := range r.plan.Scenes {
-		if r.plan.Scenes[i].ID == request.Scene {
-			plan = &r.plan.Scenes[i]
-			break
-		}
-	}
-	if plan == nil {
-		return nil, errors.New("scene " + strconv.Quote(string(request.Scene)) + " is not registered")
+	compiled, err := m.compiledScene(request.Scene)
+	if err != nil {
+		return nil, err
 	}
 	// Existing stores already belong to the foreground. Leave their cached
 	// component construction on the loop thread rather than sharing mutable
@@ -72,15 +65,14 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 	for id := range r.contentResources {
 		existing[id] = true
 	}
-	request.Startup = request.Startup.Clone()
-	p := &ScenePreloader{manager: m, request: request}
+	p := &ScenePreloader{manager: m, compiled: compiled, startup: request.Startup.Clone()}
 	p.cpu = resource.BeginPreparation(func(ctx context.Context) (*preparedSceneContent, error) {
 		content := &preparedSceneContent{stores: make(map[project.ModID]*privateResources)}
-		for _, instance := range plan.Instances {
-			if int(instance.Mod) >= len(r.plan.Mods) {
+		for _, instance := range compiled.Instances {
+			if int(instance.Mod) >= len(r.compiled.Mods) {
 				return content, ErrInvalid
 			}
-			mod := &r.plan.Mods[instance.Mod]
+			mod := &r.compiled.Mods[instance.Mod]
 			for index := -1; index < len(mod.Elements); index++ {
 				if err := ctx.Err(); err != nil {
 					return content, err
@@ -96,9 +88,9 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 						store = &privateResources{store: resources}
 						content.stores[mod.ID] = store
 					}
-					spec := mod.Spec.Components
+					spec := mod.Components
 					if index >= 0 {
-						spec = mod.Elements[index].Spec.Components
+						spec = mod.Elements[index].Components
 					}
 					bundle, err := r.content.build(store.store, spec)
 					if err != nil {
@@ -180,7 +172,7 @@ func (p *ScenePreloader) AdvanceFor(device *render.Device, budget graphics.Uploa
 		}
 		r.preparedContent = content
 		m.switching = true
-		p.scene, err = m.prepare(p.request.Scene, SceneStartup{Value: p.request.Startup})
+		p.scene, err = m.prepareScene(nil, p.compiled, SceneStartup{Value: p.startup}, false)
 		m.switching = false
 		r.preparedContent = nil
 		clear(content.items)

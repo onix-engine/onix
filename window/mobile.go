@@ -1,4 +1,4 @@
-//go:build android || ios
+//go:build android || ios || openharmony
 
 package window
 
@@ -40,27 +40,27 @@ type Context struct {
 	loopControl
 	cursorSupport
 	mouseCaptureSupport
-	textInputSupport
 	closeRequestSupport
 	iconDecoderSupport
+	update       func() (bool, error)
+	onKeyDown    func(input.KeyCode)
+	onKeyUp      func(input.KeyCode)
+	onMouseDown  func(x, y float64, button input.MouseButton)
+	onMouseUp    func(x, y float64, button input.MouseButton)
+	onMouseMove  func(x, y float64)
+	onMouseWheel func(xoff float64, yoff float64)
+	onTouchStart func(x, y float64)
+	onTouchMove  func(x, y float64)
+	onTouchEnd   func(x, y float64)
+	framePacer   framePacer
+	textInputSupport
+	viewport         viewportState
 	Width, Height    int
 	devicePixelRatio float64
 	nativeSurface    uintptr
-	viewport         viewportState
-	update           func() (bool, error)
-	onKeyDown        func(input.KeyCode)
-	onKeyUp          func(input.KeyCode)
-	onMouseDown      func(x, y float64, button input.MouseButton)
-	onMouseUp        func(x, y float64, button input.MouseButton)
-	onMouseMove      func(x, y float64)
-	onMouseWheel     func(xoff float64, yoff float64)
-	onTouchStart     func(x, y float64)
-	onTouchMove      func(x, y float64)
-	onTouchEnd       func(x, y float64)
-	framePacer       framePacer
 }
 
-// NativeHandle returns the Android native surface when one is active. iOS
+// NativeHandle returns the current native surface when one is active. iOS
 // hosts expose their own view hierarchy and return zero.
 func (c *Context) NativeHandle() uintptr {
 	if c == nil {
@@ -199,19 +199,7 @@ func Update() {
 	}
 }
 
-func SetNativeSurface(surface uintptr, width, height int) error {
-	if surface == 0 || width <= 0 || height <= 0 {
-		return nil
-	}
-	driver, err := render.NewAndroidDriver(render.NativeSurface{
-		Kind:   render.NativeSurfaceAndroid,
-		Window: surface,
-		Width:  width,
-		Height: height,
-	})
-	if err != nil {
-		return err
-	}
+func attachNativeSurface(surface uintptr, width, height int, driver render.Driver) error {
 	if err := context.setRenderDriver(driver); err != nil {
 		driver.Destroy()
 		return err

@@ -112,7 +112,7 @@ func TestWorkspaceComponentPickerFloatsAndDismisses(t *testing.T) {
 }
 
 func TestWorkspaceComponentPickerScrollsAboveInspector(t *testing.T) {
-	a := contentEditorFixture(t, project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{40, 20}}})
+	a := contentEditorFixture(t, project.ModComponents{Size: []float32{40, 20}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}})
 	a.height = 500
 	syncWorkspaceTest(t, a, a.world)
 	trigger, _ := htmlui.ControlByID(a.world, a.shell, "content-picker")
@@ -164,7 +164,7 @@ func TestWorkspaceComponentPickerScrollsAboveInspector(t *testing.T) {
 }
 
 func TestWorkspaceTrailAndMaterialAreIndependentComponents(t *testing.T) {
-	a := contentEditorFixture(t, project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{40, 20}}})
+	a := contentEditorFixture(t, project.ModComponents{Size: []float32{40, 20}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}})
 	target, base := modDocumentID("button"), "/elements/0/components"
 	for _, name := range [...]string{"trail", "material"} {
 		a.action("content-picker")

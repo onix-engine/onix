@@ -17,7 +17,7 @@ func (mesh TriangleMesh) Raycast(origin, direction Vector3D, limit float64) (Mes
 		return hit, false
 	}
 	found := false
-	mesh.visit(func(bounds Bounds3D) bool { return rayBounds3D(origin, direction, bounds, hit.Distance) }, func(triangle uint32) {
+	mesh.visit(func(bounds Bounds3D) bool { return rayBounds3D(origin, direction, bounds, hit.Distance) }, func(triangle uint32) bool {
 		a, b, c := mesh.triangle(triangle)
 		distance, ok := rayTriangle3D(origin, direction, a, b, c)
 		if ok && distance <= hit.Distance {
@@ -28,6 +28,7 @@ func (mesh TriangleMesh) Raycast(origin, direction Vector3D, limit float64) (Mes
 			hit = MeshRayHit{distance, origin.Add(direction.Mul(distance)), normal, triangle}
 			found = true
 		}
+		return true
 	})
 	return hit, found
 }
@@ -35,7 +36,7 @@ func (mesh TriangleMesh) Raycast(origin, direction Vector3D, limit float64) (Mes
 // OverlapsCapsule tests a capsule given its segment endpoints and radius in
 // mesh-local space. It tests actual triangles, including edges and vertices.
 func (mesh TriangleMesh) OverlapsCapsule(start, end Vector3D, radius float64) bool {
-	_, _, depth := mesh.capsuleContact(start, end, radius)
+	_, _, depth := mesh.capsuleContact(start, end, radius, true)
 	return depth >= 0
 }
 
@@ -44,7 +45,8 @@ func (mesh TriangleMesh) triangle(index uint32) (Vector3D, Vector3D, Vector3D) {
 	return mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i+1]], mesh.Vertices[mesh.Indices[i+2]]
 }
 
-func (mesh TriangleMesh) visit(intersects func(Bounds3D) bool, triangle func(uint32)) {
+// visit stops as soon as the triangle visitor returns false.
+func (mesh TriangleMesh) visit(intersects func(Bounds3D) bool, triangle func(uint32) bool) {
 	if !mesh.Cooked() {
 		return
 	}
@@ -52,13 +54,15 @@ func (mesh TriangleMesh) visit(intersects func(Bounds3D) bool, triangle func(uin
 	count := 1
 	for count > 0 {
 		count--
-		node := mesh.BVH[stack[count]]
+		node := &mesh.BVH[stack[count]]
 		if !intersects(node.Bounds) {
 			continue
 		}
 		if node.Count != 0 {
 			for i := uint32(0); i < node.Count; i++ {
-				triangle(mesh.TriangleIndices[node.First+i])
+				if !triangle(mesh.TriangleIndices[node.First+i]) {
+					return
+				}
 			}
 		} else {
 			stack[count], stack[count+1] = node.Left, node.Right
@@ -106,7 +110,7 @@ func rayTriangle3D(origin, direction, a, b, c Vector3D) (float64, bool) {
 	return distance, distance >= 0
 }
 
-func (mesh TriangleMesh) capsuleContact(start, end Vector3D, radius float64) (normal, point Vector3D, depth float64) {
+func (mesh TriangleMesh) capsuleContact(start, end Vector3D, radius float64, overlapOnly bool) (normal, point Vector3D, depth float64) {
 	depth = -1
 	if radius < 0 || !finiteVector3D(start) || !finiteVector3D(end) {
 		return
@@ -115,23 +119,30 @@ func (mesh TriangleMesh) capsuleContact(start, end Vector3D, radius float64) (no
 	bounds := Bounds3D{Min: V3(min(start.X, end.X), min(start.Y, end.Y), min(start.Z, end.Z)).Sub(r), Max: V3(max(start.X, end.X), max(start.Y, end.Y), max(start.Z, end.Z)).Add(r)}
 	mesh.visit(func(b Bounds3D) bool {
 		return b.Min.X <= bounds.Max.X && b.Max.X >= bounds.Min.X && b.Min.Y <= bounds.Max.Y && b.Max.Y >= bounds.Min.Y && b.Min.Z <= bounds.Max.Z && b.Max.Z >= bounds.Min.Z
-	}, func(triangle uint32) {
+	}, func(triangle uint32) bool {
 		a, b, c := mesh.triangle(triangle)
 		axis, surface := closestSegmentTriangle3D(start, end, a, b, c)
 		delta := surface.Sub(axis)
 		distance := delta.Length()
 		penetration := radius - distance
 		if penetration < 0 || penetration <= depth {
-			return
+			return true
 		}
-		n := delta.Normalize()
+		if overlapOnly {
+			depth = penetration
+			return false
+		}
+		var n Vector3D
 		if distance < 1e-10 {
 			n = b.Sub(a).Cross(c.Sub(a)).Normalize()
 			if n.Dot(start.Add(end).Mul(.5).Sub(a)) >= 0 {
 				n = n.Mul(-1)
 			}
+		} else {
+			n = delta.Mul(1 / distance)
 		}
 		normal, point, depth = n, surface, penetration
+		return depth < radius
 	})
 	return
 }
@@ -161,6 +172,6 @@ func collideCapsuleTriangleMesh(capsule worldCapsule, collider colliderState3D, 
 	rotation := body.rotation.Mul(collider.rotation).Normalize()
 	origin := body.position.Add(body.rotation.Rotate(collider.center))
 	inverse := rotation.Conjugate()
-	normal, point, depth := collider.mesh.capsuleContact(inverse.Rotate(capsule.start.Sub(origin)), inverse.Rotate(capsule.end.Sub(origin)), capsule.radius)
+	normal, point, depth := collider.mesh.capsuleContact(inverse.Rotate(capsule.start.Sub(origin)), inverse.Rotate(capsule.end.Sub(origin)), capsule.radius, false)
 	return rotation.Rotate(normal), origin.Add(rotation.Rotate(point)), depth
 }

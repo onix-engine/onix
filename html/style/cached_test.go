@@ -31,11 +31,11 @@ func TestComputeWithCacheMatchesFreshCascade(t *testing.T) {
 	viewport := Viewport{Width: 320, Height: 200}
 	check := func() {
 		t.Helper()
-		styles, err = ComputeWithCache(root, sheet, viewport, &input, styles, &cache)
+		styles, err = cache.Compute(root, sheet, viewport, &input, styles)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fresh, err := ComputeWithViewportAndStateAndQueries(root, sheet, viewport, &input, &QueryEnvironment{ContainerMetrics: cache.ContainerMetrics})
+		fresh, err := ComputeFresh(root, sheet, viewport, &input, cache.ContainerMetrics)
 		if err != nil || !reflect.DeepEqual(styles, fresh) {
 			t.Fatalf("cached cascade differs from fresh computation: %v", err)
 		}
@@ -88,7 +88,7 @@ func TestComputeWithCacheWarmAllocations(t *testing.T) {
 	var cache MutationCache
 	var styles Map
 	if allocs := testing.AllocsPerRun(50, func() {
-		styles, err = ComputeWithCache(root, sheet, Viewport{}, nil, styles, &cache)
+		styles, err = cache.Compute(root, sheet, Viewport{}, nil, styles)
 		if err != nil {
 			panic(err)
 		}
@@ -105,14 +105,14 @@ func TestComputeWithCacheReusesStylesBeyondInternLimit(t *testing.T) {
 		root.Children = append(root.Children, node)
 	}
 	var cache MutationCache
-	styles, err := ComputeWithCache(root, nil, Viewport{}, nil, nil, &cache)
+	styles, err := cache.Compute(root, nil, Viewport{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first, last := root.Children[0], root.Children[len(root.Children)-1]
 	beforeFirst, beforeLast := styles[first], styles[last]
 	for range 2 {
-		styles, err = ComputeWithCache(root, nil, Viewport{}, nil, styles, &cache)
+		styles, err = cache.Compute(root, nil, Viewport{}, nil, styles)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,13 +124,13 @@ func TestComputeWithCacheReusesStylesBeyondInternLimit(t *testing.T) {
 		}
 	}
 	first.SetAttr("style", "left:42px")
-	styles, err = ComputeWithCache(root, nil, Viewport{}, nil, styles, &cache)
+	styles, err = cache.Compute(root, nil, Viewport{}, nil, styles)
 	if err != nil || styles[first].Left != LengthPx(42) || beforeFirst.Left != LengthPx(0) || styles[last] != beforeLast {
 		t.Fatal("full cascade failed to update or mutated an immutable previous style", err)
 	}
 	root.Children = root.Children[:len(root.Children)-1]
 	last.Parent = nil
-	styles, err = ComputeWithCache(root, nil, Viewport{}, nil, styles, &cache)
+	styles, err = cache.Compute(root, nil, Viewport{}, nil, styles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func BenchmarkComputeFullStyles(b *testing.B) {
 			var styles Map
 			compute := func() {
 				if cached {
-					styles, err = ComputeWithCache(root, sheet, Viewport{}, nil, styles, &cache)
+					styles, err = cache.Compute(root, sheet, Viewport{}, nil, styles)
 				} else {
 					styles, err = Compute(root, sheet)
 				}
@@ -254,14 +254,14 @@ func BenchmarkComputeFullStylesUnique(b *testing.B) {
 	var cache MutationCache
 	var styles Map
 	for range 2 {
-		styles, err = ComputeWithCache(root, nil, Viewport{}, nil, styles, &cache)
+		styles, err = cache.Compute(root, nil, Viewport{}, nil, styles)
 		if err != nil {
 			b.Fatal(err)
 		}
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		styles, err = ComputeWithCache(root, nil, Viewport{}, nil, styles, &cache)
+		styles, err = cache.Compute(root, nil, Viewport{}, nil, styles)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -283,18 +283,18 @@ func TestInputStateWithCacheMatchesFreshCascade(t *testing.T) {
 	states := []css.State{{}, {Hovered: first}, {Hovered: second}, {Focused: first, FocusVisible: true}, {Focused: second}, {Active: first}, {}}
 	var styles Map
 	viewport := Viewport{Width: 800, Height: 600}
-	styles, _, err = RecomputeInputStateWithCache(root, sheet, viewport, nil, &states[0], nil, &cache)
+	styles, _, err = cache.RecomputeInputState(root, sheet, viewport, nil, &states[0], nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	initial := styles[first]
 	for round := 0; round < 2; round++ {
 		for i := 1; i < len(states); i++ {
-			styles, _, err = RecomputeInputStateWithCache(root, sheet, viewport, &states[i-1], &states[i], styles, &cache)
+			styles, _, err = cache.RecomputeInputState(root, sheet, viewport, &states[i-1], &states[i], styles, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := ComputeWithViewportAndStateAndQueries(root, sheet, viewport, &states[i], &QueryEnvironment{ContainerMetrics: cache.ContainerMetrics})
+			want, err := ComputeFresh(root, sheet, viewport, &states[i], cache.ContainerMetrics)
 			if err != nil || !reflect.DeepEqual(styles, want) {
 				t.Fatalf("cached input transition %d differs from fresh cascade: %v", i, err)
 			}
@@ -315,14 +315,14 @@ func TestInputStateWithCacheWarmAllocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cache MutationCache
-	styles, err := ComputeWithCache(root, sheet, Viewport{}, nil, nil, &cache)
+	styles, err := cache.Compute(root, sheet, Viewport{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	states := [2]css.State{{}, {Hovered: root.Children[0]}}
 	if allocs := testing.AllocsPerRun(100, func() {
 		for i := range states {
-			if _, _, err := RecomputeInputStateWithCache(root, sheet, Viewport{}, &states[i], &states[1-i], styles, &cache); err != nil {
+			if _, _, err := cache.RecomputeInputState(root, sheet, Viewport{}, &states[i], &states[1-i], styles, nil); err != nil {
 				panic(err)
 			}
 		}

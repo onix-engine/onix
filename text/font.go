@@ -16,18 +16,23 @@ type Font struct {
 	mu        sync.Mutex
 }
 
-var defaultFont = sync.OnceValue(func() *Font {
-	face, err := font.LoadDefault()
-	if err != nil {
-		return nil
-	}
-	return NewFont(face)
-})
+var (
+	defaultFontOnce sync.Once
+	defaultFont     *Font
+)
 
 // DefaultFont discovers and loads the system UI font once. The shared font
 // lives for the process lifetime; callers must not close it. Nil means the
 // system has no usable font, so the caller must supply one.
-func DefaultFont() *Font { return defaultFont() }
+func DefaultFont() *Font {
+	// Keep font discovery reachable only from callers, not package init.
+	defaultFontOnce.Do(func() {
+		if face, err := font.LoadDefault(); err == nil {
+			defaultFont = NewFont(face)
+		}
+	})
+	return defaultFont
+}
 
 const glyphSizeCacheLimit = 32
 

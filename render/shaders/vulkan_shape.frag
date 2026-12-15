@@ -30,13 +30,6 @@ vec4 premultiply(vec4 value) {
 
 void main() {
 	vec2 size = fragParams.xy;
-	if (fragKind == 3u) {
-		float corner = fragParams.w;
-		vec2 center = corner < 0.5 ? size : corner < 1.5 ? vec2(0.0, size.y) : corner < 2.5 ? vec2(size.x, 0.0) : vec2(0.0);
-		float distance = length(fragLocal - center) - fragParams.z;
-		outColor = premultiply(fragFill) * coverage(distance);
-		return;
-	}
 	if (fragKind == 2u) {
 		vec2 a = size * vec2(0.18, 0.56);
 		vec2 b = size * vec2(0.42, 0.78);

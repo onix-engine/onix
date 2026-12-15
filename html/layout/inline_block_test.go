@@ -39,7 +39,7 @@ func TestInlineBlockInsideInlineFormatting(t *testing.T) {
 		}
 	}
 	t.Run("initial", func(t *testing.T) {
-		box, err := Build(root, styles, face, 320, 200)
+		box, err := BuildWithFonts(root, styles, face, nil, 320, 200)
 		if err != nil {
 			t.Fatal(err)
 		}

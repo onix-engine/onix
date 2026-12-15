@@ -163,9 +163,9 @@ func TestTokenizerHTMLRecovery(t *testing.T) {
 		{source: `1 < 2`, kind: TokenText, data: "1 < 2", attrs: nil},
 		{source: `<!--unfinished`, kind: TokenEOF, data: "", attrs: nil},
 	} {
-		token, err := NewTokenizer(test.source).Next()
-		if err != nil || token.Type != test.kind || token.Data != test.data {
-			t.Fatalf("%q => %#v, %v", test.source, token, err)
+		token := NewTokenizer(test.source).Next()
+		if token.Type != test.kind || token.Data != test.data {
+			t.Fatalf("%q => %#v", test.source, token)
 		}
 		if token.AttrCount() != len(test.attrs) {
 			t.Fatalf("%q attrs = %#v", test.source, token)
@@ -177,7 +177,7 @@ func TestTokenizerHTMLRecovery(t *testing.T) {
 		}
 	}
 	// ASCII folding must leave non-ASCII tag/attribute letters untouched.
-	token, _ := NewTokenizer(`<x-Ä DATA-Ä=ok>`).Next()
+	token := NewTokenizer(`<x-Ä DATA-Ä=ok>`).Next()
 	if token.Data != "x-Ä" || token.AttrValue("data-Ä") != "ok" {
 		t.Fatalf("non-ASCII folding: %#v", token)
 	}
@@ -280,10 +280,7 @@ func FuzzTokenizerProgress(f *testing.F) {
 	f.Fuzz(func(t *testing.T, source string) {
 		tokenizer := NewTokenizer(source)
 		for previous := 0; ; {
-			token, err := tokenizer.Next()
-			if err != nil {
-				t.Fatal(err)
-			}
+			token := tokenizer.Next()
 			if token.Type == TokenEOF {
 				break
 			}

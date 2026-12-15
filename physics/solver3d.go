@@ -17,6 +17,9 @@ func (world *World3D) solveContacts(delta float64) {
 	world.integratePositions(delta)
 	world.buildContacts()
 	world.solveVelocities(delta, false)
+	if !world.hasSolids {
+		return
+	}
 	for iteration := range max(world.Iterations, 1) {
 		if iteration != 0 {
 			world.buildContacts()
@@ -35,19 +38,31 @@ func (world *World3D) solveContacts(delta float64) {
 }
 
 func (world *World3D) solveVelocities(delta float64, warmStart bool) {
+	if !world.hasSolids {
+		world.velocityContacts = world.velocityContacts[:0]
+		return
+	}
+	gravity := 2 * world.Gravity.Length() * delta
 	for index := range world.contacts {
 		contact := &world.contacts[index]
 		if contact.sensor {
 			continue
 		}
-		a := &world.bodies[world.colliders[contact.pair.a].bodyIndex]
-		b := &world.bodies[world.colliders[contact.pair.b].bodyIndex]
-		threshold := max(1, 2*world.Gravity.Length()*delta*max(math.Abs(a.gravityScale), math.Abs(b.gravityScale)))
+		// Geometry can survive multiple steps. Only restore impulses from
+		// the preceding velocity pass, and always use current materials.
+		ca, cb := &world.colliders[contact.pair.a], &world.colliders[contact.pair.b]
+		a, b := &world.bodies[ca.bodyIndex], &world.bodies[cb.bodyIndex]
+		contact.friction = math.Sqrt(ca.friction * cb.friction)
+		restitution := max(ca.restitution, cb.restitution)
+		threshold := max(1, gravity*max(math.Abs(a.gravityScale), math.Abs(b.gravityScale)))
 		for pointIndex := range contact.pointCount {
 			point := &contact.points[pointIndex]
-			speed := b.velocityAt(point.position.Sub(b.position)).Sub(a.velocityAt(point.position.Sub(a.position))).Dot(contact.normal)
-			if speed < -threshold {
-				point.bounceVelocity = -contact.restitution * speed
+			point.normalImpulse, point.tangentImpulse, point.bounceVelocity = 0, Vector3D{}, 0
+			if restitution != 0 {
+				speed := b.velocityAt(point.position.Sub(b.position)).Sub(a.velocityAt(point.position.Sub(a.position))).Dot(contact.normal)
+				if speed < -threshold {
+					point.bounceVelocity = -restitution * speed
+				}
 			}
 		}
 	}
@@ -125,12 +140,15 @@ func (world *World3D) solveVelocity(contact *manifold3D) {
 		point := &contact.points[index]
 		ra, rb := point.position.Sub(a.position), point.position.Sub(b.position)
 		relative := b.velocityAt(rb).Sub(a.velocityAt(ra))
+		su, sv := relative.Dot(u), relative.Dot(v)
+		if point.tangentImpulse == (Vector3D{}) && (point.normalImpulse == 0 || contact.friction == 0 || su == 0 && sv == 0) {
+			continue
+		}
 		k11, k22, k12 := contactMass3D(a, b, ra, rb, u, u), contactMass3D(a, b, ra, rb, v, v), contactMass3D(a, b, ra, rb, u, v)
 		determinant := k11*k22 - k12*k12
 		if determinant <= 1e-12*k11*k22 || k11 <= 1e-12 || k22 <= 1e-12 {
 			continue
 		}
-		su, sv := relative.Dot(u), relative.Dot(v)
 		impulse := point.tangentImpulse.Add(u.Mul((k12*sv - k22*su) / determinant)).Add(v.Mul((k12*su - k11*sv) / determinant))
 		if length, limit := impulse.Length(), contact.friction*point.normalImpulse; length > limit {
 			impulse = impulse.Mul(limit / length)
@@ -175,8 +193,9 @@ func normalContactMass3D(a, b *bodyState3D, contact *manifold3D) [4][4]float64 {
 	}
 	var result [4][4]float64
 	for row := range contact.pointCount {
-		for column := range contact.pointCount {
-			result[row][column] = a.inverseMass + b.inverseMass + ca[row].Dot(ca[column])*a.inverseInertia + cb[row].Dot(cb[column])*b.inverseInertia
+		for column := 0; column <= row; column++ {
+			mass := a.inverseMass + b.inverseMass + ca[row].Dot(ca[column])*a.inverseInertia + cb[row].Dot(cb[column])*b.inverseInertia
+			result[row][column], result[column][row] = mass, mass
 		}
 	}
 	return result
@@ -185,12 +204,24 @@ func normalContactMass3D(a, b *bodyState3D, contact *manifold3D) [4][4]float64 {
 // A planar patch has at most three independent normal constraints. Enumerate
 // its small active sets so redundant face corners never make support singular.
 func solveContactBlock3D(matrix [4][4]float64, rhs [4]float64, count int) ([4]float64, bool) {
+	if count == 1 {
+		if matrix[0][0] <= 1e-12 {
+			return [4]float64{}, false
+		}
+		return [4]float64{max(rhs[0]/matrix[0][0], 0)}, true
+	}
 	scale, tolerance := 0.0, 1e-9
 	for index := range count {
 		scale = max(scale, matrix[index][index])
 		tolerance = max(tolerance, math.Abs(rhs[index])*1e-9)
 	}
-	for mask := (1 << count) - 1; mask >= 0; mask-- {
+	// Four parallel contact normals always give a singular full block.
+	mask := (1 << count) - 1
+	if count == 4 {
+		mask--
+	}
+activeSets:
+	for ; mask >= 0; mask-- {
 		var indices [4]int
 		size := 0
 		for index := range count {
@@ -205,7 +236,6 @@ func solveContactBlock3D(matrix [4][4]float64, rhs [4]float64, count int) ([4]fl
 			}
 			rows[row][size] = rhs[indices[row]]
 		}
-		valid := true
 		for column := range size {
 			pivot := column
 			for row := column + 1; row < size; row++ {
@@ -214,8 +244,7 @@ func solveContactBlock3D(matrix [4][4]float64, rhs [4]float64, count int) ([4]fl
 				}
 			}
 			if math.Abs(rows[pivot][column]) <= max(1e-12, scale*1e-9) {
-				valid = false
-				break
+				continue activeSets
 			}
 			rows[column], rows[pivot] = rows[pivot], rows[column]
 			divisor := rows[column][column]
@@ -234,7 +263,9 @@ func solveContactBlock3D(matrix [4][4]float64, rhs [4]float64, count int) ([4]fl
 		}
 		var impulses [4]float64
 		for row := range size {
-			valid = valid && rows[row][size] >= -tolerance
+			if !(rows[row][size] >= -tolerance) {
+				continue activeSets
+			}
 			impulses[indices[row]] = max(rows[row][size], 0)
 		}
 		for row := range count {
@@ -242,16 +273,19 @@ func solveContactBlock3D(matrix [4][4]float64, rhs [4]float64, count int) ([4]fl
 			for column := range count {
 				residual += matrix[row][column] * impulses[column]
 			}
-			valid = valid && residual >= -tolerance
+			if !(residual >= -tolerance) {
+				continue activeSets
+			}
 		}
-		if valid {
-			return impulses, true
-		}
+		return impulses, true
 	}
 	return [4]float64{}, false
 }
 
 func (world *World3D) applyPairImpulse3D(a, b *bodyState3D, ra, rb, impulse Vector3D) {
+	if impulse == (Vector3D{}) {
+		return
+	}
 	world.setMotion(a, a.velocity.Sub(impulse.Mul(a.inverseMass)), a.angularVelocity.Sub(ra.Cross(impulse).Mul(a.inverseInertia)))
 	world.setMotion(b, b.velocity.Add(impulse.Mul(b.inverseMass)), b.angularVelocity.Add(rb.Cross(impulse).Mul(b.inverseInertia)))
 }
@@ -259,12 +293,19 @@ func (world *World3D) applyPairImpulse3D(a, b *bodyState3D, ra, rb, impulse Vect
 func (world *World3D) solvePosition(contact *manifold3D) bool {
 	ca, cb := &world.colliders[contact.pair.a], &world.colliders[contact.pair.b]
 	a, b := &world.bodies[ca.bodyIndex], &world.bodies[cb.bodyIndex]
-	current, ok := collideShapes3D(contact.pair, *ca, *a, *cb, *b)
+	current := contact
+	if world.proxies[contact.pair.a].boundsDirty || world.proxies[contact.pair.b].boundsDirty {
+		updated, ok := collideShapes3D(contact.pair, *ca, *a, *cb, *b)
+		if !ok {
+			return false
+		}
+		current = &updated
+	}
 	slop := max(world.CollisionSlop, 0)
-	if !ok || current.penetration-slop <= 1e-9 {
+	if current.penetration-slop <= 1e-9 {
 		return false
 	}
-	matrix := normalContactMass3D(a, b, &current)
+	matrix := normalContactMass3D(a, b, current)
 	var rhs [4]float64
 	for index := range current.pointCount {
 		rhs[index] = current.points[index].penetration - slop + 1e-7

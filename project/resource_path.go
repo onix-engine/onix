@@ -96,13 +96,17 @@ func NormalizeModPath(id ModID) (ModID, error) {
 	return id, nil
 }
 
+func validModFile(file string) bool {
+	return file != "." && iofs.ValidPath(file) && !strings.ContainsAny(file, `\:`)
+}
+
 // ResolveModResourcePath accepts arbitrary module-owned folder layouts.
 // File references cannot escape a module and are never resolved at project scope.
 func ResolveModResourcePath(id ModID, file string) (string, error) {
 	if _, err := NormalizeModPath(id); err != nil {
 		return "", err
 	}
-	if !iofs.ValidPath(file) || file == "." || strings.ContainsAny(file, `\:`) {
+	if !validModFile(file) {
 		return "", errors.New("resource path " + strconv.Quote(file) + " must stay within module " + strconv.Quote(string(id)))
 	}
 	return pathpkg.Join(string(id), file), nil

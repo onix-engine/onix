@@ -69,7 +69,7 @@ func TestRetainedRender2DLateTilemapRegistration(t *testing.T) {
 	world, canvas, _, entities := incrementalRenderFixture(t, 10, false)
 	state := RenderWorldFor(world)
 	incrementalFrame(t, world, canvas)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	tilemap := Tilemap2D{Texture: texture, Tiles: []int{0}, Width: 1, Height: 1, TileWidth: 2, TileHeight: 2, Columns: 1, Alpha: 1}
 	if err := world.Insert(entities[0], tilemap); err != nil {
@@ -94,7 +94,7 @@ func TestRetainedRender2DLateTilemapRegistration(t *testing.T) {
 func TestRetainedRender2DMixedTilemapSnapshots(t *testing.T) {
 	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
 	RegisterTilemapRenderer2D(world)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 4, 2)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 4, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	tilemap := Tilemap2D{Texture: texture, Tiles: []int{0, 1}, Width: 2, Height: 1, TileWidth: 2, TileHeight: 2, Columns: 2, Alpha: 1}
 	if err := world.Insert(entities[0], tilemap); err != nil {
@@ -133,7 +133,7 @@ func TestRetainedRender2DMixedTilemapSnapshots(t *testing.T) {
 func TestRetainedRender2DNonRenderingDynamicCandidates(t *testing.T) {
 	world, canvas, _, _ := incrementalRenderFixture(t, 100, false)
 	RegisterSpriteLayersRenderer2D(world)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	spawner := world.NewSpawner3[SpriteLayers2D, UIGlobalTransform, Visibility]()
 	RegisterTilemapRenderer2D(world)
@@ -173,7 +173,7 @@ func TestRetainedRender2DNonRenderingDynamicCandidates(t *testing.T) {
 func TestRetainedRender2DDenseDynamicReturnsToStatic(t *testing.T) {
 	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
 	RegisterSpriteLayersRenderer2D(world)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	for _, entity := range entities {
 		layer := SpriteLayer2D{Visible: true, Sprite: Sprite2D{Texture: texture, Width: 2, Height: 2, Alpha: 1, Tint: graphics.White}}
@@ -221,7 +221,7 @@ func TestRetainedRender2DReclaimsPeakStorage(t *testing.T) {
 	// returning to a small retained scene.
 	collectRenderItems2D(canvas, world)
 	state := RenderWorldFor(world)
-	visibleRenderItems2D(world, state.Items2D, state.Cameras[0], state.Cameras[0].Entity)
+	visibleRenderItems2D(world, state.Items2D, state.Cameras[0])
 	visible := world.FrameScratch[visibleRenderItems2DScratch, uint32]()
 	bufferBytes := func() uintptr {
 		return uintptr(cap(cache.items)+cap(scratch.Values))*unsafe.Sizeof(renderItem2D{}) +

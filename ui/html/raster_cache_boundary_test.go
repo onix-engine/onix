@@ -111,7 +111,7 @@ func TestHTMLFormerCompositeRootReleasesImageWithoutOverwritingTexture(t *testin
 		t.Fatal("adopting a former root retained its image or overwrote live texture pixels")
 	}
 	replacement := htmlOpacityTextureMode(&state, previousRoot, false)
-	if replacement == texture || !replacement.RenderHandleFor(device).Valid() || driver.source != &raster.image.Pix[0] {
+	if gotHandle, uploadErr := replacement.RenderHandleFor(device); uploadErr != nil || replacement == texture || !gotHandle.Valid() || driver.source != &raster.image.Pix[0] {
 		t.Fatal("restoring a composite root did not share its new raster pixels")
 	}
 }

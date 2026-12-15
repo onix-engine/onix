@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/bits"
 	"sync"
+	"sync/atomic"
 	"weak"
 
 	"github.com/onix-engine/onix/font"
@@ -125,11 +126,12 @@ type glyphAtlasPool struct {
 	byteLimit      int
 	sweep          int
 	mu             sync.Mutex
+	needsFlush     atomic.Bool
 }
 
 func newGlyphAtlas(size int) *glyphAtlas {
 	return &glyphAtlas{
-		texture: graphics.CreateEmptyTexture(size, size, render.TextureFormatR8, graphics.ResourceUsageDefault),
+		texture: graphics.CreateEmptyTexture(size, size, render.TextureFormatR8, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault}),
 		size:    size,
 	}
 }
@@ -208,13 +210,13 @@ func (a *glyphAtlas) upload(x, y int, bitmap image.Image) {
 	})
 }
 
-func (a *glyphAtlas) flushUploads() {
-	if len(a.pending) == 0 {
-		return
+func (a *glyphAtlas) flushUploads() error {
+	if err := a.texture.UpdateRegions(a.pending); err != nil {
+		return err
 	}
-	a.texture.UpdateRegions(a.pending)
 	clear(a.pending)
 	a.pending = a.pending[:0]
+	return nil
 }
 
 type GlyphCache struct {
@@ -597,11 +599,12 @@ func (c *GlyphCache) outlineGlyphLocked(r rune, width float32) Glyph {
 	return g
 }
 
-func (c *GlyphCache) FlushUploads() {
+// FlushUploads batches dirty glyphs per atlas. Pages that fail stay queued for retry.
+func (c *GlyphCache) FlushUploads() error {
 	if c == nil || c.pool == nil {
-		return
+		return nil
 	}
-	c.pool.flushUploads()
+	return c.pool.flushUploads()
 }
 
 func (c *GlyphCache) Dispose() error {
@@ -764,7 +767,7 @@ func (p *glyphAtlasPool) allocateFormat(bitmap image.Image, lcd bool) (*glyphAtl
 	size := max(defaultGlyphAtlasSize, nextPowerOfTwo(max(width, height)+glyphAtlasPadding))
 	var atlas *glyphAtlas
 	if lcd {
-		atlas = &glyphAtlas{texture: graphics.CreateEmptyTexture(size, size, render.TextureFormatRGBA8, graphics.ResourceUsageDefault), size: size, lcd: true}
+		atlas = &glyphAtlas{texture: graphics.CreateEmptyTexture(size, size, render.TextureFormatRGBA8, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault}), size: size, lcd: true}
 	} else {
 		atlas = newGlyphAtlas(size)
 	}
@@ -786,28 +789,36 @@ func (p *glyphAtlasPool) queueUpload(page *glyphAtlas) {
 	if !page.queued {
 		page.queued = true
 		p.dirtyPages = append(p.dirtyPages, page.index)
+		p.needsFlush.Store(true)
 	}
 }
 
-func (p *glyphAtlasPool) flushUploads() {
+func (p *glyphAtlasPool) flushUploads() error {
+	if !p.needsFlush.Load() {
+		return nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var firstErr error
+	pending := p.dirtyPages[:0]
 	for _, index := range p.dirtyPages {
 		slot := &p.atlases[index]
 		if page := slot.page.Value(); page != nil {
-			page.flushUploads()
+			if err := page.flushUploads(); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				pending = append(pending, index)
+				continue
+			}
 			page.queued = false
 		} else {
 			p.releaseSlot(slot)
 		}
 	}
-	clear(p.dirtyPages)
-	p.dirtyPages = p.dirtyPages[:0]
+	p.dirtyPages = pending
 	// Reclamation is bounded independently of the number of pinned pages or text runs.
-	if p.pages == p.cachedPages {
-		return
-	}
-	for range min(8, len(p.atlases)) {
+	for i := 0; p.pages > p.cachedPages && i < min(8, len(p.atlases)); i++ {
 		if p.sweep >= len(p.atlases) {
 			p.sweep = 0
 		}
@@ -817,6 +828,9 @@ func (p *glyphAtlasPool) flushUploads() {
 			p.releaseSlot(slot)
 		}
 	}
+	// Weak references can expire between draws, even without new glyphs.
+	p.needsFlush.Store(len(pending) != 0 || p.pages > p.cachedPages)
+	return firstErr
 }
 
 func (p *glyphAtlasPool) dispose() error {
@@ -838,6 +852,7 @@ func (p *glyphAtlasPool) dispose() error {
 	p.oldest, p.newest = nil, nil
 	clear(p.dirtyPages)
 	p.dirtyPages = nil
+	p.needsFlush.Store(false)
 	p.sweep = 0
 	err := p.err
 	p.err = nil

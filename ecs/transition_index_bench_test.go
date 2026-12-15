@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Compare a compact ordered index with the maps used by prepared plans before
+// Compare a compact ordered index with the maps used by prepared bindings before
 // choosing a replacement. Values stay separately owned, as real transitions do.
 type transitionBenchmarkIndex[T any] []transitionBenchmarkEntry[T]
 

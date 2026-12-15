@@ -13,7 +13,7 @@ func TestPreparationUsesIndependentFullCapacityPayloadBanks(t *testing.T) {
 		for _, fail := range []bool{false, true} {
 			name := map[bool]string{false: "messages", true: "slots"}[slots] + "/" + map[bool]string{false: "commit", true: "rollback"}[fail]
 			t.Run(name, func(t *testing.T) {
-				plan, _ := compileFixture(t, map[string]string{
+				compiled, _ := compileFixture(t, map[string]string{
 					"resources/project.json":     `{"entry":"main.json","scenes":["main.json","next.json"]}`,
 					"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 					"resources/scenes/next.json": `{"modules":[{"id":"a","mod":"box"}]}`,
@@ -63,7 +63,7 @@ func TestPreparationUsesIndependentFullCapacityPayloadBanks(t *testing.T) {
 						return nil
 					},
 				}))
-				r := newFixture(t, plan, registry, Options{EventCapacity: 2})
+				r := newFixture(t, compiled, registry, Options{EventCapacity: 2})
 				front, err := r.Manager().StartEntry()
 				must(t, err)
 				target, err = r.Manager().Preload(ScenePreloadRequest{Scene: "next.json"})
@@ -81,7 +81,7 @@ func TestPreparationUsesIndependentFullCapacityPayloadBanks(t *testing.T) {
 				}
 				tick, write := r.tick, r.write
 				step := func() {
-					_, prepareErr := r.Manager().prepareScene(target, target.ID(), SceneStartup{})
+					_, prepareErr := r.Manager().prepareScene(target, target.compiled, SceneStartup{}, true)
 					if fail {
 						if !errors.Is(prepareErr, ErrInvalid) {
 							t.Fatalf("rollback error = %v", prepareErr)
@@ -128,7 +128,7 @@ func TestPreparationUsesIndependentFullCapacityPayloadBanks(t *testing.T) {
 }
 
 func TestSlotDecodersDoNotAllocateMessageStorageAndAliasesSharePayloads(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"],"types":{"Label":{"fields":{"text":"string"}}}}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 		"box/mod.json":               `{"slots":{"label":{"type":"Label","default":{"text":"label"}},"text":{"type":"string","default":"plain"}}}`,
@@ -137,8 +137,8 @@ func TestSlotDecodersDoNotAllocateMessageStorageAndAliasesSharePayloads(t *testi
 	must(t, registry.RegisterValue("Label", func(value project.SlotValue) (string, error) {
 		return value.Fields[0].Value.String, nil
 	}))
-	r := newFixture(t, plan, registry, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	c := &s.modules[0]
 	label, _ := c.Slot("label")

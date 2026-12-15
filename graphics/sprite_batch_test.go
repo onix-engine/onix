@@ -25,15 +25,14 @@ func TestSpriteTextureSlotsPreserveOrder(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-			installCanvasTestDriver(t, driver)
-			canvas := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
+			canvas := &Canvas2D{device: installCanvasTestDriver(t, driver), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
 			var textures [6]*Texture
 			for i := range 5 {
-				textures[i] = CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, i+1, i+2)))
+				textures[i] = TextureFromImage(image.NewRGBA(image.Rect(0, 0, i+1, i+2)), TextureOptions{Usage: ResourceUsageDefault})
 			}
 			textures[5] = NewSubTexture(textures[0], 1, 1, 0, 0, 0.5, 0.5, 0)
 			if test.custom {
-				shader, err := NewMaterial2DShader(render.ShaderDescriptor{WebGL2FragmentSource: "fragment"})
+				shader, err := NewMaterial2DShader(render.ShaderDescriptor{Fragment: []byte("fragment")})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -43,8 +42,7 @@ func TestSpriteTextureSlotsPreserveOrder(t *testing.T) {
 			for range 2 {
 				for index, texture := range test.textures {
 					canvas.BindTexture(textures[texture])
-					canvas.SetMaterial2DParameters([4][4]float32{{float32(index)}})
-					canvas.DrawMatrices(mgl32.Translate3D(float32(index), 0, 0), mgl32.Scale2D(0.5, 0.75), 0.5)
+					canvas.DrawTintedMatrices(mgl32.Translate3D(float32(index), 0, 0), mgl32.Scale2D(0.5, 0.75), White, 0.5, [4][4]float32{{float32(index)}})
 				}
 				if err := canvas.FinishFrame(); err != nil {
 					t.Fatal(err)
@@ -59,7 +57,7 @@ func TestSpriteTextureSlotsPreserveOrder(t *testing.T) {
 						t.Fatalf("draw %d = %+v", index, draw)
 					}
 					for instance := first; instance < first+draw.InstanceCount; instance++ {
-						if draw.TextureAt(int(test.slots[instance])) != textures[test.textures[instance]].RenderHandleFor(canvas.Device()) {
+						if gotHandle, uploadErr := textures[test.textures[instance]].RenderHandleFor(canvas.Device()); uploadErr != nil || draw.TextureAt(int(test.slots[instance])) != gotHandle {
 							t.Fatalf("instance %d samples wrong texture", instance)
 						}
 					}
@@ -77,16 +75,15 @@ func TestSpriteTextureSlotsPreserveOrder(t *testing.T) {
 
 func TestSpriteMultiTextureSteadyStateAllocations(t *testing.T) {
 	driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}, discardBatches: true}
-	installCanvasTestDriver(t, driver)
-	canvas := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
+	canvas := &Canvas2D{device: installCanvasTestDriver(t, driver), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
 	var textures [5]*Texture
 	for index := range textures {
-		textures[index] = CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+		textures[index] = TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 	}
 	draw := func() {
 		for index := range 1000 {
 			canvas.BindTexture(textures[index%len(textures)])
-			canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+			canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 		}
 		if err := canvas.FinishFrame(); err != nil {
 			t.Fatal(err)
@@ -107,7 +104,7 @@ func TestSpriteMultiTextureStateBoundaries(t *testing.T) {
 		{name: "view", change: func(c *Canvas2D) { c.SetViewMatrix(mgl32.Translate3D(1, 0, 0)) }},
 		{name: "clip", change: func(c *Canvas2D) { c.PushClipRect(0, 0, 16, 16) }},
 		{name: "blend", change: func(c *Canvas2D) {
-			c.BlendSeparate(render.Blend{Src: render.BlendOne, Dst: render.BlendOne}, render.Blend{Src: render.BlendOne, Dst: render.BlendOne})
+			c.SetBlendState(render.BlendState{RGB: render.Blend{Src: render.BlendOne, Dst: render.BlendOne}, Alpha: render.Blend{Src: render.BlendOne, Dst: render.BlendOne}})
 		}},
 		{name: "shape", change: func(c *Canvas2D) {
 			c.DrawShapeMatrices(mgl32.Ident4(), mgl32.Ident3(), 16, 16, render.ShapeRoundedRect, White, ColorRGBA{}, 0, 0, 1)
@@ -116,16 +113,15 @@ func TestSpriteMultiTextureStateBoundaries(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}}
-			installCanvasTestDriver(t, driver)
-			canvas := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
-			textures := [2]*Texture{CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1))), CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))}
+			canvas := &Canvas2D{device: installCanvasTestDriver(t, driver), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
+			textures := [2]*Texture{TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault}), TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})}
 			for phase := range 2 {
 				if phase == 1 {
 					test.change(canvas)
 				}
 				for _, texture := range textures {
 					canvas.BindTexture(texture)
-					canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+					canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 				}
 			}
 			if err := canvas.FinishFrame(); err != nil {
@@ -148,16 +144,15 @@ func BenchmarkCanvasSpriteMultiTexture1000(b *testing.B) {
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
 			driver := &canvasTestDriver{viewport: render.Rect{Width: 320, Height: 240}, discardBatches: true}
 
-			rendertest.Activate(b, driver)
-			canvas := &Canvas2D{device: render.ActiveDevice(), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
+			canvas := &Canvas2D{device: rendertest.Activate(b, driver), width: 320, height: 240, viewMatrix: mgl32.Ident4(), blend: render.PremultipliedAlphaBlend}
 			textures := make([]*Texture, count)
 			for index := range textures {
-				textures[index] = CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+				textures[index] = TextureFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)), TextureOptions{Usage: ResourceUsageDefault})
 			}
 			draw := func() {
 				for index := range 1000 {
 					canvas.BindTexture(textures[index%count])
-					canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+					canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 				}
 				if err := canvas.FinishFrame(); err != nil {
 					b.Fatal(err)

@@ -24,7 +24,7 @@ func TestHTMLComponentCompactDiffHandlesDuplicatesAndReplacements(t *testing.T) 
 	if len(parent.Children) != 2 || parent.Children[0] != max || parent.Children[1] == zero || parent.Children[1].Data != "span" {
 		t.Fatal("compact index confused zero/max keys, duplicates or changed tags")
 	}
-	if zero.Parent != nil || removed.Parent != nil || htmlNodeText(parent.Children[1]) != "replace" {
+	if zero.Parent != nil || removed.Parent != nil || parent.Children[1].TextContent() != "replace" {
 		t.Fatal("removed/replaced nodes survived or a duplicate overwrote the first value")
 	}
 	if n := testing.AllocsPerRun(100, func() {

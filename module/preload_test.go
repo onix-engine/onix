@@ -32,7 +32,7 @@ func (f *preloadFeature) DecodeImage(_ []byte, _ string, options graphics.Textur
 	if f.err != nil {
 		return nil, f.err
 	}
-	return graphics.TextureFromOwnedNRGBA(image.NewNRGBA(image.Rect(0, 0, 2, 2)), options), nil
+	return graphics.TextureFromOwnedImage(image.NewNRGBA(image.Rect(0, 0, 2, 2)), options), nil
 }
 
 type preloadDriver struct {
@@ -52,7 +52,7 @@ func (*preloadDriver) Destroy()                                  {}
 
 func asyncPreloadFixture(t *testing.T, loadErr error) (*Runtime, *Scene, *ScenePreloader, *preloadDriver, func()) {
 	t.Helper()
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json","next.json"]}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"base","mod":"base"}]}`,
 		"resources/scenes/next.json": `{"modules":[{"id":"a","mod":"images"},{"id":"b","mod":"images"}]}`,
@@ -69,7 +69,7 @@ func asyncPreloadFixture(t *testing.T, loadErr error) (*Runtime, *Scene, *SceneP
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(feature.release) }) }
 	t.Cleanup(release)
-	r := newFixtureWith[Render2D](t, plan, Registry{}, Options{Source: source, Resources: feature})
+	r := newFixtureWith[Render2D](t, compiled, Registry{}, Options{Source: source, Resources: feature})
 	graphics.BindFrame(r.world, graphics.NewCanvas2D(device, 320, 200))
 	main, err := r.Manager().StartEntry()
 	must(t, err)
@@ -97,7 +97,7 @@ func TestAsyncScenePreloadKeepsForegroundAndBudgetsUploads(t *testing.T) {
 	if !errors.Is(main.context.Switch(SceneSwitchRequest{Scene: "next.json"}), ErrBusy) {
 		t.Fatal("scene callback bypassed pending preload ownership")
 	}
-	if _, err := r.Mount("next.json"); !errors.Is(err, ErrBusy) {
+	if _, err := r.Manager().BeginPreload(ScenePreloadRequest{Scene: "next.json"}); !errors.Is(err, ErrBusy) {
 		t.Fatal("pending scene was mounted a second time", err)
 	}
 	if ready, err := p.Advance(time.Second); ready || err != nil || r.world.EntityCount() != count {
@@ -118,7 +118,7 @@ func TestAsyncScenePreloadKeepsForegroundAndBudgetsUploads(t *testing.T) {
 	if err := r.Manager().Activate(p.Scene(), SceneActivationOptions{}); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("scene activated before upload", err)
 	}
-	device := render.ActiveDevice()
+	device := graphics.DeviceFor(r.world)
 	if ready, err := p.AdvanceFor(device, graphics.UploadBudget{Time: time.Second, Resources: 1}); ready || err != nil || driver.uploads.Load() != 1 {
 		t.Fatal("upload ignored resource budget", err)
 	}
@@ -196,8 +196,8 @@ func TestAsyncScenePreloadUploadFailureReleasesHiddenScene(t *testing.T) {
 }
 
 func TestBeginPreloadRejectsQueuedTransition(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, _ := managerFixture(t)
+	r := newFixture(t, compiled, registry, Options{})
 	_, err := r.Manager().StartEntry()
 	must(t, err)
 	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json"}))

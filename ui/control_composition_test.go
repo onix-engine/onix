@@ -6,6 +6,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func TestBindControlCompositionAssignsStaticButtonParts(t *testing.T) {
@@ -21,7 +22,7 @@ func TestBindControlCompositionAssignsStaticButtonParts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := world.Insert(label, scene.Text2D{Value: "Run"}); err != nil {
+	if err := world.Insert(label, scene.Text2D{Value: piecetree.FromString("Run")}); err != nil {
 		t.Fatal(err)
 	}
 	composition := ControlComposition{

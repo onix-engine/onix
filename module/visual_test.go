@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	onixtext "github.com/onix-engine/onix/text"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 type visualFixture struct {
@@ -32,9 +33,9 @@ func visualTestFixture(t testing.TB, bind bool) *visualFixture {
 	must(t, err)
 	font, err := onixtext.LoadFont(data)
 	must(t, err)
-	f.output, err = f.pool.Text(scene.Text2D{Value: "Lease", Font: font, FontSize: 16, DPI: 72, Alpha: 1}, func() error { f.destroyed++; return font.Dispose() })
+	f.output, err = f.pool.TextBox(scene.Text2D{Value: piecetree.FromString("Lease"), Font: font, FontSize: 16, DPI: 72, Alpha: 1}, scene.Size2D{}, func() error { f.destroyed++; return font.Dispose() })
 	must(t, err)
-	plan, source := compileFixture(t, map[string]string{
+	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"client","mod":"client"},{"id":"provider","mod":"provider"}]}`,
 		"client/mod.json":            `{"slots":{"text":{"type":"string"},"label":{"type":"visual","placement":{"position":[5,7]}}}}`,
 		"provider/mod.json":          `{}`,
@@ -63,8 +64,8 @@ func visualTestFixture(t testing.TB, bind bool) *visualFixture {
 		f.provider = c
 		return handleRequest(c, "ask", func(_ *Context, q Request[string, RenderOutputHandle]) error { f.request = q; return nil })
 	}, Destroy: func(*Context, *Signal) error { return f.output.Release() }}))
-	f.r = newFixture(t, plan, registry, Options{Source: source})
-	f.s, err = f.r.MountEntry()
+	f.r = newFixture(t, compiled, registry, Options{Source: source})
+	f.s, err = f.r.Manager().StartEntry()
 	must(t, err)
 	return f
 }
@@ -185,7 +186,7 @@ func BenchmarkVisualReply(b *testing.B) {
 
 func TestFailedMountReleasesTransferredVisualPayload(t *testing.T) {
 	f := visualTestFixture(t, true)
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"fail","mod":"fail"}]}`,
 		"fail/mod.json":              `{}`,
 	})
@@ -205,8 +206,8 @@ func TestFailedMountReleasesTransferredVisualPayload(t *testing.T) {
 		}
 		return ErrInvalid
 	}}))
-	r := newFixture(t, plan, registry, Options{})
-	_, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{})
+	_, err := r.Manager().StartEntry()
 	if !errors.Is(err, ErrInvalid) || f.pool.Leases() != 1 || r.Queued() != 0 {
 		t.Fatal("failed mount leaked transferred output")
 	}

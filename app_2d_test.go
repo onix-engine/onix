@@ -7,7 +7,6 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
-	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -31,7 +30,7 @@ func TestRender2DDoesNotInstallOptionalRenderPipelines(t *testing.T) {
 func TestRenderText2DUpgradesToFullRendering(t *testing.T) {
 	app := NewApp()
 	defer app.Destroy()
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 320, 160)
+	canvas := graphics.NewCanvas2D(nil, 320, 160)
 	graphics.BindFrame(app.World, canvas)
 	texts := app.World.NewSpawner3[scene.Text2D, scene.UIGlobalTransform, scene.Visibility]()
 	sprites := app.World.NewSpawner3[scene.Sprite2D, scene.UIGlobalTransform, scene.Visibility]()
@@ -90,7 +89,7 @@ func TestRender2DSpriteLayerRegistration(t *testing.T) {
 	if err := app.InstallSystems[Render2D](); err != nil {
 		t.Fatal(err)
 	}
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 320, 160)
+	canvas := graphics.NewCanvas2D(nil, 320, 160)
 	graphics.BindFrame(app.World, canvas)
 	sprite := scene.Sprite2D{Shape: scene.RoundedRectShape2D(graphics.White, 1), Width: 8, Height: 8, Alpha: 1}
 	layers := scene.SpriteLayers2D{Layers: []scene.SpriteLayer2D{{Sprite: sprite, Visible: true}}}

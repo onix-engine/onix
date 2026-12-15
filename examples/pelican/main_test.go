@@ -18,7 +18,7 @@ import (
 
 func TestProjectOnDemandFrames(t *testing.T) {
 	source := os.DirFS(".")
-	plan, err := project.CompileProject(source, ".")
+	compiled, err := project.CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestProjectOnDemandFrames(t *testing.T) {
 	if err := OnixInstallSystems(app); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.LoadModules[OnixContentProfile](plan, registry, pelicanModuleOptions(source)); err != nil {
+	if _, err := app.LoadModules[OnixContentProfile](compiled, registry, pelicanModuleOptions(source)); err != nil {
 		t.Fatal(err)
 	}
 	step := func() bool {
@@ -90,7 +90,7 @@ func TestProjectOnDemandFrames(t *testing.T) {
 // controls without opening a window. Visual acceptance remains manual.
 func TestProjectResourcesAndControls(t *testing.T) {
 	source := os.DirFS(".")
-	plan, err := project.CompileProject(source, ".")
+	compiled, err := project.CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestProjectResourcesAndControls(t *testing.T) {
 	renders := 0
 	options := pelicanModuleOptions(source)
 	options.Host = &module.Host{RequestRender: func() { renders++ }}
-	runtime, err := module.New[OnixContentProfile](world, plan, registry, options)
+	runtime, err := module.New[OnixContentProfile](world, compiled, registry, options)
 	if err != nil {
 		t.Fatal(err)
 	}

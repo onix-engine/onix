@@ -1,4 +1,4 @@
-//go:build linux && cgo && !android && !ios && !js && !wasm && !onix_drm
+//go:build linux && cgo && !android && !openharmony && !ios && !js && !wasm && !onix_drm
 
 package filedialog
 
@@ -9,8 +9,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/onix-engine/onix/window"
 	"github.com/godbus/dbus/v5"
+	"github.com/onix-engine/onix/window"
 )
 
 func TestPortalResponsePaths(t *testing.T) {

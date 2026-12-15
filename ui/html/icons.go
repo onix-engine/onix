@@ -25,7 +25,7 @@ func defaultHTMLSelectIcon() *graphics.Texture {
 	htmlSelectIcon.Do(func() {
 		const size = 16
 		img := &image.NRGBA{Pix: htmlSelectIconPixels, Stride: size * 4, Rect: image.Rect(0, 0, size, size)}
-		htmlSelectIcon.texture = graphics.TextureFromOwnedNRGBA(img, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
+		htmlSelectIcon.texture = graphics.TextureFromOwnedImage(img, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	})
 	return htmlSelectIcon.texture
 }

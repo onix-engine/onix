@@ -6,6 +6,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/element"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -147,7 +148,9 @@ func beginHTMLEntity(world *ecs.World, owner ecs.Entity, node *uinode.Node, role
 		// These links are added after the primitive is emitted and may change when
 		// its DOM ancestor becomes or ceases to be a control/editing host.
 		world.Discard(writer.entity, ecs.Type[FocusOwner]())
-		world.Discard(writer.entity, ecs.Type[EditableText]())
+		if htmlfeatures.TextEditing {
+			world.Discard(writer.entity, ecs.Type[EditableText]())
+		}
 		// Routing below claims the existing component if this primitive still
 		// scrolls. Discarding it here moves every retained row twice.
 		if !state.Reconciling {
@@ -335,10 +338,31 @@ var htmlOptionalTypes = [...]func() ecs.ComponentType{
 }
 
 func (writer *htmlEntityWriter) removeMissingHTML() {
-	for removed := writer.oldOptional &^ writer.optional; removed != 0; removed &= removed - 1 {
-		component := htmlOptionalTypes[bits.TrailingZeros16(removed)]()
-		writer.world.Discard(writer.entity, component)
+	removed := writer.oldOptional &^ writer.optional
+	if removed == 0 {
+		return
 	}
+	if removed&(removed-1) == 0 {
+		writer.world.Discard(writer.entity, htmlOptionalTypes[bits.TrailingZeros16(removed)]())
+		return
+	}
+	// Reuse one migration per observed combination across surfaces in this world.
+	removals := writer.world.FrameValue[htmlEntityWriter, map[uint16]ecs.PreparedRemoval]()
+	removal, ok := (*removals)[removed]
+	if !ok {
+		var types [len(htmlOptionalTypes)]ecs.ComponentType
+		n := 0
+		for mask := removed; mask != 0; mask &= mask - 1 {
+			types[n] = htmlOptionalTypes[bits.TrailingZeros16(mask)]()
+			n++
+		}
+		removal = writer.world.PrepareRemoval(types[:n]...)
+		if *removals == nil {
+			*removals = make(map[uint16]ecs.PreparedRemoval)
+		}
+		(*removals)[removed] = removal
+	}
+	removal.Apply(writer.entity)
 }
 
 func (writer *htmlEntityWriter) finish() ecs.Entity {
@@ -442,7 +466,9 @@ func trimHTMLGroup(world *ecs.World, state *htmlRenderState, key htmlRenderIdent
 	}
 	for _, binding := range group.Bindings[used:] {
 		state.Textures.bind(binding.Entity, nil)
-		parkHTMLField(world, state, key, binding.Entity)
+		if htmlfeatures.TextEditing {
+			parkHTMLField(world, state, key, binding.Entity)
+		}
 		if world.Despawn(binding.Entity) {
 			state.SyncStats.Despawned++
 		}

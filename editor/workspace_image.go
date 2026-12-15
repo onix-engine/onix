@@ -50,7 +50,7 @@ func (a *ModuleEditor) openWorkspaceImage(file string) {
 func (p *workspaceImageEditor) setPixels(pixels *image.NRGBA) {
 	_ = p.texture.Dispose()
 	p.pixels = pixels
-	p.texture = graphics.CreateTextureBySharedImage((*image.RGBA)(pixels), false, graphics.ResourceUsageDefault)
+	p.texture = graphics.TextureFromSharedImage((*image.RGBA)(pixels), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 }
 
 func (a *ModuleEditor) layoutWorkspaceImage(world *ecs.World, panel rect) {

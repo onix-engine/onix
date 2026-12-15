@@ -2,6 +2,89 @@ package ecs
 
 import "testing"
 
+func TestFlushRunsCommandsQueuedByHooksAndBuildersInOrder(t *testing.T) {
+	w := NewWorld()
+	spawn := w.NewSpawner1[int]()
+	target := spawn.Spawn(0)
+	var child, nested Entity
+	bundle := NewBundle(1)
+	// A marker isolates queue allocations from boxing dynamic component values.
+	bundle.PutEntity(func(e Entity) struct{} {
+		nested = w.Commands().Spawn(Bundle{})
+		w.Commands().Insert(nested, e)
+		return struct{}{}
+	})
+	prepared := w.PrepareBundle(bundle)
+	w.OnComponentRemove(func(w *World, _ Entity, _ *int) {
+		w.Commands().Insert(target, 2)
+		child = w.Commands().SpawnPrepared(prepared)
+	})
+	run := func() {
+		e := spawn.Spawn(0)
+		w.Commands().Remove[int](e)
+		w.Commands().Insert(target, 1)
+		if err := w.FlushCommands(); err != nil {
+			t.Fatal(err)
+		}
+		if *w.GetRef[int](target) != 2 || !w.IsAlive(child) || !w.IsAlive(nested) ||
+			!w.Has[struct{}](child) || *w.GetRef[Entity](nested) != child {
+			t.Fatal("flush lost callback commands or ran them ahead of pending work")
+		}
+		w.Despawn(e)
+		w.Despawn(child)
+		w.Despawn(nested)
+	}
+	run()
+	if n := testing.AllocsPerRun(100, run); n != 0 {
+		t.Fatalf("warm callback commands allocated %g times", n)
+	}
+	assertCommandStorageRecycled(t, w.Commands())
+}
+
+func TestFlushRejectsRecursionFromBuilder(t *testing.T) {
+	w := NewWorld()
+	bundle := NewBundle(1)
+	bundle.PutEntity(func(e Entity) Entity {
+		w.FlushCommands()
+		return e
+	})
+	failed := w.Commands().Spawn(bundle)
+	assertRemovalPanic(t, func() { w.FlushCommands() })
+	next := w.Commands().Spawn(Bundle{})
+	if err := w.FlushCommands(); err != nil || w.IsAlive(failed) || !w.IsAlive(next) || w.EntitySlots() != 1 {
+		t.Fatalf("recursive flush left a reservation or blocked future commands: %v", err)
+	}
+}
+
+func TestFailedFlushCancelsSpawnsQueuedByCleanup(t *testing.T) {
+	for _, panics := range []bool{false, true} {
+		w := NewWorld()
+		spawn := w.NewSpawner1[int]()
+		e := spawn.Spawn(1)
+		var pending Entity
+		w.OnComponentRemove(func(w *World, _ Entity, _ *int) {
+			pending = w.Commands().Spawn(Bundle{})
+			if panics {
+				panic("cleanup")
+			}
+		})
+		w.Commands().Remove[int](e)
+		w.Commands().Insert(0, 1)
+		if panics {
+			assertRemovalPanic(t, func() { w.FlushCommands() })
+		} else if w.FlushCommands() == nil {
+			t.Fatal("expected failed insert")
+		}
+		reused := w.Commands().Spawn(Bundle{})
+		if reused == pending || reused.PickingID() != pending.PickingID() {
+			t.Fatal("failed flush leaked a callback reservation")
+		}
+		if err := w.FlushCommands(); err != nil || !w.IsAlive(reused) {
+			t.Fatalf("flush did not recover: %v", err)
+		}
+	}
+}
+
 func TestCommandSpawnReusesAndClearsStorage(t *testing.T) {
 	world := NewWorld()
 	spawner := world.NewSpawner1[testPosition]()
@@ -29,7 +112,7 @@ func TestCommandSpawnReusesAndClearsStorage(t *testing.T) {
 	}
 }
 
-func TestQueuedPreparedSpawnsSharePlanAcrossRollback(t *testing.T) {
+func TestQueuedPreparedSpawnsShareBindingAcrossRollback(t *testing.T) {
 	world := NewWorld()
 	bundle := NewBundle(2)
 	bundle.Put(17)
@@ -40,13 +123,13 @@ func TestQueuedPreparedSpawnsSharePlanAcrossRollback(t *testing.T) {
 	checkpoint := commands.checkpoint()
 	discarded := commands.SpawnPrepared(prepared)
 	commands.discardFrom(checkpoint)
-	if len(commands.spawns.entries) != 0 || len(commands.spawns.plans) != 1 || commands.spawns.plans[0] != prepared.plan {
-		t.Fatal("rollback must retain only the first plan reference")
+	if len(commands.spawns.entries) != 0 || len(commands.spawns.bindings) != 1 || commands.spawns.bindings[0] != prepared.binding {
+		t.Fatal("rollback must retain only the first binding reference")
 	}
-	plans := commands.spawns.plans
-	for _, plan := range plans[len(plans):cap(plans)] {
-		if plan != nil {
-			t.Fatal("rollback retained the discarded plan")
+	bindings := commands.spawns.bindings
+	for _, binding := range bindings[len(bindings):cap(bindings)] {
+		if binding != nil {
+			t.Fatal("rollback retained the discarded binding")
 		}
 	}
 	reused := commands.SpawnPrepared(prepared)
@@ -78,10 +161,10 @@ func assertCommandStorageRecycled(t *testing.T, commands *Commands) {
 		t.Fatal("flush retained active command streams")
 	}
 	spawns := commands.spawns
-	if len(commands.queue) != 0 || cap(commands.queue) == 0 || len(spawns.entries) != 0 || len(spawns.plans) != 0 {
-		t.Fatalf("storage not recycled: queue=%d/%d entries=%d plans=%d", len(commands.queue), cap(commands.queue), len(spawns.entries), len(spawns.plans))
+	if len(commands.queue) != 0 || cap(commands.queue) == 0 || len(spawns.entries) != 0 || len(spawns.bindings) != 0 {
+		t.Fatalf("storage not recycled: queue=%d/%d entries=%d bindings=%d", len(commands.queue), cap(commands.queue), len(spawns.entries), len(spawns.bindings))
 	}
-	if cap(spawns.entries) == 0 && cap(spawns.plans) == 0 {
+	if cap(spawns.entries) == 0 && cap(spawns.bindings) == 0 {
 		t.Fatal("flush dropped all reusable spawn storage")
 	}
 	for _, entry := range spawns.entries[:cap(spawns.entries)] {
@@ -89,9 +172,9 @@ func assertCommandStorageRecycled(t *testing.T, commands *Commands) {
 			t.Fatal("spawn storage retained a bundle reference")
 		}
 	}
-	for _, plan := range spawns.plans[:cap(spawns.plans)] {
-		if plan != nil {
-			t.Fatal("spawn storage retained a prepared plan")
+	for _, binding := range spawns.bindings[:cap(spawns.bindings)] {
+		if binding != nil {
+			t.Fatal("spawn storage retained a bundle binding")
 		}
 	}
 	for _, queued := range commands.queue[:cap(commands.queue)] {
@@ -99,12 +182,16 @@ func assertCommandStorageRecycled(t *testing.T, commands *Commands) {
 			t.Fatal("queue storage retained a command")
 		}
 	}
-	if len(commands.removals) != 0 {
-		t.Fatal("prepared removal payloads were not recycled")
-	}
-	for _, plan := range commands.removals[:cap(commands.removals)] {
-		if plan != nil {
-			t.Fatal("prepared removal storage retained a plan")
+	for _, stream := range commands.streamList {
+		if removals, ok := stream.(*valueCommandStream[PreparedRemoval]); ok {
+			if len(removals.values) != 0 {
+				t.Fatal("prepared removal payloads were not recycled")
+			}
+			for _, removal := range removals.values[:cap(removals.values)] {
+				if removal.binding != nil {
+					t.Fatal("prepared removal storage retained a binding")
+				}
+			}
 		}
 	}
 }
@@ -123,9 +210,9 @@ func TestCommandStreamsReactivateAfterPartialRollback(t *testing.T) {
 	if len(commands.activeStreams) != 1 {
 		t.Fatal("rollback retained empty streams or lost the preceding stream")
 	}
-	stream := commands.insertCommandStreamFor[*int]()
+	stream := commands.commandStreamFor[insertCommand[*int]]()
 	for _, pointer := range stream.values[:cap(stream.values)] {
-		if pointer != nil {
+		if pointer.value != nil {
 			t.Fatal("rollback retained a pointer payload")
 		}
 	}
@@ -148,7 +235,7 @@ func TestCommandStreamsReactivateAfterPartialRollback(t *testing.T) {
 		t.Fatal("flush lost retained values or failed to reset the active streams")
 	}
 	for _, pointer := range stream.values[:cap(stream.values)] {
-		if pointer != nil {
+		if pointer.value != nil {
 			t.Fatal("flush retained a reactivated payload")
 		}
 	}
@@ -164,6 +251,36 @@ func TestCommandStreamsReactivateAfterPartialRollback(t *testing.T) {
 	}
 	if allocations := testing.AllocsPerRun(100, run); allocations != 0 {
 		t.Fatalf("reactivation allocated %v times", allocations)
+	}
+}
+
+func TestCommandRollbackWithMarkerAndRemoval(t *testing.T) {
+	type marker struct{}
+	w := NewWorld()
+	e := w.Spawn(Bundle{})
+	c := w.Commands()
+	c.Insert(e, 1)
+	c.Insert(e, marker{})
+	checkpoint := c.checkpoint()
+	c.Insert(e, true)
+	c.Remove[marker](e)
+	c.Insert(e, 2)
+	c.Insert(e, "discard")
+	c.discardFrom(checkpoint)
+	if len(c.activeStreams) != 1 || len(w.componentInfos) != 0 {
+		t.Fatal("rollback lost the original stream or eagerly registered a component")
+	}
+	c.Remove[int](e)
+	c.Remove[string](e)
+	if err := w.FlushCommands(); err != nil {
+		t.Fatal(err)
+	}
+	if !w.Has[marker](e) || w.Has[int](e) || len(w.componentInfos) != 2 {
+		t.Fatal("queued removal did not resolve component types in order")
+	}
+	c.Remove[marker](e)
+	if err := w.FlushCommands(); err != nil || w.Has[marker](e) {
+		t.Fatal("marker removal did not survive stream reuse")
 	}
 }
 
@@ -214,17 +331,15 @@ func TestCommandValueStreamsRecoverAfterFailedFlush(t *testing.T) {
 		if len(commands.activeStreams) != 0 || world.Has[*int](entity) {
 			t.Fatal("failed flush retained streams or applied pending writes")
 		}
-		stream := commands.insertCommandStreamFor[*int]()
+		stream := commands.commandStreamFor[insertCommand[*int]]()
 		for _, pointer := range stream.values[:cap(stream.values)] {
-			if pointer != nil {
+			if pointer.value != nil {
 				t.Fatal("failed flush retained an insert payload")
 			}
 		}
-		patchStream := commands.commandStreamFor(func() *valueCommandStream[patchCommand1[*int]] {
-			return &valueCommandStream[patchCommand1[*int]]{}
-		})
+		patchStream := commands.commandStreamFor[patchCommand1[*int]]()
 		for _, command := range patchStream.values[:cap(patchStream.values)] {
-			if command.a != nil || command.patch.plan != nil {
+			if command.a != nil || command.patch.binding != nil {
 				t.Fatal("failed flush retained a patch payload")
 			}
 		}

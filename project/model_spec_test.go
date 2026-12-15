@@ -24,6 +24,11 @@ func TestRawMeshSpecBuildsIndexedGeometry(t *testing.T) {
 	if len(mesh.Vertices) != 3 || len(mesh.Indices) != 3 {
 		t.Fatalf("unexpected raw mesh: %+v", mesh)
 	}
+	spec.Indices[0] = 2
+	spec.Vertices[0].Position[0] = 1
+	if mesh.Indices[0] != 0 || mesh.Vertices[0].Position[0] != 0 {
+		t.Fatal("built mesh aliases the source specification")
+	}
 	data, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatalf("marshal raw mesh: %v", err)

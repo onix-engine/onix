@@ -71,7 +71,7 @@ func TestTargetTextureValidationRefreshesBoundsWithoutGPUWork(t *testing.T) {
 	if driver.nextID != created {
 		t.Fatal("validation resized GPU storage")
 	}
-	if !texture.RenderHandleFor(device).Valid() || driver.nextID != created+2 {
+	if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || driver.nextID != created+2 {
 		t.Fatal("explicit handle acquisition did not realize the resize")
 	}
 	if err := target.Dispose(); err != nil {
@@ -87,8 +87,7 @@ func TestTargetTextureValidationRefreshesBoundsWithoutGPUWork(t *testing.T) {
 
 func TestCanvasDrawToRestoresStateOnCallbackError(t *testing.T) {
 	driver := &canvasTargetTestDriver{canvasTestDriver: canvasTestDriver{viewport: render.Rect{Width: 800, Height: 600}}}
-	installCanvasTestDriver(t, driver)
-	c := NewCanvas2D(render.ActiveDevice(), 800, 600)
+	c := NewCanvas2D(installCanvasTestDriver(t, driver), 800, 600)
 	target, err := render.NewRenderTarget(render.RenderTargetDescriptor{Width: 320, Height: 240})
 	if err != nil {
 		t.Fatal(err)

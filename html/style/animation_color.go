@@ -4,8 +4,6 @@ import (
 	"math"
 	"math/bits"
 	"strings"
-
-	uinode "github.com/onix-engine/onix/scene/node"
 )
 
 const (
@@ -108,9 +106,9 @@ func paintColorFields(computed *ComputedStyle) [AnimatedColorCount]*Value {
 	return [AnimatedColorCount]*Value{&computed.Color, &computed.BackgroundColor, &computed.BorderColor.Top, &computed.BorderColor.Right, &computed.BorderColor.Bottom, &computed.BorderColor.Left}
 }
 
-func resolvePaintColors(computed, parent *ComputedStyle, hasParent bool, node *uinode.Node, specified *cascadedValues) {
+func resolvePaintColors(computed, parent *ComputedStyle, hasParent, disabled bool, specified *cascadedValues) {
 	_, declaredColor := specified.get(propertyColor)
-	computed.ColorInherited = hasParent && inheritsFromParent(specified, propertyColor) && (!isDisabledControl(node) || declaredColor)
+	computed.ColorInherited = hasParent && inheritsFromParent(specified, propertyColor) && (!disabled || declaredColor)
 	if computed.Color.Keyword == "currentcolor" {
 		computed.Color = ColorValue(Color{A: 255})
 		computed.ColorInherited = hasParent

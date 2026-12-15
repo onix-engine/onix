@@ -3,7 +3,6 @@ package editor
 import (
 	"bytes"
 	"maps"
-	"slices"
 	"strings"
 
 	"github.com/onix-engine/onix/project"
@@ -75,7 +74,7 @@ func (a *ModuleEditor) syncDraftPreview() {
 			overrides[target] = data
 		}
 	}
-	plan, err := a.Document.compile(overrides)
+	compiled, err := a.Document.compile(overrides)
 	if err != nil {
 		return
 	}
@@ -83,15 +82,15 @@ func (a *ModuleEditor) syncDraftPreview() {
 	// Draft revisions cannot collide with committed document revisions.
 	revision := uint64(1)<<63 | p.version
 	document := *a.Document
-	document.Plan, document.Spec, document.Revision = plan, plan.Spec, revision
-	document.Scenes = make(map[project.SceneID]*SceneDocument, len(plan.Scenes))
-	document.Mods = make(map[project.ModID]*ModDocument, len(plan.Mods))
-	for i := range plan.Scenes {
-		scene := &plan.Scenes[i]
-		document.Scenes[scene.ID] = &SceneDocument{ID: scene.ID, Spec: scene.Spec, Plan: scene, Revision: revision}
+	document.Compiled, document.Spec, document.Revision = compiled, compiled.Spec, revision
+	document.Scenes = make(map[project.SceneID]*SceneDocument, len(compiled.Scenes))
+	document.Mods = make(map[project.ModID]*ModDocument, len(compiled.Mods))
+	for i := range compiled.Scenes {
+		scene := &compiled.Scenes[i]
+		document.Scenes[scene.ID] = &SceneDocument{ID: scene.ID, Spec: document.compiler.SceneSpec(scene.ID), Compiled: scene, Revision: revision}
 	}
-	for i := range plan.Mods {
-		mod := &plan.Mods[i]
+	for i := range compiled.Mods {
+		mod := &compiled.Mods[i]
 		source := a.Document.Mods[mod.ID]
 		if source == nil {
 			return
@@ -104,17 +103,18 @@ func (a *ModuleEditor) syncDraftPreview() {
 		if p.document != nil {
 			previous = p.document.Mods[mod.ID]
 		}
+		spec := document.compiler.ModSpec(mod.ID)
 		contentRevision := previous.contentRevision
-		if previous.Revision != modRevision && !workspaceModContentEqual(previous.Spec, mod.Spec) {
+		if previous.Revision != modRevision && !workspaceModContentEqual(previous.Spec, spec) {
 			contentRevision = revision
 		}
-		document.Mods[mod.ID] = &ModDocument{ID: mod.ID, file: source.file, Spec: mod.Spec, Plan: mod, Revision: modRevision, contentRevision: contentRevision}
+		document.Mods[mod.ID] = &ModDocument{ID: mod.ID, file: source.file, Spec: spec, Compiled: mod, Revision: modRevision, contentRevision: contentRevision}
 	}
 	p.document = &document
 }
 
 // A module's display name has no compiled dependencies. Keep a private copy of
-// its metadata across keystrokes so the inspector and plan agree on the name.
+// its metadata across keystrokes without copying the compiled module.
 func (a *ModuleEditor) previewNameDraft() bool {
 	if len(a.staged) != 0 || len(a.drafts) != 1 {
 		return false
@@ -126,25 +126,21 @@ func (a *ModuleEditor) previewNameDraft() bool {
 		}
 		modID, ok := strings.CutSuffix(string(field.Target), "/"+project.ModFileName)
 		mod := a.Document.Mods[project.ModID(modID)]
-		if !ok || mod == nil || mod.Plan == nil {
+		if !ok || mod == nil || mod.Compiled == nil {
 			return false
 		}
 		p := &a.draftPreview
 		if p.renamed == nil || p.renamed.ID != mod.ID {
 			doc := *a.Document
-			plan := *doc.Plan
-			plan.Mods = slices.Clone(plan.Mods)
-			index := slices.IndexFunc(plan.Mods, func(item project.ModPlan) bool { return item.ID == mod.ID })
 			copyMod := *mod
-			copyMod.Plan = &plan.Mods[index]
-			doc.Plan, doc.Mods = &plan, maps.Clone(doc.Mods)
+			doc.Mods = maps.Clone(doc.Mods)
 			doc.Mods[mod.ID] = &copyMod
 			p.document, p.renamed = &doc, &copyMod
 		}
 		p.version++
 		p.document.Revision = uint64(1)<<63 | p.version
 		p.renamed.Revision = p.document.Revision
-		p.renamed.Spec.Name, p.renamed.Plan.Spec.Name = name, name
+		p.renamed.Spec.Name = name
 	}
 	return true
 }

@@ -11,23 +11,20 @@ func TestSceneExitPolicyControlsDepartingScene(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		policy   project.SceneExitPolicy
-		retain   bool
 		activate bool
 		overlay  bool
 		kept     bool
 	}{
 		{name: "keep", policy: project.SceneExitRetain, kept: true},
-		{name: "destroy overrides request", policy: project.SceneExitDestroy, retain: true},
-		{name: "default destroys"},
-		{name: "default follows request", retain: true, kept: true},
+		{name: "explicit destroy", policy: project.SceneExitDestroy},
 		{name: "activate keeps", policy: project.SceneExitRetain, activate: true, kept: true},
-		{name: "activate destroys", policy: project.SceneExitDestroy, retain: true, activate: true},
+		{name: "activate destroys", policy: project.SceneExitDestroy, activate: true},
 		{name: "overlay keeps background", policy: project.SceneExitDestroy, overlay: true, kept: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			plan, registry, p := managerPlan(t)
-			plan.Scenes[plan.Entry].Spec.ExitPolicy = test.policy
-			r := newFixture(t, plan, registry, Options{})
+			compiled, registry, p := managerFixture(t)
+			compiled.Scenes[compiled.Entry].ExitPolicy = test.policy
+			r := newFixture(t, compiled, registry, Options{})
 			main, err := r.Manager().StartEntry()
 			must(t, err)
 			writer, err := main.SlotWriter("button", "text")
@@ -37,9 +34,9 @@ func TestSceneExitPolicyControlsDepartingScene(t *testing.T) {
 			if test.activate {
 				ready, err := r.Manager().Preload(ScenePreloadRequest{Scene: "game.json"})
 				must(t, err)
-				must(t, r.Manager().Activate(ready, SceneActivationOptions{Retain: test.retain}))
+				must(t, r.Manager().Activate(ready, SceneActivationOptions{}))
 			} else {
-				must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Retain: test.retain, Overlay: test.overlay}))
+				must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Overlay: test.overlay}))
 			}
 			must(t, r.Dispatch())
 			if main.Alive() != test.kept || r.Manager().Active().ID() != "game.json" {
@@ -71,11 +68,11 @@ func TestSceneExitPolicyControlsDepartingScene(t *testing.T) {
 }
 
 func TestSceneExitPolicyRetainedSwitchesAllocateNothingWarm(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
-	for i := range plan.Scenes {
-		plan.Scenes[i].Spec.ExitPolicy = project.SceneExitRetain
+	compiled, registry, _ := managerFixture(t)
+	for i := range compiled.Scenes {
+		compiled.Scenes[i].ExitPolicy = project.SceneExitRetain
 	}
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	_, err := r.Manager().StartEntry()
 	must(t, err)
 	step := func() {

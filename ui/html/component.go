@@ -1264,7 +1264,7 @@ func htmlComponentEventNode(world *ecs.World, event *Event) *uinode.Node {
 	}
 	// Submit is dispatched on the form owner, including external submitters.
 	if node != nil && event.Kind == EventSubmit && node.Data != "form" {
-		return element.FormOwner(node)
+		return world.GetMut[htmlRenderState](event.Entity).formOwner(node)
 	}
 	return node
 }
@@ -1810,7 +1810,7 @@ func addHTMLComponentScopeClass(node *uinode.Node, scopeClass string) {
 	value := node.AttrValue("class")
 	if value == "" {
 		node.SetAttr("class", scopeClass)
-	} else if !htmlClassContains(value, scopeClass) {
+	} else if !css.HasClassToken(value, scopeClass) {
 		node.SetAttr("class", value+" "+scopeClass)
 	}
 }
@@ -1862,7 +1862,7 @@ func setHTMLComponentVNodeAttribute(world *ecs.World, owner ecs.Entity, node *ui
 
 func setHTMLComponentAttributeWithScope(world *ecs.World, owner ecs.Entity, node *uinode.Node, name, value, scopeClass string) {
 	name = strings.ToLower(strings.TrimSpace(name))
-	if name == "class" && scopeClass != "" && !htmlClassContains(value, scopeClass) {
+	if name == "class" && scopeClass != "" && !css.HasClassToken(value, scopeClass) {
 		if value == "" {
 			value = scopeClass
 		} else {
@@ -1896,23 +1896,6 @@ func removeHTMLComponentAttributeWithScope(world *ecs.World, owner ecs.Entity, n
 		return
 	}
 	Node{world: world, owner: owner, node: node}.RemoveAttribute(name)
-}
-
-func htmlClassContains(value, target string) bool {
-	for start := 0; start < len(value); {
-		for start < len(value) && value[start] <= ' ' {
-			start++
-		}
-		end := start
-		for end < len(value) && value[end] > ' ' {
-			end++
-		}
-		if end > start && value[start:end] == target {
-			return true
-		}
-		start = end
-	}
-	return false
 }
 
 func reconcileHTMLComponentChildren(parent *uinode.Node, list *htmlComponentKeyedList, items []htmlComponentKeyedItem) bool {

@@ -1,4 +1,4 @@
-//go:build linux && !android && !onix_drm
+//go:build linux && !android && !openharmony && !onix_drm
 
 #include "webview_linux.h"
 

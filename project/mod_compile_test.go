@@ -12,7 +12,7 @@ func moduleSystemSource() fstest.MapFS {
 		"resources/project.json":       `{"entry":"main.json","scenes":["main.json","menu.json"],"types":{"Style":{"fields":{"label":"string","size":"int"}}}}`,
 		"resources/scenes/main.json":   `{"modules":[{"id":"font","mod":"font"},{"id":"start","mod":"button","placement":{"position":[320,240]},"slots":{"text":"Start"},"children":[{"id":"again","mod":"button","placement":{"position":[10,20]}}]}]}`,
 		"resources/scenes/menu.json":   `{"modules":[{"id":"start","mod":"button"},{"id":"font","mod":"font"}]}`,
-		"button/mod.json":              `{"space":"ui","transform":{"position":[2,3]},"components":{"sprite":{"color":"#2f7df6","size":[160,48]},"input":{"pointer":true}},"resources":{"press":{"kind":"animation","path":"animations/press.json"}},"slots":{"text":{"type":"string","default":"Button"},"enabled":{"type":"bool","default":true},"label":{"type":"visual"},"style":{"type":"Style","default":{"label":"default","size":12}}}}`,
+		"button/mod.json":              `{"space":"ui","transform":{"position":[2,3]},"components":{"size":[160,48],"sprite":{"texture":{"color":"#2f7df6"}},"input":{"pointer":true}},"resources":{"press":{"kind":"animation","path":"animations/press.json"}},"slots":{"text":{"type":"string","default":"Button"},"enabled":{"type":"bool","default":true},"label":{"type":"visual"},"style":{"type":"Style","default":{"label":"default","size":12}}}}`,
 		"button/animations/press.json": `{}`,
 		"font/mod.json":                `{"resources":{"ui":{"kind":"font","path":"ui.ttf"}}}`,
 		"font/ui.ttf":                  "test font bytes",
@@ -27,22 +27,22 @@ func moduleSystemSource() fstest.MapFS {
 
 func TestModuleSystemCompilesReusableDefinitionsAndScenePlacement(t *testing.T) {
 	source := &moduleCountingFS{FS: moduleSystemSource(), reads: make(map[string]int)}
-	plan, err := CompileProject(source, ".")
+	compiled, err := CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Mods) != 3 || len(plan.Scenes) != 2 || plan.Entry != 0 {
-		t.Fatalf("unexpected definition counts: %+v", plan)
+	if len(compiled.Mods) != 3 || len(compiled.Scenes) != 2 || compiled.Entry != 0 {
+		t.Fatalf("unexpected definition counts: %+v", compiled)
 	}
-	scene := &plan.Scenes[0]
+	scene := &compiled.Scenes[0]
 	if len(scene.Instances) != 3 || scene.Instances[2].Parent != 1 || scene.Instances[1].Parent != -1 {
 		t.Fatalf("hierarchy was not flattened in stable order: %+v", scene.Instances)
 	}
 	start, again := &scene.Instances[1], &scene.Instances[2]
-	if start.Mod != again.Mod || start.Mod != plan.Scenes[1].Instances[0].Mod {
+	if start.Mod != again.Mod || start.Mod != compiled.Scenes[1].Instances[0].Mod {
 		t.Fatal("instances do not share one compiled module definition")
 	}
-	definition := &plan.Mods[start.Mod]
+	definition := &compiled.Mods[start.Mod]
 	if definition.Transform.Position != [3]float32{2, 3, 0} || start.Placement.Position != [3]float32{320, 240, 0} {
 		t.Fatal("scene placement and module transform were combined or overwritten")
 	}
@@ -98,6 +98,10 @@ func TestModuleSystemStrictDiagnostics(t *testing.T) {
 		{"unknown module field", "empty/mod.json", `{"scripts":[]}`, `empty/mod.json: json: unknown field "scripts"`},
 		{"removed model material shader", "empty/mod.json", `{"components":{"model":{"material":{"shader":"old"}}}}`, `unknown field "shader"`},
 		{"removed collider model reference", "empty/mod.json", `{"components":{"convexHullCollider3D":{"model":"old"}}}`, `unknown field "model"`},
+		{"ambient unknown field", "empty/mod.json", `{"space":"world","components":{"ambientLight":{"unknown":true}}}`, `unknown field "unknown"`},
+		{"old sprite color", "empty/mod.json", `{"components":{"sprite":{"color":"#ffffff"}}}`, `unknown field "color"`},
+		{"invalid sprite texture color", "empty/mod.json", `{"components":{"sprite":{"texture":{"color":"not-a-color"}}}}`, "sprite.texture: unsupported color"},
+		{"sprite size", "empty/mod.json", `{"components":{"sprite":{"size":[10,20]}}}`, `unknown field "size"`},
 		{"nested unknown field", "empty/mod.json", `{"components":{"sprite":{"typo":true}}}`, `empty/mod.json: json: unknown field "typo"`},
 		{"duplicate instances", "resources/scenes/main.json", `{"modules":[{"id":"same","mod":"empty","children":[{"id":"same","mod":"empty"}]}]}`, "main.json: modules[0].children[0].id: duplicate"},
 		{"missing module", "resources/scenes/main.json", `{"modules":[{"id":"x","mod":"missing"}]}`, "main.json: modules[0].mod: missing/mod.json"},
@@ -106,12 +110,13 @@ func TestModuleSystemStrictDiagnostics(t *testing.T) {
 		{"wrong slot type", "resources/scenes/main.json", `{"modules":[{"id":"x","mod":"button","slots":{"text":42}}]}`, "modules[0].slots.text: expected string"},
 		{"null scalar", "empty/mod.json", `{"slots":{"x":{"type":"string","default":null}}}`, "slots.x.default: expected string"},
 		{"unknown slot type", "empty/mod.json", `{"slots":{"x":{"type":"Unregistered"}}}`, "unknown value type"},
+		{"nested visual handle", "resources/project.json", `{"entry":"main.json","types":{"Payload":{"fields":{"out":"visual"}}}}`, "visual handles must be declared as top-level slots"},
 		{"missing slot type", "empty/mod.json", `{"slots":{"x":{}}}`, "slots.x.type: a value type is required"},
 		{"visual path reference", "empty/mod.json", `{"slots":{"x":{"type":"visual","default":"font/ui.ttf"}}}`, "visual outputs are runtime handles"},
 		{"vector dimensions", "empty/mod.json", `{"slots":{"x":{"type":"vec2","default":[1,2,3]}}}`, "expected 2 finite"},
 		{"integer fraction", "empty/mod.json", `{"slots":{"x":{"type":"int","default":1.5}}}`, "expected int"},
 		{"resource escape", "empty/mod.json", `{"resources":{"x":{"kind":"font","path":"../font/ui.ttf"}}}`, "resources.x.path: resource path"},
-		{"texture escape", "empty/mod.json", `{"components":{"sprite":{"texture":{"image":"../font/ui.ttf"}}}}`, "components: sprite.texture: resource path"},
+		{"texture escape", "empty/mod.json", `{"components":{"sprite":{"texture":{"image":"../font/ui.ttf"}}}}`, "components: sprite.texture: image: resource path"},
 		{"wrong private font", "empty/mod.json", `{"components":{"text":{"font":"font.ui"}}}`, "must be a font declared by this module"},
 		{"missing behavior", "empty/mod.json", `{"behavior":"Mod"}`, "empty/mod.json: behavior: empty/mod.go"},
 		{"unexported behavior", "empty/mod.json", `{"behavior":"mod"}`, "behavior must name an exported Go type"},
@@ -147,26 +152,26 @@ func TestModuleSystemResourceLayoutsAndEmptyMod(t *testing.T) {
 		"assets/data.json":           {Data: []byte(`{}`)},
 		"assets/custom/art/icon.png": {Data: []byte("image")},
 	}
-	plan, err := CompileProject(source, ".")
+	compiled, err := CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Mods) != 2 || plan.Mods[0].Resources[0].Path != "assets/custom/art/icon.png" || plan.Mods[0].Resources[1].Path != "assets/data.json" {
-		t.Fatalf("custom resource paths were not resolved: %+v", plan.Mods)
+	if len(compiled.Mods) != 2 || compiled.Mods[0].Resources[0].Path != "custom/art/icon.png" || compiled.Mods[0].Resources[1].Path != "data.json" {
+		t.Fatalf("custom resource paths were not resolved: %+v", compiled.Mods)
 	}
 }
 
-func TestModuleSystemSubdirectoryAndDeterministicPlans(t *testing.T) {
+func TestModuleSystemSubdirectoryAndDeterministicCompilation(t *testing.T) {
 	source := moduleSystemSource()
 	nested := make(fstest.MapFS, len(source))
 	for name, file := range source {
 		nested["games/demo/"+name] = file
 	}
-	plan, err := CompileProject(nested, "games/demo")
+	compiled, err := CompileProject(nested, "games/demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Mods[0].ID != "button" || plan.Mods[1].ID != "empty" || plan.Mods[2].ID != "font" || plan.Mods[0].Slots[0].Name != "enabled" {
+	if compiled.Mods[0].ID != "button" || compiled.Mods[1].ID != "empty" || compiled.Mods[2].ID != "font" || compiled.Mods[0].Slots[0].Name != "enabled" {
 		t.Fatal("definition and slot indices are not deterministic")
 	}
 	if _, err := CompileProject(nested, "../demo"); err == nil {

@@ -256,8 +256,9 @@ func TaskCount2D(world *ecs.World) int {
 				count++
 			}
 		}
-		for _, b := range sim.bodies {
-			if b.alive && !b.managed && b.bodyType != BodyStatic && (pending || !b.sleeping) {
+		for _, index := range sim.moving.indices {
+			b := &sim.bodies[index]
+			if !b.managed && (pending || !b.sleeping) {
 				count++
 			}
 		}
@@ -272,8 +273,8 @@ func TaskCount2D(world *ecs.World) int {
 		return w.Has[scene.Transform](e) && b.Type != BodyStatic
 	})
 	if r != nil && r.Simulation != nil {
-		for _, b := range r.Simulation.bodies {
-			if b.alive && !b.managed && b.bodyType != BodyStatic {
+		for _, index := range r.Simulation.moving.indices {
+			if !r.Simulation.bodies[index].managed {
 				count++
 			}
 		}
@@ -298,8 +299,8 @@ func TaskCount3D(world *ecs.World) int {
 		return w.Has[scene.Transform](e) && b.Type != BodyStatic
 	})
 	if r != nil && r.Simulation != nil {
-		for _, b := range r.Simulation.bodies {
-			if b.alive && !b.managed && b.bodyType != BodyStatic {
+		for _, index := range r.Simulation.moving.indices {
+			if !r.Simulation.bodies[index].managed {
 				count++
 			}
 		}

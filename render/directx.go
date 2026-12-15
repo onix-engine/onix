@@ -60,8 +60,6 @@ func createNativeGPU(surface C.OnixGPUSurface) *C.OnixGPUDriver {
 func (*nativeGPUDriver) bindMeshShaders()    {}
 func (*nativeGPUDriver) bindPickingShaders() {}
 
-const compiledNativeBackend = nativeDirectX
-
 func NewDirectXDriver(surface NativeSurface) (Driver, error) { return newNativeGPUDriver(surface) }
 func loadNativePipelineCache(native *C.OnixGPUDriver)        {}
 func saveNativePipelineCache(native *C.OnixGPUDriver)        {}

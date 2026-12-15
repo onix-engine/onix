@@ -13,7 +13,7 @@ func (m *SceneResult) OnMessage(c *module.Context, message module.Message) error
 		return c.Forward("input", message)
 	}
 	if message.Topic == "action" && message.From == "input" {
-		return c.Switch(module.SceneSwitchRequest{Scene: "main.json", Retain: true})
+		return c.Switch(module.SceneSwitchRequest{Scene: "main.json"})
 	}
 	return nil
 }

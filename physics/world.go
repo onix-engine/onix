@@ -93,7 +93,6 @@ type manifold struct {
 	point       Vector
 	penetration float64
 	friction    float64
-	restitution float64
 	sensor      bool
 	points      [2]contactPoint
 	pointCount  int
@@ -108,28 +107,13 @@ type contactPoint struct {
 	bounceVelocity float64
 }
 
-type activeCollision struct {
-	key         uint64
-	colliderA   ColliderID
-	colliderB   ColliderID
-	bodyA       BodyID
-	bodyB       BodyID
-	userDataA   uint64
-	userDataB   uint64
-	typeA       uint32
-	typeB       uint32
-	normal      Vector
-	point       Vector
-	penetration float64
-}
-
 type World struct {
 	broadphaseIndex
 	writes physicsWriteback
+	moving movingBodies
 
 	events           []CollisionEvent
-	nextActive       []activeCollision
-	active           []activeCollision
+	active           []CollisionEvent
 	velocityContacts []manifold
 	contacts         []manifold
 
@@ -164,6 +148,7 @@ func (world *World) Reserve(bodyCount, colliderCount int) {
 		return
 	}
 	world.bodies = growCapacity(world.bodies, bodyCount)
+	world.moving.reserve(bodyCount)
 	world.freeBodies = growCapacity(world.freeBodies, bodyCount)
 	world.colliders = growCapacity(world.colliders, colliderCount)
 	world.freeColliders = growCapacity(world.freeColliders, colliderCount)
@@ -172,7 +157,6 @@ func (world *World) Reserve(bodyCount, colliderCount int) {
 	world.contacts = growCapacity(world.contacts, colliderCount*4)
 	world.velocityContacts = growCapacity(world.velocityContacts, colliderCount*4)
 	world.active = growCapacity(world.active, colliderCount*4)
-	world.nextActive = growCapacity(world.nextActive, colliderCount*4)
 	world.events = growCapacity(world.events, colliderCount*4)
 }
 
@@ -215,6 +199,7 @@ func (world *World) CreateBody(def BodyDef) Body {
 		userData: def.UserData,
 	}
 	state.updateInverseMass()
+	world.moving.set(index, def.Type)
 	return Body{world: world, id: makeBodyID(index, generation)}
 }
 
@@ -229,6 +214,7 @@ func (world *World) RemoveBody(body Body) bool {
 	for state.firstCollider != 0 {
 		world.removeColliderIndex(state.firstCollider - 1)
 	}
+	world.moving.set(index, BodyStatic)
 	state.alive = false
 	state.generation++
 	if state.generation == 0 {
@@ -296,7 +282,7 @@ func (world *World) removeColliderIndex(index uint32) {
 	world.markProxy(index, false)
 	state := &world.colliders[index]
 	body := &world.bodies[state.bodyIndex]
-	Body{world: world, id: makeBodyID(state.bodyIndex, body.generation)}.Wake()
+	Body{world: world, id: makeBodyID(state.bodyIndex, body.generation)}.wake(body)
 	if state.prevCollider == 0 {
 		body.firstCollider = state.nextCollider
 	} else {
@@ -342,25 +328,21 @@ func (world *World) Step(delta float64) {
 }
 
 func (world *World) integrateVelocities(delta float64) {
-	worldDamping := world.Damping
-	if worldDamping <= 0 || worldDamping > 1 {
-		worldDamping = 1
-	}
-	stepDamping := math.Pow(worldDamping, delta)
-	for index := range world.bodies {
-		body := &world.bodies[index]
-		if !body.alive || body.sleeping {
+	stepDamping := dampingFactor(world.Damping, delta)
+	bodies := world.bodies
+	for _, index := range world.moving.indices {
+		body := &bodies[index]
+		if body.sleeping {
 			continue
 		}
-		switch body.bodyType {
-		case BodyDynamic:
+		if body.bodyType == BodyDynamic {
 			acceleration := world.Gravity.Mul(body.gravityScale).Add(body.force.Mul(body.inverseMass))
 			velocity := body.velocity.Add(acceleration.Mul(delta))
 			angular := body.angularVelocity + body.torque*body.inverseInertia*delta
-			linearDamping := stepDamping / (1 + body.linearDamping*delta)
-			angularDamping := stepDamping / (1 + body.angularDamping*delta)
-			velocity = velocity.Mul(linearDamping)
-			angular *= angularDamping
+			if stepDamping != 1 || body.linearDamping != 0 || body.angularDamping != 0 {
+				velocity = velocity.Mul(stepDamping / (1 + body.linearDamping*delta))
+				angular *= stepDamping / (1 + body.angularDamping*delta)
+			}
 			world.setMotion(body, velocity, angular)
 			body.force, body.torque = Vector{}, 0
 		}
@@ -368,9 +350,10 @@ func (world *World) integrateVelocities(delta float64) {
 }
 
 func (world *World) integratePositions(delta float64) {
-	for index := range world.bodies {
-		body := &world.bodies[index]
-		if !body.alive || body.sleeping || body.bodyType == BodyStatic {
+	bodies := world.bodies
+	for _, index := range world.moving.indices {
+		body := &bodies[index]
+		if body.sleeping {
 			continue
 		}
 		rotation := body.rotation
@@ -390,6 +373,9 @@ func (world *World) solveContacts(delta float64) {
 	world.buildContacts()
 	// Resolve new impacts before position correction changes their lever arms.
 	world.solveVelocities(delta, false)
+	if !world.hasSolids {
+		return
+	}
 	for iteration := range iterations {
 		// Position corrections can introduce a contact that was absent from the
 		// initial broadphase (for example, a dense stack pushing into a wall).
@@ -425,22 +411,46 @@ func (world *World) solveContacts(delta float64) {
 }
 
 func (world *World) solveVelocities(delta float64, warmStart bool) {
+	if !world.hasSolids {
+		world.velocityContacts = world.velocityContacts[:0]
+		return
+	}
+	gravity := 2 * world.Gravity.Length() * delta
+	awake := false
 	for index := range world.contacts {
 		contact := &world.contacts[index]
-		if contact.sensor || !world.contactAwake(contact) {
+		if contact.sensor {
 			continue
 		}
-		bodyA := &world.bodies[world.colliders[contact.pair.a].bodyIndex]
-		bodyB := &world.bodies[world.colliders[contact.pair.b].bodyIndex]
-		// Resting contacts must absorb the velocity gravity adds each tick.
-		threshold := max(1, 2*world.Gravity.Length()*delta*max(math.Abs(bodyA.gravityScale), math.Abs(bodyB.gravityScale)))
+		// Geometry can survive multiple steps. Only restore impulses from
+		// the preceding velocity pass, and always use current materials.
+		ca, cb := &world.colliders[contact.pair.a], &world.colliders[contact.pair.b]
+		a, b := &world.bodies[ca.bodyIndex], &world.bodies[cb.bodyIndex]
+		if !world.contactAwake(contact) {
+			for i := range contact.pointCount {
+				p := &contact.points[i]
+				p.normalImpulse, p.tangentImpulse, p.bounceVelocity = 0, 0, 0
+			}
+			continue
+		}
+		awake = true
+		contact.friction = math.Sqrt(ca.friction * cb.friction)
+		restitution := max(ca.restitution, cb.restitution)
+		threshold := max(1, gravity*max(math.Abs(a.gravityScale), math.Abs(b.gravityScale)))
 		for pointIndex := range contact.pointCount {
 			point := &contact.points[pointIndex]
-			relative := bodyB.velocityAt(point.position.Sub(bodyB.position)).Sub(bodyA.velocityAt(point.position.Sub(bodyA.position)))
-			if speed := relative.Dot(contact.normal); speed < -threshold {
-				point.bounceVelocity = -contact.restitution * speed
+			point.normalImpulse, point.tangentImpulse, point.bounceVelocity = 0, 0, 0
+			if restitution != 0 {
+				speed := b.velocityAt(point.position.Sub(b.position)).Sub(a.velocityAt(point.position.Sub(a.position))).Dot(contact.normal)
+				if speed < -threshold {
+					point.bounceVelocity = -restitution * speed
+				}
 			}
 		}
+	}
+	if !awake {
+		world.velocityContacts = world.velocityContacts[:0]
+		return
 	}
 	world.restoreContactImpulses(delta, warmStart)
 	for range max(world.Iterations, 1) {
@@ -598,9 +608,14 @@ func (world *World) solvePosition(contact *manifold) bool {
 	colliderB := &world.colliders[contact.pair.b]
 	bodyA := &world.bodies[colliderA.bodyIndex]
 	bodyB := &world.bodies[colliderB.bodyIndex]
-	current, ok := collideShapes(contact.pair, *colliderA, *bodyA, *colliderB, *bodyB)
-	if !ok {
-		return false
+	// Only earlier corrections in this sweep can change the contact geometry.
+	current := contact
+	if world.proxies[contact.pair.a].boundsDirty || world.proxies[contact.pair.b].boundsDirty {
+		updated, ok := collideShapes(contact.pair, *colliderA, *bodyA, *colliderB, *bodyB)
+		if !ok {
+			return false
+		}
+		current = &updated
 	}
 	slop := max(world.CollisionSlop, 0)
 	depth := current.penetration - slop
@@ -615,12 +630,11 @@ func (world *World) solvePosition(contact *manifold) bool {
 		mass[index] = contactInverseMass(bodyA, bodyB, ra[index], rb[index], current.normal)
 	}
 	var impulses Vector
+	var ok bool
 	if current.pointCount == 2 {
 		n := current.normal
 		coupling := bodyA.inverseMass + bodyB.inverseMass + cross(ra[0], n)*cross(ra[1], n)*bodyA.inverseInertia + cross(rb[0], n)*cross(rb[1], n)*bodyB.inverseInertia
 		impulses, ok = solveContactPair(mass[0], coupling, mass[1], current.points[0].penetration-slop+1e-6, current.points[1].penetration-slop+1e-6)
-	} else {
-		ok = false
 	}
 	if !ok {
 		index := 0
@@ -650,58 +664,53 @@ func (world *World) solvePosition(contact *manifold) bool {
 }
 
 func (world *World) buildEvents() {
-	world.events = world.events[:0]
-	world.nextActive = world.nextActive[:0]
+	// Both lists follow the broadphase's sorted slot order. A slot reused
+	// with a new generation ends its old contact before starting the new one.
+	events, previous := world.events[:0], world.active
 	for index := range world.contacts {
-		contact := world.contacts[index]
-		colliderA := &world.colliders[contact.pair.a]
-		colliderB := &world.colliders[contact.pair.b]
-		bodyA := &world.bodies[colliderA.bodyIndex]
-		bodyB := &world.bodies[colliderB.bodyIndex]
-		active := activeCollision{
-			key:       pairKey(contact.pair.a, contact.pair.b),
-			colliderA: makeColliderID(uint32(contact.pair.a), colliderA.generation),
-			colliderB: makeColliderID(uint32(contact.pair.b), colliderB.generation),
-			bodyA:     makeBodyID(colliderA.bodyIndex, bodyA.generation), bodyB: makeBodyID(colliderB.bodyIndex, bodyB.generation),
-			userDataA: bodyA.userData, userDataB: bodyB.userData,
-			typeA: colliderA.collisionType, typeB: colliderB.collisionType,
-			normal: contact.normal, point: contact.point, penetration: contact.penetration,
-		}
-		world.nextActive = append(world.nextActive, active)
-	}
-	// Contacts inherit the broadphase's unique, sorted pair order.
-	oldIndex, nextIndex := 0, 0
-	for oldIndex < len(world.active) || nextIndex < len(world.nextActive) {
-		switch {
-		case nextIndex >= len(world.nextActive) || oldIndex < len(world.active) && world.active[oldIndex].key < world.nextActive[nextIndex].key:
-			world.appendEvent(CollisionEnd, world.active[oldIndex])
-			oldIndex++
-		case oldIndex >= len(world.active) || world.nextActive[nextIndex].key < world.active[oldIndex].key:
-			world.appendEvent(CollisionBegin, world.nextActive[nextIndex])
-			nextIndex++
-		default:
-			previous, next := world.active[oldIndex], world.nextActive[nextIndex]
-			if previous.colliderA != next.colliderA || previous.colliderB != next.colliderB {
-				world.appendEvent(CollisionEnd, previous)
-				world.appendEvent(CollisionBegin, next)
-			} else {
-				world.appendEvent(CollisionStay, next)
+		contact := &world.contacts[index]
+		ca, cb := &world.colliders[contact.pair.a], &world.colliders[contact.pair.b]
+		a, b := &world.bodies[ca.bodyIndex], &world.bodies[cb.bodyIndex]
+		idA := makeColliderID(uint32(contact.pair.a), ca.generation)
+		idB := makeColliderID(uint32(contact.pair.b), cb.generation)
+		key := eventKey(idA, idB)
+		phase := CollisionBegin
+		for len(previous) != 0 {
+			old := &previous[0]
+			if eventKey(old.ColliderA, old.ColliderB) > key {
+				break
 			}
-			oldIndex++
-			nextIndex++
+			previous = previous[1:]
+			if old.ColliderA == idA && old.ColliderB == idB {
+				phase = CollisionStay
+				break
+			}
+			old.Phase = CollisionEnd
+			events = append(events, *old)
+		}
+		events = append(events, CollisionEvent{
+			Phase: phase, ColliderA: idA, ColliderB: idB,
+			BodyA: makeBodyID(ca.bodyIndex, a.generation), BodyB: makeBodyID(cb.bodyIndex, b.generation),
+			UserDataA: a.userData, UserDataB: b.userData,
+			CollisionTypeA: ca.collisionType, CollisionTypeB: cb.collisionType,
+			Normal: contact.normal, Point: contact.point, Penetration: contact.penetration,
+		})
+	}
+	for i := range previous {
+		previous[i].Phase = CollisionEnd
+		events = append(events, previous[i])
+	}
+	world.events = events
+	world.active = world.active[:0]
+	if len(events) == len(world.contacts) {
+		world.active = append(world.active, events...)
+		return
+	}
+	for i := range events {
+		if events[i].Phase != CollisionEnd {
+			world.active = append(world.active, events[i])
 		}
 	}
-	world.active, world.nextActive = world.nextActive, world.active[:0]
-}
-
-func (world *World) appendEvent(phase CollisionPhase, active activeCollision) {
-	world.events = append(world.events, CollisionEvent{
-		Phase: phase, BodyA: active.bodyA, BodyB: active.bodyB,
-		ColliderA: active.colliderA, ColliderB: active.colliderB,
-		CollisionTypeA: active.typeA, CollisionTypeB: active.typeB,
-		UserDataA: active.userDataA, UserDataB: active.userDataB,
-		Normal: active.normal, Point: active.point, Penetration: active.penetration,
-	})
 }
 
 func (world *World) bodyState(id BodyID) *bodyState {
@@ -752,6 +761,11 @@ func splitID(value uint64) (uint32, uint32) {
 		return math.MaxUint32, 0
 	}
 	return low - 1, uint32(value >> 32)
+}
+
+// The low halves of collider IDs hold one-based slot indices.
+func eventKey[T ColliderID | ColliderID3D](a, b T) uint64 {
+	return uint64(a)<<32 | uint64(uint32(b))
 }
 
 func pairKey(a, b int) uint64 {

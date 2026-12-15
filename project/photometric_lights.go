@@ -21,7 +21,7 @@ func NewPointLightSpec() PointLightSpec {
 	return PointLightSpec{Color: "#ffffffff", Intensity: l.Intensity, Unit: l.Unit, LuxDistance: l.LuxDistance, Range: l.Range, Radius: l.Radius}
 }
 func (s PointLightSpec) Light() (render3d.PointLight, error) {
-	color, err := parseColorValue(s.Color, 1)
+	color, err := ParseColor(s.Color, 1)
 	if err != nil {
 		return render3d.PointLight{}, errutil.Wrap("point light color: ", err)
 	}
@@ -55,7 +55,7 @@ func NewSpotLightSpec() SpotLightSpec {
 	return SpotLightSpec{Color: "#ffffffff", Intensity: l.Intensity, Unit: l.Unit, LuxDistance: l.LuxDistance, Range: l.Range, Radius: l.Radius, Shape: l.Shape, InnerConeAngle: l.InnerConeAngle, OuterConeAngle: l.OuterConeAngle, AspectRatio: l.AspectRatio, Width: l.Width, Height: l.Height, Reflector: l.Reflector, RangeAttenuation: l.RangeAttenuation}
 }
 func (s SpotLightSpec) Light() (render3d.SpotLight, error) {
-	color, err := parseColorValue(s.Color, 1)
+	color, err := ParseColor(s.Color, 1)
 	if err != nil {
 		return render3d.SpotLight{}, errutil.Wrap("spot light color: ", err)
 	}
@@ -98,7 +98,7 @@ func NewAreaLightSpec() AreaLightSpec {
 	return AreaLightSpec{Color: "#ffffffff", Intensity: l.Intensity, Unit: l.Unit, Shape: l.Shape, Range: l.Range, Width: l.Width, Height: l.Height, Radius: l.Radius}
 }
 func (s AreaLightSpec) Light() (render3d.AreaLight, error) {
-	color, err := parseColorValue(s.Color, 1)
+	color, err := ParseColor(s.Color, 1)
 	if err != nil {
 		return render3d.AreaLight{}, errutil.Wrap("area light color: ", err)
 	}

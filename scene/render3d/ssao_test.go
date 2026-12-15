@@ -122,7 +122,7 @@ func TestSSAOViewRenderingReuseAndLifecycle(t *testing.T) {
 	}
 	settings.SSAO = NewSSAOSettings()
 	frame()
-	if _, err := view.occlusion.frame.Target.DepthTextureFor(render.ActiveDevice()); err != nil {
+	if _, err := view.occlusion.frame.Target.DepthTextureFor(device); err != nil {
 		t.Fatal(err)
 	}
 	world.Despawn(entity)

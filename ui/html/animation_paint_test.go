@@ -10,6 +10,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/style"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 )
@@ -165,8 +166,15 @@ func TestHTMLCSSColorTransitionReversesAndCancels(t *testing.T) {
 	if state.Animations[node.node] != nil {
 		t.Fatal("removed transition retained its animation")
 	}
-	if Animating(world) || current.Colors[style.AnimationBackground].Color() != (style.Color{B: 255, A: 255}) || current.Opacity != .5 || transform.Translation.X.Value != 100 {
+	if Animating(world) || current.Colors[style.AnimationBackground].Color() != (style.Color{B: 255, A: 255}) || current.Opacity != .5 {
 		t.Fatalf("removed transition property did not cancel: current=%+v active=%v", current, Animating(world))
+	}
+	wantX := float32(0)
+	if htmlfeatures.Transform {
+		wantX = 100
+	}
+	if got := transform.Translation.X.Value; got != wantX {
+		t.Fatalf("translation after cancellation = %v, want %v", got, wantX)
 	}
 }
 

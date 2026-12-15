@@ -46,3 +46,14 @@ func TestContentRenderBridgeWarmAllocations(t *testing.T) {
 		t.Fatal("render state write lost")
 	}
 }
+
+func TestContentLeavesUnusedCallbacksUnset(t *testing.T) {
+	definition, err := (&Content{}).Define[int, int](html.NewTemplate(`<span></span>`), "", ContentBehavior[int, int]{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := definition.Behavior
+	if b.Render != nil || b.HandleEvent != nil || b.Unmount != nil {
+		t.Fatal("empty behavior installed callbacks")
+	}
+}

@@ -41,24 +41,24 @@ type Bundle struct {
 	entries []bundleEntry
 }
 
-// PreparedBundle is a reusable, world-bound spawn plan. Copies share the
+// PreparedBundle is a reusable bundle bound to a world. Copies share the
 // sorted entries and the target table bound on the first successful spawn.
 type PreparedBundle struct {
-	plan *bundlePlan
+	binding *bundleBinding
 }
 
-type bundlePlan struct {
+type bundleBinding struct {
 	world       *World
 	table       *archetype
 	entries     []preparedBundleEntry
 	hasBuilders bool
 }
 
-func (b PreparedBundle) forWorld(world *World) *bundlePlan {
-	if b.plan == nil || b.plan.world != world {
+func (b PreparedBundle) forWorld(world *World) *bundleBinding {
+	if b.binding == nil || b.binding.world != world {
 		panic("ecs: prepared bundle belongs to a different world")
 	}
-	return b.plan
+	return b.binding
 }
 
 type preparedBundleEntry struct {

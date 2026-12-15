@@ -75,25 +75,25 @@ func TestWorkspaceImmutableSavedBaseline(t *testing.T) {
 	}
 }
 
-func TestWorkspaceDraftSharesUnchangedModulePlansFromLoad(t *testing.T) {
+func TestWorkspaceDraftSharesUnchangedCompiledModulesFromLoad(t *testing.T) {
 	w := workspaceFixture(t)
-	button := w.Mods["button"].Plan
+	button := w.Mods["button"].Compiled
 	a := ModuleEditor{
 		Document: w,
 		fields:   map[string]workspaceField{"name": {Target: "empty/mod.json", Pointer: "/name", Kind: "string", Axis: -1}},
 		drafts:   map[string]string{"name": "Draft"},
 	}
 	a.syncDraftPreview()
-	if a.draftPreview.document == nil || &a.previewDocument().Mods["button"].Plan.Slots[0] != &button.Slots[0] {
-		t.Fatal("first draft duplicated unchanged module plans")
+	if a.draftPreview.document == nil || &a.previewDocument().Mods["button"].Compiled.Slots[0] != &button.Slots[0] {
+		t.Fatal("first draft duplicated unchanged compiled modules")
 	}
 	clear(a.drafts)
 	a.syncDraftPreview()
-	plan, err := w.compile(nil)
+	compiled, err := w.compile(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mod := range plan.Mods {
+	for _, mod := range compiled.Mods {
 		if mod.ID == "button" && &mod.Slots[0] != &button.Slots[0] {
 			t.Fatal("cancelled draft left a second copy in the compilation cache")
 		}
@@ -133,8 +133,8 @@ func TestWorkspacePrivateFilesStayOnDiskAcrossCopyAndDelete(t *testing.T) {
 	if err := w.DeleteMod("independent"); err != nil {
 		t.Fatal(err)
 	}
-	if mod := w.Mods["independent"]; mod.Plan != nil || mod.Spec.Resources != nil || mod.Spec.Components.Sprite != nil {
-		t.Fatal("deleted document kept an old compiled plan")
+	if mod := w.Mods["independent"]; mod.Compiled != nil || mod.Spec.Resources != nil || mod.Spec.Components.Sprite != nil {
+		t.Fatal("deleted document kept an old compiled module")
 	}
 	if err := w.Save(); err != nil {
 		t.Fatal(err)

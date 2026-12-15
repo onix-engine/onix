@@ -66,7 +66,7 @@ func TestWorkspaceTextInputFollowsScrolledCaretAndReusesPreview(t *testing.T) {
 	if after.Revision != before.Revision || after.Caret.X <= before.Caret.X || after.Caret.Y != before.Caret.Y {
 		t.Fatalf("IME caret did not follow composition: %+v -> %+v", before, after)
 	}
-	if a.hasDrafts() || v.world.GetRef[scene.Text2D](part).Value != "" {
+	if a.hasDrafts() || v.world.GetRef[scene.Text2D](part).Value.String() != "" {
 		t.Fatal("uncommitted composition reached the preview")
 	}
 	state.ApplyTextComposition(input.TextComposition{})
@@ -81,13 +81,13 @@ func TestWorkspaceTextInputFollowsScrolledCaretAndReusesPreview(t *testing.T) {
 		t.Fatal("editing text rebuilt the preview entity")
 	}
 	const want = "输入\n第二行"
-	if a.drafts[id] != want || v.world.GetRef[scene.Text2D](part).Value != want {
+	if a.drafts[id] != want || v.world.GetRef[scene.Text2D](part).Value.String() != want {
 		t.Fatal("committed text did not reach the draft and preview")
 	}
 	clear(a.drafts)
 	a.changed()
 	frame()
-	if v.world.GetRef[scene.Text2D](v.rows[0].parts[0]).Value != "" {
+	if v.world.GetRef[scene.Text2D](v.rows[0].parts[0]).Value.String() != "" {
 		t.Fatal("discarded text remained in the preview")
 	}
 }

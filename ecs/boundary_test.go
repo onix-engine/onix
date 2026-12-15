@@ -167,6 +167,24 @@ func TestChangesSinceSnapshotsComponentAndResourceWindows(t *testing.T) {
 	}
 }
 
+func TestMutableResourceDistinguishesMissingFromStoredNil(t *testing.T) {
+	world := ecs.NewWorld()
+	if world.GetResourceMut[*int]() != nil || world.ChangeTick() != 0 || world.MutationVersion() != 0 {
+		t.Fatal("missing mutable resource changed the world")
+	}
+	world.InsertResource[*int](nil)
+	tick := world.ChangeTick()
+	ref := world.GetResourceMut[*int]()
+	if ref == nil || *ref != nil || world.ResourceChangeTick[*int]() == tick {
+		t.Fatal("stored nil resource did not provide mutable access")
+	}
+	x := 42
+	*ref = &x
+	if got, ok := world.GetResource[*int](); !ok || got != &x {
+		t.Fatal("mutable resource write was lost")
+	}
+}
+
 func TestResourceChangeTickIsReadOnly(t *testing.T) {
 	world := ecs.NewWorld()
 	if world.ResourceChangeTick[int]() != 0 {

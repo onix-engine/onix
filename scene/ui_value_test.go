@@ -1,7 +1,6 @@
 package scene
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/onix-engine/onix/mgl32"
@@ -52,13 +51,12 @@ func TestParseValSupportsBevySyntax(t *testing.T) {
 	}
 }
 
-func TestValJSONUsesUnitStrings(t *testing.T) {
-	data, err := json.Marshal(Percent(25))
-	if err != nil || string(data) != `"25%"` {
-		t.Fatalf("marshal Val = %s, %v", data, err)
-	}
-	var value Val
-	if err := json.Unmarshal([]byte(`"12.5vmin"`), &value); err != nil || value != VMin(12.5) {
-		t.Fatalf("unmarshal Val = %+v, %v", value, err)
+func TestParseValMixedCaseDoesNotAllocate(t *testing.T) {
+	if allocations := testing.AllocsPerRun(100, func() {
+		if v, err := ParseVal(" 12.5 VmAx "); err != nil || v != VMax(12.5) {
+			t.Fatalf("mixed case unit = %v, %v", v, err)
+		}
+	}); allocations != 0 {
+		t.Fatalf("unit parsing allocated %g times", allocations)
 	}
 }

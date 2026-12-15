@@ -254,7 +254,7 @@ func (c *Content) BindControl[T any](id string, v T) error {
 		}
 		if value, ok := c.Get[scene.Text2D](child); ok {
 			kind = ui.CompositionText
-			label = value.Value
+			label = value.Value.String()
 		}
 		composition[child] = ui.CompositionNode{Kind: kind, X: t.Translation.X.Value, Y: t.Translation.Y.Value, Width: size.Width, Height: size.Height, Text: label, Visible: true}
 		return true

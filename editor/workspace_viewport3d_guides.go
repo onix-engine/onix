@@ -18,13 +18,13 @@ func (a *ModuleEditor) setupPreview3DGuides() {
 	// Linear sampling supplies a one-pixel coverage ramp on both sides of a
 	// two-pixel axis. The rows interpolate distance fade; keep RGB white because
 	// the unlit mesh shader premultiplies alpha.
-	a.viewport3D.view.axisTexture = graphics.CreateTextureBySharedImage(&image.RGBA{
+	a.viewport3D.view.axisTexture = graphics.TextureFromSharedImage(&image.RGBA{
 		Pix: []byte{
 			255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0,
 			255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0,
 		},
 		Stride: 16, Rect: image.Rect(0, 0, 4, 2),
-	}, false, graphics.ResourceUsageDefault)
+	}, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 }
 
 func preview3DAxisColor(color graphics.ColorRGBA) graphics.ColorRGBA {
@@ -43,8 +43,8 @@ func (a *ModuleEditor) drawPreview3DDepthGrid(c *graphics.Canvas2D, projection *
 	if v.gridTexture == nil {
 		return nil
 	}
-	handle := v.gridTexture.RenderHandleFor(c.Device())
-	if err := v.gridTexture.UploadError(); err != nil {
+	handle, err := v.gridTexture.RenderHandleFor(c.Device())
+	if err != nil {
 		return err
 	}
 	vp := a.canvasBounds()
@@ -118,8 +118,8 @@ func (a *ModuleEditor) drawPreview3DAxesDepth(c *graphics.Canvas2D, projection *
 	if texture == nil {
 		return nil
 	}
-	textureHandle := texture.RenderHandleFor(c.Device())
-	if err := texture.UploadError(); err != nil {
+	textureHandle, err := texture.RenderHandleFor(c.Device())
+	if err != nil {
 		return fmt.Errorf("editor: prepare 3D axis texture: %w", err)
 	}
 	if !textureHandle.Valid() {
@@ -401,6 +401,7 @@ func (a *ModuleEditor) drawViewport3DText(c *graphics.Canvas2D, key, value strin
 		label = &text
 		labels[key] = label
 	}
-	label.Value, label.Color = value, color
+	label.SetValue(value)
+	label.Color = color
 	scene.DrawScreenText2D(c, label, mgl32.Translate3D(position.X(), position.Y(), 0), anchor)
 }

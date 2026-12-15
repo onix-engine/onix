@@ -31,9 +31,9 @@ func (s *modShaderResource) dispose() error {
 	return errors.Join(spriteErr, meshErr, s.sources.dispose())
 }
 
-func (r *Resources) modShaderSources(compiled ShaderSources) (*modShaderResource, error) {
+func (r *Resources) modShaderSources(compiled CompiledShader) (*modShaderResource, error) {
 	return r.modShaders.load(compiled, func() (*modShaderResource, error) {
-		sources, err := (ShaderSpec{ID: "element", ShaderSources: compiled}).load(r.source, ".")
+		sources, err := compiled.load(r.source)
 		if err != nil {
 			return nil, err
 		}
@@ -72,7 +72,7 @@ func appendModShader[T graphics.Material2DShader | graphics.MeshShader](r *Resou
 		if err != nil {
 			return err
 		}
-	} else if spec.wgslSources().HasSource() {
+	} else if spec.HasSource() {
 		return errors.New("shader contains uncompiled WGSL; run the editor resource build first")
 	}
 	b.Put(shader)

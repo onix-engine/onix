@@ -21,13 +21,10 @@ func (c *countingModShaderCompiler) CompileShader(request ShaderCompileRequest) 
 func TestPreprocessModShadersSharesSourcesAndPreservesAuthoring(t *testing.T) {
 	source := fstest.MapFS{"resources/effect.wgsl": {Data: []byte("fragment")}}
 	shader := &ShaderComponentSpec{WGSLFragment: "resources/effect.wgsl", Custom: [4][4]float32{{.25}}}
-	mod := ModPlan{Spec: ModSpec{Elements: []ModElementSpec{
+	mod := CompiledMod{Elements: []CompiledModElement{
 		{ID: "first", Components: ModComponents{Shader: shader}},
 		{ID: "second", Components: ModComponents{Shader: shader}},
-	}}}
-	for _, element := range mod.Spec.Elements {
-		mod.Elements = append(mod.Elements, ModElementPlan{Spec: element})
-	}
+	}}
 	compiled := mod
 	compiler := &countingModShaderCompiler{}
 	files, err := PreprocessModShaders(source, &compiled, PreprocessOptions{ShaderTarget: ShaderTargetVulkan, ShaderCompiler: compiler})
@@ -38,19 +35,19 @@ func TestPreprocessModShadersSharesSourcesAndPreservesAuthoring(t *testing.T) {
 		t.Fatalf("shared shader compiled %d times into %d files", compiler.calls, len(files))
 	}
 	for i, element := range compiled.Elements {
-		got := element.Spec.Components.Shader
-		if got.Compiled.VulkanFragment == "" || got.Compiled.WGSLFragment != "" || got.WGSLFragment != shader.WGSLFragment || got.Custom[0][0] != .25 || got != compiled.Spec.Elements[i].Components.Shader {
+		got := element.Components.Shader
+		if got.Compiled.Target != ShaderTargetVulkan || got.Compiled.Fragment == "" || got.WGSLFragment != shader.WGSLFragment || got.Custom[0][0] != .25 {
 			t.Fatal("compiled component lost source paths or uniforms")
 		}
-		if mod.Elements[i].Spec.Components.Shader.Compiled.HasSource() || mod.Spec.Elements[i].Components.Shader != shader {
-			t.Fatal("shader preprocessing modified the authoring plan")
+		if mod.Elements[i].Components.Shader.Compiled.HasSource() || mod.Elements[i].Components.Shader != shader {
+			t.Fatal("shader preprocessing modified the original module")
 		}
 	}
-	authoredJSON, err := json.Marshal(mod.Spec)
+	authoredJSON, err := json.Marshal(mod.Elements)
 	if err != nil {
 		t.Fatal(err)
 	}
-	compiledJSON, err := json.Marshal(compiled.Spec)
+	compiledJSON, err := json.Marshal(compiled.Elements)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,13 +58,13 @@ func TestPreprocessModShadersSharesSourcesAndPreservesAuthoring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := typedbin.Unmarshal[ModPlan](data)
+	decoded, err := typedbin.Unmarshal[CompiledMod](data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, element := range decoded.Elements {
-		if *element.Spec.Components.Shader != *compiled.Elements[i].Spec.Components.Shader {
-			t.Fatal("binary plan lost compiled shader paths or uniforms")
+		if *element.Components.Shader != *compiled.Elements[i].Components.Shader {
+			t.Fatal("serialized module lost compiled shader paths or uniforms")
 		}
 	}
 }

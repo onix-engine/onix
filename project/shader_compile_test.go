@@ -13,7 +13,7 @@ func (shaderCompileTestCompiler) CompileShader(request ShaderCompileRequest) (Sh
 	if request.Target == ShaderTargetVulkan {
 		return ShaderCompileResult{Fragment: []byte{0x03, 0x02, 0x23, 0x07}, HasFragmentEntry: true}, nil
 	}
-	return ShaderCompileResult{Fragment: []byte("generated fragment"), HasFragmentEntry: true, WebGL2Generated: request.Target == ShaderTargetWebGL2}, nil
+	return ShaderCompileResult{Fragment: []byte("generated fragment"), HasFragmentEntry: true}, nil
 }
 
 type shaderCompileOverlayFS struct {

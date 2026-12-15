@@ -35,7 +35,7 @@ func TestDecodeRasterCreatesTextureFromWebPWithAlpha(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	texture, err := graphicswebp.Decoder{}.DecodeImage(data, graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
+	texture, err := graphicswebp.Decode(data, graphics.TextureOptions{Usage: graphics.ResourceUsageCPU})
 	if err != nil {
 		t.Fatal(err)
 	}

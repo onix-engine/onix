@@ -18,21 +18,21 @@ func TestModuleEmitterCompilesAndInstantiatesMultipleParticles(t *testing.T) {
 			"elements":[{"id":"red","components":{"particle":{"color":"#ff0000"}}},{"id":"blue","components":{"particle":{"color":"#0000ff"}}}]
 		}`)},
 	}
-	plan, err := CompileProject(source, ".")
+	compiled, err := CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := MarshalModulePlan(plan)
+	data, err := MarshalCompiledProject(compiled)
 	if err != nil {
 		t.Fatal(err)
 	}
-	source[ModulePlanFile] = &fstest.MapFile{Data: data}
-	plan, err = ReadModulePlan(source)
+	source[CompiledProjectFile] = &fstest.MapFile{Data: data}
+	compiled, err = ReadCompiledProject(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := &plan.Mods[plan.Scenes[0].Instances[0].Mod]
-	if !slices.Equal(mod.Spec.Components.Emitter.Particles, []string{"red", "blue"}) {
+	mod := &compiled.Mods[compiled.Scenes[0].Instances[0].Mod]
+	if !slices.Equal(mod.Components.Emitter.Particles, []string{"red", "blue"}) {
 		t.Fatal("compiled particle references changed")
 	}
 	resources, err := OpenModResources(source, mod, nil)
@@ -40,7 +40,7 @@ func TestModuleEmitterCompilesAndInstantiatesMultipleParticles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = resources.Dispose() })
-	bundle, err := resources.ModContent(mod.Spec.Components)
+	bundle, err := resources.ModContent(mod.Components)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestModuleEmitterCompilesAndInstantiatesMultipleParticles(t *testing.T) {
 	if !ok || len(emitter.Appearances) != 2 || emitter.Appearances[0].Color != graphics.ColorFromRGBA(255, 0, 0, 255) || emitter.Appearances[1].Color != graphics.ColorFromRGBA(0, 0, 255, 255) {
 		t.Fatalf("particle appearances did not instantiate: %+v", emitter.Appearances)
 	}
-	otherBundle, err := resources.ModContent(mod.Spec.Components)
+	otherBundle, err := resources.ModContent(mod.Components)
 	if err != nil {
 		t.Fatal(err)
 	}

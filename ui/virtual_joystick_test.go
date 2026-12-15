@@ -22,8 +22,8 @@ func TestVirtualJoystickTracksPointerAndResets(t *testing.T) {
 	if !ok || joystick.Track == 0 || joystick.Knob == 0 {
 		t.Fatalf("generated joystick is incomplete: %#v", joystick)
 	}
-	track, trackOK := world.Get[scene.UIBackground2D](joystick.Track)
-	knob, knobOK := world.Get[scene.UIBackground2D](joystick.Knob)
+	track, trackOK := world.Get[scene.UIShape2D[scene.UIBackground]](joystick.Track)
+	knob, knobOK := world.Get[scene.UIShape2D[scene.UIBackground]](joystick.Knob)
 	if !trackOK || !knobOK || track.Shape.Radius != 60 || knob.Shape.Radius != 20 {
 		t.Fatalf("circle visuals = track %#v knob %#v", track, knob)
 	}

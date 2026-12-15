@@ -22,9 +22,6 @@
     "features": [
       "render3d"
     ],
-    "resources": [
-      "models"
-    ],
     "imageDecoders": [
       "jpeg"
     ]

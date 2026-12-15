@@ -47,7 +47,7 @@ func TestUnscopedQueryInsideScopedIteration(t *testing.T) {
 		for range w.Query[int](Unscoped()).All {
 			count++
 		}
-		if count != 2 || w.QueryScope() != &scope {
+		if current, _ := w.QueryScopeKey(); count != 2 || current != &scope {
 			t.Fatal("unscoped query changed execution scope")
 		}
 	}
@@ -69,6 +69,9 @@ func TestPatchValueRevisionsSeparateWritesAndMembership(t *testing.T) {
 	e := s.Spawn(1, true)
 	values, members := w.ComponentValueRevision[int]()
 	unchanged, retained := w.ComponentValueRevision[bool]()
+	mutations := w.MutationVersion()
+	writtenVersion, writtenRows := w.ComponentRevision[int]()
+	retainedVersion, retainedRows := w.ComponentRevision[bool]()
 	p := w.NewPatch2[int, string]()
 	if err := p.Apply(e, 2, "added"); err != nil {
 		t.Fatal(err)
@@ -81,5 +84,14 @@ func TestPatchValueRevisionsSeparateWritesAndMembership(t *testing.T) {
 	}
 	if got, count := w.ComponentValueRevision[string](); got != 1 || count != 1 {
 		t.Fatal("patch insertion did not record value membership")
+	}
+	if version, rows := w.ComponentRevision[int](); version != writtenVersion+2 || rows != writtenRows+2 {
+		t.Fatal("replacement did not record both row changes")
+	}
+	if version, rows := w.ComponentRevision[bool](); version != retainedVersion+2 || rows != retainedRows+2 {
+		t.Fatal("retained component did not record both row changes")
+	}
+	if w.MutationVersion() != mutations+5 {
+		t.Fatal("expected two migrations and one insertion")
 	}
 }

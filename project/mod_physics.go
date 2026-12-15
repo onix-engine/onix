@@ -11,26 +11,26 @@ func modWorldMatrix(t ModTransform) mgl32.Mat4 {
 	return mgl32.Translate3D(t.Position[0], t.Position[1], t.Position[2]).Mul4(rotation.Mat4()).Mul4(mgl32.Scale3D(t.Scale[0], t.Scale[1], t.Scale[2]))
 }
 
-func validateModPhysicsTransforms(plan *ModPlan, placement mgl32.Mat4) error {
-	root := placement.Mul4(modWorldMatrix(plan.Transform))
+func validateModPhysicsTransforms(mod *CompiledMod, placement mgl32.Mat4) error {
+	root := placement.Mul4(modWorldMatrix(mod.Transform))
 	validate := func(matrix mgl32.Mat4, content ModComponents) error {
 		if content.RigidBody2D == nil && content.RigidBody3D == nil {
 			return nil
 		}
 		return physics.ValidateBodyTransform(matrix, content.RigidBody2D != nil)
 	}
-	if err := validate(root, plan.Spec.Components); err != nil {
+	if err := validate(root, mod.Components); err != nil {
 		return err
 	}
-	matrices := make([]mgl32.Mat4, len(plan.Elements))
-	for i, element := range plan.Elements {
+	matrices := make([]mgl32.Mat4, len(mod.Elements))
+	for i, element := range mod.Elements {
 		parent := root
 		if element.Parent >= 0 {
 			parent = matrices[element.Parent]
 		}
 		matrices[i] = parent.Mul4(modWorldMatrix(element.Transform))
-		if err := validate(matrices[i], element.Spec.Components); err != nil {
-			return errutil.Wrap("element "+element.Spec.ID+": ", err)
+		if err := validate(matrices[i], element.Components); err != nil {
+			return errutil.Wrap("element "+element.ID+": ", err)
 		}
 	}
 	return nil

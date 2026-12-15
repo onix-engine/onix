@@ -13,7 +13,7 @@ import (
 func TestWorkspace2DNameAndRootTransformRetainContent(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	if err := a.Document.EditMod("button", "Private child", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "child", Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{10, 10}}}}}
+		mod.Elements = []project.ModElementSpec{{ID: "child", Components: project.ModComponents{Size: []float32{10, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -87,13 +87,13 @@ func TestWorkspace2DNameAndRootTransformRetainContent(t *testing.T) {
 	if transform, _ := v.world.Get[scene.UIGlobalTransform](child); transform.Matrix[12] != 45 {
 		t.Fatal("undo did not restore the retained module transform")
 	}
-	a.fields["color"] = workspaceField{Target: "button/mod.json", Pointer: "/components/sprite/color", Kind: "string", Axis: -1, Value: "#3264d9"}
+	a.fields["color"] = workspaceField{Target: "button/mod.json", Pointer: "/components/sprite/texture/color", Kind: "string", Axis: -1, Value: "#3264d9"}
 	a.drafts["color"] = "#ff0000"
 	sync()
 	if v.rows[0].root == root || v.mods["button"].resources == resources {
 		t.Fatal("changed visual content reused stale entities/resources")
 	}
-	if a.Document.Mods["button"].Spec.Components.Sprite.Color != "#3264d9" {
+	if a.Document.Mods["button"].Spec.Components.Sprite.Texture.Color != "#3264d9" {
 		t.Fatal("preview edit mutated committed component data")
 	}
 }

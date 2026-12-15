@@ -68,12 +68,12 @@ func TestEnvironmentPanoramaSkyBindingAndZeroAllocations(t *testing.T) {
 		if err := setupViewLighting3D(world, state, view, entity); err != nil {
 			panic(err)
 		}
-		if err := appendSky3D(state, view, render.ActiveDevice()); err != nil {
+		if err := appendSky3D(state, view, device); err != nil {
 			panic(err)
 		}
 	}
 	frame()
-	if view.draws[0].Texture != panorama.RenderHandleFor(device) || uint32(view.instances[0].Material[3])&8388608 == 0 {
+	if gotHandle, uploadErr := panorama.RenderHandleFor(device); uploadErr != nil || view.draws[0].Texture != gotHandle || uint32(view.instances[0].Material[3])&8388608 == 0 {
 		t.Fatal("sky did not bind the original panorama independently of the lighting atlas")
 	}
 	if view.lighting.Environment[1] != environment.Rotation || view.lighting.Environment[0] != 0 {
@@ -89,7 +89,7 @@ func TestEnvironmentPanoramaSkyBindingAndZeroAllocations(t *testing.T) {
 	}
 	frame()
 	flags := uint32(view.instances[0].Material[3])
-	if view.draws[0].Texture != state.white.RenderHandleFor(device) || flags&8388608 != 0 || flags&16384 == 0 {
+	if gotHandle, uploadErr := state.white.RenderHandleFor(device); uploadErr != nil || view.draws[0].Texture != gotHandle || flags&8388608 != 0 || flags&16384 == 0 {
 		t.Fatal("analytic sky did not override the panorama")
 	}
 }

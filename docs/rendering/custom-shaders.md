@@ -18,7 +18,8 @@ An empty component uses builtin stages; overriding one stage keeps the other bui
     {
       "id": "effect",
       "components": {
-        "sprite": {"color": "#ffffff", "size": [620, 420]},
+        "size": [620, 420],
+        "sprite": {"texture": {"color": "#ffffff"}},
         "shader": {"wgslFragment": "shaders/effect.frag.wgsl"}
       }
     }
@@ -28,10 +29,18 @@ An empty component uses builtin stages; overriding one stage keeps the other bui
 
 Preview compiles WGSL in memory and caches it without rewriting configuration.
 Builds use pure-Go github.com/gogpu/naga for DirectX HLSL, Vulkan SPIR-V, Metal MSL
-and OpenGL/WebGL2 GLSL ES 3.00; desktop OpenGL converts GLSL to 3.30 core.
-WebGPU consumes WGSL. Only the selected backend's shaders are packaged. Compiled
-stages and element configuration enter platform resource packages. Generated
-backend paths/flags live only in internal binary build plans.
+and OpenGL/WebGL2 GLSL ES 3.00. Desktop OpenGL converts GLSL to 3.30 core.
+WebGPU consumes WGSL. Each package contains shaders for one compiler target.
+OpenGL and WebGL2 share the GLSL target. The loader checks the target before
+opening stage files. Rebuild the compiled project and its resource packages
+when migrating from the previous shader layout and GL uniform names.
+
+`render.ShaderDescriptor` accepts `Vertex` and `Fragment` byte slices for the
+compiled backend. Supply at least one stage. An omitted stage uses its built-in
+counterpart. Metal takes one library in `Vertex` and leaves `Fragment` empty.
+Vulkan requires each SPIR-V byte length to be a multiple of four. The runtime
+borrows these bytes, so keep them immutable until all programs using them have
+been disposed.
 
 Entry points are sprite_vertex/sprite_fragment or mesh_vertex/mesh_fragment.
 When overriding both stages, put them in one WGSL module so Metal gets a complete
@@ -80,8 +89,10 @@ per draw and single-texture fallback stages. Vulkan projection is a push constan
 texture set 0/binding 0. Fallback fragment inputs are fragTexture at location 0,
 fragColor at 1 and flat fragCustom0..3 at 2–5.
 
-Metal uses sprite entry points, projection buffer 2 and texture 0. WebGL2 uses
-projection/tex uniforms and vTexture/vColor/vCustom0..3 varyings. WebGPU uses
+Metal uses sprite entry points, projection buffer 2 and texture 0. OpenGL and
+WebGL2 use `projection` and `tex` uniforms. The built-in stage interface uses
+`_vs2fs_location0` through `_vs2fs_location5` for UV, color and four flat Custom
+groups. WebGPU uses
 projection group 0/binding 0, texture/sampler bindings 1/2, and fragment locations
 0–5 for UV, color and four flat Custom groups. The 2D pipeline uses premultiplied
 alpha: output vec4(rgb * alpha, alpha).
@@ -170,9 +181,10 @@ Builtin StandardMaterial Custom layout (custom shaders retain all caller values)
 Generated Vulkan shaders use main, translate WGSL group 0/binding 0 uniform into
 push constants, and use descriptor set 0/binding 1–2 for texture/sampler. Builtins
 retain a combined image sampler at binding 0. Metal exports mesh_vertex and/or
-mesh_fragment, view buffer 2 and material texture 0. WebGL2 uses main, Naga immediate
-uniform names and _group_0_binding_1_vs/_fs samplers; preview also updates builtin
-uniform names. WebGPU uses mesh entry points and this 3584-byte group 0/binding 0
+mesh_fragment, view buffer 2 and material texture 0. OpenGL and WebGL2 use
+`main`. The compiler maps the scene fields to the same uniforms as the built-in
+stages, including `projection`, `cameraPosition` and `ambientLight`. The base
+texture sampler is `tex` in both stages. WebGPU uses mesh entry points and this 3584-byte group 0/binding 0
 builtin mesh uniform:
 
 | Field | Offset (bytes) | Size (bytes) |
@@ -242,9 +254,11 @@ extensions. ExtraTextures inserts environment/shadow/AO after the first four.
 Extension flags are 65536, 131072, 262144, 524288, 1048576, 2097152. See
 render/shaders/mesh.frag.wgsl and [lighting](render-lighting.md).
 
-Fragment-only overrides retain vertex Custom outputs: Vulkan flat fragCustom0..3
-at locations 6–9, WebGL2 flat vCustom0..3, Metal MeshOut.custom0..3. Opaque/Mask write
-depth; Blend uses premultiplied alpha without depth writes. AlphaMode selects the pipeline.
+Fragment-only overrides retain the vertex Custom outputs at locations 6–9.
+Vulkan uses flat fragCustom0..3, OpenGL and WebGL2 use flat `_vs2fs_location6`
+through `_vs2fs_location9`, and Metal uses MeshOut.custom0..3. Opaque and Mask
+write depth. Blend uses premultiplied alpha without depth writes. AlphaMode selects
+the pipeline.
 
 ## Resource lifecycle
 

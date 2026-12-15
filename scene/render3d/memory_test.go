@@ -77,7 +77,7 @@ func memoryPreparationFixture(t testing.TB, count int) (*ecs.World, *renderView3
 	view.extracted = make([]extractedMesh3D, count)
 	for i := range view.extracted {
 		snapshot := state.appendSnapshot()
-		*snapshot = meshSnapshot3D{entity: ecs.Entity(i + 1), material: graphics.Material3DData{AlphaMode: graphics.AlphaOpaque}}
+		*snapshot = meshSnapshot3D{entity: ecs.Entity(i + 1), material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{AlphaMode: graphics.AlphaOpaque}}}
 		view.extracted[i] = extractedMesh3D{meshSnapshot3D: snapshot, vertices: []render.Vertex3D{{}}}
 		if i%2 == 0 {
 			view.extracted[i].material.AlphaMode = graphics.AlphaBlend

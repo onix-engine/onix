@@ -1,12 +1,12 @@
 package graphics
 
 import (
+	"bytes"
 	"errors"
 	"strconv"
 
 	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/texcompress"
-
 	"github.com/onix-engine/onix/render"
 )
 
@@ -29,7 +29,8 @@ type CompressedTextureDescriptor struct {
 	WrapU, WrapV  render.TextureAddressMode
 }
 
-func (d CompressedTextureDescriptor) validate(pixels []byte) error {
+// Validate checks a complete mip payload, including an optional ASTC chain.
+func (d CompressedTextureDescriptor) Validate(pixels []byte) error {
 	if !d.Format.Valid() || !d.Format.Compressed() {
 		return errors.New("graphics: " + d.Format.Name() + " is not a block-compressed format")
 	}
@@ -39,12 +40,12 @@ func (d CompressedTextureDescriptor) validate(pixels []byte) error {
 	if d.Levels <= 0 || d.Levels > render.MipLevels(d.Width, d.Height) {
 		return errors.New("graphics: " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + " supports " + strconv.Itoa(render.MipLevels(d.Width, d.Height)) + " mip levels, got " + strconv.Itoa(d.Levels))
 	}
-	expected := d.Format.ChainSize(d.Width, d.Height, d.Levels)
-	if d.HasASTCVariant {
-		if !d.Format.WebVariantBase() {
-			return errutil.String("graphics: unsupported texture variant ", d.Format.Name())
-		}
-		expected += render.TextureFormatASTC4x4.ChainSize(d.Width, d.Height, d.Levels)
+	if d.HasASTCVariant && !d.Format.WebVariantBase() {
+		return errutil.String("graphics: invalid Web texture variant ", d.Format.Name())
+	}
+	expected := d.Format.PayloadSize(d.Width, d.Height, d.Levels, d.HasASTCVariant)
+	if expected == 0 {
+		return errors.New("graphics: texture payload size overflows int")
 	}
 	if len(pixels) != expected {
 		return errors.New("graphics: " + d.Format.Name() + " " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + " with " + strconv.Itoa(d.Levels) + " levels needs " + strconv.Itoa(expected) + " bytes, got " + strconv.Itoa(len(pixels)))
@@ -52,34 +53,35 @@ func (d CompressedTextureDescriptor) validate(pixels []byte) error {
 	return nil
 }
 
-// TextureFromCompressed adopts a prebuilt block-compressed payload. The caller
+// TextureFromCompressed copies a validated block-compressed payload from a
+// borrowed resource buffer. The resource can be released before GPU upload.
+func TextureFromCompressed(descriptor CompressedTextureDescriptor, pixels []byte) (*Texture, error) {
+	if err := descriptor.Validate(pixels); err != nil {
+		return nil, err
+	}
+	return descriptor.texture(bytes.Clone(pixels)), nil
+}
+
+// TextureFromOwnedCompressed adopts a prebuilt block-compressed payload. The caller
 // transfers ownership of pixels, which must hold the complete mip chain.
 //
 // The texture is created GPU-only: compressed blocks cannot be read back or
 // partially updated, so retaining a CPU copy would only waste memory.
-func TextureFromCompressed(descriptor CompressedTextureDescriptor, pixels []byte) (*Texture, error) {
-	if err := descriptor.validate(pixels); err != nil {
+func TextureFromOwnedCompressed(descriptor CompressedTextureDescriptor, pixels []byte) (*Texture, error) {
+	if err := descriptor.Validate(pixels); err != nil {
 		return nil, err
 	}
-	texture := &Texture{
-		Width:              descriptor.Width,
-		Height:             descriptor.Height,
-		SourceWidth:        descriptor.Width,
-		SourceHeight:       descriptor.Height,
-		MaxU:               1,
-		MaxV:               1,
-		wrapU:              descriptor.WrapU,
-		wrapV:              descriptor.WrapV,
-		batchKey:           nextTextureBatchKey(),
-		hasASTCVariant:     descriptor.HasASTCVariant,
-		mipmap:             descriptor.Mipmap,
-		mipLevels:          descriptor.Levels,
-		premultipliedAlpha: descriptor.Premultiplied,
-		usage:              ResourceUsageGPU,
-		format:             descriptor.Format,
-		pix:                pixels,
-	}
-	return texture, nil
+	return descriptor.texture(pixels), nil
+}
+
+func (descriptor CompressedTextureDescriptor) texture(pixels []byte) *Texture {
+	texture := newTexture(descriptor.Width, descriptor.Height, descriptor.Format, pixels, TextureOptions{
+		Usage: ResourceUsageGPU, Mipmap: descriptor.Mipmap, PremultiplyAlpha: descriptor.Premultiplied,
+		WrapU: descriptor.WrapU, WrapV: descriptor.WrapV,
+	})
+	texture.hasASTCVariant = descriptor.HasASTCVariant
+	texture.mipLevels = descriptor.Levels
+	return texture
 }
 
 // Select a Web package's resident representation on the device that will

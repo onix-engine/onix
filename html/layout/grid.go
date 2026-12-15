@@ -121,13 +121,13 @@ func layoutGridContainer(box *Box, height style.Value, layoutContaining Rect, ab
 		gridOccupy(occupied, len(columns), column, row, item.columnSpan, item.rowSpan)
 	}
 
-	columnGap := resolveLength(box.Style.ColumnGap, box.Content.Width)
-	rowGap := resolveLength(box.Style.RowGap, box.Content.Height)
+	columnGap := style.ResolveLength(box.Style.ColumnGap, box.Content.Width)
+	rowGap := style.ResolveLength(box.Style.RowGap, box.Content.Height)
 	resolveGridTracks(columns, box.Content.Width, columnGap, items, true, face, styles, ctx)
 	resolveGridTracks(rows, box.Content.Height, rowGap, items, false, face, styles, ctx)
 	if !style.IsLength(height) {
 		box.Content.Height = gridTracksSize(rows, rowGap)
-		rowGap = resolveLength(box.Style.RowGap, box.Content.Height)
+		rowGap = style.ResolveLength(box.Style.RowGap, box.Content.Height)
 		resolveGridTracks(rows, box.Content.Height, rowGap, items, false, face, styles, ctx)
 	}
 	box.Content.Height = clampScrollContentHeight(box, layoutContaining.Height)

@@ -38,9 +38,6 @@ func ImportEnvironment(data []byte, width, samples int) (graphics.EnvironmentIma
 	if err != nil {
 		return graphics.EnvironmentImages{}, err
 	}
-	if p.width != p.height*2 {
-		return graphics.EnvironmentImages{}, errors.New("ultrahdr: environment panorama must have a 2:1 aspect ratio")
-	}
 	return graphics.BakePanoramaEnvironment(p, width, samples)
 }
 

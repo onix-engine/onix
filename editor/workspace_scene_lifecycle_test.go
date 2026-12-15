@@ -25,7 +25,7 @@ func TestWorkspaceSceneLifecycleEditsPersistPerScene(t *testing.T) {
 		t.Fatalf("scene lifecycle edit did not save: %s", a.status)
 	}
 	a.action("undo")
-	if a.Document.Scenes["main.json"].Spec.ExitPolicy != "" {
+	if a.Document.Scenes["main.json"].Spec.ExitPolicy != project.SceneExitDestroy {
 		t.Fatal("undo did not restore the previous policy")
 	}
 	a.action("redo")
@@ -35,9 +35,12 @@ func TestWorkspaceSceneLifecycleEditsPersistPerScene(t *testing.T) {
 	a.handleEvent(htmlui.Event{ID: "scene:game.json", Kind: htmlui.EventClick})
 	workspaceShellTest(t, a)
 	id = workspaceFieldID(sceneDocumentID("game.json"), "/exitPolicy", "")
-	if a.Document.Active != "game.json" || a.controlValues[id] != "" {
+	if a.Document.Active != "game.json" || a.controlValues[id] != project.SceneExitDestroy.String() {
 		t.Fatal("another scene inherited the selected scene's policy")
 	}
+	a.handleEvent(htmlui.Event{ID: id, Kind: htmlui.EventChange, Value: "retain"})
+	a.action("save")
+	workspaceShellTest(t, a)
 	a.handleEvent(htmlui.Event{ID: id, Kind: htmlui.EventChange, Value: "destroy"})
 	a.action("save")
 	reloaded, err := LoadWorkspaceDocument(a.Document.ProjectDir)

@@ -3,8 +3,6 @@ package main
 import (
 	"io/fs"
 
-	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/graphics/codec/svg"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
 )
@@ -22,6 +20,6 @@ func (pelicanRasterScale) SVGTextureRasterScale(width, height int) int {
 
 func pelicanModuleOptions(source fs.FS) module.Options {
 	options := OnixModuleOptions(source)
-	options.Resources = project.ImageFeature[graphics.ImageDecoderWith[OnixRasterImageDecoder, svg.ScaledDecoder[pelicanRasterScale]]]{}
+	options.Resources = project.ImageFeature[OnixScaledImageDecoder[pelicanRasterScale]]{}
 	return options
 }

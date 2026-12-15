@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	notosanssc "github.com/onix-engine/onix/testdata/fonts/Noto_Sans_SC"
-	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func windowRelayoutFixture(t testing.TB, mode TextWrapMode) (Text2D, string, string) {
@@ -31,9 +30,9 @@ func TestTextWindowRelayoutSizesCurrentDocument(t *testing.T) {
 func testTextWindowRelayout(t *testing.T, mode TextWrapMode) {
 	value, short, dense := windowRelayoutFixture(t, mode)
 	cycle := func() {
-		value.Value = short
+		value.SetValue(short)
 		value.ensureLayout()
-		value.Value = dense
+		value.SetValue(dense)
 		value.ensureLayout()
 	}
 	cycle()
@@ -64,7 +63,7 @@ func testTextWindowRelayout(t *testing.T, mode TextWrapMode) {
 
 func BenchmarkTextWindowRelayout(b *testing.B) {
 	value, short, dense := windowRelayoutFixture(b, TextWrapNone)
-	cycle := func() { value.Value = short; value.ensureLayout(); value.Value = dense; value.ensureLayout() }
+	cycle := func() { value.SetValue(short); value.ensureLayout(); value.SetValue(dense); value.ensureLayout() }
 	cycle()
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -85,7 +84,7 @@ func TestTextWindowRelayoutWrappedGeometry(t *testing.T) {
 				if !value.ensureLayout() {
 					t.Fatal("initial layout failed")
 				}
-				value.Value = strings.Repeat("AV界\tand_more words\n", 30)
+				value.SetValue(strings.Repeat("AV界\tand_more words\n", 30))
 				value.TabWidth = 30
 				if withObject {
 					value.InlineObjects = []TextInlineObject2D{{Start: 0, End: 1, Width: 20, Height: 50, Baseline: 40}}
@@ -120,9 +119,8 @@ func TestTextWindowRelayoutWrappedGeometry(t *testing.T) {
 func TestTextEditedHardLinesMatchFullLayout(t *testing.T) {
 	for _, mode := range []TextWrapMode{TextWrapNone, TextWrapTokens, TextWrapCharacters} {
 		const initial = "head\nAV\t界 word wrap\r\n\nlast\n"
-		text := NewText2D("")
+		text := NewText2D(initial)
 		text.Font = notosanssc.NotoSansSCRegular
-		text.Source = piecetree.FromString(initial)
 		text.WrapMode, text.WrapWidth, text.LineHeight = mode, 48, 19.7
 		text.OutlineWidth, text.LetterSpacing, text.TabWidth = 1, .25, 30
 		text.glyphBand = textGlyphBand{top: 15, bottom: 114, valid: true}
@@ -142,7 +140,7 @@ func TestTextEditedHardLinesMatchFullLayout(t *testing.T) {
 		check()
 		edit := func(start, end int, inserted string) {
 			t.Helper()
-			text.Source = text.Source.Replace(start, end, inserted)
+			text.Value = text.Value.Replace(start, end, inserted)
 			value = value[:start] + inserted + value[end:]
 			check()
 		}

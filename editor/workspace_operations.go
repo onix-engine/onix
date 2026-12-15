@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -73,7 +74,7 @@ func (w *WorkspaceDocument) CreateSceneModule(id string, mod project.ModID, pare
 	if _, err := fs.Stat(workspaceFS{w: w}, string(mod)); err == nil {
 		return fmt.Errorf("folder %q already exists", mod)
 	}
-	spec, err := decodeDocument[project.SceneSpec](w.states[sceneDocumentID(w.Active)].data)
+	spec, err := strictjson.Read[project.SceneSpec](w.states[sceneDocumentID(w.Active)].data)
 	if err != nil {
 		return err
 	}
@@ -295,7 +296,7 @@ func (w *WorkspaceDocument) DuplicateInstance(id, newID string) error {
 		if err != nil {
 			return err
 		}
-		duplicate, err := decodeDocument[project.ModInstanceSpec](data)
+		duplicate, err := strictjson.Read[project.ModInstanceSpec](data)
 		if err != nil {
 			return err
 		}
@@ -403,7 +404,7 @@ func (w *WorkspaceDocument) MoveInstance(id, parent string, index int) error {
 
 // AddElement appends a private element to the module definition with the first
 // unused elementN name. The new ID is returned so callers can report it.
-func (w *WorkspaceDocument) AddElement(mod project.ModID) (string, error) {
+func (w *WorkspaceDocument) AddElement(mod project.ModID, parent string) (string, error) {
 	id := ""
 	err := w.EditMod(mod, "Add module element", func(spec *project.ModSpec) error {
 		taken := make(map[string]bool, len(spec.Elements))
@@ -417,7 +418,7 @@ func (w *WorkspaceDocument) AddElement(mod project.ModID) (string, error) {
 				break
 			}
 		}
-		spec.Elements = append(spec.Elements, project.ModElementSpec{ID: id})
+		spec.Elements = append(spec.Elements, project.ModElementSpec{ID: id, Parent: parent})
 		return nil
 	})
 	if err != nil {
@@ -450,7 +451,7 @@ func (w *WorkspaceDocument) AddResource(mod project.ModID, kind, file string) (s
 		if spec.Resources == nil {
 			spec.Resources = make(map[string]project.ModResourceSpec, 1)
 		}
-		spec.Resources[id] = project.ModResourceSpec{Kind: kind, Path: file}
+		spec.Resources[id] = project.ModResourceSpec{Kind: project.ResourceID(kind), Path: file}
 		return nil
 	})
 	if err != nil {

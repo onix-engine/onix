@@ -466,7 +466,9 @@ func reconcileHTMLPaintCullBox(world *ecs.World, owner ecs.Entity, state *htmlRe
 	state.Children = rendered.Entities[:0]
 	htmlSpawnBoxes(world, owner, state, box, fontValue, boldFont, dpi, stackIndex, passThrough, visible, control, focusOwner, controlRect)
 	rendered.Entities = state.Children
-	refreshHTMLBoxOverflow(world, owner, state, rendered, stackIndex, visible)
+	if htmlfeatures.Overflow {
+		refreshHTMLBoxOverflow(world, owner, state, rendered, stackIndex, visible)
+	}
 	finishHTMLBoxReconcile(world, state, rendered)
 	applyHTMLNodeBindings(world, state, rendered.Entities)
 }

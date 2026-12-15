@@ -138,21 +138,21 @@ func TestFilteredQuerySupportsMoreThanInlineFilters(t *testing.T) {
 	}
 }
 
-func TestQueryPlanCanonicalizesMasksAndOwnsStorage(t *testing.T) {
+func TestQueryCacheCanonicalizesMasksAndOwnsStorage(t *testing.T) {
 	world := NewWorld()
 	spec := querySpec{required: componentMask{1}, without: componentMask{2}}
-	plan := world.queryPlan(spec)
+	cache := world.queryCache(spec)
 	spec.required[0] = 4
 	spec.without[0] = 8
-	if plan.spec.required[0] != 1 || plan.spec.without[0] != 2 {
-		t.Fatal("plan retained mutable scratch masks")
+	if cache.spec.required[0] != 1 || cache.spec.without[0] != 2 {
+		t.Fatal("cache retained mutable scratch masks")
 	}
-	if world.queryPlan(querySpec{required: componentMask{1, 0, 0}, without: componentMask{2, 0}}) != plan {
-		t.Fatal("trailing zero words created a duplicate plan")
+	if world.queryCache(querySpec{required: componentMask{1, 0, 0}, without: componentMask{2, 0}}) != cache {
+		t.Fatal("trailing zero words created a duplicate cache")
 	}
 }
 
-func TestQueryEntrypointsSharePlan(t *testing.T) {
+func TestQueryEntrypointsShareCache(t *testing.T) {
 	for _, filteredFirst := range []bool{false, true} {
 		world := NewWorld()
 		spawn := world.NewSpawner1[testPosition]()
@@ -166,8 +166,8 @@ func TestQueryEntrypointsSharePlan(t *testing.T) {
 			plain = world.Query[testPosition]()
 			filtered = world.Query[testPosition](changes.Changed[testPosition]())
 		}
-		if plain.view.plan != filtered.view.plan || plain.view.plan != world.Query[testPosition](Unscoped()).view.plan {
-			t.Fatal("equivalent queries retained duplicate plans")
+		if plain.view.cache != filtered.view.cache || plain.view.cache != world.Query[testPosition](Unscoped()).view.cache {
+			t.Fatal("equivalent queries retained duplicate caches")
 		}
 		// A different shape and nested query must not overwrite the shared masks.
 		moving := world.NewSpawner2[testPosition, testVelocity]()
@@ -180,7 +180,7 @@ func TestQueryEntrypointsSharePlan(t *testing.T) {
 			}
 		}
 		if count != 2 {
-			t.Fatalf("shared plan missed new archetype: got %d rows", count)
+			t.Fatalf("shared cache missed new archetype: got %d rows", count)
 		}
 	}
 }

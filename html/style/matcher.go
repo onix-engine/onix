@@ -125,14 +125,15 @@ func compileStylesheet(stylesheet *css.Stylesheet) *compiledStylesheet {
 		compiled.declarations = append(compiled.declarations, prepareDeclarations(rule.Declarations))
 		compiled.conditions = append(compiled.conditions, compileRuleConditions(rule.Conditions))
 		for _, selector := range rule.Selectors {
-			compiled.documentMutation = compiled.documentMutation || selectorNeedsDocumentMutation(selector)
-			compiled.siblingMutation = compiled.siblingMutation || selectorNeedsSiblingMutation(selector)
+			analysis := selector.Analyze()
+			compiled.documentMutation = compiled.documentMutation || analysis.DocumentMutation
+			compiled.siblingMutation = compiled.siblingMutation || analysis.SiblingMutation
 			ref := compiledSelectorRef{
 				ruleIndex:      ruleIndex,
 				selector:       selector,
-				specificity:    css.CalculateSpecificity(selector),
+				specificity:    analysis.Specificity,
 				orderBase:      orderBase,
-				inputDependent: selectorDependsOnInput(selector),
+				inputDependent: analysis.InputDependent,
 			}
 			compiled.add(selector, ref)
 			orderBase += len(rule.Declarations)
@@ -185,9 +186,7 @@ func (c *compiledStylesheet) candidates(node *uinode.Node) iter.Seq[compiledSele
 				}
 			}
 		}
-		classValue, _ := node.Attr("class")
-		classes := classTokenIter{value: classValue}
-		for name, ok := classes.next(); ok; name, ok = classes.next() {
+		for name := range css.ClassTokens(node.AttrValue("class")) {
 			for _, ref := range c.byClass[name] {
 				if !yield(ref) {
 					return
@@ -204,31 +203,6 @@ func (c *compiledStylesheet) candidates(node *uinode.Node) iter.Seq[compiledSele
 				return
 			}
 		}
-	}
-}
-
-type classTokenIter struct {
-	value  string
-	offset int
-}
-
-func (iter *classTokenIter) next() (string, bool) {
-	for iter.offset < len(iter.value) && isClassWhitespace(iter.value[iter.offset]) {
-		iter.offset++
-	}
-	start := iter.offset
-	for iter.offset < len(iter.value) && !isClassWhitespace(iter.value[iter.offset]) {
-		iter.offset++
-	}
-	return iter.value[start:iter.offset], start < iter.offset
-}
-
-func isClassWhitespace(value byte) bool {
-	switch value {
-	case ' ', '\t', '\n', '\r', '\f':
-		return true
-	default:
-		return false
 	}
 }
 
@@ -256,22 +230,4 @@ func selectorBucket(selector css.Selector) (selectorBucketKind, string) {
 		return selectorBucketTag, part.Tag
 	}
 	return selectorBucketUniversal, ""
-}
-
-// Input-dependent selectors may nest inside functional pseudo-classes.
-func selectorDependsOnInput(selector css.Selector) bool {
-	for _, part := range selector.Parts {
-		for _, pseudo := range part.PseudoClasses {
-			switch pseudo.Name {
-			case "hover", "active", "focus", "focus-visible", "focus-within":
-				return true
-			}
-			for _, nested := range pseudo.Selectors {
-				if selectorDependsOnInput(nested) {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }

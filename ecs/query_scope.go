@@ -249,8 +249,6 @@ func (s *QueryScope) touch(world *World) {
 	s.used = world.maintenance
 }
 
-func (w *World) QueryScope() *QueryScope { return w.queryScope }
-
 // InQueryScope reports whether a live entity belongs to the current query
 // scope. It lets hierarchy traversals honor scopes without scanning them.
 func (w *World) InQueryScope(entity Entity) bool {

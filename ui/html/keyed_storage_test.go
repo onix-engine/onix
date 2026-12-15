@@ -47,7 +47,7 @@ func TestHTMLComponentKeyedCommitReleasesDescriptions(t *testing.T) {
 			}
 		}
 	}
-	if len(list.Items) != 1 || htmlNodeText(list.Items[0].Node) != nodes[0].Children[0].Text || nodes[0].Attributes[0].Value != "kept" || nodes[1].Text != "removed" {
+	if len(list.Items) != 1 || list.Items[0].Node.TextContent() != nodes[0].Children[0].Text || nodes[0].Attributes[0].Value != "kept" || nodes[1].Text != "removed" {
 		t.Fatal("clearing descriptions changed the DOM or caller-owned nodes")
 	}
 	if allocations := testing.AllocsPerRun(100, render); allocations != 0 {

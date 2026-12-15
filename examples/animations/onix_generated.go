@@ -26,7 +26,12 @@ func OnixInstallSystems(app *onix.App) error {
 
 type OnixContentProfile = module.WithContent[module.WithContent[module.BaseContent, module.LayoutContent], module.HTMLContent]
 
-type OnixImageDecoder = graphics.ImageDecoderSet[graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder, graphics.NoImageDecoder]
+type OnixImageDecoder struct{}
+
+func (OnixImageDecoder) DecodeImage(data []byte, name string, options graphics.TextureOptions) (*graphics.Texture, error) {
+	extension := graphics.ImageExtension(name)
+	return nil, graphics.UnsupportedImageFormat(extension)
+}
 
 func OnixModuleOptions(source iofs.FS) module.Options {
 	return module.Options{Source: source, Resources: project.ImageFeature[OnixImageDecoder]{}}

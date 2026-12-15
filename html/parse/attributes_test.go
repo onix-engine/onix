@@ -49,8 +49,8 @@ func TestParserAttributeMergingAndForeignNames(t *testing.T) {
 
 func TestTokenizerAttributesRemainIndependent(t *testing.T) {
 	tokenizer := NewTokenizer(`<div class=first><div class=second>`)
-	first, _ := tokenizer.Next()
-	second, _ := tokenizer.Next()
+	first := tokenizer.Next()
+	second := tokenizer.Next()
 	second.SetAttr("class", "changed")
 	if first.AttrValue("class") != "first" || second.AttrValue("class") != "changed" {
 		t.Fatal("tokenizer reused a previously returned token's attributes")

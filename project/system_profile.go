@@ -2,8 +2,9 @@ package project
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
 	"strconv"
+
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 // RuntimeFeatureID identifies one engine-owned runtime feature in a project
@@ -18,16 +19,10 @@ type ResourceID string
 type ImageDecoderID string
 
 const (
-	ResourceImages    ResourceID = "images"
-	ResourceFonts     ResourceID = "fonts"
-	ResourceAudio     ResourceID = "audio"
-	ResourceVideos    ResourceID = "videos"
-	ResourceParticles ResourceID = "particles"
-	ResourceTilemaps  ResourceID = "tilemaps"
-	ResourceModels    ResourceID = "models"
-	ResourceSpine     ResourceID = "spine"
-	ResourceShaders   ResourceID = "shaders"
-	ResourceHTML      ResourceID = "html"
+	ResourceFont  ResourceID = "font"
+	ResourceAudio ResourceID = "audio"
+	ResourceVideo ResourceID = "video"
+	ResourceHTML  ResourceID = "html"
 )
 
 const (
@@ -104,11 +99,6 @@ func (config EngineConfig) Validate() error {
 			}
 		}
 	}
-	for _, id := range config.Resources {
-		if id == ResourceSpine && !containsResource(config.Resources, ResourceImages) {
-			return errors.New("resource " + strconv.Quote(string(id)) + " requires " + strconv.Quote(string(ResourceImages)))
-		}
-	}
 	for _, id := range config.Features {
 		for _, dependency := range id.Dependencies() {
 			if !containsRuntimeFeature(config.Features, dependency) {
@@ -117,15 +107,6 @@ func (config EngineConfig) Validate() error {
 		}
 	}
 	return nil
-}
-
-func containsResource(values []ResourceID, id ResourceID) bool {
-	for _, value := range values {
-		if value == id {
-			return true
-		}
-	}
-	return false
 }
 
 func containsRuntimeFeature(values []RuntimeFeatureID, id RuntimeFeatureID) bool {
@@ -182,7 +163,7 @@ func (config EngineConfig) HasResource(id ResourceID) bool {
 
 func validResourceID(id ResourceID) bool {
 	switch id {
-	case ResourceImages, ResourceFonts, ResourceAudio, ResourceVideos, ResourceParticles, ResourceTilemaps, ResourceModels, ResourceSpine, ResourceShaders, ResourceHTML:
+	case ResourceFont, ResourceAudio, ResourceVideo, ResourceHTML:
 		return true
 	default:
 		return false

@@ -110,25 +110,25 @@ func TestMeshUploadsLazilyOncePerDeviceAndDisposes(t *testing.T) {
 	mesh := CubeMesh(1)
 	first := &meshLifecycleDriver{}
 	firstDevice := rendertest.Activate(t, first)
-	firstHandle := mesh.RenderHandleFor(firstDevice)
-	if !firstHandle.Valid() || mesh.UploadError() != nil || first.created != 1 {
-		t.Fatalf("first upload = handle %s, error %v, creates %d", firstHandle, mesh.UploadError(), first.created)
+	firstHandle, uploadErr := mesh.RenderHandleFor(firstDevice)
+	if !firstHandle.Valid() || uploadErr != nil || first.created != 1 {
+		t.Fatalf("first upload = handle %s, error %v, creates %d", firstHandle, uploadErr, first.created)
 	}
-	if handle := mesh.RenderHandleFor(firstDevice); handle != firstHandle || first.created != 1 {
+	if handle, err := mesh.RenderHandleFor(firstDevice); err != nil || handle != firstHandle || first.created != 1 {
 		t.Fatalf("same-device upload repeated: handle %s, creates %d", handle, first.created)
 	}
 
 	second := &meshLifecycleDriver{}
 	secondDevice := rendertest.Activate(t, second)
-	secondHandle := mesh.RenderHandleFor(secondDevice)
-	if !secondHandle.Valid() || mesh.UploadError() != nil || second.created != 1 {
-		t.Fatalf("replacement-device upload = handle %s, error %v, creates %d", secondHandle, mesh.UploadError(), second.created)
+	secondHandle, uploadErr := mesh.RenderHandleFor(secondDevice)
+	if !secondHandle.Valid() || uploadErr != nil || second.created != 1 {
+		t.Fatalf("replacement-device upload = handle %s, error %v, creates %d", secondHandle, uploadErr, second.created)
 	}
 	if err := mesh.Dispose(); err != nil {
 		t.Fatal(err)
 	}
-	if second.destroyed != 1 || mesh.RenderHandleFor(secondDevice).Valid() || mesh.UploadError() == nil {
-		t.Fatalf("disposed mesh = destroys %d, handle %s, error %v", second.destroyed, mesh.RenderHandleFor(secondDevice), mesh.UploadError())
+	if disposed, err := mesh.RenderHandleFor(secondDevice); second.destroyed != 1 || disposed.Valid() || err == nil {
+		t.Fatalf("disposed mesh = destroys %d, handle %s, error %v", second.destroyed, disposed, err)
 	}
 }
 
@@ -163,7 +163,6 @@ func (d *deformationLifecycleDriver) SetMeshDeformation(_ render.MeshHandle, des
 	}
 	return nil
 }
-func (d *deformationLifecycleDriver) DrawMeshesDeformed(render.MeshBatch3D) error { return nil }
 
 func TestMeshStaticDeformationUploadsOncePerDeviceAndCleansFailedUploads(t *testing.T) {
 	mesh := PlaneMesh(1)
@@ -179,22 +178,22 @@ func TestMeshStaticDeformationUploadsOncePerDeviceAndCleansFailedUploads(t *test
 		t.Fatal(err)
 	}
 	defer secondDevice.Destroy()
-	handle := mesh.RenderHandleFor(firstDevice)
-	if !handle.Valid() || first.uploaded != 1 {
-		t.Fatalf("first static upload: %v %d", mesh.UploadError(), first.uploaded)
+	handle, uploadErr := mesh.RenderHandleFor(firstDevice)
+	if uploadErr != nil || !handle.Valid() || first.uploaded != 1 {
+		t.Fatalf("first static upload: %v %d", uploadErr, first.uploaded)
 	}
 	if allocations := testing.AllocsPerRun(100, func() {
-		if mesh.RenderHandleFor(firstDevice) != handle {
+		if gotHandle, uploadErr := mesh.RenderHandleFor(firstDevice); uploadErr != nil || gotHandle != handle {
 			panic("mesh residency changed")
 		}
 	}); allocations != 0 || first.uploaded != 1 {
 		t.Fatalf("stable residency allocates or reuploads: %v %d", allocations, first.uploaded)
 	}
-	if mesh.RenderHandleFor(secondDevice).Valid() || mesh.UploadError() == nil || second.destroyed != 1 {
+	if h, err := mesh.RenderHandleFor(secondDevice); h.Valid() || err == nil || second.destroyed != 1 {
 		t.Fatal("failed upload leaked its mesh")
 	}
 	second.fail = false
-	if !mesh.RenderHandleFor(secondDevice).Valid() || second.uploaded != 2 {
+	if gotHandle, uploadErr := mesh.RenderHandleFor(secondDevice); uploadErr != nil || !gotHandle.Valid() || second.uploaded != 2 {
 		t.Fatal("failed static upload did not recover")
 	}
 	if err := mesh.Dispose(); err != nil {
@@ -216,7 +215,7 @@ func TestMeshStaticDeformationRejectsMalformedMorphOnRetry(t *testing.T) {
 	defer device.Destroy()
 	defer mesh.Dispose()
 	for range 2 {
-		if mesh.RenderHandleFor(device).Valid() || mesh.UploadError() == nil {
+		if h, err := mesh.RenderHandleFor(device); h.Valid() || err == nil {
 			t.Fatal("malformed morph data accepted on retry")
 		}
 	}
@@ -224,7 +223,23 @@ func TestMeshStaticDeformationRejectsMalformedMorphOnRetry(t *testing.T) {
 		t.Fatal("malformed morph data was uploaded or leaked geometry")
 	}
 	mesh.MorphTargets[0].PositionDelta = make([][3]float32, len(mesh.Vertices))
-	if !mesh.RenderHandleFor(device).Valid() || driver.uploaded != 1 {
+	if gotHandle, uploadErr := mesh.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || driver.uploaded != 1 {
 		t.Fatal("corrected morph data did not upload")
+	}
+}
+
+func BenchmarkUVSphereMesh(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		UVSphereMesh(1, 64, 32)
+	}
+}
+
+func TestMaterial3DDataPreservesCustomParameters(t *testing.T) {
+	data := NewStandardMaterial(White).Material3D()
+	data.Custom[3][2] = 17
+	var material Material3D = data
+	if got := material.Material3D(); got != data {
+		t.Fatal("material conversion lost custom parameters")
 	}
 }

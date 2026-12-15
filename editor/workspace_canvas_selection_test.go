@@ -102,6 +102,89 @@ func TestWorkspaceCanvasSwitchesElementModuleAndBlankSelection(t *testing.T) {
 	}
 }
 
+func TestWorkspaceCanvasDragsSelectedElementThroughOverlappingContent(t *testing.T) {
+	for _, front := range []string{"icon", "overlay"} {
+		t.Run(front, func(t *testing.T) {
+			a := workspaceEditorFixture(t)
+			if err := a.Document.EditMod("button", "Overlap button content", func(mod *project.ModSpec) error {
+				mod.Elements = []project.ModElementSpec{
+					{ID: "sound", Transform: project.ModTransformSpec{Position: []float32{40, 60}}},
+					{ID: "icon", Parent: "sound", Components: project.ModComponents{Size: []float32{80, 80}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+				}
+				if front == "overlay" {
+					mod.Elements = append(mod.Elements, project.ModElementSpec{ID: front, Components: project.ModComponents{Size: []float32{200, 200}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}})
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			a.enterModuleEdit(a.Document.Active, "start")
+			a.handleEvent(htmlui.Event{ID: "element:main.json/start/sound", Kind: htmlui.EventClick})
+			world := ecs.NewWorld()
+			syncWorkspaceTest(t, a, world)
+			icon := a.viewport2D.rows[0].targets["icon"]
+			box, _ := a.viewport2DContentBounds(icon, a.viewport2DView(), false)
+			canvas := a.canvasBounds()
+			x, y := canvas.X+box.X+box.W/2, canvas.Y+box.Y+box.H/2
+			history := len(a.Document.undo)
+			if allocs := testing.AllocsPerRun(100, func() { a.pickViewport2DTarget(x, y) }); allocs != 0 {
+				t.Fatalf("overlap picking allocated %g", allocs)
+			}
+			a.pressViewport2D(x, y)
+			if a.selectedElement != "sound" || a.canvasDrag.Element != "sound" {
+				t.Fatal("press stole the tree selection", a.selectedElement, a.canvasDrag.Element)
+			}
+			a.updatePlacementDrag(input.Pointer{X: x + 20, Y: y + 10, Down: true})
+			syncWorkspaceTest(t, a, world)
+			moved, _ := a.viewport2DContentBounds(icon, a.viewport2DView(), false)
+			if abs(moved.X-box.X-20) > .001 || abs(moved.Y-box.Y-10) > .001 {
+				t.Fatal("child did not move with its selected parent", box, moved)
+			}
+			a.updatePlacementDrag(input.Pointer{X: x + 20, Y: y + 10, Released: true})
+			elements := a.Document.Mods["button"].Compiled.Elements
+			if a.selectedElement != "sound" || len(a.Document.undo) != history+1 || abs(elements[0].Transform.Position[0]-40-20/a.canvasScale) > .001 {
+				t.Fatal("drag did not commit to the selected parent", a.selectedElement, elements[0].Transform.Position)
+			}
+			for _, child := range elements[1:] {
+				if child.Transform.Position != [3]float32{} {
+					t.Fatal("drag changed another element", child.ID)
+				}
+			}
+			syncWorkspaceTest(t, a, world)
+			a.pressViewport2D(x+20, y+10)
+			in := input.NewState()
+			in.PressKey(input.KeyEscape)
+			a.updateOutlinerMenu(in)
+			a.updatePlacementDrag(input.Pointer{X: x + 20, Y: y + 10, Released: true})
+			if a.selectedElement != "sound" || a.canvasDrag.ID != "" {
+				t.Fatal("Escape applied the pending click", a.selectedElement)
+			}
+			a.pressViewport2D(x+20, y+10)
+			a.updatePlacementDrag(input.Pointer{X: x + 21, Y: y + 10, Released: true})
+			if a.selectedElement != front || a.canvasDrag.ID != "" || len(a.Document.undo) != history+1 {
+				t.Fatal("plain click did not select the front element without moving it", a.selectedElement)
+			}
+		})
+	}
+}
+
+func TestWorkspaceCanvasGroupDoesNotCaptureGapsBetweenChildren(t *testing.T) {
+	a, _ := workspaceElementDragFixture(t, nil)
+	a.selectElement("start", "group")
+	row, view := &a.viewport2D.rows[0], a.viewport2DView()
+	child, _ := a.viewport2DContentBounds(row.targets["child"], view, false)
+	leaf, _ := a.viewport2DContentBounds(row.targets["leaf"], view, false)
+	box, _ := a.viewport2DSelectionBounds(0, view)
+	x, y := leaf.X+leaf.W/2, child.Y+child.H/2
+	if !viewportContains(box, x, y) {
+		t.Fatal("test point is outside the group")
+	}
+	canvas := a.canvasBounds()
+	if id, _, hit := a.pickViewport2DTarget(canvas.X+x, canvas.Y+y); hit || id != "" {
+		t.Fatal("empty space inside the selection bounds was picked", id, hit)
+	}
+}
+
 func TestWorkspaceCanvasRotatedPickingRejectsBoundingBoxCorners(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	if err := a.Document.EditMod("button", "Rotate", func(mod *project.ModSpec) error {
@@ -116,7 +199,7 @@ func TestWorkspaceCanvasRotatedPickingRejectsBoundingBoxCorners(t *testing.T) {
 	}
 	canvas := a.canvasBounds()
 	box, _ := a.viewport2DContentBounds(a.viewport2D.rows[0].root, a.viewport2DView(), false)
-	if id, _ := a.pickViewport2DTarget(canvas.X+box.X+a.canvasScale, canvas.Y+box.Y+a.canvasScale); id != "" {
+	if id, _, _ := a.pickViewport2DTarget(canvas.X+box.X+a.canvasScale, canvas.Y+box.Y+a.canvasScale); id != "" {
 		t.Fatal("rotated sprite's empty bounding-box corner remained selectable", id)
 	}
 }

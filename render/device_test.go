@@ -2,33 +2,43 @@ package render
 
 import (
 	"math"
+	"strconv"
 	"testing"
 	"unsafe"
 )
 
 func TestShaderDescriptorValidation(t *testing.T) {
-	valid := []ShaderDescriptor{
-		{VulkanVertexSPIRV: make([]byte, 4), VulkanFragmentSPIRV: make([]byte, 4)},
-		{VulkanFragmentSPIRV: make([]byte, 4)},
-		{MetalSource: "metal"},
-		{WebGL2VertexSource: "vertex", WebGL2FragmentSource: "fragment"},
-		{WebGL2FragmentSource: "fragment"},
-		{WebGPUVertexSource: "vertex", WebGPUFragmentSource: "fragment"},
-		{WebGPUFragmentSource: "fragment"},
-	}
-	for _, descriptor := range valid {
-		if err := descriptor.Validate(); err != nil {
-			t.Fatalf("valid descriptor rejected: %v", err)
+	for _, d := range []ShaderDescriptor{{Vertex: make([]byte, 4)}, {Fragment: make([]byte, 4)}, {Vertex: make([]byte, 4), Fragment: make([]byte, 4)}} {
+		if err := d.Validate(); err != nil {
+			t.Fatal(err)
 		}
 	}
-	invalid := []ShaderDescriptor{
-		{},
-		{VulkanVertexSPIRV: make([]byte, 3), VulkanFragmentSPIRV: make([]byte, 4)},
+	if (ShaderDescriptor{}).Validate() == nil {
+		t.Fatal("empty shader accepted")
 	}
-	for _, descriptor := range invalid {
-		if err := descriptor.Validate(); err == nil {
-			t.Fatalf("invalid descriptor accepted: %+v", descriptor)
+	if CompiledBackend == BackendVulkan && (ShaderDescriptor{Vertex: make([]byte, 3)}).Validate() == nil {
+		t.Fatal("unaligned SPIR-V accepted")
+	}
+}
+
+func TestTextureSizeOverflow(t *testing.T) {
+	const side = 1 << (strconv.IntSize/2 - 1)
+	for _, d := range []TextureDescriptor{
+		{Width: side, Height: side},
+		{Width: math.MaxInt, Height: 2, Format: TextureFormatBC7},
+		{Width: side, Height: side / 2, Format: TextureFormatRGBA8},
+	} {
+		if n := d.Format.LevelSize(d.Width, d.Height); n != 0 {
+			t.Errorf("overflowed level %+v has size %d", d, n)
 		}
+		if d.Validate(nil) == nil {
+			t.Errorf("accepted overflowed texture %+v", d)
+		}
+	}
+	// The first level fits in int, but adding the second overflows.
+	d := TextureDescriptor{Width: side / 2, Height: side / 8 * 7, Levels: 2}
+	if n := d.Format.ChainSize(d.Width, d.Height, d.Levels); n != 0 || d.Validate(nil) == nil {
+		t.Fatalf("invalid mip chain size %d", n)
 	}
 }
 
@@ -76,7 +86,7 @@ func TestInstancePickingIDPreservesAllBits(t *testing.T) {
 	}
 }
 
-// A backend walks the payload with Level, so the levels have to tile it without
+// A backend walks the payload with MipChain, so the levels have to tile it without
 // gaps or overlap. If they do not, a prebuilt chain uploads shifted blocks.
 func TestTextureDescriptorLevelsTileThePayload(t *testing.T) {
 	for _, testCase := range []struct {
@@ -102,9 +112,6 @@ func TestTextureDescriptorLevelsTileThePayload(t *testing.T) {
 		}
 		next := 0
 		for level, got := range descriptor.MipChain {
-			if want := descriptor.Level(level); got != want {
-				t.Fatalf("mip iterator level %d = %+v, want %+v", level, got, want)
-			}
 			if got.Offset != next {
 				t.Fatalf("%s %dx%d level %d starts at %d, want %d",
 					testCase.format.Name(), testCase.width, testCase.height, level, got.Offset, next)
@@ -141,18 +148,6 @@ func TestTextureMipChainStopsEarlyWithoutAllocating(t *testing.T) {
 
 func BenchmarkTextureMipChain(b *testing.B) {
 	descriptor := TextureDescriptor{Width: 16384, Height: 8192, Format: TextureFormatBC7, Levels: 15}
-	b.Run("random-access", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			total := 0
-			for level := range descriptor.MipLevels() {
-				total += descriptor.Level(level).Bytes
-			}
-			if total == 0 {
-				b.Fatal("empty chain")
-			}
-		}
-	})
 	b.Run("sequential", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
@@ -177,13 +172,15 @@ func TestTextureDescriptorLevelHalvesDimensionsDownToOne(t *testing.T) {
 	if descriptor.MipLevels() != len(want) {
 		t.Fatalf("5x5 has %d levels, want %d", descriptor.MipLevels(), len(want))
 	}
-	for level, expected := range want {
-		if got := descriptor.Level(level); got != expected {
+	for level, got := range descriptor.MipChain {
+		if expected := want[level]; got != expected {
 			t.Fatalf("5x5 bc1 level %d = %+v, want %+v", level, got, expected)
 		}
 	}
-	// Levels past the chain clamp to the base level instead of reading garbage.
-	if got := descriptor.Level(-1); got != want[0] {
-		t.Fatalf("negative level = %+v, want %+v", got, want[0])
+}
+
+func TestTextureRejectsNegativeLevels(t *testing.T) {
+	if err := (TextureDescriptor{Width: 1, Height: 1, Levels: -1}).Validate(make([]byte, 4)); err == nil {
+		t.Fatal("accepted negative mip level count")
 	}
 }

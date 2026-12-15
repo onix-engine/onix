@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
+	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func incrementalFrame(t testing.TB, world *ecs.World, canvas *graphics.Canvas2D) {
@@ -175,7 +176,7 @@ func TestRetainedRender2DClipTextureAndDenseRecovery(t *testing.T) {
 	if state.Items2D[0].paint.boundsRect(&state.Items2D[0]).Max.X != 5 || state.Composite2D.DirtyTiles != 1 {
 		t.Fatal("clip-only damage missed", state.Composite2D)
 	}
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 2, 2)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	sprite := world.GetMut[Sprite2D](entities[0])
 	sprite.Shape = Shape2D{}
@@ -321,7 +322,7 @@ func TestComposite2DIneligibleOutputsAndReleasedText(t *testing.T) {
 	RegisterTextRenderer2D(world)
 	font := outputTestFont(t)
 	pool := NewRenderOutputPool(1)
-	handle, err := pool.Text(Text2D{Value: "Retained output", Font: font, FontSize: 18, DPI: 72, Color: graphics.White, Alpha: 1}, nil)
+	handle, err := pool.TextBox(Text2D{Value: piecetree.FromString("Retained output"), Font: font, FontSize: 18, DPI: 72, Color: graphics.White, Alpha: 1}, Size2D{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ func TestFlexRowMinHeightCentersSingleLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, nil, 100, 100)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 100, 100)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}

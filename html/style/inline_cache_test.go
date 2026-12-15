@@ -15,9 +15,9 @@ func TestInlineStyleCacheOwnsSource(t *testing.T) {
 	const input = "display:block;color:red;transition:color .2s;animation:fade 1s"
 	source := strings.Repeat("x", 1<<20) + input + strings.Repeat("y", 1<<20)
 	var cache inlineDeclarationCache
-	values, err := cache.parse(source[1<<20 : 1<<20+len(input)])
-	if err != nil || len(values) != 4 {
-		t.Fatalf("parse inline: %v", err)
+	values := cache.parse(source[1<<20 : 1<<20+len(input)])
+	if len(values) != 4 {
+		t.Fatalf("expected 4 declarations, got %d", len(values))
 	}
 	check := func(value string) {
 		t.Helper()
@@ -54,18 +54,15 @@ func TestInlineStyleCacheSurvivesParserReuse(t *testing.T) {
 	}
 	input, _ := root.Children[0].Attr("style")
 	var cache inlineDeclarationCache
-	values, err := cache.parse(input)
-	if err != nil {
-		t.Fatal(err)
-	}
+	values := cache.parse(input)
 	if _, err := parser.Parse(`<div style="color:t&#97;n"></div>`); err != nil {
 		t.Fatal(err)
 	}
 	if len(values) != 1 || values[0].value != "red" {
 		t.Fatal("reusing the parser changed cached declarations")
 	}
-	again, err := cache.parse("color:red")
-	if err != nil || &again[0] != &values[0] || len(cache.entries) != 1 {
+	again := cache.parse("color:red")
+	if &again[0] != &values[0] || len(cache.entries) != 1 {
 		t.Fatal("reusing the parser corrupted the inline cache key")
 	}
 }
@@ -75,14 +72,9 @@ func TestInlineStyleCacheLimits(t *testing.T) {
 		var cache inlineDeclarationCache
 		base := strings.Repeat("width:1px;", 512)
 		first := base + "height:0px"
-		values, err := cache.parse(first)
-		if err != nil {
-			t.Fatal(err)
-		}
+		values := cache.parse(first)
 		for i := 1; i <= 128; i++ {
-			if _, err := cache.parse(fmt.Sprintf("%sheight:%dpx", base, i)); err != nil {
-				t.Fatal(err)
-			}
+			cache.parse(fmt.Sprintf("%sheight:%dpx", base, i))
 			if cache.bytes > inlineStyleCacheBytesLimit {
 				t.Fatalf("inline payload exceeded budget: %d", cache.bytes)
 			}
@@ -97,9 +89,7 @@ func TestInlineStyleCacheLimits(t *testing.T) {
 	t.Run("count", func(t *testing.T) {
 		var cache inlineDeclarationCache
 		for i := range inlineStyleCacheLimit + 1 {
-			if _, err := cache.parse(fmt.Sprintf("--ignored:%d", i)); err != nil {
-				t.Fatal(err)
-			}
+			cache.parse(fmt.Sprintf("--ignored:%d", i))
 		}
 		if len(cache.entries) != 1 || cache.bytes > inlineStyleCacheBytesLimit {
 			t.Fatalf("entry limit not enforced: %d entries, %d bytes", len(cache.entries), cache.bytes)
@@ -109,8 +99,8 @@ func TestInlineStyleCacheLimits(t *testing.T) {
 		var cache inlineDeclarationCache
 		cache.parse("color:red")
 		before := cache.bytes
-		values, err := cache.parse("/*" + strings.Repeat("x", inlineStyleCacheSourceLimit) + "*/color:blue")
-		if err != nil || len(values) != 1 || values[0].value != "blue" {
+		values := cache.parse("/*" + strings.Repeat("x", inlineStyleCacheSourceLimit) + "*/color:blue")
+		if len(values) != 1 || values[0].value != "blue" {
 			t.Fatal("oversized inline style was not parsed")
 		}
 		if len(cache.entries) != 1 || cache.bytes != before {
@@ -127,15 +117,15 @@ func TestInlineStyleCacheConcurrentMissAndWarmHit(t *testing.T) {
 	for range 32 {
 		wg.Go(func() {
 			<-start
-			if values, err := cache.parse(input); err != nil || len(values) != 3 {
-				t.Errorf("concurrent inline parsing failed: %v", err)
+			if values := cache.parse(input); len(values) != 3 {
+				t.Errorf("expected 3 concurrent declarations, got %d", len(values))
 			}
 		})
 	}
 	close(start)
 	wg.Wait()
-	_, bytes, err := parseInlineDeclarations(input)
-	if err != nil || len(cache.entries) != 1 || cache.bytes != bytes {
+	_, bytes := parseInlineDeclarations(input)
+	if len(cache.entries) != 1 || cache.bytes != bytes {
 		t.Fatalf("concurrent misses double-counted payload: entries=%d bytes=%d want=%d", len(cache.entries), cache.bytes, bytes)
 	}
 	if allocs := testing.AllocsPerRun(100, func() { cache.parse(input) }); allocs != 0 {

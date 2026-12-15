@@ -1,4 +1,4 @@
-//go:build (!linux || android || !cgo) && !windows
+//go:build (!linux || android || openharmony || !cgo) && !windows
 
 package font
 

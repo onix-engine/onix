@@ -5,7 +5,6 @@ import (
 	"math"
 	"strconv"
 	"sync"
-	"sync/atomic"
 
 	"github.com/onix-engine/onix/mgl32"
 )
@@ -147,35 +146,7 @@ type TextureLevel struct {
 // MipChain walks the payload once, carrying dimensions and the byte offset
 // forward instead of recomputing all preceding levels for every upload.
 func (d TextureDescriptor) MipChain(yield func(int, TextureLevel) bool) {
-	width, height, offset := d.Width, d.Height, 0
-	for level := range d.MipLevels() {
-		bytes := d.Format.LevelSize(width, height)
-		if !yield(level, TextureLevel{Width: width, Height: height, Offset: offset, Bytes: bytes}) {
-			return
-		}
-		offset += bytes
-		width, height = max(1, width/2), max(1, height/2)
-	}
-}
-
-// Level reports where one mip level lives inside the payload. Level 0 is the
-// base level, which starts at offset zero; negative levels clamp to it.
-//
-// Sequential uploads use MipChain to avoid recalculating preceding levels.
-func (d TextureDescriptor) Level(level int) TextureLevel {
-	if level <= 0 {
-		return TextureLevel{Width: d.Width, Height: d.Height, Bytes: d.Format.LevelSize(d.Width, d.Height)}
-	}
-	width, height := d.Width, d.Height
-	for range level {
-		width, height = max(1, width/2), max(1, height/2)
-	}
-	return TextureLevel{
-		Width:  width,
-		Height: height,
-		Offset: d.Format.ChainSize(d.Width, d.Height, level),
-		Bytes:  d.Format.LevelSize(width, height),
-	}
+	d.Format.Block().walkMipChain(d.Width, d.Height, d.Levels, yield)
 }
 
 type ExternalTextureKind uint8
@@ -186,15 +157,8 @@ const (
 	ExternalTextureMetal  ExternalTextureKind = 4
 )
 
-type ExternalTextureFormat uint8
-
-const (
-	ExternalTextureBGRA8 ExternalTextureFormat = iota + 1
-	ExternalTextureRGBA8
-)
-
 // ExternalTextureDescriptor identifies a texture owned by a platform media
-// pipeline. Handle is opaque to the render package and is interpreted only by
+// pipeline in BGRA8 format. Handle is opaque to the render package and is interpreted only by
 // a driver implementing ExternalTextureDriver.
 type ExternalTextureDescriptor struct {
 	Handle   uint64
@@ -204,19 +168,18 @@ type ExternalTextureDescriptor struct {
 	Stride   uint32
 	Offset   uint32
 	Kind     ExternalTextureKind
-	Format   ExternalTextureFormat
 }
 
 func (d ExternalTextureDescriptor) Validate() error {
-	if d.Kind == 0 || d.Handle == 0 || d.Width <= 0 || d.Height <= 0 || d.Format == 0 {
+	if (d.Kind != ExternalTextureD3D11 && d.Kind != ExternalTextureDMABuf && d.Kind != ExternalTextureMetal) || d.Handle == 0 || !validTextureSize(d.Width, d.Height) {
 		return errors.New("render: invalid external texture descriptor")
 	}
 	return nil
 }
 
 func (d TextureDescriptor) Validate(pixels []byte) error {
-	if d.Width <= 0 || d.Height <= 0 {
-		return errors.New("render: texture dimensions must be positive")
+	if !validTextureSize(d.Width, d.Height) {
+		return errors.New("render: invalid texture dimensions")
 	}
 	if !d.WrapU.Valid() || !d.WrapV.Valid() {
 		return errors.New("render: unsupported texture address mode")
@@ -224,16 +187,24 @@ func (d TextureDescriptor) Validate(pixels []byte) error {
 	if !d.Format.Valid() {
 		return errors.New("render: unsupported texture format")
 	}
-	if d.Levels > MipLevels(d.Width, d.Height) {
-		return errors.New("render: texture format " + d.Format.Name() + " has " + strconv.Itoa(MipLevels(d.Width, d.Height)) + " mip levels at " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + ", got " + strconv.Itoa(d.Levels))
+	if d.Levels < 0 {
+		return errors.New("render: negative mip level count")
+	}
+	if depth := MipLevels(d.Width, d.Height); d.Levels > depth {
+		return errors.New("render: texture format " + d.Format.Name() + " has " + strconv.Itoa(depth) + " mip levels at " + strconv.Itoa(d.Width) + "x" + strconv.Itoa(d.Height) + ", got " + strconv.Itoa(d.Levels))
 	}
 	required := d.Format.ChainSize(d.Width, d.Height, d.MipLevels())
+	if required == 0 {
+		return errors.New("render: texture payload size overflows int")
+	}
 	if len(pixels) != required {
 		return errors.New("render: texture format " + d.Format.Name() + " requires " + strconv.Itoa(required) + " bytes, got " + strconv.Itoa(len(pixels)))
 	}
 	return nil
 }
 
+// TextureRegion describes a texture upload or readback in texels.
+// Coordinates start at the top-left of the surface.
 type TextureRegion struct {
 	X      int
 	Y      int
@@ -247,33 +218,31 @@ type TextureUpdate struct {
 	Texture TextureHandle
 }
 
-// ShaderDescriptor contains the native shader representation for each
-// renderer. A descriptor may target only the platforms shipped by the game;
-// an omitted vertex or fragment stage inherits the pipeline's built-in stage.
+// ShaderDescriptor supplies stages for the compiled backend. Missing stages
+// use their built-in counterparts. Metal stores a single library in Vertex.
+// Keep the bytes immutable until all shader resources using them are disposed.
 type ShaderDescriptor struct {
-	MetalSource          string
-	WebGL2VertexSource   string
-	WebGL2FragmentSource string
-	WebGPUVertexSource   string
-	WebGPUFragmentSource string
-	VulkanVertexSPIRV    []byte
-	VulkanFragmentSPIRV  []byte
-	DirectXVertexHLSL    []byte
-	DirectXFragmentHLSL  []byte
-	WebGL2Generated      bool
+	Vertex, Fragment []byte
 }
 
 func (d ShaderDescriptor) Validate() error {
-	vulkan := len(d.VulkanVertexSPIRV) != 0 || len(d.VulkanFragmentSPIRV) != 0
-	webGL2 := d.WebGL2VertexSource != "" || d.WebGL2FragmentSource != ""
-	webGPU := d.WebGPUVertexSource != "" || d.WebGPUFragmentSource != ""
-	if len(d.VulkanVertexSPIRV)%4 != 0 || len(d.VulkanFragmentSPIRV)%4 != 0 {
+	if len(d.Vertex) == 0 && len(d.Fragment) == 0 {
+		return errors.New("render: shader has no stages")
+	}
+	if CompiledBackend == BackendVulkan && (len(d.Vertex)%4 != 0 || len(d.Fragment)%4 != 0) {
 		return errors.New("render: Vulkan shader SPIR-V must be 4-byte aligned")
 	}
-	if !vulkan && len(d.DirectXVertexHLSL) == 0 && len(d.DirectXFragmentHLSL) == 0 && d.MetalSource == "" && !webGL2 && !webGPU {
-		return errors.New("render: shader has no platform source")
-	}
 	return nil
+}
+
+func (d ShaderDescriptor) sources(vertex, fragment string) (string, string) {
+	if len(d.Vertex) != 0 {
+		vertex = string(d.Vertex)
+	}
+	if len(d.Fragment) != 0 {
+		fragment = string(d.Fragment)
+	}
+	return vertex, fragment
 }
 
 type Pipeline uint8
@@ -324,10 +293,9 @@ type ShapeKind uint32
 const (
 	ShapeRoundedRect ShapeKind = iota + 1
 	ShapeCheckmark
-	ShapeCornerMask
 	// ShapeTriangle is a filled directional triangle. Params.w selects the
 	// direction: up, down, left, right (0..3).
-	ShapeTriangle
+	ShapeTriangle ShapeKind = 4
 )
 
 type ShapeInstance2D struct {
@@ -573,7 +541,6 @@ type MeshPickingDriver interface {
 // CPU fallback assembled by scene.ExtractRender3DSystem.
 type MeshGPUDeformationDriver interface {
 	SetMeshDeformation(MeshHandle, MeshDeformationDescriptor) error
-	DrawMeshesDeformed(MeshBatch3D) error
 }
 
 // MeshShaderDriver is implemented by mesh renderers that can compile and own
@@ -594,12 +561,7 @@ type Material2DShaderDriver interface {
 // CPU upload path unless they explicitly support importing platform surfaces.
 type ExternalTextureDriver interface {
 	CreateExternalTexture(ExternalTextureDescriptor) (TextureHandle, error)
-}
-
-// ExternalTextureRefreshDriver marks an imported texture as having new
-// producer content. Renderers use this hook to attach cross-API synchronization
-// only to frames that actually consume a new surface.
-type ExternalTextureRefreshDriver interface {
+	// RefreshExternalTexture marks new producer content for synchronization.
 	RefreshExternalTexture(TextureHandle) error
 }
 
@@ -634,15 +596,15 @@ type Device struct {
 	sync.RWMutex
 }
 
-var activeDevice atomic.Pointer[Device]
-
 func NewDevice(driver Driver) (*Device, error) {
 	if driver == nil {
 		return nil, errors.New("render: nil driver")
 	}
-	device := &Device{driver: driver, statistics: &driverStatistics{}}
+	device := &Device{driver: driver}
 	if provider, ok := driver.(interface{ frameStatistics() *driverStatistics }); ok {
 		device.statistics = provider.frameStatistics()
+	} else {
+		device.statistics = &driverStatistics{}
 	}
 	return device, nil
 }
@@ -658,14 +620,10 @@ func (device *Device) Driver() Driver {
 }
 
 func (device *Device) Activate() {
-	if device != nil {
-		if driver, ok := device.driver.(interface{ Activate() }); ok {
-			driver.Activate()
-		}
+	if driver, ok := device.Driver().(interface{ Activate() }); ok {
+		driver.Activate()
 	}
-	activeDevice.Store(device)
 }
-func ActiveDevice() *Device { return activeDevice.Load() }
 
 func (device *Device) Destroy() {
 	if device == nil {
@@ -675,7 +633,6 @@ func (device *Device) Destroy() {
 	driver := device.driver
 	device.driver = nil
 	device.Unlock()
-	activeDevice.CompareAndSwap(device, nil)
 	if driver != nil {
 		driver.Destroy()
 	}
@@ -705,8 +662,4 @@ func (device *Device) SetSurfaceCornerRadius(radius int) {
 	if driver, ok := device.Driver().(interface{ SetSurfaceCornerRadius(int) }); ok {
 		driver.SetSurfaceCornerRadius(max(radius, 0))
 	}
-}
-
-func Current() Driver {
-	return ActiveDevice().Driver()
 }

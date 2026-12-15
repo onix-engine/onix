@@ -13,6 +13,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	editorresources "github.com/onix-engine/onix/editor/resources"
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/onix-engine/onix/window"
@@ -38,6 +39,8 @@ type dialogPathPicker struct {
 var dialogPathPickers = map[string]dialogPathPicker{
 	buildAndroidSDKField:   {title: "Android SDK", folder: true},
 	buildAndroidNDKField:   {title: "Android NDK", folder: true},
+	buildHarmonyToolsField: {title: "HarmonyOS Command Line Tools", folder: true},
+	buildHarmonyGoField:    {title: "OpenHarmony Go Root", folder: true},
 	projectWindowIconField: {title: "App Icon", filters: []window.FileDialogFilter{{Name: "Icon", Extensions: []string{"png", "svg"}}}, underResources: true},
 }
 
@@ -212,8 +215,16 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 			e.FollowTail = true
 
 		case "build-success":
+			message := "Project built successfully."
+			if a.buildOptions.Platform == BuildPlatformHarmonyOS {
+				if a.buildOptions.PackageFormat == BuildPackageProject {
+					message = "Open the exported project in DevEco Studio."
+				} else if strings.HasSuffix(a.buildArtifact, "-unsigned.hap") {
+					message = "Sign the HAP in DevEco Studio before installing it."
+				}
+			}
 			a.dialogLabel(name, "build-success-title", "Build Successful", 24, 22, panel.W-48, 28)
-			a.dialogLabel(name, "build-success-body", "Project built successfully.", 24, 68, panel.W-48, 26)
+			a.dialogLabel(name, "build-success-body", message, 24, 68, panel.W-48, 26)
 			a.dialogLabel(name, "build-success-output-label", "Output", 24, 104, panel.W-48, 24)
 			a.dialogLabel(name, "build-success-output", a.buildArtifact, 24, 130, panel.W-48, 60)
 			a.dialogButton(name, "build-success-open-directory", "Open Directory", 24, panel.H-54, 170, 32, false)
@@ -693,7 +704,7 @@ func (a *ModuleEditor) saveWorkspaceProjectSettings() error {
 	if err != nil {
 		return err
 	}
-	spec, err := decodeDocument[project.ProjectSpec](data)
+	spec, err := strictjson.Read[project.ProjectSpec](data)
 	if err != nil {
 		return err
 	}

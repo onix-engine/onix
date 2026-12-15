@@ -94,11 +94,11 @@ func TestMeshDeformationRejectsInvalidAnimatedDataAndRecovers(t *testing.T) {
 			t.Fatalf("recovery: %v %v", words, err)
 		}
 		batch.Draws = []MeshDraw3D{{Mesh: handle, DeformationIndex: 3}}
-		if _, err = packMeshDeformations(words, batch, source); err == nil {
+		if batch.validDeformation(&batch.Draws[0]) {
 			t.Fatal("invalid index accepted")
 		}
 		batch.Draws = []MeshDraw3D{{Mesh: NewHandle[MeshResource](handle.ID(), 2), DeformationIndex: 1}}
-		if _, err = packMeshDeformations(words, batch, source); err == nil {
+		if batch.validDeformation(&batch.Draws[0]) {
 			t.Fatal("unrelated mesh accepted")
 		}
 	}

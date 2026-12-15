@@ -25,20 +25,14 @@ func UpdateSpine2DSystem(name string) ecs.SystemConfig {
 }
 
 func updateSpine2D(context *ecs.SystemContext) error {
-	delta := float32(0)
-	if clock, ok := context.World.GetResource[*Time](); ok && clock != nil {
-		delta = clock.DeltaSeconds()
-	}
+	delta := frameDeltaSeconds(context.World)
 	if delta <= 0 {
 		return nil
 	}
+	hierarchy := HierarchyFor(context.World)
 	for entity, access := range context.World.Query[Spine2D]().All {
-		if !IsActive(context.World, entity) {
-			continue
-		}
-		component := access.Mut()
-		if component != nil && component.Player != nil {
-			component.Player.Update(delta)
+		if access.Ref().Player != nil && hierarchy.IsActive(entity) {
+			access.Mut().Player.Update(delta)
 		}
 	}
 	return nil

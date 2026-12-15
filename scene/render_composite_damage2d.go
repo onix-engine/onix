@@ -5,8 +5,6 @@ import (
 	"image"
 	"iter"
 	"slices"
-
-	"github.com/onix-engine/onix/ecs"
 )
 
 func (view *compositor2D) tileIndices(bounds image.Rectangle) iter.Seq[int] {
@@ -45,7 +43,7 @@ func (view *compositor2D) damageTile(index int) {
 
 // Stable render parts let a sparse frame edit just the old/new spatial
 // bins. Keeping occluded candidates allows a moved cover to reveal its content.
-func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamera, defaultUICamera ecs.Entity, damage []renderDamage2D) bool {
+func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamera, damage []renderDamage2D) bool {
 	view.damageTiles = view.damageTiles[:0]
 	screen := image.Rect(0, 0, view.width, view.height)
 	compare := func(a, b renderPart2D) int {
@@ -59,7 +57,7 @@ func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamer
 			previous = change.previous.Intersect(screen)
 		}
 		var next image.Rectangle
-		if renderItemForCamera2D(item, camera, defaultUICamera) {
+		if item.visibleIn(&camera) {
 			if item.paint == nil || !item.paint.cacheable {
 				return false
 			}

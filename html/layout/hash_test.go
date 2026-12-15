@@ -63,7 +63,7 @@ func buildHashTestLayout(t *testing.T, width, height float64) *Box {
 	if err != nil {
 		t.Fatalf("compute styles: %v", err)
 	}
-	root, err := Build(doc, styles, nil, width, height)
+	root, err := BuildWithFonts(doc, styles, nil, nil, width, height)
 	if err != nil {
 		t.Fatalf("build layout: %v", err)
 	}

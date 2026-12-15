@@ -1,42 +1,37 @@
 package ontex
 
 import (
-	"bytes"
-
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/texcontainer"
 )
 
-// Decoder plugs the ONIXTEX1 container into a graphics.ImageDecoderSet.
-type Decoder struct{}
-
-func (Decoder) ImageExtension() string { return Extension }
-
-// ImageContainerMagic claims containers by their leading bytes. A build packs a
-// compressed texture in place of the source image, so a container can sit
-// behind any extension the source used.
-func (Decoder) ImageContainerMagic() []byte { return magic[:] }
-
-func (Decoder) DecodeImage(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
-	return Decode(data, options)
+// DecodeContainer checks the payload before dispatching by extension. A claimed
+// container never falls through to the source decoder, even if it is corrupt.
+func DecodeContainer(data []byte, extension string, options graphics.TextureOptions) (*graphics.Texture, bool, error) {
+	if !texcontainer.Encoded(data) {
+		if extension == Extension {
+			return nil, true, errMagic
+		}
+		return nil, false, nil
+	}
+	tex, err := decodePayload(data, options)
+	return tex, true, err
 }
 
-// Decode validates a container and owns its payload until explicit GPU upload.
-// Resource package views may be released as soon as decoding returns.
+// Decode owns the payload so the resource package can be released immediately.
 func Decode(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
-	image, err := Unmarshal(data)
+	tex, _, err := DecodeContainer(data, Extension, options)
+	return tex, err
+}
+
+func decodePayload(data []byte, options graphics.TextureOptions) (*graphics.Texture, error) {
+	image, err := readHeader(data)
 	if err != nil {
 		return nil, err
 	}
-	pixels := bytes.Clone(image.Data)
-	return graphics.TextureFromCompressed(graphics.CompressedTextureDescriptor{
-		HasASTCVariant: image.HasASTCVariant,
-		Format:         image.Format.SRGBVariant(options.SRGB),
-		Width:          image.Width,
-		Height:         image.Height,
-		Levels:         image.Levels,
-		Mipmap:         options.Mipmap,
-		Premultiplied:  image.Premultiplied,
-		WrapU:          options.WrapU,
-		WrapV:          options.WrapV,
-	}, pixels)
+	descriptor := image.descriptor()
+	descriptor.Format = descriptor.Format.SRGBVariant(options.SRGB)
+	descriptor.Mipmap = options.Mipmap
+	descriptor.WrapU, descriptor.WrapV = options.WrapU, options.WrapV
+	return graphics.TextureFromCompressed(descriptor, image.Data)
 }

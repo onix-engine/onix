@@ -27,6 +27,7 @@ func (area ScrollArea) bindControl(world *ecs.World, entity ecs.Entity, opts Con
 		area.Height = opts.Height
 	}
 	area.StackIndex = opts.StackIndex
+	enableWidget[ScrollArea](world)
 	if err := world.Insert(entity, area); err != nil {
 		return err
 	}

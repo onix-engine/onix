@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -145,7 +146,7 @@ func (a *ModuleEditor) chromeAction(id string) bool {
 		if state := a.Document.states["resources/packages.json"]; state != nil {
 			packages, err = resourcePackageConfig{}, nil
 			if state.data != nil {
-				packages, err = decodeDocument[resourcePackageConfig](state.data)
+				packages, err = strictjson.Read[resourcePackageConfig](state.data)
 			}
 		} else {
 			packages, err = loadResourcePackageConfig(a.Document.ProjectDir)
@@ -183,6 +184,10 @@ func (a *ModuleEditor) chromeAction(id string) bool {
 			a.report(fmt.Errorf("Apply form changes first"))
 			return true
 		}
+		if a.editingElement != "" {
+			a.selectElement(a.editingModule.ID, a.editingElement)
+			return true
+		}
 		clear(a.selection)
 		var selectInstances func([]project.ModInstanceSpec)
 		selectInstances = func(values []project.ModInstanceSpec) {
@@ -198,6 +203,11 @@ func (a *ModuleEditor) chromeAction(id string) bool {
 		a.changed()
 	case "edit.delete":
 		if a.Document == nil {
+			return true
+		}
+		if a.selectedElement != "" && a.editingModule.Scene != "" {
+			a.contextScene, a.contextParent, a.contextMod, a.contextElement = a.Document.Active, a.Selected, a.selectedMod(), a.selectedElement
+			a.outlinerAction("outliner-delete-element")
 			return true
 		}
 		if a.selectedSlot != "" && a.editingModule.Scene != "" {
@@ -280,6 +290,7 @@ func (a *ModuleEditor) navigateWorkspace(action string) error {
 		_ = a.Document.Dispose()
 		a.draftPreview = workspaceDraftPreview{}
 		a.Document, a.Preview, a.Selected, a.Local = nil, DataPreview{}, "", ""
+		a.workspaceOutliner = workspaceOutliner{resetScroll: true}
 		clear(a.selection)
 		clear(a.drafts)
 		clear(a.staged)
@@ -319,8 +330,7 @@ func (a *ModuleEditor) reloadWorkspace() error {
 	a.componentPickerOpen, a.contextOpen, a.componentMenu = false, false, ""
 	a.elementPicker.Field = ""
 	if a.editingModule.Scene != "" && (a.editingModule.Scene != doc.Active || doc.Instance(a.editingModule.ID) == nil) {
-		a.editingModule = workspaceModuleKey{}
-		a.Local = ""
+		a.exitModuleEdit()
 	}
 	if doc.Instance(a.Selected) == nil {
 		a.Selected = ""
@@ -349,6 +359,9 @@ func (a *ModuleEditor) reloadWorkspace() error {
 		a.selectedElement, a.selectedResource, a.selectedSlot = "", "", ""
 	}
 	a.slotCreating = false
+	if a.editingElement != "" {
+		a.syncElementEdit()
+	}
 	a.viewport2D.offset, a.viewport2D.focusPending, a.viewport2D.local = offset, focusPending, a.Local
 	a.status = "Reloaded from disk"
 	a.changed()

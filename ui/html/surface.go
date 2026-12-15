@@ -348,10 +348,6 @@ type htmlControlTextNode struct {
 	Node *uinode.Node
 }
 
-type htmlCheckboxMark struct {
-	Control ecs.Entity
-}
-
 // ControlVisualKind identifies generated form-control visuals whose
 // geometry and style are supplied by the UI runtime.
 type ControlVisualKind uint8
@@ -745,29 +741,20 @@ func SetControlChecked(world *ecs.World, control ecs.Entity, checked bool) bool 
 	state.StateRoots[0] = node
 	roots := state.StateRoots[:1]
 	if inputType == "radio" && checked && value.Name != "" {
-		roots = uncheckHTMLRadios(state.Root, node, roots)
+		element.UncheckRadioGroup(node, state.nodeIndex(), func(candidate *uinode.Node) {
+			if len(roots) == cap(roots) {
+				roots[0] = state.Root
+			} else {
+				roots = append(roots, candidate)
+			}
+		})
 	}
 	node.States.Set(element.StateChecked, checked)
 	node.States.Set(element.StateDirtyChecked, true)
-	if len(roots) == cap(roots) {
-		state.StateRoots[0] = state.Root
-		roots = state.StateRoots[:1]
+	if roots[0] == state.Root {
+		roots = roots[:1]
 	}
 	return recomputeHTMLControlStyles(world, value.Owner, state, roots)
-}
-
-func uncheckHTMLRadios(candidate, checked *uinode.Node, roots []*uinode.Node) []*uinode.Node {
-	if candidate != checked && element.IsChecked(candidate) && element.SameRadioGroup(candidate, checked) {
-		candidate.States.Set(element.StateChecked, false)
-		candidate.States.Set(element.StateDirtyChecked, true)
-		if len(roots) < cap(roots) {
-			roots = append(roots, candidate)
-		}
-	}
-	for _, child := range candidate.Children {
-		roots = uncheckHTMLRadios(child, checked, roots)
-	}
-	return roots
 }
 
 // SetControlValue updates an editable control's live value without
@@ -824,12 +811,25 @@ func syncControlValueStyle(world *ecs.World, owner ecs.Entity, node *uinode.Node
 }
 
 func selectControl(world *ecs.World, entity ecs.Entity) *Control {
-	if world != nil {
-		if control := world.GetRef[Control](entity); control != nil && control.Tag == "select" && control.Owner != 0 {
-			return control
+	if world == nil || entity == 0 {
+		return nil
+	}
+	control := world.GetRef[Control](entity)
+	if control == nil || control.Tag != "select" || control.Owner == 0 {
+		return nil
+	}
+	// Selection can run between a DOM edit and Sync. Refresh only when the
+	// pending edits can change this select's options or their disabledness.
+	if state := world.GetRef[htmlRenderState](control.Owner); htmlfeatures.Select && state != nil && len(state.Mutations) != 0 {
+		for node, kind := range state.Mutations {
+			if kind&(htmlMutationContent|htmlMutationStructure|htmlMutationText) != 0 && node.Within(control.node) {
+				control = world.GetMut[Control](entity)
+				control.readOptions()
+				break
+			}
 		}
 	}
-	return nil
+	return control
 }
 
 func (control *Control) selectionRenderState(world *ecs.World) *htmlRenderState {
@@ -841,7 +841,7 @@ func (control *Control) selectionRenderState(world *ecs.World) *htmlRenderState 
 }
 
 func refreshSelectOptions(world *ecs.World, control *Control, state *htmlRenderState) bool {
-	syncHTMLSelectOptionStates(control)
+	control.updateSelection(-1, -1)
 	state.StateRoots[0] = control.node
 	return recomputeHTMLControlStyles(world, control.Owner, state, state.StateRoots[:1])
 }
@@ -883,42 +883,28 @@ func SetControlSelectionRange(world *ecs.World, control ecs.Entity, anchor, focu
 		anchor < 0 || anchor >= len(value.Options) || focus < 0 || focus >= len(value.Options) {
 		return false
 	}
-	start, end := min(anchor, focus), max(anchor, focus)
-	changed := false
-	for index, option := range value.Options {
-		if option.Disabled {
-			continue
-		}
-		if option.Selected() != (index >= start && index <= end) {
-			changed = true
-			break
-		}
-	}
-	if !changed {
-		current := world.GetMut[Control](control)
-		current.SelectionAnchor, current.SelectionFocus = anchor, focus
-		return true
-	}
 	state := value.selectionRenderState(world)
-	if state == nil || !element.SetSelectedRange(value.node, anchor, focus) {
+	if state == nil {
 		return false
 	}
 	current := world.GetMut[Control](control)
 	current.SelectionAnchor, current.SelectionFocus = anchor, focus
-	return refreshSelectOptions(world, current, state)
+	if !current.updateSelection(min(anchor, focus), max(anchor, focus)) {
+		return true
+	}
+	state.StateRoots[0] = current.node
+	return recomputeHTMLControlStyles(world, current.Owner, state, state.StateRoots[:1])
 }
 
 // SetControlSelectionFocus updates the multiple-select navigation focus
 // without changing selectedness. A negative anchor clears the range anchor.
 func SetControlSelectionFocus(world *ecs.World, control ecs.Entity, anchor, focus int) bool {
-	if world == nil || control == 0 {
-		return false
-	}
-	current := world.GetMut[Control](control)
-	if current == nil || current.Tag != "select" || !current.Multiple ||
+	current := selectControl(world, control)
+	if current == nil || !current.Multiple ||
 		anchor < -1 || anchor >= len(current.Options) || focus < -1 || focus >= len(current.Options) {
 		return false
 	}
+	current = world.GetMut[Control](control)
 	current.SelectionAnchor, current.SelectionFocus = anchor, focus
 	return true
 }
@@ -949,7 +935,7 @@ func updateEditableText(world *ecs.World, editable, owner ecs.Entity, value stri
 	}
 	Node{world: world, owner: owner, node: ref.Node}.SetText(value)
 	if text := world.GetMut[scene.Text2D](ref.Text); text != nil {
-		text.Value = value
+		text.SetValue(value)
 	}
 }
 
@@ -992,11 +978,11 @@ func HasForm(world *ecs.World, owner ecs.Entity, formID string) bool {
 	if world == nil || owner == 0 || formID == "" {
 		return false
 	}
-	state, ok := world.Get[htmlRenderState](owner)
-	if !ok || state.Root == nil {
+	state := world.GetMut[htmlRenderState](owner)
+	if state == nil || state.Root == nil {
 		return false
 	}
-	form := lookupHTMLNode(&state, formID)
+	form := lookupHTMLNode(state, formID)
 	return form != nil && form.Type == uinode.ElementNode && form.Data == "form"
 }
 
@@ -1011,7 +997,7 @@ func HasControlForm(world *ecs.World, control ecs.Entity) bool {
 		return false
 	}
 	node, ok := htmlControlNode(world, control)
-	return ok && element.FormOwner(node) != nil
+	return ok && world.GetMut[htmlRenderState](value.Owner).formOwner(node) != nil
 }
 
 // ResetControlForm executes the reset default action for a generated
@@ -1028,51 +1014,68 @@ func ResetControlForm(world *ecs.World, control ecs.Entity) bool {
 	if !ok {
 		return false
 	}
-	form := element.FormOwner(node)
 	state := world.GetMut[htmlRenderState](value.Owner)
-	return (form != nil) && (state != nil) && (resetHTMLFormNode(world, value.Owner, state, form))
+	form := state.formOwner(node)
+	return form != nil && resetHTMLFormNode(world, value.Owner, state, form)
 }
 
 func resetHTMLFormNode(world *ecs.World, owner ecs.Entity, state *htmlRenderState, form *uinode.Node) bool {
-	if !element.ResetForm(form) {
-		return false
-	}
-	for entity, access := range world.Query[Control]().All {
-		control := access.Get()
-
-		if control.Owner != owner {
-			continue
-		}
-		node, ok := htmlControlNode(world, entity)
-		if !ok || element.FormOwner(node) != form {
-			continue
-		}
-		current := world.GetMut[Control](entity)
-		if current == nil {
-			continue
-		}
-		current.Open = false
-		current.SelectionAnchor, current.SelectionFocus = -1, -1
-		if field := world.GetMut[textfield.Field](entity); field != nil {
-			field.SetValue(htmlDefaultControlValue(node))
-			field.Anchor, field.Caret = field.Text().Runes(), field.Text().Runes()
-			field.CommittedValue = field.Value
-		} else if htmlfeatures.Select && current.Tag == "select" {
-			syncHTMLSelectOptionStates(current)
-		} else {
-			current.value = htmlDefaultControlValue(node)
-		}
-	}
-	for node, field := range state.DetachedFields {
-		if element.FormOwner(node) == form {
-			field.SetValue(htmlDefaultControlValue(node))
-			field.Anchor, field.Caret = field.Text().Runes(), field.Text().Runes()
-			field.CommittedValue = field.Value
+	visible := htmlVisible(world, owner)
+	if !element.ResetForm(form, func(node *uinode.Node) {
+		if field, ok := state.DetachedFields[node]; ok {
+			resetHTMLField(&field, node)
 			state.DetachedFields[node] = field
 		}
+		group := state.controlGroup(node)
+		if group == nil {
+			return
+		}
+		for _, binding := range group.Bindings {
+			entity := binding.Entity
+			control := world.GetMut[Control](entity)
+			if control == nil || control.Owner != owner {
+				continue
+			}
+			control.Open = false
+			control.SelectionAnchor, control.SelectionFocus = -1, -1
+			if field := world.GetMut[textfield.Field](entity); field != nil {
+				resetHTMLField(field, node)
+			} else if htmlfeatures.Select && control.Tag == "select" {
+				control.updateSelection(-1, -1)
+			} else {
+				control.value = htmlDefaultControlValue(node)
+				if element.HasInputType(node, "checkbox") {
+					state.resetCheckboxMark(world, node, entity, visible)
+				}
+			}
+		}
+	}) {
+		return false
 	}
 	state.StateRoots[0] = state.Root
 	return recomputeHTMLControlStyles(world, owner, state, state.StateRoots[:1])
+}
+
+// The checkmark can change even when no CSS rule matches :checked.
+func (state *htmlRenderState) resetCheckboxMark(world *ecs.World, node *uinode.Node, control ecs.Entity, visible bool) {
+	marks := state.EntityGroups[htmlRenderIdentity{Node: node, Role: htmlRoleCheckbox, Context: control}]
+	if marks == nil {
+		return
+	}
+	computed := state.Styles[node]
+	show := visible && htmlStyleVisible(computed) && htmlCheckboxVisible(node, computed)
+	for _, mark := range marks.Bindings {
+		if current := world.GetRef[scene.Visibility](mark.Entity); current != nil && current.Visible != show {
+			world.GetMut[scene.Visibility](mark.Entity).Visible = show
+		}
+	}
+}
+
+func resetHTMLField(field *textfield.Field, node *uinode.Node) {
+	field.SetValue(htmlDefaultControlValue(node))
+	field.Caret = field.Text().Runes()
+	field.Anchor = field.Caret
+	field.CommittedValue = field.Value
 }
 
 type htmlInputRestyle func(*ecs.World, ecs.Entity, *htmlRenderState, []*uinode.Node, *css.State) bool
@@ -1104,10 +1107,12 @@ func recomputeHTMLStyles(world *ecs.World, owner ecs.Entity, renderState *htmlRe
 		renderState.StyleChanges = renderState.StyleChanges[:0]
 	}()
 	if previous != nil {
-		styles, impact, err = style.RecomputeInputStateWithChanges(renderState.Root, renderState.Stylesheet, renderState.Viewport, previous, &renderState.Input, renderState.Styles, &renderState.StyleChanges, &renderState.StyleCache)
+		styles, impact, err = renderState.StyleCache.RecomputeInputState(renderState.Root, renderState.Stylesheet, renderState.Viewport, previous, &renderState.Input, renderState.Styles, &renderState.StyleChanges)
 	} else if renderState.Styles != nil {
 		styles = renderState.Styles
-		impact, _, err = style.RecomputeSubtreesWithChanges(renderState.Root, renderState.Stylesheet, renderState.Viewport, &renderState.Input, styles, roots, &renderState.StyleChanges, &renderState.StyleCache)
+		var scratch [len(renderState.StateRoots)]*uinode.Node
+		styleRoots := renderState.controlStyleRoots(roots, scratch[:0])
+		impact, _, err = renderState.StyleCache.RecomputeSubtrees(renderState.Root, renderState.Stylesheet, renderState.Viewport, &renderState.Input, styles, styleRoots, &renderState.StyleChanges)
 	} else {
 		styles, err = computeHTMLStyles(renderState, renderState.Stylesheet, renderState.Viewport)
 		impact = style.ChangeRebuild
@@ -1248,14 +1253,12 @@ func syncHTMLRenderedStyles(world *ecs.World, owner ecs.Entity, state *htmlRende
 			text.TabWidth = htmlTextTabWidth(text, computed)
 			text.LCD, text.Alpha = htmlTextPaint(styles, child.Node)
 		}
-		if mark, exists := world.Get[htmlCheckboxMark](entity); exists {
-			if control, exists := world.Get[Control](mark.Control); exists {
-				if sprite != nil {
-					sprite.Shape = scene.CheckmarkShape2D(htmlColor(computed.Color))
-				}
-				if visibility := world.GetMut[scene.Visibility](entity); visibility != nil {
-					visibility.Visible = nodeVisible && control.Checked() && htmlUsesNativeAppearance(computed)
-				}
+		if child.role == htmlRoleCheckbox {
+			if sprite != nil {
+				sprite.Shape = scene.CheckmarkShape2D(htmlColor(computed.Color))
+			}
+			if visibility := world.GetMut[scene.Visibility](entity); visibility != nil {
+				visibility.Visible = nodeVisible && htmlCheckboxVisible(child.Node, computed)
 			}
 		}
 		if child.role == htmlRoleIndicator {
@@ -1274,10 +1277,21 @@ func lookupHTMLNode(state *htmlRenderState, id string) *uinode.Node {
 	if state == nil || state.Root == nil || id == "" {
 		return nil
 	}
+	return state.nodeIndex()[id]
+}
+
+func (state *htmlRenderState) nodeIndex() map[string]*uinode.Node {
 	if state.IndexDirty || state.NodeByID == nil {
 		syncHTMLDocumentIndex(state)
 	}
-	return state.NodeByID[id]
+	return state.NodeByID
+}
+
+func (state *htmlRenderState) formOwner(node *uinode.Node) *uinode.Node {
+	if state == nil {
+		return nil
+	}
+	return element.FormOwner(node, state.nodeIndex())
 }
 
 func htmlControlNode(world *ecs.World, control ecs.Entity) (*uinode.Node, bool) {
@@ -1897,7 +1911,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 	if mutationSync {
 		forceLayout := prepareHTMLMutationRoots(state)
 		state.StyleChanges = state.StyleChanges[:0]
-		impact, visited, err := style.RecomputeSubtreesWithChanges(state.Root, state.Stylesheet, state.Viewport, &state.Input, state.Styles, state.MutationRoots, &state.StyleChanges, &state.StyleCache)
+		impact, visited, err := state.StyleCache.RecomputeSubtrees(state.Root, state.Stylesheet, state.Viewport, &state.Input, state.Styles, state.MutationRoots, &state.StyleChanges)
 		state.SyncStats.Styled = visited
 		if err != nil {
 			state.requestLayout()
@@ -2080,7 +2094,7 @@ func htmlViewportOnlyChanged(old, next htmlRenderKey) bool {
 }
 
 func computeHTMLStyles(state *htmlRenderState, stylesheet *css.Stylesheet, viewport style.Viewport) (style.Map, error) {
-	return style.ComputeWithCache(state.Root, stylesheet, viewport, &state.Input, state.Styles, &state.StyleCache)
+	return state.StyleCache.Compute(state.Root, stylesheet, viewport, &state.Input, state.Styles)
 }
 
 func convergeHTMLContainerQueries(state *htmlRenderState, box *layout.Box, face, boldFace *font.Face, width, height float64) (*layout.Box, bool, error) {
@@ -2095,7 +2109,7 @@ func convergeHTMLContainerQueries(state *htmlRenderState, box *layout.Box, face,
 		}
 		state.StateRoots[0] = state.Root
 		changeStart := len(state.StyleChanges)
-		impact, visited, err := style.RecomputeSubtreesWithChanges(state.Root, state.Stylesheet, state.Viewport, &state.Input, state.Styles, state.StateRoots[:1], &state.StyleChanges, &state.StyleCache)
+		impact, visited, err := state.StyleCache.RecomputeSubtrees(state.Root, state.Stylesheet, state.Viewport, &state.Input, state.Styles, state.StateRoots[:1], &state.StyleChanges)
 		state.SyncStats.Styled += visited
 		if err != nil {
 			return box, laidOut, err
@@ -2241,9 +2255,8 @@ func setHTMLChildrenVisible(world *ecs.World, state *htmlRenderState, children [
 		computed := state.Styles[rendered.Node]
 		nodeVisible := visible && (htmlStyleVisible(computed) || world.Has[htmlOverflowClip](child) || world.Has[htmlOpacitySurface](child))
 		if visibility := world.GetMut[scene.Visibility](child); visibility != nil {
-			if mark, ok := world.Get[htmlCheckboxMark](child); ok {
-				control, _ := world.Get[Control](mark.Control)
-				visibility.Visible = nodeVisible && control.Checked() && htmlUsesNativeAppearance(computed)
+			if rendered.role == htmlRoleCheckbox {
+				visibility.Visible = nodeVisible && htmlCheckboxVisible(rendered.Node, computed)
 			} else if rendered.role == htmlRoleIndicator {
 				visibility.Visible = nodeVisible && htmlUsesNativeAppearance(computed)
 			} else if !nodeVisible || !world.Has[ControlVisual](child) && !world.Has[EditableVisual](child) {
@@ -2404,7 +2417,7 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		// highlight never paints over the glyphs.
 		spawnHTMLTextVisuals(world, owner, state, control, control, 0, controlRect, fragment, fontValue, boldFont, dpi, baseStack+2, passThrough, visible)
 	} else if htmlfeatures.TextEditing && !suppressPaint && !flattened && spawnHTMLEditableText(world, owner, state, focusOwner, box, fontValue, boldFont, dpi, baseStack+2, passThrough, visible) {
-	} else if !suppressPaint && !flattened && (control == 0 || !isHTMLCheckboxNode(box.Node)) {
+	} else if !suppressPaint && !flattened && (control == 0 || !element.HasInputType(box.Node, "checkbox")) {
 		spawnHTMLInlineBackgrounds(world, owner, state, box, window, control, controlRect, baseStack+1, visible)
 		var memo htmlFocusableMemo
 		for _, fragment := range box.TextFragments {
@@ -2460,7 +2473,7 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 			}
 			textFragment := htmlEditableControlTextFragment(world, entity, fragment.Node, fragment.Rect, fragment.Content, fragment.Style, textFace)
 			spawnHTMLTextVisuals(world, owner, state, entity, entity, 0, fragment.Rect, textFragment, fontValue, boldFont, dpi, controlStack+2, passThrough, visible)
-		} else if !isHTMLCheckboxNode(fragment.Node) {
+		} else if !element.HasInputType(fragment.Node, "checkbox") {
 			for _, textFragment := range fragment.TextFragments {
 				spawnHTMLTextVisuals(world, owner, state, entity, entity, 0, fragment.Rect, textFragment, fontValue, boldFont, dpi, controlStack+1, passThrough, visible)
 			}
@@ -2650,7 +2663,7 @@ func routeHTMLNodePointer(world *ecs.World, context *scene.InputEventContext) {
 	tap := context.Event.Kind == scene.InputEventTap
 	click := Event{Entity: owner, Target: context.Target, Kind: EventClick, Bubbles: true, Cancelable: true}
 	if tap {
-		click.ID = attributeValue(original, "id")
+		click.ID = original.AttrValue("id")
 	}
 	hasComponentClick := false
 	for node != nil && world.IsAlive(context.Target) {
@@ -2741,7 +2754,7 @@ func spawnHTMLFocusable(world *ecs.World, owner ecs.Entity, node *uinode.Node, r
 	bundle.ensureComponent[scene.InputState2D]()
 	bundle.putOptional(focusableSlot, focusable)
 	if editingHost {
-		bundle.putTextField(htmlNodeText(node), "", 0, false, true)
+		bundle.putTextField(node.TextContent(), "", 0, false, true)
 		bundle.putOptional(editableSlot, Editable{Owner: owner, ID: focusable.ID})
 		bundle.putOptional(editableNodeSlot, htmlEditableNodeRef{Node: node})
 	}
@@ -2888,6 +2901,10 @@ func spawnHTMLSelectIndicator(world *ecs.World, owner, control ecs.Entity, rect 
 	return bundle.finish()
 }
 
+func htmlCheckboxVisible(node *uinode.Node, computed *style.ComputedStyle) bool {
+	return element.IsChecked(node) && htmlUsesNativeAppearance(computed)
+}
+
 func spawnHTMLCheckboxMark(world *ecs.World, owner, control ecs.Entity, rect layout.Rect, computed *style.ComputedStyle, stackIndex int, visible bool) ecs.Entity {
 	if world == nil || owner == 0 || control == 0 || rect.Width <= 0 || rect.Height <= 0 {
 		return 0
@@ -2900,15 +2917,14 @@ func spawnHTMLCheckboxMark(world *ecs.World, owner, control ecs.Entity, rect lay
 	if markSize <= 0 {
 		return 0
 	}
-	nodeChecked := element.IsChecked(htmlEntityNode(world, control))
+	node := htmlEntityNode(world, control)
 	sprite := scene.NewSprite2D()
 	sprite.Shape = scene.CheckmarkShape2D(htmlColor(computed.Color))
 	sprite.Width, sprite.Height = markSize, markSize
-	bundle := beginHTMLEntity(world, owner, htmlEntityNode(world, control), htmlRoleCheckbox, "", control, 11)
-	bundle.putPlacement(control, (width-markSize)*0.5, (height-markSize)*0.5, stackIndex, visible && nodeChecked)
+	bundle := beginHTMLEntity(world, owner, node, htmlRoleCheckbox, "", control, 10)
+	bundle.putPlacement(control, (width-markSize)*0.5, (height-markSize)*0.5, stackIndex, visible && htmlCheckboxVisible(node, computed))
 	bundle.putOptional(spriteSlot, sprite)
 	(&bundle).putHTML(scene.Size2D{Width: markSize, Height: markSize})
-	(&bundle).putHTML(htmlCheckboxMark{Control: control})
 	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
@@ -3479,120 +3495,80 @@ func htmlScrollbarVariant(axis, kind uint8) string {
 // SyncScrollbars updates only retained thumb geometry after UIScroll input
 // changes. The caller runs it after UIScrollSystem and before transforms sync.
 func SyncScrollbars(world *ecs.World) {
-	if !htmlfeatures.Overflow {
-		return
-	}
-	if world == nil {
+	if !htmlfeatures.Overflow || world == nil {
 		return
 	}
 	index := changedHTMLScrollbars(world)
-	for entity, access := range world.Query4[ScrollbarPart, scene.UITransform, scene.Size2D, scene.Sprite2D]().In(index.pending).All {
-		if !func(_ ecs.Entity, partAccess ecs.ComponentAccess[ScrollbarPart], transformAccess ecs.ComponentAccess[scene.UITransform], sizeAccess ecs.ComponentAccess[scene.Size2D], spriteAccess ecs.ComponentAccess[scene.Sprite2D]) bool {
-			part := partAccess.Ref()
-			nextTransform, nextSize, nextSprite := transformAccess.Get(), sizeAccess.Get(), spriteAccess.Get()
-			transform, size, sprite := &nextTransform, &nextSize, &nextSprite
-			defer func() {
-				if nextTransform != transformAccess.Get() {
-					*transformAccess.Mut() = nextTransform
-				}
-				if nextSize != sizeAccess.Get() {
-					*sizeAccess.Mut() = nextSize
-				}
-				if nextSprite != spriteAccess.Get() {
-					*spriteAccess.Mut() = nextSprite
-				}
-				if world.Has[scene.ClipExempt2D](entity) {
-					frame, _ := world.Get[scene.Size2D](part.Area)
-					x, y := -transform.Translation.X.Value, -transform.Translation.Y.Value
-					world.SetIfChanged(entity, scene.ClipRect2D{X: x, Y: y, Width: frame.Width, Height: frame.Height})
-					if rounded, ok := world.Get[scene.RoundedClip2D](entity); ok {
-						rounded.X, rounded.Y = x, y
-						rounded.Width, rounded.Height = frame.Width, frame.Height
-						world.SetIfChanged(entity, rounded)
-					}
-				}
-			}()
-			scroll, ok := world.Get[scene.UIScroll](part.Area)
-			if !ok {
-				return true
+	for entity, row := range world.Query4[ScrollbarPart, scene.UITransform, scene.Size2D, scene.Sprite2D]().In(index.pending).All {
+		part := row.A.Ref()
+		snapshot := &index.groups[part.Area].snapshot
+		position := &row.B.Ref().Translation
+		x, y := position.X.Value, position.Y.Value
+		if snapshot.exists && snapshot.scroll.ScrollbarSize > 0 {
+			var size scene.Size2D
+			x, y, size = snapshot.geometry(part)
+			if x != position.X.Value || y != position.Y.Value {
+				next := &row.B.Mut().Translation
+				next.X.Value, next.Y.Value = x, y
 			}
-			viewport := scroll.ViewportSize
-			if viewport == (mgl32.Vec2{}) {
-				if clip, exists := world.Get[scene.ClipRect2D](part.Area); exists {
-					viewport = mgl32.Vec2{clip.Width, clip.Height}
-				}
+			ecs.CommitComponent(row.C, size)
+			if sprite := row.D.Ref(); sprite.Width != size.Width || sprite.Height != size.Height {
+				next := row.D.Mut()
+				next.Width, next.Height = size.Width, size.Height
 			}
-			bar := scroll.ScrollbarSize
-			if bar <= 0 {
-				return true
+		}
+		if world.Has[scene.ClipExempt2D](entity) {
+			frame := snapshot.size
+			world.SetIfChanged(entity, scene.ClipRect2D{X: -x, Y: -y, Width: frame.Width, Height: frame.Height})
+			if rounded, ok := world.Get[scene.RoundedClip2D](entity); ok {
+				rounded.X, rounded.Y = -x, -y
+				rounded.Width, rounded.Height = frame.Width, frame.Height
+				world.SetIfChanged(entity, rounded)
 			}
-			axis := int(part.Axis)
-			track := scene.UIScrollTrackSize(&scroll, viewport)
-			barX, barY := viewport.X(), viewport.Y()
-			if scroll.ScrollbarOverlay {
-				barX, barY = max(barX-bar, 0), max(barY-bar, 0)
-			}
-			visible := (axis == int(ScrollbarHorizontal) && scroll.Horizontal) || (axis == int(ScrollbarVertical) && scroll.Vertical)
-			length := track[axis]
-			if length <= 0 || !visible {
-				setHTMLScrollbarPartVisible(transform, size, sprite, false)
-				return true
-			}
-			if part.Kind == ScrollbarTrack {
-				trackWidth, trackHeight := track.X(), track.Y()
-				if axis == 0 {
-					transform.Translation.X.Value, transform.Translation.Y.Value = 0, barY
-					size.Width, size.Height = trackWidth, bar
-				} else {
-					transform.Translation.X.Value, transform.Translation.Y.Value = barX, 0
-					size.Width, size.Height = bar, trackHeight
-				}
-				sprite.Width, sprite.Height = size.Width, size.Height
-				setHTMLScrollbarPartVisible(transform, size, sprite, true)
-				return true
-			}
-			usable := length
-			thumb := scene.ScrollThumbSize(usable, viewport[axis], scroll.ContentSize[axis], scroll.ScrollbarMinThumbSize)
-			thumb = min(max(thumb, 0), usable)
-			maxScroll := max(scroll.ContentSize[axis]-viewport[axis], 0)
-			scrollOffset := max(-scroll.Position[axis], 0)
-			thumbOffset := float32(0)
-			travel := max(usable-thumb, 0)
-			if maxScroll > 0 && travel > 0 {
-				thumbOffset = travel * min(max(scrollOffset/maxScroll, 0), 1)
-			}
-			inset := min(max(bar*0.2, 1), 3)
-			if index.groups[part.Area].snapshot.active[part.Axis] {
-				inset = 0
-			}
-			paintLength := max(thumb, 0)
-			if axis == 0 {
-				transform.Translation.X.Value = thumbOffset
-				transform.Translation.Y.Value = barY + inset
-				size.Width, size.Height = paintLength, max(bar-inset*2, 0)
-			} else {
-				transform.Translation.X.Value = barX + inset
-				transform.Translation.Y.Value = thumbOffset
-				size.Width, size.Height = max(bar-inset*2, 0), paintLength
-			}
-			sprite.Width, sprite.Height = size.Width, size.Height
-			setHTMLScrollbarPartVisible(transform, size, sprite, size.Width > 0 && size.Height > 0)
-			return true
-		}(entity, access.A, access.B, access.C, access.D) {
-			break
 		}
 	}
 	index.outputs = htmlScrollbarOutputVersions(world)
 	index.lastRun = world.ChangeTick()
 }
 
-func setHTMLScrollbarPartVisible(transform *scene.UITransform, size *scene.Size2D, sprite *scene.Sprite2D, visible bool) {
-	if visible {
-		return
+// Resolve both axes in track coordinates, then map the result to the screen.
+func (snapshot *htmlScrollbarSnapshot) geometry(part *ScrollbarPart) (float32, float32, scene.Size2D) {
+	scroll := &snapshot.scroll
+	axis := part.Axis
+	visible := axis == ScrollbarHorizontal && scroll.Horizontal || axis == ScrollbarVertical && scroll.Vertical
+	if !visible {
+		return 0, 0, scene.Size2D{}
 	}
-	size.Width, size.Height = 0, 0
-	sprite.Width, sprite.Height = 0, 0
-	transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
+	viewport := scroll.ViewportSize
+	if viewport == (mgl32.Vec2{}) {
+		viewport = mgl32.Vec2{snapshot.clip.Width, snapshot.clip.Height}
+	}
+	length := scene.UIScrollTrackSize(scroll, viewport)[axis]
+	thickness := scroll.ScrollbarSize
+	offset, edge := float32(0), viewport[1-axis]
+	if scroll.ScrollbarOverlay {
+		edge = max(edge-thickness, 0)
+	}
+	if part.Kind == ScrollbarThumb {
+		content := scroll.ContentSize[axis]
+		thumb := scene.ScrollThumbSize(length, viewport[axis], content, scroll.ScrollbarMinThumbSize)
+		if distance := content - viewport[axis]; distance > 0 && length > thumb {
+			offset = (length - thumb) * min(max(-scroll.Position[axis]/distance, 0), 1)
+		}
+		length = thumb
+		if !snapshot.active[axis] {
+			inset := min(max(thickness*0.2, 1), 3)
+			edge += inset
+			thickness -= 2 * inset
+		}
+	}
+	if length <= 0 || thickness <= 0 {
+		return 0, 0, scene.Size2D{}
+	}
+	if axis == ScrollbarHorizontal {
+		return offset, edge, scene.Size2D{Width: length, Height: thickness}
+	}
+	return edge, offset, scene.Size2D{Width: thickness, Height: length}
 }
 
 func routeHTMLOverflowEntities(world *ecs.World, owner ecs.Entity, state *htmlRenderState, children []ecs.Entity) {
@@ -3959,12 +3935,14 @@ func htmlOpacityTextureMode(state *htmlRenderState, root *layout.Box, gpuBlur bo
 	// old texture cannot share a newly allocated image, even at the same size.
 	if entry != nil && raster.uploaded != 0 && entry.texture.Width == w && entry.texture.Height == h {
 		if raster.uploaded != raster.version {
-			entry.texture.UpdateRegions([]graphics.TextureRegionUpdate{{Width: w, Height: h, Pixels: raster.image.Pix}})
+			if err := updateHTMLRaster(entry.texture, raster.image.Pix); err != nil {
+				return nil
+			}
 			raster.uploaded = raster.version
 		}
 		return entry.texture
 	}
-	texture := graphics.CreateTextureBySharedImage(&raster.image, false, graphics.ResourceUsageDefault)
+	texture := graphics.TextureFromSharedImage(&raster.image, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	if texture == nil {
 		return nil
 	}
@@ -4159,35 +4137,23 @@ func putHTMLSurface(writer *htmlEntityWriter, owner ecs.Entity, x, y float32, sp
 // truth; this small CPU raster is generated only when an HTML surface is
 // emitted, matching the existing image-provider path used by HTML sprites.
 func htmlGradientTexture(source string, width, height float32) *graphics.Texture {
-	if width <= 0 || height <= 0 || !isHTMLLinearGradient(source) {
+	if width <= 0 || height <= 0 {
 		return nil
 	}
 	stops, direction, ok := parseHTMLLinearGradient(source)
-	if !ok || len(stops) < 2 {
+	if !ok {
 		return nil
 	}
 	w, h := max(1, int(math.Ceil(float64(width)))), max(1, int(math.Ceil(float64(height))))
 	raster := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
-			pixelX := float64(x) * float64(width) / float64(max(w-1, 1))
-			pixelY := float64(y) * float64(height) / float64(max(h-1, 1))
-			progress := gradientProgress(pixelX, pixelY, direction.X, direction.Y, float64(width), float64(height))
-			progress = max(0, min(1, progress))
-			segment := len(stops) - 2
-			for index := 0; index+1 < len(stops); index++ {
-				if progress <= stops[index+1].Position {
-					segment = index
-					break
-				}
-			}
-			left, right := stops[segment], stops[segment+1]
-			local := (progress - left.Position) / max(right.Position-left.Position, 1e-9)
-			local = max(0, min(1, local))
-			raster.SetRGBA(x, y, imageRGBAInterpolate(left.Color, right.Color, local))
+			px := (float64(x) + .5) * float64(width) / float64(w)
+			py := (float64(y) + .5) * float64(height) / float64(h)
+			raster.SetRGBA(x, y, direction.sample(stops, px, py, float64(width), float64(height)))
 		}
 	}
-	return graphics.CreateTextureBySharedImage(raster, false, graphics.ResourceUsageDefault)
+	return graphics.TextureFromSharedImage(raster, graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 }
 
 func htmlGradientTextureFor(state *htmlRenderState, source string, width, height float32) *graphics.Texture {
@@ -4214,8 +4180,9 @@ func isHTMLLinearGradient(source string) bool {
 	if !htmlfeatures.Gradient {
 		return false
 	}
-	trimmed := strings.TrimSpace(strings.ToLower(source))
-	return strings.HasPrefix(trimmed, "linear-gradient(") && strings.HasSuffix(trimmed, ")")
+	const prefix = "linear-gradient("
+	source = strings.TrimSpace(source)
+	return len(source) > len(prefix) && strings.EqualFold(source[:len(prefix)], prefix) && strings.HasSuffix(source, ")")
 }
 
 type htmlGradientDirection struct{ X, Y float64 }
@@ -4226,181 +4193,115 @@ type htmlGradientStop struct {
 }
 
 func parseHTMLLinearGradient(source string) ([]htmlGradientStop, htmlGradientDirection, bool) {
-	trimmed := strings.TrimSpace(source)
-	open := strings.IndexByte(trimmed, '(')
-	if open < 0 || !strings.HasSuffix(trimmed, ")") {
-		return nil, htmlGradientDirection{}, false
-	}
-	parts := splitHTMLGradientParts(trimmed[open+1 : len(trimmed)-1])
-	if len(parts) < 2 {
+	source = strings.TrimSpace(source)
+	if !isHTMLLinearGradient(source) {
 		return nil, htmlGradientDirection{}, false
 	}
 	direction := htmlGradientDirection{Y: 1}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(parts[0])), "to ") {
-		directionText := strings.ToLower(strings.TrimSpace(parts[0]))
-		direction = htmlGradientDirection{}
-		if strings.Contains(directionText, "right") {
-			direction.X = 1
-		}
-		if strings.Contains(directionText, "left") {
-			direction.X = -1
-		}
-		if strings.Contains(directionText, "top") {
-			direction.Y = -1
-		}
-		if strings.Contains(directionText, "bottom") {
-			direction.Y = 1
-		}
-		parts = parts[1:]
-	} else if angle, parsed := parseHTMLGradientAngle(parts[0]); parsed {
-		direction = htmlGradientDirection{X: math.Sin(angle), Y: -math.Cos(angle)}
-		parts = parts[1:]
-	}
-	stops := make([]htmlGradientStop, 0, len(parts))
-	for _, part := range parts {
-		colorText, positionText := splitHTMLGradientStop(part)
-		if colorText == "" {
-			return nil, htmlGradientDirection{}, false
-		}
-		parsedColor, ok := parseHTMLGradientColor(colorText)
-		if !ok {
-			return nil, htmlGradientDirection{}, false
-		}
-		stop := htmlGradientStop{Color: parsedColor}
-		if positionText != "" {
-			positionFields := strings.Fields(positionText)
-			position, parsed := parseHTMLGradientStopPosition(positionFields[0])
-			if !parsed {
-				return nil, htmlGradientDirection{}, false
+	var stops []htmlGradientStop
+	first := true
+	colors := 0
+	for part := range css.Values(source[len("linear-gradient("):len(source)-1], css.Commas) {
+		var fields [3]string
+		n := 0
+		for token := range css.Values(part, css.Whitespace) {
+			if n == len(fields) {
+				return nil, direction, false
 			}
-			stop.Position, stop.Explicit = position, true
+			fields[n] = token
+			n++
 		}
-		stops = append(stops, stop)
+		if n == 0 {
+			return nil, direction, false
+		}
+		if first {
+			first = false
+			if strings.EqualFold(fields[0], "to") {
+				direction = htmlGradientDirection{}
+				for _, side := range fields[1:n] {
+					switch {
+					case direction.X == 0 && strings.EqualFold(side, "right"):
+						direction.X = 1
+					case direction.X == 0 && strings.EqualFold(side, "left"):
+						direction.X = -1
+					case direction.Y == 0 && strings.EqualFold(side, "bottom"):
+						direction.Y = 1
+					case direction.Y == 0 && strings.EqualFold(side, "top"):
+						direction.Y = -1
+					default:
+						return nil, direction, false
+					}
+				}
+				if n < 2 {
+					return nil, direction, false
+				}
+				continue
+			}
+			if n == 1 && strings.ContainsAny(fields[0][:1], "+-.0123456789") {
+				degrees, err := style.ParseAngleDegrees(fields[0])
+				if err != nil {
+					return nil, direction, false
+				}
+				sin, cos := math.Sincos(math.Mod(degrees, 360) * math.Pi / 180)
+				direction = htmlGradientDirection{X: sin, Y: -cos}
+				continue
+			}
+		}
+		parsed, err := style.ParseColor(fields[0])
+		if err != nil {
+			return nil, direction, false
+		}
+		if colors == 0 {
+			stops = make([]htmlGradientStop, 0, 4)
+		}
+		colors++
+		stop := htmlGradientStop{Color: color.RGBA(parsed)}
+		if n == 1 {
+			stops = append(stops, stop)
+		}
+		for _, field := range fields[1:n] {
+			number, percent := strings.CutSuffix(field, "%")
+			position, err := strconv.ParseFloat(number, 64)
+			if err != nil || !percent && position != 0 || math.IsNaN(position) || math.IsInf(position, 0) {
+				return nil, direction, false
+			}
+			stop.Position, stop.Explicit = position/100, true
+			stops = append(stops, stop)
+		}
 	}
-	resolveHTMLGradientStopPositions(stops)
+	if colors < 2 {
+		return nil, direction, false
+	}
+	// Pin the endpoints, then distribute each run between explicit positions.
+	if !stops[len(stops)-1].Explicit {
+		stops[len(stops)-1].Position = 1
+	}
+	stops[0].Explicit, stops[len(stops)-1].Explicit = true, true
+	start := 0
+	for i := 1; i < len(stops); i++ {
+		if !stops[i].Explicit {
+			continue
+		}
+		left := stops[start].Position
+		stops[i].Position = max(stops[i].Position, left)
+		for j := start + 1; j < i; j++ {
+			stops[j].Position = left + (stops[i].Position-left)*float64(j-start)/float64(i-start)
+		}
+		start = i
+	}
 	return stops, direction, true
 }
 
-func splitHTMLGradientStop(input string) (string, string) {
-	trimmed := strings.TrimSpace(input)
-	depth := 0
-	for index, r := range trimmed {
-		switch r {
-		case '(':
-			depth++
-		case ')':
-			if depth > 0 {
-				depth--
-			}
-		default:
-			if depth == 0 && (r == ' ' || r == '\t' || r == '\n' || r == '\r') {
-				return trimmed[:index], strings.TrimSpace(trimmed[index:])
-			}
-		}
+// Project pixel centers onto the gradient line. A corner keyword uses the
+// aspect ratio of the box so the two adjacent corners have equal color.
+func (d htmlGradientDirection) sample(stops []htmlGradientStop, x, y, width, height float64) color.RGBA {
+	dx, dy := d.X, d.Y
+	if math.Abs(dx) == 1 && math.Abs(dy) == 1 {
+		dx, dy = dx*height, dy*width
 	}
-	return trimmed, ""
-}
-
-func parseHTMLGradientStopPosition(input string) (float64, bool) {
-	value := strings.TrimSpace(strings.ToLower(input))
-	if strings.HasSuffix(value, "%") {
-		position, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(value, "%")), 64)
-		return max(0, min(1, position/100)), err == nil
-	}
-	return 0, false
-}
-
-func resolveHTMLGradientStopPositions(stops []htmlGradientStop) {
-	if len(stops) == 0 {
-		return
-	}
-	if !stops[0].Explicit {
-		stops[0].Position = 0
-		stops[0].Explicit = true
-	}
-	if !stops[len(stops)-1].Explicit {
-		stops[len(stops)-1].Position = 1
-		stops[len(stops)-1].Explicit = true
-	}
-	for index := 1; index < len(stops); index++ {
-		if stops[index].Explicit && stops[index].Position < stops[index-1].Position {
-			stops[index].Position = stops[index-1].Position
-		}
-	}
-	for index := 1; index < len(stops)-1; {
-		if stops[index].Explicit {
-			index++
-			continue
-		}
-		start := index - 1
-		for index < len(stops) && !stops[index].Explicit {
-			index++
-		}
-		end := index
-		left, right := stops[start].Position, stops[end].Position
-		span := max(end-start, 1)
-		for current := start + 1; current < end; current++ {
-			stops[current].Position = left + (right-left)*float64(current-start)/float64(span)
-		}
-	}
-}
-
-func parseHTMLGradientAngle(input string) (float64, bool) {
-	value := strings.TrimSpace(strings.ToLower(input))
-	if !strings.HasSuffix(value, "deg") {
-		return 0, false
-	}
-	degrees, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(value, "deg")), 64)
-	if err != nil {
-		return 0, false
-	}
-	return degrees * math.Pi / 180, true
-}
-
-func gradientProgress(x, y, dx, dy, width, height float64) float64 {
-	length := math.Hypot(dx, dy)
-	if length <= 1e-9 {
-		return y / max(height, 1e-9)
-	}
-	dx, dy = dx/length, dy/length
-	minimum, maximum := math.Inf(1), math.Inf(-1)
-	for _, point := range [4][2]float64{{0, 0}, {width, 0}, {0, height}, {width, height}} {
-		projection := point[0]*dx + point[1]*dy
-		minimum, maximum = min(minimum, projection), max(maximum, projection)
-	}
-	return (x*dx + y*dy - minimum) / max(maximum-minimum, 1e-9)
-}
-
-func splitHTMLGradientParts(input string) []string {
-	parts := make([]string, 0, 4)
-	start, depth := 0, 0
-	for index, r := range input {
-		switch r {
-		case '(':
-			depth++
-		case ')':
-			if depth > 0 {
-				depth--
-			}
-		case ',':
-			if depth == 0 {
-				parts = append(parts, strings.TrimSpace(input[start:index]))
-				start = index + 1
-			}
-		}
-	}
-	parts = append(parts, strings.TrimSpace(input[start:]))
-	return parts
-}
-
-func parseHTMLGradientColor(input string) (color.RGBA, bool) {
-	parsed, err := style.ParseColor(input)
-	return color.RGBA(parsed), err == nil
-}
-
-func imageRGBAInterpolate(left, right color.RGBA, amount float64) color.RGBA {
-	lerp := func(a, b uint8) uint8 { return uint8(math.Round(float64(a) + (float64(b)-float64(a))*amount)) }
-	return color.RGBA{R: lerp(left.R, right.R), G: lerp(left.G, right.G), B: lerp(left.B, right.B), A: lerp(left.A, right.A)}
+	span := math.Abs(dx)*width + math.Abs(dy)*height
+	progress := .5 + ((x-width*.5)*dx+(y-height*.5)*dy)/max(span, 1e-9)
+	return htmlGradientColorAt(stops, progress)
 }
 
 func emitHTMLControl(world *ecs.World, owner ecs.Entity, state *htmlRenderState, node *uinode.Node, rect layout.Rect, border layout.Edges, computed *style.ComputedStyle, stackIndex int, passThrough, visible bool) ecs.Entity {
@@ -4411,7 +4312,7 @@ func emitHTMLControl(world *ecs.World, owner ecs.Entity, state *htmlRenderState,
 	markHTMLChildNode(world, entity, node)
 	state.Children = append(state.Children, entity)
 	htmlSpawnControlVisuals(world, owner, state, entity, node, stackIndex)
-	if isHTMLCheckboxNode(node) && htmlUsesNativeAppearance(computed) {
+	if element.HasInputType(node, "checkbox") && htmlUsesNativeAppearance(computed) {
 		if mark := spawnHTMLCheckboxMark(world, owner, entity, rect, computed, stackIndex+1, visible); mark != 0 {
 			state.Children = append(state.Children, mark)
 		}
@@ -4431,12 +4332,13 @@ func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rec
 	width, height := float32(rect.Width), float32(rect.Height)
 	sprite := scene.NewSprite2D()
 	sprite.Shape, sprite.Width, sprite.Height = shape, width, height
-	control := htmlControlFromNode(owner, node)
+	state := world.GetMut[htmlRenderState](owner)
+	control := state.htmlControlFromNode(owner, node)
 	control.PaddingBox = scene.TextRangeRect2D{
 		X: float32(border.Left), Y: float32(border.Top),
 		Width: float32(max(rect.Width-border.Left-border.Right, 0)), Height: float32(max(rect.Height-border.Top-border.Bottom, 0)),
 	}
-	if state := world.GetMut[htmlRenderState](owner); state != nil {
+	if state != nil {
 		state.SyncStats.UpdatedControls++
 		control.RenderRevision = state.RenderGeneration
 		if computed, exists := state.Styles.Get(node); exists && node.Data == "textarea" {
@@ -4532,9 +4434,9 @@ func spawnHTMLEditableVisual(world *ecs.World, owner, editable ecs.Entity, visua
 	bundle := beginHTMLEntity(world, owner, htmlEntityNode(world, editable), htmlRoleEditableVisual, variant, editable, 12)
 	bundle.putPlacement(editable, 0, 0, stackIndex, false)
 	(&bundle).putHTML(scene.Size2D{Width: 1, Height: 1})
-	(&bundle).putHTML(scene.NewUIBackground2D(scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0)))
+	(&bundle).putHTML(scene.NewUIShape2D[scene.UIBackground](scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0)))
 	(&bundle).putHTML(scene.NewUIImage2D(nil))
-	(&bundle).putHTML(scene.NewUIBorder2D(scene.Shape2D{}))
+	(&bundle).putHTML(scene.NewUIShape2D[scene.UIBorder](scene.Shape2D{}))
 	(&bundle).putHTML(visual)
 	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
@@ -4548,24 +4450,20 @@ func spawnHTMLControlVisual(world *ecs.World, owner, control ecs.Entity, visual 
 	bundle := beginHTMLEntity(world, owner, htmlEntityNode(world, control), htmlRoleControlVisual, variant, control, 12)
 	bundle.putPlacement(control, 0, 0, stackIndex, false)
 	(&bundle).putHTML(scene.Size2D{Width: 1, Height: 1})
-	(&bundle).putHTML(scene.NewUIBackground2D(scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0)))
+	(&bundle).putHTML(scene.NewUIShape2D[scene.UIBackground](scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0)))
 	(&bundle).putHTML(scene.NewUIImage2D(nil))
-	(&bundle).putHTML(scene.NewUIBorder2D(scene.Shape2D{}))
+	(&bundle).putHTML(scene.NewUIShape2D[scene.UIBorder](scene.Shape2D{}))
 	(&bundle).putHTML(visual)
 	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
 
 func isHTMLEditableControlNode(node *uinode.Node) bool {
-	return htmlfeatures.TextEditing && node != nil && node.Type == uinode.ElementNode && element.IsTextControl(node.Data, node.AttrValue("type"))
-}
-
-func isHTMLCheckboxNode(node *uinode.Node) bool {
-	if node == nil || node.Type != uinode.ElementNode || node.Data != "input" {
+	// Keep the disabled path small enough to inline and discard its callers' editing branches.
+	if !htmlfeatures.TextEditing {
 		return false
 	}
-	typeValue, _ := node.Attr("type")
-	return strings.EqualFold(strings.TrimSpace(typeValue), "checkbox")
+	return node != nil && node.Type == uinode.ElementNode && element.IsTextControl(node.Data, node.AttrValue("type"))
 }
 
 func htmlUsesNativeAppearance(computed *style.ComputedStyle) bool {
@@ -4576,10 +4474,10 @@ func htmlTextareaWrap(computed *style.ComputedStyle) bool {
 	return computed.WhiteSpace.Keyword != "pre" && computed.WhiteSpace.Keyword != "nowrap"
 }
 
-func htmlControlFromNode(owner ecs.Entity, node *uinode.Node) Control {
+func (state *htmlRenderState) htmlControlFromNode(owner ecs.Entity, node *uinode.Node) Control {
 	control := Control{Owner: owner, Tag: node.Data, Selected: -1, DefaultSelected: -1, SelectionAnchor: -1, SelectionFocus: -1}
 	control.ID, _ = node.Attr("id")
-	if form := element.FormOwner(node); form != nil {
+	if form := state.formOwner(node); form != nil {
 		control.FormID, _ = form.Attr("id")
 	}
 	control.Name, _ = node.Attr("name")
@@ -4597,22 +4495,19 @@ func htmlControlFromNode(owner ecs.Entity, node *uinode.Node) Control {
 		control.MaxLength, _ = strconv.Atoi(strings.TrimSpace(raw))
 	}
 	if htmlfeatures.Select && node.Data == "select" {
-		control.Multiple = htmlNodeHasAttr(node, "multiple")
-		appendHTMLSelectOptions(node, &control)
-		syncHTMLSelectOptionStates(&control)
-		control.DefaultSelected = element.DefaultSelectedIndex(node)
+		control.readOptions()
 	}
 	return control
 }
 
 func htmlDefaultControlValue(node *uinode.Node) string {
 	if node.Data == "textarea" {
-		return htmlNodeText(node)
+		return node.TextContent()
 	}
 	if value, ok := node.Attr("value"); ok {
 		return value
 	}
-	if element.HasInputType(node, "checkbox") || element.HasInputType(node, "radio") {
+	if element.IsChoiceInput(node) {
 		return "on"
 	}
 	return ""
@@ -4625,7 +4520,7 @@ func htmlFocusableFromNode(owner ecs.Entity, node *uinode.Node) (Focusable, bool
 	tabIndex, explicitTabIndex := element.TabIndex(node)
 	control := element.IsWidgetControl(node)
 	editingHost := htmlfeatures.TextEditing && element.IsEditingHost(node)
-	if control && (element.IsDisabled(node) || node.Data == "input" && strings.EqualFold(strings.TrimSpace(inputType(node)), "hidden")) {
+	if control && (element.IsDisabled(node) || element.HasInputType(node, "hidden")) {
 		return Focusable{}, false
 	}
 	if !control && !explicitTabIndex && !editingHost {
@@ -4638,16 +4533,15 @@ func htmlFocusableFromNode(owner ecs.Entity, node *uinode.Node) (Focusable, bool
 		tabIndex = 0
 	}
 	value := Focusable{
-		Owner: owner, ID: attributeValue(node, "id"), Tag: node.Data, Type: inputType(node), TabIndex: tabIndex, Order: node.Order,
+		Owner: owner, ID: node.AttrValue("id"), Tag: node.Data, Type: node.AttrValue("type"), TabIndex: tabIndex, Order: node.Order,
 		Sequential: !explicitTabIndex || tabIndex >= 0, Pointer: true,
 		AutoFocus: htmlNodeHasAttr(node, "autofocus"), FocusVisible: editingHost || isHTMLEditableControlNode(node),
 	}
 	return value, true
 }
 
-func inputType(node *uinode.Node) string {
-	value, _ := node.Attr("type")
-	return value
+func (state *htmlRenderState) controlGroup(node *uinode.Node) *htmlEntityGroup {
+	return state.EntityGroups[htmlRenderIdentity{Node: node, Role: htmlRoleControl, Variant: node.AttrValue("type")}]
 }
 
 // ControlByID returns the rendered form control for the first matching DOM
@@ -4671,7 +4565,7 @@ func ControlByID(world *ecs.World, owner ecs.Entity, id string) (ecs.Entity, boo
 	if !element.IsWidgetControl(node) {
 		return 0, false
 	}
-	group := state.EntityGroups[htmlRenderIdentity{Node: node, Role: htmlRoleControl, Variant: inputType(node)}]
+	group := state.controlGroup(node)
 	if group == nil {
 		return 0, false
 	}
@@ -4683,77 +4577,61 @@ func ControlByID(world *ecs.World, owner ecs.Entity, id string) (ecs.Entity, boo
 	return 0, false
 }
 
-func attributeValue(node *uinode.Node, name string) string {
-	value, _ := node.Attr(name)
-	return value
-}
-
-func appendHTMLSelectOptions(node *uinode.Node, control *Control) {
-	appendHTMLSelectOptionsInto(node, control, false)
-}
-
-func appendHTMLSelectOptionsInto(node *uinode.Node, control *Control, inheritedDisabled bool) {
-	if node == nil || control == nil {
-		return
+func (control *Control) readOptions() {
+	previous := control.Options
+	control.Options = previous[:0]
+	control.Selected, control.SelectedCount, control.DirtySelected = -1, 0, false
+	control.Multiple = htmlNodeHasAttr(control.node, "multiple")
+	control.DefaultSelected = element.WalkSelectDefaults(control.node, control.appendOption)
+	if len(control.Options) < len(previous) {
+		clear(previous[len(control.Options):])
 	}
-	for _, child := range node.Children {
-		if child == nil || child.Type != uinode.ElementNode {
-			continue
+}
+
+func (control *Control) appendOption(node *uinode.Node, disabled, authored bool) {
+	label := strings.TrimSpace(node.TextContent())
+	value, ok := node.Attr("value")
+	if !ok {
+		value = label
+	}
+	option := SelectOption{node: node, Value: value, Label: label, Disabled: disabled, DefaultSelected: authored}
+	control.recordSelection(len(control.Options), option, option.Selected())
+	control.Options = append(control.Options, option)
+}
+
+func (control *Control) recordSelection(index int, option SelectOption, selected bool) {
+	if selected {
+		if control.Selected < 0 {
+			control.Selected = index
 		}
-		if child.Data == "option" {
-			label := strings.TrimSpace(htmlNodeText(child))
-			optionValue, hasValue := child.Attr("value")
-			if !hasValue {
-				optionValue = label
-			}
-			option := SelectOption{
-				node:  child,
-				Value: optionValue, Label: label, Disabled: inheritedDisabled || htmlNodeHasAttr(child, "disabled"),
-				DefaultSelected: htmlNodeHasAttr(child, "selected"),
-			}
-			control.Options = append(control.Options, option)
-			continue
-		}
-		childDisabled := inheritedDisabled || child.Data == "optgroup" && htmlNodeHasAttr(child, "disabled")
-		appendHTMLSelectOptionsInto(child, control, childDisabled)
+		control.SelectedCount++
 	}
+	control.DirtySelected = control.DirtySelected || option.dirtySelected()
 }
 
-func syncHTMLSelectOptionStates(control *Control) {
-	if control == nil || control.Tag != "select" {
-		return
-	}
+// updateSelection refreshes the live selection summary. For an inclusive
+// user range it also updates enabled options during that same pass.
+func (control *Control) updateSelection(start, end int) bool {
 	control.Selected = -1
 	control.SelectedCount = 0
 	control.DirtySelected = false
+	changed := false
 	for index, option := range control.Options {
-		if option.Selected() {
-			if control.Selected < 0 {
-				control.Selected = index
-			}
-			control.SelectedCount++
+		selected := option.Selected()
+		if start >= 0 && !option.Disabled && selected != (index >= start && index <= end) {
+			selected = index >= start && index <= end
+			option.node.States.Set(element.StateChecked, selected)
+			option.node.States.Set(element.StateDirtySelected, true)
+			changed = true
 		}
-		control.DirtySelected = control.DirtySelected || option.dirtySelected()
+		control.recordSelection(index, option, selected)
 	}
+	return changed
 }
 
 func htmlNodeHasAttr(node *uinode.Node, name string) bool {
 	_, ok := node.Attr(name)
 	return ok
-}
-
-func htmlNodeText(node *uinode.Node) string {
-	if node == nil {
-		return ""
-	}
-	if node.Type == uinode.TextNode {
-		return node.Data
-	}
-	var builder strings.Builder
-	for _, child := range node.Children {
-		builder.WriteString(htmlNodeText(child))
-	}
-	return builder.String()
 }
 
 // spawnHTMLEditableText flattens an editing host into one live text visual.
@@ -4791,7 +4669,7 @@ func spawnHTMLEditableText(world *ecs.World, owner ecs.Entity, state *htmlRender
 }
 
 func spawnHTMLImage(world *ecs.World, owner ecs.Entity, fragment layout.ImageFragment, stackIndex int, visible bool) (ecs.Entity, bool) {
-	if !htmlStyleVisible(fragment.Style) {
+	if !htmlfeatures.Images || !htmlStyleVisible(fragment.Style) {
 		return 0, false
 	}
 	provider, ok := world.GetResource[ImageProvider]()

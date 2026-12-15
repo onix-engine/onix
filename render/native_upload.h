@@ -10,9 +10,9 @@
 // Cache only native-owned snapshots. In particular, never retain a cgo input
 // pointer: callers may overwrite their scratch slices immediately after a draw.
 typedef struct {
+	const void *data;
 	uint64_t resource, offset, hash;
 	size_t size;
-	const void *data;
 } OnixNativeUpload;
 
 typedef struct {

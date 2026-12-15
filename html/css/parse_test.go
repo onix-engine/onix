@@ -50,7 +50,7 @@ func TestAttributeOperatorsAndGeneralSibling(t *testing.T) {
 		t.Fatalf("parse dom: %v", err)
 	}
 	selector := stylesheet.Rules[0].Selectors[0]
-	if !Match(selector, doc.Children[1]) || !Match(selector, doc.Children[2]) {
+	if !Match(selector, doc.Children[1], nil, nil) || !Match(selector, doc.Children[2], nil, nil) {
 		t.Fatal("general sibling selector did not match both following elements")
 	}
 	if got := selector.CSS(); got != `[data-kind^="Card" i] ~ .target` {
@@ -85,7 +85,11 @@ func TestImportantWhitespaceCommentsAndQuotedValues(t *testing.T) {
 		{`var(--x, !important)`, `var(--x, !important)`, false},
 		{`red \!important`, `red \!important`, false},
 	} {
-		value, important := SplitImportant(test.input)
+		clean, err := StripComments(test.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, important := splitImportant(clean)
 		if value != test.value || important != test.important {
 			t.Fatalf("%q => %q %v, want %q %v", test.input, value, important, test.value, test.important)
 		}
@@ -122,7 +126,7 @@ func TestSelectorValuesAreCaseSensitive(t *testing.T) {
 			t.Fatalf("parse selector %q: %v", selector, err)
 		}
 		want := selector == "#Card.Hero"
-		if got := Match(stylesheet.Rules[0].Selectors[0], node); got != want {
+		if got := Match(stylesheet.Rules[0].Selectors[0], node, nil, nil); got != want {
 			t.Fatalf("match(%q) = %v, want %v", selector, got, want)
 		}
 	}
@@ -143,13 +147,13 @@ func TestAttributePresenceSelectors(t *testing.T) {
 	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "div[hidden]"; got != want {
 		t.Fatalf("attribute selector string = %q, want %q", got, want)
 	}
-	if !Match(stylesheet.Rules[0].Selectors[0], hidden) || Match(stylesheet.Rules[0].Selectors[0], shown) {
+	if !Match(stylesheet.Rules[0].Selectors[0], hidden, nil, nil) || Match(stylesheet.Rules[0].Selectors[0], shown, nil, nil) {
 		t.Fatal("[hidden] selector did not match attribute presence")
 	}
-	if Match(stylesheet.Rules[1].Selectors[0], hidden) || !Match(stylesheet.Rules[1].Selectors[0], shown) {
+	if Match(stylesheet.Rules[1].Selectors[0], hidden, nil, nil) || !Match(stylesheet.Rules[1].Selectors[0], shown, nil, nil) {
 		t.Fatal(":not([hidden]) selector did not match attribute absence")
 	}
-	if got, want := CalculateSpecificity(stylesheet.Rules[0].Selectors[0]), (Specificity{Class: 1, Tag: 1}); got != want {
+	if got, want := stylesheet.Rules[0].Selectors[0].Analyze().Specificity, (Specificity{Class: 1, Tag: 1}); got != want {
 		t.Fatalf("attribute selector specificity = %#v, want %#v", got, want)
 	}
 }
@@ -163,15 +167,15 @@ func TestEmptyAndPlaceholderWhitespaceSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse dom: %v", err)
 	}
-	if Match(stylesheet.Rules[0].Selectors[0], doc.Children[0]) {
+	if Match(stylesheet.Rules[0].Selectors[0], doc.Children[0], nil, nil) {
 		t.Fatal(":empty should not match an element containing whitespace text")
 	}
-	if Match(stylesheet.Rules[0].Selectors[1], doc.Children[1]) {
+	if Match(stylesheet.Rules[0].Selectors[1], doc.Children[1], nil, nil) {
 		t.Fatal(":placeholder-shown should not match a textarea containing whitespace text")
 	}
 	empty := uinode.NewElement("div")
 	empty.AppendChild(uinode.NewText(""))
-	if !Match(stylesheet.Rules[0].Selectors[0], empty) {
+	if !Match(stylesheet.Rules[0].Selectors[0], empty, nil, nil) {
 		t.Fatal(":empty should ignore zero-length text nodes")
 	}
 }
@@ -195,7 +199,7 @@ func TestUniversalSelector(t *testing.T) {
 	if got, want := stylesheet.Rules[0].Selectors[0].CSS(), "*"; got != want {
 		t.Fatalf("universal selector string = %q, want %q", got, want)
 	}
-	if got := CalculateSpecificity(stylesheet.Rules[0].Selectors[0]); got != (Specificity{}) {
+	if got := stylesheet.Rules[0].Selectors[0].Analyze().Specificity; got != (Specificity{}) {
 		t.Fatalf("universal selector specificity = %#v, want zero", got)
 	}
 	if got, want := stylesheet.Rules[1].Selectors[0].CSS(), "*.card"; got != want {
@@ -206,10 +210,10 @@ func TestUniversalSelector(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse dom: %v", err)
 	}
-	if !Match(stylesheet.Rules[0].Selectors[0], doc.Children[0]) || !Match(stylesheet.Rules[0].Selectors[0], doc.Children[1]) {
+	if !Match(stylesheet.Rules[0].Selectors[0], doc.Children[0], nil, nil) || !Match(stylesheet.Rules[0].Selectors[0], doc.Children[1], nil, nil) {
 		t.Fatal("universal selector should match every element")
 	}
-	if !Match(stylesheet.Rules[1].Selectors[0], doc.Children[0]) || Match(stylesheet.Rules[1].Selectors[0], doc.Children[1]) {
+	if !Match(stylesheet.Rules[1].Selectors[0], doc.Children[0], nil, nil) || Match(stylesheet.Rules[1].Selectors[0], doc.Children[1], nil, nil) {
 		t.Fatal("universal compound selector should match only its class")
 	}
 }
@@ -230,10 +234,10 @@ func TestChildCombinatorSelector(t *testing.T) {
 	}
 	direct := doc.Children[0].Children[0]
 	nested := direct.Children[0]
-	if !Match(selector, direct) {
+	if !Match(selector, direct, nil, nil) {
 		t.Fatal("child selector should match direct child")
 	}
-	if Match(selector, nested) {
+	if Match(selector, nested, nil, nil) {
 		t.Fatal("child selector should not match deeper descendant")
 	}
 }
@@ -250,7 +254,7 @@ func TestClassMatchingDoesNotAllocate(t *testing.T) {
 	node := doc.Children[0]
 	selector := stylesheet.Rules[0].Selectors[0]
 	if allocations := testing.AllocsPerRun(100, func() {
-		if !Match(selector, node) {
+		if !Match(selector, node, nil, nil) {
 			t.Fatal("selector should match")
 		}
 	}); allocations != 0 {
@@ -287,16 +291,16 @@ func TestParseAndMatchSelectors(t *testing.T) {
 	}
 
 	target := doc.Children[0].Children[1].Children[0]
-	if !Match(rule.Selectors[0], target) {
+	if !Match(rule.Selectors[0], target, nil, nil) {
 		t.Fatalf("selector %q should match target node", rule.Selectors[0].CSS())
 	}
 
-	if !Match(rule.Selectors[1], target) {
+	if !Match(rule.Selectors[1], target, nil, nil) {
 		t.Fatalf("selector %q should match target node", rule.Selectors[1].CSS())
 	}
 
 	child := target.Children[0]
-	if Match(rule.Selectors[1], child) {
+	if Match(rule.Selectors[1], child, nil, nil) {
 		t.Fatalf("selector %q should not match child node", rule.Selectors[1].CSS())
 	}
 }
@@ -343,7 +347,7 @@ func TestCalculateSpecificity(t *testing.T) {
 		},
 	}
 
-	got := CalculateSpecificity(selector)
+	got := selector.Analyze().Specificity
 	if got != (Specificity{ID: 1, Class: 5, Tag: 2}) {
 		t.Fatalf("specificity = %#v", got)
 	}
@@ -404,7 +408,7 @@ func TestMatchStaticPseudoClasses(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse selector %q: %v", test.selector, err)
 		}
-		got := Match(stylesheet.Rules[0].Selectors[0], test.node)
+		got := Match(stylesheet.Rules[0].Selectors[0], test.node, nil, nil)
 		if got != test.want {
 			t.Fatalf("match(%q) = %v, want %v", test.selector, got, test.want)
 		}
@@ -431,19 +435,19 @@ func TestParseAndMatchFunctionalPseudoClasses(t *testing.T) {
 	lead := body.Children[2]
 	s2 := body.Children[3].Children[1]
 
-	if Match(stylesheet.Rules[0].Selectors[0], b) {
+	if Match(stylesheet.Rules[0].Selectors[0], b, nil, nil) {
 		t.Fatal("nth-child(2n+1) should not match second li")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[0], c) {
+	if !Match(stylesheet.Rules[0].Selectors[0], c, nil, nil) {
 		t.Fatal("nth-child(2n+1) should match third li")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[1], hero) {
+	if !Match(stylesheet.Rules[0].Selectors[1], hero, nil, nil) {
 		t.Fatal(":is should match hero")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[2], lead) {
+	if !Match(stylesheet.Rules[0].Selectors[2], lead, nil, nil) {
 		t.Fatal(":where should match lead")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[3], s2) {
+	if !Match(stylesheet.Rules[0].Selectors[3], s2, nil, nil) {
 		t.Fatal("nth-of-type should match second span")
 	}
 }
@@ -469,22 +473,22 @@ func TestMatchNthLastAndPlaceholderShownPseudoClasses(t *testing.T) {
 	area := body.Children[4]
 	done := body.Children[5]
 
-	if !Match(stylesheet.Rules[0].Selectors[0], b) {
+	if !Match(stylesheet.Rules[0].Selectors[0], b, nil, nil) {
 		t.Fatal("nth-last-child(2) should match second li")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[1], s2) {
+	if !Match(stylesheet.Rules[0].Selectors[1], s2, nil, nil) {
 		t.Fatal("nth-last-of-type(1) should match last span")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[2], shown) {
+	if !Match(stylesheet.Rules[0].Selectors[2], shown, nil, nil) {
 		t.Fatal("placeholder-shown should match empty input with placeholder")
 	}
-	if Match(stylesheet.Rules[0].Selectors[2], filled) {
+	if Match(stylesheet.Rules[0].Selectors[2], filled, nil, nil) {
 		t.Fatal("placeholder-shown should not match filled input")
 	}
-	if !Match(stylesheet.Rules[0].Selectors[3], area) {
+	if !Match(stylesheet.Rules[0].Selectors[3], area, nil, nil) {
 		t.Fatal("placeholder-shown should match empty textarea")
 	}
-	if Match(stylesheet.Rules[0].Selectors[3], done) {
+	if Match(stylesheet.Rules[0].Selectors[3], done, nil, nil) {
 		t.Fatal("placeholder-shown should not match textarea with content")
 	}
 }
@@ -505,7 +509,7 @@ func TestMatchContextCachesChildIndicesPerParent(t *testing.T) {
 			continue
 		}
 		for _, selector := range selectorSheet.Rules[0].Selectors {
-			if !MatchWithStateAndContext(selector, child, nil, ctx) {
+			if !Match(selector, child, nil, ctx) {
 				t.Fatalf("selector %q did not match %s", selector.CSS(), child.Data)
 			}
 		}
@@ -539,19 +543,19 @@ func TestAuthoredAttributesDoNotCreateInputPseudoClasses(t *testing.T) {
 	pressed := body.Children[3]
 	plain := body.Children[4]
 
-	if Match(stylesheet.Rules[0].Selectors[0], focus) {
+	if Match(stylesheet.Rules[0].Selectors[0], focus, nil, nil) {
 		t.Fatal(":focus matched data-focus without document focus")
 	}
-	if Match(stylesheet.Rules[0].Selectors[1], wrap) {
+	if Match(stylesheet.Rules[0].Selectors[1], wrap, nil, nil) {
 		t.Fatal(":focus-within matched data-focus without document focus")
 	}
-	if Match(stylesheet.Rules[0].Selectors[2], hovered) {
+	if Match(stylesheet.Rules[0].Selectors[2], hovered, nil, nil) {
 		t.Fatal(":hover matched data-hover without pointer state")
 	}
-	if Match(stylesheet.Rules[0].Selectors[3], pressed) {
+	if Match(stylesheet.Rules[0].Selectors[3], pressed, nil, nil) {
 		t.Fatal(":active matched data-active without activation state")
 	}
-	if Match(stylesheet.Rules[0].Selectors[1], plain) {
+	if Match(stylesheet.Rules[0].Selectors[1], plain, nil, nil) {
 		t.Fatal(":focus-within should not match unfocused subtree")
 	}
 }
@@ -574,23 +578,23 @@ func TestMatchInputPseudoClassesWithExplicitState(t *testing.T) {
 	pressed := body.Children[3]
 	state := &State{Focused: inside, Hovered: hovered, Active: pressed}
 
-	if MatchWithState(stylesheet.Rules[0].Selectors[0], focus, state) {
+	if Match(stylesheet.Rules[0].Selectors[0], focus, state, nil) {
 		t.Fatal(":focus matched an element other than the focus target")
 	}
-	if !MatchWithState(stylesheet.Rules[0].Selectors[1], wrap, state) {
+	if !Match(stylesheet.Rules[0].Selectors[1], wrap, state, nil) {
 		t.Fatal(":focus-within should match explicit state")
 	}
-	if !MatchWithState(stylesheet.Rules[0].Selectors[2], hovered, state) {
+	if !Match(stylesheet.Rules[0].Selectors[2], hovered, state, nil) {
 		t.Fatal(":hover should match explicit state")
 	}
-	if !MatchWithState(stylesheet.Rules[0].Selectors[3], pressed, state) {
+	if !Match(stylesheet.Rules[0].Selectors[3], pressed, state, nil) {
 		t.Fatal(":active should match explicit state")
 	}
 	ancestorRule, err := Parse(`:hover { color: #000; }`)
 	if err != nil {
 		t.Fatalf("parse ancestor hover selector: %v", err)
 	}
-	if !MatchWithState(ancestorRule.Rules[0].Selectors[0], body, &State{Hovered: hovered}) {
+	if !Match(ancestorRule.Rules[0].Selectors[0], body, &State{Hovered: hovered}, nil) {
 		t.Fatal(":hover should match an ancestor of the hover target")
 	}
 }
@@ -626,13 +630,13 @@ func TestAdjacentSelectorAndAncestorBacktracking(t *testing.T) {
 				}
 			}
 			visit(doc)
-			if got := Match(sheet.Rules[0].Selectors[0], target); got != tc.want {
+			if got := Match(sheet.Rules[0].Selectors[0], target, nil, nil); got != tc.want {
 				t.Fatalf("match=%v want %v", got, tc.want)
 			}
 			if _, err := Parse(sheet.CSS()); err != nil {
 				t.Fatal(err)
 			}
-			if allocations := testing.AllocsPerRun(100, func() { Match(sheet.Rules[0].Selectors[0], target) }); allocations != 0 {
+			if allocations := testing.AllocsPerRun(100, func() { Match(sheet.Rules[0].Selectors[0], target, nil, nil) }); allocations != 0 {
 				t.Fatalf("match allocated %v", allocations)
 			}
 		})
@@ -679,4 +683,16 @@ func BenchmarkParseStylesheetParts(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestSelectorAnalysisIncludesNestedDependencies(t *testing.T) {
+	sheet, err := Parse(`div:is(#id, :not(a + b)):where(:hover, #ignored) {color:red}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selector := sheet.Rules[0].Selectors[0]
+	got := selector.Analyze()
+	if got.Specificity != (Specificity{ID: 1, Tag: 1}) || !got.SiblingMutation || !got.InputDependent || got.DocumentMutation {
+		t.Fatalf("selector analysis = %+v", got)
+	}
 }

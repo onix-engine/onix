@@ -33,7 +33,7 @@ func BenchmarkMatchContextStorage(b *testing.B) {
 							ctx = NewMatchContext()
 						}
 						for _, node := range parent.Children {
-							MatchWithStateAndContext(selector, node, nil, ctx)
+							Match(selector, node, nil, ctx)
 						}
 					}
 					run()

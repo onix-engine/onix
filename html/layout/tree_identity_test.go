@@ -21,7 +21,7 @@ func TestBoxCreationThroughDisplayContents(t *testing.T) {
 		if (cache.BoxForNode(word) != nil) != wantBox || (cache.BoxForNode(item) != nil) != wantBox || cache.BoxForNode(space) != nil {
 			t.Fatalf("wrong boxes for text, inline element or whitespace under %s", display)
 		}
-		fresh, err := Build(root, styles, face, 320, 200)
+		fresh, err := BuildWithFonts(root, styles, face, nil, 320, 200)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +48,7 @@ func TestRetainedBoxIDsSurviveTopologyChanges(t *testing.T) {
 	} {
 		mutate()
 		var err error
-		styles, err = style.ComputeWithViewport(root, nil, style.Viewport{Width: 320, Height: 200})
+		styles, err = style.ComputeFresh(root, nil, style.Viewport{Width: 320, Height: 200}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

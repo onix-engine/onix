@@ -24,7 +24,7 @@ func TestMatchContextResetInvalidatesBorrowedData(t *testing.T) {
 		t.Helper()
 		for _, node := range []*uinode.Node{parent, first, second} {
 			for _, selector := range sheet.Rules[0].Selectors {
-				if got, want := MatchWithStateAndContext(selector, node, state, ctx), MatchWithState(selector, node, state); got != want {
+				if got, want := Match(selector, node, state, ctx), Match(selector, node, state, nil); got != want {
 					t.Fatalf("%s on %s: cached=%v fresh=%v", selector.CSS(), node.Data, got, want)
 				}
 			}
@@ -62,11 +62,11 @@ func TestMatchContextOversizedWorkspaceReleased(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !MatchWithStateAndContext(sheet.Rules[0].Selectors[0], node, nil, ctx) {
+	if !Match(sheet.Rules[0].Selectors[0], node, nil, ctx) {
 		t.Fatal("matcher failed after releasing oversized workspace")
 	}
 	ctx.Reset()
-	if allocs := testing.AllocsPerRun(100, func() { MatchWithStateAndContext(sheet.Rules[0].Selectors[0], node, nil, ctx); ctx.Reset() }); allocs != 0 {
+	if allocs := testing.AllocsPerRun(100, func() { Match(sheet.Rules[0].Selectors[0], node, nil, ctx); ctx.Reset() }); allocs != 0 {
 		t.Fatalf("small matcher did not return to zero allocation reuse: %g", allocs)
 	}
 }
@@ -86,7 +86,7 @@ func TestAttributeOnlyMatchingNeedsNoWorkspace(t *testing.T) {
 	}
 	ctx := NewMatchContext()
 	if allocs := testing.AllocsPerRun(100, func() {
-		if !MatchWithStateAndContext(sheet.Rules[0].Selectors[0], node, nil, ctx) {
+		if !Match(sheet.Rules[0].Selectors[0], node, nil, ctx) {
 			panic("attribute selector failed")
 		}
 		ctx.Reset()

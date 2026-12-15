@@ -27,7 +27,7 @@ func (a *ModuleEditor) startModuleBuild() error {
 	a.changed()
 	go func() {
 		artifact, err := BuildProject(options)
-		done <- buildResult{artifact: artifact, outputDir: buildPlatformOutputDir(options.ProjectDir, options.Platform), err: err}
+		done <- buildResult{artifact: artifact, outputDir: options.outputDir(), err: err}
 		if wake != nil {
 			wake()
 		}

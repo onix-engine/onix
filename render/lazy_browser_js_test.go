@@ -132,13 +132,14 @@ func testBrowserLazySurfaceDepthPixels(t *testing.T, antialias bool) {
 	must(err)
 	defer targets.DestroyRenderTarget(depth)
 	shaders := driver.(MeshShaderDriver)
-	probe, err := shaders.CreateMeshShader(ShaderDescriptor{
-		WebGPUFragmentSource: `@group(0) @binding(18) var shadowTex: texture_2d<f32>;
+	source := `@group(0) @binding(18) var shadowTex: texture_2d<f32>;
 			@fragment fn mesh_fragment() -> @location(0) vec4<f32> {
 				return vec4<f32>(textureLoad(shadowTex, vec2<i32>(8), 0).r, 0, 0, 1);
-			}`,
-		WebGL2FragmentSource: "#version 300 es\nprecision highp float; uniform highp sampler2D shadowTex; out vec4 color; void main() { color=vec4(texelFetch(shadowTex,ivec2(8),0).r,0,0,1); }",
-	})
+			}`
+	if CompiledBackend == BackendWebGL {
+		source = "#version 300 es\nprecision highp float; uniform highp sampler2D shadowTex; out vec4 color; void main() { color=vec4(texelFetch(shadowTex,ivec2(8),0).r,0,0,1); }"
+	}
+	probe, err := shaders.CreateMeshShader(ShaderDescriptor{Fragment: []byte(source)})
 	must(err)
 	defer shaders.DestroyMeshShader(probe)
 	must(driver.BeginFrame(Color{}))
@@ -162,7 +163,7 @@ func testBrowserLazySurfaceDepthPixels(t *testing.T, antialias bool) {
 	must(driver.Present())
 	check()
 	var probePixel [4]byte
-	must(driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, RenderTargetRegion{X: 8, Y: 8, Width: 1, Height: 1}, probePixel[:]))
+	must(driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, TextureRegion{X: 8, Y: 8, Width: 1, Height: 1}, probePixel[:]))
 	if probePixel[0] < 190 || probePixel[0] > 192 {
 		t.Fatalf("sampled depth at center = %v, want 0.75", probePixel)
 	}
@@ -191,7 +192,7 @@ func testBrowserLazySurfaceDepthPixels(t *testing.T, antialias bool) {
 		must(driver.Present())
 		check()
 		var pixel [4]byte
-		must(driver.(RenderTargetReadbackDriver).ReadRenderTarget(picking, RenderTargetRegion{X: 8, Y: 8, Width: 1, Height: 1}, pixel[:]))
+		must(driver.(RenderTargetReadbackDriver).ReadRenderTarget(picking, TextureRegion{X: 8, Y: 8, Width: 1, Height: 1}, pixel[:]))
 		if binary.LittleEndian.Uint32(pixel[:]) != 0x123abc {
 			t.Fatalf("picking pixel=%x", pixel)
 		}

@@ -134,24 +134,25 @@ func (t *Text2D) newTextRenderItem(order uint64, start, end int, transform mgl32
 }
 
 func (item renderItem2D) drawText(c *graphics.Canvas2D) {
+	paint := item.snapshot[textPaint2D]()
 	width, height := c.Size()
 	aligned := c.ProjectionMatrix() == mgl32.Ortho2D(0, width, height, 0) && c.ViewMatrix() == mgl32.Ident4() && item.ui && !item.outlined && item.transform[0] == 1 && item.transform[5] == 1 && item.transform[1] == 0 && item.transform[4] == 0
 	paintTransform := item.transform
-	lcd := c.BlendState() == render.PremultipliedAlphaBlend && aligned && item.lcdText && item.snapshot[textPaint2D]().LCD && item.color.A > 0 && item.snapshot[textPaint2D]().Alpha == 1
+	lcd := c.BlendState() == render.PremultipliedAlphaBlend && aligned && item.lcdText && paint.LCD && item.color.A > 0 && paint.Alpha == 1
 	if lcd {
 		blend := render.LCDTextBlend
 		blend.Constant = render.Color{R: item.color.R, G: item.color.G, B: item.color.B}
 		c.SetBlendState(blend)
 	}
-	scale := float32(normalizeTextRasterScale(item.snapshot[textPaint2D]().rasterScale))
+	scale := float32(normalizeTextRasterScale(paint.rasterScale))
 	red, green, blue := uint8(math.Round(float64(item.color.R)*255)), uint8(math.Round(float64(item.color.G)*255)), uint8(math.Round(float64(item.color.B)*255))
 	lcdColor, grayColor := font.LCDColorFromRGB(red, green, blue), font.GrayColorFromRGB(red, green, blue)
 	for index := item.glyphStart; index < item.glyphEnd; index++ {
-		glyph := &item.snapshot[textPaint2D]().glyphs[index]
+		glyph := &paint.glyphs[index]
 		base := glyph.raster.Glyph()
 		source := base
 		if item.outlined {
-			source = item.snapshot[textPaint2D]().outlineGlyphs[index].Glyph()
+			source = paint.outlineGlyphs[index].Glyph()
 		}
 		if !source.Visible() {
 			continue
@@ -168,11 +169,11 @@ func (item renderItem2D) drawText(c *graphics.Canvas2D) {
 			originY := (paintTransform[13] + glyph.y - baseOffsetY) * scale
 			quarter := int(math.Floor(float64(originX)*4 + 0.5))
 			if lcd {
-				raster = item.snapshot[textPaint2D]().cache.GlyphLCDColorAt(base.Rune, uint8(quarter&3), lcdColor)
+				raster = paint.cache.GlyphLCDColorAt(base.Rune, uint8(quarter&3), lcdColor)
 			} else {
-				raster = item.snapshot[textPaint2D]().cache.GlyphGrayAt(base.Rune, uint8(quarter&3), 0, grayColor)
+				raster = paint.cache.GlyphGrayAt(base.Rune, uint8(quarter&3), 0, grayColor)
 			}
-			if atlas, ok := item.snapshot[textPaint2D]().cache.Atlas(raster.Atlas); ok {
+			if atlas, ok := paint.cache.Atlas(raster.Atlas); ok {
 				texture = atlas
 			}
 			c.BindTexture(texture)
@@ -182,16 +183,15 @@ func (item renderItem2D) drawText(c *graphics.Canvas2D) {
 		if lcd || raster.RGBA() {
 			coverageColor := graphics.White
 			coverageColor.A = item.color.A
-			item.snapshot[textPaint2D]().drawGlyph(c, raster, paintTransform, x, y, texture, coverageColor, item.clip)
+			paint.drawGlyph(c, raster, paintTransform, x, y, texture, coverageColor, item.clip)
 		} else {
-			item.snapshot[textPaint2D]().drawGlyph(c, raster, paintTransform, x, y, texture, item.color, item.clip)
+			paint.drawGlyph(c, raster, paintTransform, x, y, texture, item.color, item.clip)
 		}
 	}
-	if aligned {
-		item.snapshot[textPaint2D]().cache.FlushUploads()
-	}
+	// Submit layout and subpixel glyphs together before a blend change can flush the batch.
+	c.RecordError(paint.cache.FlushUploads())
 	if lcd {
-		c.BlendSeparate(render.PremultipliedAlphaBlend.RGB, render.PremultipliedAlphaBlend.Alpha)
+		c.SetBlendState(render.PremultipliedAlphaBlend)
 	}
 	if aligned {
 		c.BindTexture(item.texture)

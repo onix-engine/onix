@@ -19,7 +19,7 @@ type hotFixture struct {
 
 func setupHot(t testing.TB) hotFixture {
 	t.Helper()
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"],"types":{"Style":{"fields":{"size":"int"}}}}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"hot"},{"id":"service","mod":"service"}]}`,
 		"hot/mod.json":               `{"slots":{"value":{"type":"int"},"style":{"type":"Style","default":{"size":12}}}}`,
@@ -56,8 +56,8 @@ func setupHot(t testing.TB) hotFixture {
 	must(t, registry.RegisterMod("service", func() Signal { return Signal{} }, Lifecycle[Signal]{Install: func(c *Context, _ *Signal) error {
 		return handleRequest(c, "ask", func(c *Context, q Request[string, int64]) error { return q.Reply(c, int64(len(q.Value))) })
 	}}))
-	f.runtime = newFixture(t, plan, registry, Options{EventCapacity: 8, RequestCapacity: 4})
-	s, err := f.runtime.MountEntry()
+	f.runtime = newFixture(t, compiled, registry, Options{EventCapacity: 8, RequestCapacity: 4})
+	s, err := f.runtime.Manager().StartEntry()
 	must(t, err)
 	f.writer, err = s.SlotWriter("a", "style")
 	must(t, err)
@@ -120,13 +120,13 @@ func TestHotPathsDoNotAllocateAfterWarmup(t *testing.T) {
 }
 
 func TestAlternatingStructuredSlotTypesDoNotAllocate(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"],"types":{"First":{"fields":{"size":"int"}},"Second":{"fields":{"enabled":"bool","label":"string"}}}}`,
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
 		"box/mod.json":               `{"slots":{"first":{"type":"First"},"second":{"type":"Second"}}}`,
 	})
-	r := newFixture(t, plan, Registry{}, Options{EventCapacity: 4})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, Registry{}, Options{EventCapacity: 4})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	first, err := s.SlotWriter("a", "first")
 	must(t, err)
@@ -152,6 +152,22 @@ func TestAlternatingStructuredSlotTypesDoNotAllocate(t *testing.T) {
 	}
 	if allocations := testing.AllocsPerRun(1000, run); allocations != 0 {
 		t.Fatalf("alternating slot shapes allocated %.2f times", allocations)
+	}
+}
+
+func BenchmarkLifecycleInstall(b *testing.B) {
+	hooks := Lifecycle[hotState]{
+		Update:    func(_ *Context, s *hotState, _ Tick) error { s.updates++; return nil },
+		OnMessage: func(_ *Context, s *hotState, _ Message) error { s.received++; return nil },
+		Destroy:   func(_ *Context, s *hotState) error { s.results++; return nil },
+	}
+	install := hooks.installer(func() hotState { return hotState{} })
+	c := &Context{}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := install(c); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

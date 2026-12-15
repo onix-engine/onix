@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestArchetypeAndQueryPlanHashCollisions(t *testing.T) {
+func TestArchetypeAndQueryCacheHashCollisions(t *testing.T) {
 	world := NewWorld()
 	auditRegisterColumns(world, 127)
 	leftIDs, rightIDs := []componentID{36, 121}, []componentID{0, 126}
@@ -26,9 +26,9 @@ func TestArchetypeAndQueryPlanHashCollisions(t *testing.T) {
 
 	a := querySpec{required: componentMask{1, 2}}
 	b := querySpec{required: componentMask{9, 0x15f0}}
-	first, second := world.queryPlan(a), world.queryPlan(b)
-	if len(world.queryPlans) != 1 || first == second || world.queryPlan(a) != first || world.queryPlan(b) != second {
-		t.Fatal("distinct masks must reuse their own plans under the same hash")
+	first, second := world.queryCache(a), world.queryCache(b)
+	if len(world.queryCaches) != 1 || first == second || world.queryCache(a) != first || world.queryCache(b) != second {
+		t.Fatal("distinct masks must reuse their own caches under the same hash")
 	}
 }
 
@@ -37,7 +37,7 @@ func TestQueryTablesTrackOccupancyAndOrder(t *testing.T) {
 	world.registerComponent[int]()
 	extra := auditRegisterColumns(world, 8)
 	tables := make([]*archetype, 256)
-	query := world.Query[int]() // Keep this plan before creating matching tables.
+	query := world.Query[int]() // Keep this cache before creating matching tables.
 	for shape := range tables {
 		ids := []componentID{0}
 		for bit, id := range extra {
@@ -114,6 +114,32 @@ func TestQueryTablesTrackOccupancyAndOrder(t *testing.T) {
 		}
 	}); n != 0 {
 		t.Fatalf("warm table traversal allocated %g times", n)
+	}
+}
+
+func TestChangedEntitiesInSkipsTableScanAndPreservesFullView(t *testing.T) {
+	w := NewWorld()
+	spawn := w.NewSpawner1[int]()
+	a, b := spawn.Spawn(1), spawn.Spawn(2)
+	window := w.ChangesSince(0)
+	var query EntityQuery = window.ChangedEntities(Type[int]())
+	list := []Entity{b, 0, a, b}
+	if n := testing.AllocsPerRun(100, func() {
+		i := 0
+		for e := range query.In(list).All {
+			if e != [3]Entity{b, a, b}[i] {
+				t.Fatal("limited query lost list order")
+			}
+			i++
+		}
+		if i != 3 {
+			t.Fatal("limited query lost duplicates")
+		}
+	}); n != 0 || query.cache.scanned != 0 {
+		t.Fatalf("limited query allocated %g times and scanned %d tables", n, query.cache.scanned)
+	}
+	if got := slices.Collect(query.All); !slices.Equal(got, []Entity{a, b}) {
+		t.Fatalf("full view after list iteration = %v", got)
 	}
 }
 

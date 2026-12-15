@@ -15,12 +15,12 @@ func TestControlVariantsMatchTypedStates(t *testing.T) {
 	bundle.Put(scene.InputState2D{Hovered: true})
 	bundle.Put(scene.InputTarget2D{})
 	entity := world.Spawn(bundle)
-	if !controlVariantMatches(world, entity, VariantHovered) {
+	if !readVariantState(world, entity).matches(VariantHovered) {
 		t.Fatal("hover variant did not match hovered state")
 	}
 	pointer := world.GetMut[scene.InputState2D](entity)
 	pointer.Pressed = true
-	if controlVariantMatches(world, entity, VariantHovered) || !controlVariantMatches(world, entity, VariantPressed) {
+	if readVariantState(world, entity).matches(VariantHovered) || !readVariantState(world, entity).matches(VariantPressed) {
 		t.Fatal("pressed state did not select the pressed variant")
 	}
 }

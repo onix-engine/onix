@@ -23,12 +23,6 @@ icons. Keep SDK and NDK settings in the build configuration. Onix reserves
 `local.properties`, `onix.local.properties`, and the generated Go packages and
 library files.
 
-Android and iOS staging generate a mobile entry point for projects that only
-provide standard `main()`. To customize initialization, declare:
-
-```go
-func OnixEntryStart(surfaceWidth, surfaceHeight int) error
-```
-
-An explicit entry point takes precedence. The mobile host drives each frame;
-`App.Run` registers the callback and retains application state.
+Android and iOS projects use the standard Go `func main()` entry point.
+The build exports it as `OnixMain` in the staged package. The mobile host drives
+each frame. `App.Run` registers the callback and retains application state.

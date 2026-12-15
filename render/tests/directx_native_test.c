@@ -39,7 +39,7 @@ static void check_mipmap_updates(OnixGPUDriver *d) {
     const uint8_t green[] = {0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255};
     uint32_t id = onix_gpu_create_texture_with_format(d, 2, 2, 2, 0, 1, red, sizeof(red), 0, 0);
     require(id != 0, "create mipmapped texture");
-    OnixGPUTextureUpdate updates[] = {
+    OnixNativeTextureUpdate updates[] = {
         {.texture = id, .width = 2, .height = 1, .data_length = 8},
         {.texture = id, .y = 1, .width = 2, .height = 1, .data_offset = 8, .data_length = 8}};
     require(onix_gpu_update_textures(d, updates, 2, green, sizeof(green)), "update mipmapped texture");
@@ -85,9 +85,9 @@ static void check_sprites(OnixGPUDriver *d) {
     require(shader != 0, "custom sprite shader");
     OnixGPUSpritePush push = {.projection = {[0] = .125f, [5] = .125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
     const float colors[4][4] = {{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}, {1, 1, 0, 1}};
-    OnixGPUInstance instances[4];
+    OnixNativeInstance instances[4];
     for (int i = 0; i < 4; i++) {
-        instances[i] = (OnixGPUInstance){.model = {4, 0, i * 4, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}};
+        instances[i] = (OnixNativeInstance){.model = {4, 0, i * 4, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}};
         memcpy(instances[i].color, colors[i], 16);
     }
     instances[0].custom[2][2] = 2;
@@ -125,7 +125,7 @@ static void check_streams(OnixGPUDriver *d) {
     uint32_t target = onix_gpu_create_render_target(d, 16, 16, 0, 0, &color);
     require(texture && target, "stream resources");
     OnixGPUSpritePush push = {.projection = {[0] = .125f, [5] = .125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-    OnixGPUInstance instance = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}};
+    OnixNativeInstance instance = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}};
     OnixNativeSpriteDraw draw = {.texture = texture, .instance_count = 1};
     float clear[4] = {0};
     for (unsigned frame = 0; frame < 5; frame++) {
@@ -157,7 +157,7 @@ static void check_mesh_winding(OnixGPUDriver *d) {
     const uint8_t white[] = {255, 255, 255, 255};
     uint32_t texture = onix_gpu_create_texture_with_format(d, 1, 1, 1, 0, 0, white, 4, 0, 0);
     require(target && texture, "mesh winding resources");
-    const OnixGPUVertex3D vertices[] = {
+    const OnixNativeVertex3D vertices[] = {
         {.position = {-1, -1, .5f}, .normal = {0, 0, 1}},
         {.position = {1, -1, .5f}, .normal = {0, 0, 1}},
         {.position = {0, 1, .5f}, .normal = {0, 0, 1}},
@@ -171,7 +171,7 @@ static void check_mesh_winding(OnixGPUDriver *d) {
     };
     OnixNativeMeshUniforms uniforms = {.lighting = {[4] = 1}}; // Unit exposure.
     memcpy(&uniforms, &push, sizeof(push));
-    OnixGPUInstance3D instance = {
+    OnixNativeInstance3D instance = {
         .model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1},
         .base_color = {1, 1, 1, 1},
         .emissive_metallic = {1, 0, 0, 0},
@@ -207,9 +207,9 @@ static void check_picking(OnixGPUDriver *d) {
     require(target != 0, "picking target");
     float clear[4] = {0};
     OnixGPUMeshPush push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-    OnixGPUVertex3D vertices[] = {{.position = {-1, -1, .5f}}, {.position = {1, -1, .5f}}, {.position = {0, 1, .5f}}};
+    OnixNativeVertex3D vertices[] = {{.position = {-1, -1, .5f}}, {.position = {1, -1, .5f}}, {.position = {0, 1, .5f}}};
     uint32_t indices[] = {0, 1, 2};
-    OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
+    OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
     memcpy(&instance.custom[3][3], &identifier, 4);
     OnixNativeMeshDraw3D draw = {.index_count = 3, .instance_count = 1};
     require(onix_gpu_begin_frame(d, clear) && onix_gpu_begin_render_target(d, target, clear, 0, 1, 1),

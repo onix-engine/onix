@@ -51,6 +51,7 @@ func TestTextureTargetForBuildPlatform(t *testing.T) {
 		{BuildPlatformMacOS, TextureTargetBC},
 		{BuildPlatformAndroid, TextureTargetASTC},
 		{BuildPlatformIOS, TextureTargetASTC},
+		{BuildPlatformHarmonyOS, TextureTargetASTC},
 		{BuildPlatformWeb, TextureTargetWeb},
 		{BuildPlatformWeChat, TextureTargetASTC},
 	} {

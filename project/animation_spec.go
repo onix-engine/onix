@@ -85,55 +85,65 @@ func cloneAnimationTrackSpecs[T AnimationSpecValue](tracks []AnimationTrackSpec[
 	return clone
 }
 
+const inlineAnimation = `animation "inline"`
+
+// Format diagnostics only on failure and share them across keyframe types.
+func animationBindingName(b scene.AnimationBinding) string {
+	return inlineAnimation + " binding " + strconv.Quote(b.Path) + " target " + strconv.Quote(string(b.Target))
+}
+
+func animationKeyName(b scene.AnimationBinding, index int) string {
+	return animationBindingName(b) + " keyframe " + strconv.Itoa(index)
+}
+
 // Validate validates an inline animation clip.
 func (s AnimationClipSpec) Validate() error {
-	id := "inline"
 	if s.Duration <= 0 || !finiteAnimationSpecValue(s.Duration) {
-		return errors.New("animation " + strconv.Quote(id) + " duration must be positive")
+		return errors.New(inlineAnimation + " duration must be positive")
 	}
 	if !finiteAnimationSpecValue(s.SampleRate) || s.SampleRate < 0 {
-		return errors.New("animation " + strconv.Quote(id) + " sampleRate must be non-negative")
+		return errors.New(inlineAnimation + " sampleRate must be non-negative")
 	}
 	if len(s.FloatTracks)+len(s.TextureTracks)+len(s.BoolTracks) == 0 {
-		return errors.New("animation " + strconv.Quote(id) + " requires at least one track")
+		return errors.New(inlineAnimation + " requires at least one track")
 	}
 	seen := make(map[scene.AnimationBinding]struct{}, len(s.FloatTracks)+len(s.TextureTracks)+len(s.BoolTracks))
-	if err := validateAnimationTracks(id, s.FloatTracks, s.Duration, scene.AnimationLinear, seen, func(index int, track AnimationTrackSpec[float32]) error {
+	if err := validateAnimationTracks(s.FloatTracks, s.Duration, scene.AnimationLinear, seen, func(index int, track AnimationTrackSpec[float32]) error {
 		if !isFloatAnimationTarget(track.Binding.Target) {
-			return errors.New("animation " + strconv.Quote(id) + " float track " + strconv.Itoa(index) + " has unsupported target " + strconv.Quote(string(track.Binding.Target)))
+			return errors.New(inlineAnimation + " float track " + strconv.Itoa(index) + " has unsupported target " + strconv.Quote(string(track.Binding.Target)))
 		}
 		return nil
 	}, func(_ int, track AnimationTrackSpec[float32]) error {
 		for keyIndex, key := range track.Keyframes {
 			if !finiteAnimationSpecValue(key.Value) {
-				return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(track.Binding.Path) + " target " + strconv.Quote(string(track.Binding.Target)) + " keyframe " + strconv.Itoa(keyIndex) + " value must be finite")
+				return errors.New(animationKeyName(track.Binding, keyIndex) + " value must be finite")
 			}
 			if !finiteAnimationSpecValue(key.InTangent) || !finiteAnimationSpecValue(key.OutTangent) {
-				return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(track.Binding.Path) + " target " + strconv.Quote(string(track.Binding.Target)) + " keyframe " + strconv.Itoa(keyIndex) + " tangents must be finite")
+				return errors.New(animationKeyName(track.Binding, keyIndex) + " tangents must be finite")
 			}
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	if err := validateAnimationTracks(id, s.TextureTracks, s.Duration, scene.AnimationStep, seen, func(index int, track AnimationTrackSpec[TextureSpec]) error {
+	if err := validateAnimationTracks(s.TextureTracks, s.Duration, scene.AnimationStep, seen, func(index int, track AnimationTrackSpec[TextureSpec]) error {
 		if track.Binding.Target != scene.AnimationTargetSpriteTexture {
-			return errors.New("animation " + strconv.Quote(id) + " texture track " + strconv.Itoa(index) + " has unsupported target " + strconv.Quote(string(track.Binding.Target)))
+			return errors.New(inlineAnimation + " texture track " + strconv.Itoa(index) + " has unsupported target " + strconv.Quote(string(track.Binding.Target)))
 		}
 		return nil
 	}, func(_ int, track AnimationTrackSpec[TextureSpec]) error {
 		for keyIndex := range track.Keyframes {
 			if err := track.Keyframes[keyIndex].Value.validate(false); err != nil {
-				return errutil.Wrap("animation "+strconv.Quote(id)+" binding "+strconv.Quote(track.Binding.Path)+" target "+strconv.Quote(string(track.Binding.Target))+" keyframe "+strconv.Itoa(keyIndex)+" texture ", err)
+				return errutil.Wrap(animationKeyName(track.Binding, keyIndex)+" texture ", err)
 			}
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	if err := validateAnimationTracks(id, s.BoolTracks, s.Duration, scene.AnimationStep, seen, func(index int, track AnimationTrackSpec[bool]) error {
+	if err := validateAnimationTracks(s.BoolTracks, s.Duration, scene.AnimationStep, seen, func(index int, track AnimationTrackSpec[bool]) error {
 		if track.Binding.Target != scene.AnimationTargetVisibility {
-			return errors.New("animation " + strconv.Quote(id) + " bool track " + strconv.Itoa(index) + " has unsupported target " + strconv.Quote(string(track.Binding.Target)))
+			return errors.New(inlineAnimation + " bool track " + strconv.Itoa(index) + " has unsupported target " + strconv.Quote(string(track.Binding.Target)))
 		}
 		return nil
 	}, nil); err != nil {
@@ -142,13 +152,13 @@ func (s AnimationClipSpec) Validate() error {
 	previousEventTime := float32(-1)
 	for index, event := range s.Events {
 		if strings.TrimSpace(event.Name) == "" {
-			return errors.New("animation " + strconv.Quote(id) + " event " + strconv.Itoa(index) + " name is required")
+			return errors.New(inlineAnimation + " event " + strconv.Itoa(index) + " name is required")
 		}
 		if !finiteAnimationSpecValue(event.Time) || event.Time < 0 || event.Time > s.Duration {
-			return errors.New("animation " + strconv.Quote(id) + " event " + strconv.Itoa(index) + " time must be between 0 and duration")
+			return errors.New(inlineAnimation + " event " + strconv.Itoa(index) + " time must be between 0 and duration")
 		}
 		if event.Time < previousEventTime {
-			return errors.New("animation " + strconv.Quote(id) + " event times must be sorted")
+			return errors.New(inlineAnimation + " event times must be sorted")
 		}
 		previousEventTime = event.Time
 	}
@@ -177,70 +187,70 @@ func finiteAnimationSpecValue(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
-func claimAnimationBinding(id string, binding scene.AnimationBinding, seen map[scene.AnimationBinding]struct{}) error {
+func claimAnimationBinding(binding scene.AnimationBinding, seen map[scene.AnimationBinding]struct{}) error {
 	if _, exists := seen[binding]; exists {
-		return errors.New("animation " + strconv.Quote(id) + " contains duplicate binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)))
+		return errors.New(inlineAnimation + " contains duplicate binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)))
 	}
 	seen[binding] = struct{}{}
 	return nil
 }
 
-func validateAnimationTracks[T AnimationSpecValue](id string, tracks []AnimationTrackSpec[T], duration float32, defaultTween scene.AnimationTween, seen map[scene.AnimationBinding]struct{}, validateTarget, validateValues func(int, AnimationTrackSpec[T]) error) error {
-	for index, track := range tracks {
+func validateAnimationTracks[T AnimationSpecValue](tracks []AnimationTrackSpec[T], duration float32, defaultTween scene.AnimationTween, seen map[scene.AnimationBinding]struct{}, validateTarget, validateValues func(int, AnimationTrackSpec[T]) error) error {
+	for index := range tracks {
+		track := &tracks[index]
 		if err := scene.ValidateAnimationTimeCurve(track.TimeTween, track.TimeCurve); err != nil {
-			return errutil.Wrap("animation "+strconv.Quote(id)+" track "+strconv.Itoa(index)+" target "+strconv.Quote(string(track.Binding.Target))+": ", err)
+			return errutil.Wrap(inlineAnimation+" track "+strconv.Itoa(index)+" target "+strconv.Quote(string(track.Binding.Target))+": ", err)
 		}
-		if validateTarget != nil {
-			if err := validateTarget(index, track); err != nil {
-				return err
-			}
+		if err := validateTarget(index, *track); err != nil {
+			return err
 		}
-		if err := validateAnimationTrack(id, track.Binding, track.Keyframes, duration, defaultTween); err != nil {
+		if err := validateAnimationTrack(track.Binding, track.Keyframes, duration, defaultTween); err != nil {
 			return err
 		}
 		if validateValues != nil {
-			if err := validateValues(index, track); err != nil {
+			if err := validateValues(index, *track); err != nil {
 				return err
 			}
 		}
-		if err := claimAnimationBinding(id, track.Binding, seen); err != nil {
+		if err := claimAnimationBinding(track.Binding, seen); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateAnimationTrack[T AnimationSpecValue](id string, binding scene.AnimationBinding, keys []AnimationKeyframeSpec[T], duration float32, defaultTween scene.AnimationTween) error {
+func validateAnimationTrack[T AnimationSpecValue](binding scene.AnimationBinding, keys []AnimationKeyframeSpec[T], duration float32, defaultTween scene.AnimationTween) error {
 	if strings.TrimSpace(string(binding.Target)) == "" {
-		return errors.New("animation " + strconv.Quote(id) + " contains a track without a target")
+		return errors.New(inlineAnimation + " contains a track without a target")
 	}
 	if err := validateAnimationBindingPath(binding.Path); err != nil {
-		return errutil.Wrap("animation "+strconv.Quote(id)+" target "+strconv.Quote(string(binding.Target))+": ", err)
+		return errutil.Wrap(inlineAnimation+" target "+strconv.Quote(string(binding.Target))+": ", err)
 	}
 	if len(keys) == 0 {
-		return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)) + " requires at least one keyframe")
+		return errors.New(animationBindingName(binding) + " requires at least one keyframe")
 	}
 	previous := float32(-1)
-	for index, key := range keys {
+	for index := range keys {
+		key := &keys[index]
 		if !finiteAnimationSpecValue(key.Time) || key.Time < 0 || key.Time > duration {
-			return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)) + " keyframe " + strconv.Itoa(index) + " time must be between 0 and duration")
+			return errors.New(animationKeyName(binding, index) + " time must be between 0 and duration")
 		}
 		if index > 0 && key.Time <= previous {
-			return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)) + " keyframe times must be strictly increasing")
+			return errors.New(animationBindingName(binding) + " keyframe times must be strictly increasing")
 		}
 		tween := key.Tween
 		if tween == "" {
 			tween = defaultTween
 		}
 		if !tween.Valid() {
-			return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)) + " keyframe " + strconv.Itoa(index) + " has unsupported tween " + strconv.Quote(string(tween)))
+			return errors.New(animationKeyName(binding, index) + " has unsupported tween " + strconv.Quote(string(tween)))
 		}
 		if defaultTween == scene.AnimationStep && tween != scene.AnimationStep {
-			return errors.New("animation " + strconv.Quote(id) + " binding " + strconv.Quote(binding.Path) + " target " + strconv.Quote(string(binding.Target)) + " only supports step tween")
+			return errors.New(animationBindingName(binding) + " only supports step tween")
 		}
 		if tween == scene.AnimationBezier {
 			if err := key.Curve.Validate(); err != nil {
-				return errutil.Wrap("animation "+strconv.Quote(id)+" binding "+strconv.Quote(binding.Path)+" target "+strconv.Quote(string(binding.Target))+" keyframe "+strconv.Itoa(index)+": ", err)
+				return errutil.Wrap(animationKeyName(binding, index)+": ", err)
 			}
 		}
 		previous = key.Time

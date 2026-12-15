@@ -12,7 +12,7 @@ func TestTextCaretCacheInvalidationAndUnicode(t *testing.T) {
 	text := NewText2D("")
 	text.Font = notosanssc.NotoSansSCRegular
 	for _, value := range []string{"first\r\n中文🙂\nlast", "é\tchanged\n🙂", "", "a\x80z"} {
-		text.Value = value
+		text.SetValue(value)
 		count := utf8.RuneCountInString(value)
 		for _, caret := range []int{count, count - 1, 0, count / 2, count + 10, -10, count} {
 			reference := NewText2D(value)
@@ -40,7 +40,7 @@ func TestTextCaretUsesMatchingDocumentIndex(t *testing.T) {
 	text.Font = notosanssc.NotoSansSCRegular
 	text.Index = &buffer
 	for _, next := range []string{value, "changed中😀\nlast", "IME中"} {
-		text.Value = next
+		text.SetValue(next)
 		// Exercise both matching indexed snapshots and an unmatched IME preedit.
 		if next != "IME中" {
 			buffer.Sync(next)

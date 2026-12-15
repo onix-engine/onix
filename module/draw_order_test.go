@@ -55,9 +55,9 @@ func drawOrderFixture(tb testing.TB) (*Runtime, *Scene) {
 		fmt.Fprintf(&spec, `{"id":"m%d","mod":"box"}`, i)
 	}
 	spec.WriteString(`]}`)
-	plan, _ := compileFixture(tb, map[string]string{"resources/scenes/main.json": spec.String(), "box/mod.json": `{}`})
-	r := newFixture(tb, plan, Registry{}, Options{})
-	s, err := r.MountEntry()
+	compiled, _ := compileFixture(tb, map[string]string{"resources/scenes/main.json": spec.String(), "box/mod.json": `{}`})
+	r := newFixture(tb, compiled, Registry{}, Options{})
+	s, err := r.Manager().StartEntry()
 	must(tb, err)
 	for i := range s.modules {
 		c := &s.modules[i]

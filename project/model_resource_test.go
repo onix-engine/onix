@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"io/fs"
 	"math"
 	"os"
 	"strings"
@@ -18,8 +20,9 @@ import (
 	"github.com/binzume/modelconv/fbx"
 	"github.com/binzume/modelconv/geom"
 
+	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	graphicspng "github.com/onix-engine/onix/graphics/codec/png"
+	imagecodec "github.com/onix-engine/onix/graphics/codec"
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/mgl32"
 	enginephysics "github.com/onix-engine/onix/physics"
@@ -107,14 +110,7 @@ func TestLoadImportedTextureUsesResolvedGLTFPath(t *testing.T) {
 	const imagePath = "apps/game/resources/models/textures/albedo.png"
 	resources := newResources()
 	resources.source = fstest.MapFS{imagePath: {Data: imageData.Bytes()}}
-	resources.baseDir = "apps/game"
-	resources.imageDecoder = graphics.ImageDecoderSet[
-		graphicspng.Decoder,
-		graphics.NoImageDecoder,
-		graphics.NoImageDecoder,
-		graphics.NoImageDecoder,
-		graphics.NoImageDecoder,
-	]{}
+	resources.imageDecoder = imagecodec.RasterDecoder{}
 	texture, err := resources.loadImportedTexture(imagePath, nil, "image/png", graphics.TextureOptions{})
 	if err != nil {
 		t.Fatalf("load resolved glTF texture: %v", err)
@@ -400,7 +396,7 @@ func TestPreprocessCompilesGLTFModel(t *testing.T) {
 	source := fstest.MapFS{
 		"models/triangle.glb": {Data: testTriangleGLB()},
 	}
-	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "triangle", Path: "models/triangle.glb"}}, nil)
+	files, err := preprocessModelResources(source, []ModelSpec{{ID: "triangle", Path: "models/triangle.glb"}}, nil)
 	if err != nil {
 		t.Fatalf("preprocess model: %v", err)
 	}
@@ -430,7 +426,7 @@ func TestPreprocessEncodesEmbeddedModelTextures(t *testing.T) {
 		fixture: {Data: data},
 	}
 	var srgb []bool
-	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "embedded", Path: "resources/fixtures/gltf/embedded_cubic.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
+	files, err := preprocessModelResources(source, []ModelSpec{{ID: "embedded", Path: "resources/fixtures/gltf/embedded_cubic.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
 		if len(data) == 0 || mime != "image/png" {
 			t.Fatalf("embedded input = %d bytes, MIME %q", len(data), mime)
 		}
@@ -481,7 +477,7 @@ func TestPreprocessEncodesExternalModelTextures(t *testing.T) {
 		texturePath: {Data: pngData},
 	}
 	var calls int
-	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "external", Path: "resources/model.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
+	files, err := preprocessModelResources(source, []ModelSpec{{ID: "external", Path: "resources/model.gltf"}}, func(data []byte, mime string, options graphics.TextureOptions) ([]byte, error) {
 		calls++
 		if !bytes.Equal(data, pngData) || mime != "image/png" || !options.SRGB {
 			t.Fatalf("external texture input = %q, MIME %q, sRGB %v", data, mime, options.SRGB)
@@ -515,7 +511,7 @@ func TestPreprocessCompilesFBXModel(t *testing.T) {
 	source := fstest.MapFS{
 		"models/triangle.fbx": {Data: testTriangleFBX(t)},
 	}
-	files, err := preprocessModelResources(source, ".", []ModelSpec{{ID: "triangle", Path: "models/triangle.fbx"}}, nil)
+	files, err := preprocessModelResources(source, []ModelSpec{{ID: "triangle", Path: "models/triangle.fbx"}}, nil)
 	if err != nil {
 		t.Fatalf("preprocess FBX: %v", err)
 	}
@@ -670,7 +666,7 @@ func TestPreprocessCompilesCollisionResource(t *testing.T) {
   "vertices":[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
 }`)},
 	}
-	files, err := preprocessCollisionResources(source, ".", []ModelSpec{{ID: "crate", Path: "models/crate.glb", Collision: "singleConvex", CollisionPath: "resources/collisions/crate.collision.json"}})
+	files, err := preprocessCollisionResources(source, []ModelSpec{{ID: "crate", Path: "models/crate.glb", Collision: "singleConvex", CollisionPath: "resources/collisions/crate.collision.json"}})
 	if err != nil {
 		t.Fatalf("preprocess collision resource: %v", err)
 	}
@@ -688,4 +684,65 @@ func TestPreprocessCompilesCollisionResource(t *testing.T) {
 		return
 	}
 	t.Fatal("preprocessor did not return the referenced collision resource")
+}
+
+func TestCollisionDoesNotHideMissingRenderModel(t *testing.T) {
+	source := fstest.MapFS{"shape.collision.json": {Data: []byte(`{}`)}}
+	model := ModelSpec{ID: "shape", Path: "missing.glb", CollisionPath: "shape.collision.json"}
+	if _, err := preprocessModelResources(source, []ModelSpec{model}, nil); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("preprocess accepted missing model: %v", err)
+	}
+	r := &Resources{source: source}
+	var b ecs.Bundle
+	if err := r.AppendModContentRender3D(&b, ModComponents{Model: &model}); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("render accepted missing model: %v", err)
+	}
+	model.Path = ""
+	if err := r.AppendModContentRender3D(&b, ModComponents{Model: &model}); err != nil {
+		t.Fatal("collision-only model requested a mesh", err)
+	}
+}
+
+func TestSharedModelValidatesEveryAnimationSource(t *testing.T) {
+	source := fstest.MapFS{
+		"model.glb": {Data: testTriangleGLB()},
+		"bad.json":  {Data: []byte(`[{"name":"move","duration":1,"tracks":[{"name":"missing.position","type":"vector","times":[0],"values":[0,0,0]}]}]`)},
+	}
+	models := []ModelSpec{{ID: "first", Path: "model.glb"}, {ID: "second", Path: "model.glb", AnimationPath: "bad.json"}}
+	if _, err := preprocessModelResources(source, models, nil); err == nil || !strings.Contains(err.Error(), `"second" animationPath`) {
+		t.Fatal("unvalidated second animation", err)
+	}
+}
+
+func TestBuildInputsCollectUniquePrivateAssetsDuringValidation(t *testing.T) {
+	const model = `"model":{"id":"body","path":"shape.glb"}`
+	const spine = `"spine":{"source":{"id":"rig","skeleton":"rig.json","atlas":"rig.atlas","texture":"rig.png"}}`
+	source := fstest.MapFS{
+		"resources/project.json":     {Data: []byte(`{"entry":"main.json"}`)},
+		"resources/scenes/main.json": {Data: []byte(`{"modules":[{"id":"actor","mod":"actor"}]}`)},
+		"actor/mod.json":             {Data: []byte(`{"space":"world","components":{` + model + `},"elements":[{"id":"body_copy","components":{` + model + `}},{"id":"a","components":{` + spine + `}},{"id":"b","components":{` + spine + `}}]}`)},
+		"actor/shape.glb":            {}, "actor/rig.json": {}, "actor/rig.atlas": {}, "actor/rig.png": {},
+		"draft/mod.json":  {Data: []byte(`{"space":"world","components":{` + model + `}}`)},
+		"draft/shape.glb": {},
+	}
+	build, err := CompileBuildInputs(source, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := build.PackageInputs().inputs
+	if len(inputs) != 1 || len(inputs["actor"].models) != 1 || len(inputs["actor"].spines) != 1 {
+		t.Fatal("duplicate or unused assets reached preprocessing", inputs)
+	}
+	for _, test := range []struct{ key, original, replacement string }{
+		{"model", "shape.glb", "other.glb"},
+		{"spine", "rig.png", "other.png"},
+	} {
+		copySource := source["actor/mod.json"].Data
+		source["actor/mod.json"].Data = bytes.Replace(copySource, []byte(test.original), []byte(test.replacement), 1)
+		source["actor/"+test.replacement] = &fstest.MapFile{}
+		if _, err := CompileBuildInputs(source, "."); err == nil || !strings.Contains(err.Error(), "conflicting private "+test.key) {
+			t.Fatal("missing conflict", err)
+		}
+		source["actor/mod.json"].Data = copySource
+	}
 }

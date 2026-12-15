@@ -195,27 +195,18 @@ func TestMustMutRejectsStaleEmptyAndMissingComponents(t *testing.T) {
 	world := NewWorld()
 	spawner := world.NewSpawner1[testPosition]()
 	entity := spawner.Spawn(testPosition{})
-	slot := world.Slot(entity)
-	slot.MustMut[testPosition]().X = 5
+	world.MustMut[testPosition](entity).X = 5
 	world.Despawn(entity)
-	missing := world.Slot(world.Spawn(NewBundle(0)))
-	for _, check := range []struct {
-		access func()
-		entity Entity
-	}{
-		{entity: entity, access: func() { world.MustMut[testPosition](entity) }},
-		{entity: entity, access: func() { slot.MustMut[testPosition]() }},
-		{entity: 0, access: func() { EntitySlot{}.MustMut[testPosition]() }},
-		{entity: missing.Entity(), access: func() { missing.MustMut[testPosition]() }},
-	} {
+	missing := world.Spawn(Bundle{})
+	for _, invalid := range []Entity{entity, 0, missing} {
 		func() {
 			defer func() {
 				message := fmt.Sprint(recover())
-				if !strings.Contains(message, "testPosition") || !strings.Contains(message, fmt.Sprint(check.entity)) {
+				if !strings.Contains(message, "testPosition") || !strings.Contains(message, fmt.Sprint(invalid)) {
 					t.Fatalf("missing entity/component diagnostic: %s", message)
 				}
 			}()
-			check.access()
+			world.MustMut[testPosition](invalid)
 			t.Fatal("required access succeeded")
 		}()
 	}

@@ -283,7 +283,7 @@ func TestHTMLZIndexKeepsNestedContextInsideParent(t *testing.T) {
 }
 
 func TestHTMLObjectFitPreservesLayoutAndClipsImage(t *testing.T) {
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 100, 50)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 100, 50)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	for _, test := range []struct {
 		fit, position       string

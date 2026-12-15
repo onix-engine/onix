@@ -15,12 +15,12 @@ type boundaryExtra struct{ Number int }
 
 func boundaryContent(t testing.TB) (*Runtime, *Content, *Content) {
 	t.Helper()
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"},{"id":"b","mod":"box"}]}`,
 		"box/mod.json":               `{}`,
 	})
-	r := newFixture(t, plan, Registry{}, Options{})
-	s, err := r.MountEntry()
+	r := newFixture(t, compiled, Registry{}, Options{})
+	s, err := r.Manager().StartEntry()
 	must(t, err)
 	return r, s.modules[0].Content(), s.modules[1].Content()
 }

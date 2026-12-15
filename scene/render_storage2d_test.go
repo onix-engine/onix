@@ -48,7 +48,7 @@ func TestRetainedNestedStorageShrinksWhileEntitySurvives(t *testing.T) {
 	RegisterSpriteLayersRenderer2D(world)
 	RegisterParticleRenderer2D(world)
 	RegisterTilemapRenderer2D(world)
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 4, 4)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	layers := make([]SpriteLayer2D, 1024)
 	for i := range layers {

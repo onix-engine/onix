@@ -27,6 +27,7 @@ type ExtractedCamera struct {
 	Camera       Camera
 	Scene        SceneLayer
 	Entity       ecs.Entity
+	defaultUI    ecs.Entity
 	Projection   Projection
 	Transform    GlobalTransform
 	OutputSize   mgl32.Vec2
@@ -69,6 +70,7 @@ type RenderWorld struct {
 	Composite2D           CompositeStatistics2D
 	Preparation2D         RenderPreparation2D
 	registry2D            uint64
+	cameraRegistry        uint64
 	compositeFrame2D      uint64
 	activeCamera2DSet     bool
 	compositeAllowed2D    bool
@@ -97,9 +99,18 @@ func NewRenderWorld() *RenderWorld {
 }
 
 type material2DReader struct {
-	read      func(*ecs.World, ecs.Entity) (graphics.Material2DData, bool)
-	structure func(*ecs.World) uint64
-	poll      func(*ecs.World, *renderTree2D)
+	read     func(*ecs.World, ecs.Entity) (graphics.Material2DData, bool)
+	revision func(*ecs.World) (uint64, uint64)
+	poll     func(*ecs.World, *renderTree2D)
+}
+
+func (state *RenderWorld) materialStructure(world *ecs.World) uint64 {
+	var total uint64
+	for _, material := range state.materials2D {
+		_, structure := material.revision(world)
+		total += structure
+	}
+	return total
 }
 
 // RegisterMaterial2D enables extraction of MeshMaterial2D[T] components. It
@@ -117,7 +128,7 @@ func (state *RenderWorld) RegisterMaterial2D[T graphics.Material2D]() {
 			return graphics.Material2DData{}, false
 		}
 		return (*component.Material).Material2D(), true
-	}, structure: (*ecs.World).ComponentStructureVersion[MeshMaterial2D[T]], poll: func(world *ecs.World, cache *renderTree2D) {
+	}, revision: (*ecs.World).ComponentRevision[MeshMaterial2D[T]], poll: func(world *ecs.World, cache *renderTree2D) {
 		// Material pointers may be edited without replacing their ECS component.
 		// Inspect only entities using this type, preserving the static scene cache.
 		for entity := range world.QueryEntities(ecs.Type[MeshMaterial2D[T]]()).All {
@@ -136,7 +147,10 @@ func (state *RenderWorld) RegisterMaterial2D[T graphics.Material2D]() {
 
 func material2DForEntity(world *ecs.World, entity ecs.Entity) graphics.Material2DData {
 	var result graphics.Material2DData
-	readers := RenderWorldFor(world).materials2D
+	var readers []material2DReader
+	if state, _ := world.GetResource[*RenderWorld](); state != nil {
+		readers = state.materials2D
+	}
 	for index := len(readers) - 1; index >= 0; index-- {
 		if material, ok := readers[index].read(world, entity); ok {
 			result = material
@@ -180,68 +194,70 @@ func ExtractCamerasSystem(name string) ecs.SystemConfig {
 func ExtractCameras(context *ecs.SystemContext) error {
 	world := context.World
 	state := RenderWorldFor(world)
-	state.Cameras = state.Cameras[:0]
-	c := graphics.CanvasFor(world)
-	if c == nil {
-		return nil
+	if canvas := graphics.CanvasFor(world); canvas != nil {
+		state.Cameras = collectCameras(world, state.Cameras, state, canvas)
+	} else {
+		clear(state.Cameras)
+		state.Cameras = state.Cameras[:0]
 	}
-	canvasWidth, canvasHeight := c.Size()
-	var fallback ExtractedCamera
-	has2D := false
-	sceneCameras := world.FrameScratchMap[sceneCameraScratch, uint64, bool]()
-	for entity, access := range world.Query[Camera]().All {
-		if !sceneCameraVisible(world, entity) {
-			continue
-		}
-		camera := access.Get()
+	return nil
+}
 
-		if !camera.Active {
+// Input uses the active query scope and the cameras' logical viewports. Rendering
+// also includes paused scene backgrounds and resolves the actual output size.
+func collectCameras(world *ecs.World, cameras []ExtractedCamera, state *RenderWorld, canvas *graphics.Canvas2D) []ExtractedCamera {
+	previous := len(cameras)
+	cameras = cameras[:0]
+	var output mgl32.Vec2
+	visible := IsInteractive
+	if canvas != nil {
+		visible = sceneCameraVisible
+		output[0], output[1] = canvas.Size()
+	}
+	var fallback ExtractedCamera
+	defaults := world.FrameScratchMap[sceneCameraScratch, uint64, int]()
+	for entity, row := range world.Query3[Camera, Projection, GlobalTransform]().All {
+		camera := row.A.Get()
+		if !camera.Active || !visible(world, entity) {
 			continue
 		}
-		projection, projectionOK := world.Get[Projection](entity)
-		transform, transformOK := world.Get[GlobalTransform](entity)
-		if !projectionOK || !transformOK {
-			continue
-		}
-		width, height := int(canvasWidth), int(canvasHeight)
 		pipeline, options, found := cameraSettingsForEntity(state, world, entity)
 		if !found {
 			continue
 		}
-		if options.Target != nil {
-			width, height = options.Target.Size()
+		if canvas != nil {
+			width, height := int(output[0]), int(output[1])
+			if options.Target != nil {
+				width, height = options.Target.Size()
+			}
+			camera.UpdateViewport(width, height)
 		}
-		camera.UpdateViewport(width, height)
 		candidate := ExtractedCamera{
-			Scene:        LayerForEntity(world, entity),
-			Entity:       entity,
-			Camera:       camera,
-			Projection:   projection,
-			Transform:    transform,
-			Pipeline:     pipeline,
-			RenderLayers: LayersForEntity(world, entity),
-			Target:       options.Target,
-			ViewMode:     options.ViewMode,
-			DepthClear:   options.DepthClear,
-			OutputSize:   mgl32.Vec2{canvasWidth, canvasHeight},
+			Entity: entity, Camera: camera, Projection: row.B.Get(), Transform: row.C.Get(),
+			Scene: LayerForEntity(world, entity), RenderLayers: LayersForEntity(world, entity),
+			Pipeline: pipeline, Target: options.Target, ViewMode: options.ViewMode, DepthClear: options.DepthClear, OutputSize: output,
 		}
 		if camera.Fallback {
-			fallback = candidate
+			if fallback.Entity == 0 || compareExtractedCamera(candidate, fallback) < 0 {
+				fallback = candidate
+			}
 			continue
 		}
 		if candidate.Scene.Overlay && candidate.Target == nil {
 			candidate.Camera.Clear = false
 		}
-		has2D = has2D || pipeline == CameraPipeline2D
 		if pipeline == CameraPipeline2D {
-			sceneCameras[candidate.Scene.ID] = true
+			id := candidate.Scene.ID
+			if index, ok := defaults[id]; !ok || compareExtractedCamera(candidate, cameras[index]) < 0 {
+				defaults[id] = len(cameras)
+			}
 		}
-		state.Cameras = append(state.Cameras, candidate)
+		cameras = append(cameras, candidate)
 	}
 	if fallback.Entity != 0 {
-		for _, access := range world.Query[SceneLayer]().All {
+		for entity, access := range world.Query[SceneLayer]().All {
 			layer := access.Get()
-			if sceneCameras[layer.ID] {
+			if _, ok := defaults[layer.ID]; ok || !visible(world, entity) {
 				continue
 			}
 			candidate := fallback
@@ -249,15 +265,23 @@ func ExtractCameras(context *ecs.SystemContext) error {
 			if layer.Overlay {
 				candidate.Camera.Clear = false
 			}
-			state.Cameras = append(state.Cameras, candidate)
-			sceneCameras[layer.ID] = true
+			defaults[layer.ID] = len(cameras)
+			cameras = append(cameras, candidate)
 		}
-		if !has2D && len(state.Cameras) == 0 {
-			state.Cameras = append(state.Cameras, fallback)
+		if len(cameras) == 0 {
+			defaults[fallback.Scene.ID] = 0
+			cameras = append(cameras, fallback)
 		}
 	}
-	smallsort.InsertionSortFunc(state.Cameras, compareExtractedCamera)
-	return nil
+	for i := range cameras {
+		camera := &cameras[i]
+		if index, ok := defaults[camera.Scene.ID]; ok {
+			camera.defaultUI = cameras[index].Entity
+		}
+	}
+	clearSnapshotTail(cameras, previous)
+	smallsort.InsertionSortFunc(cameras, compareExtractedCamera)
+	return cameras
 }
 
 func cameraSettingsForEntity(state *RenderWorld, world *ecs.World, entity ecs.Entity) (CameraPipeline, CameraRenderOptions, bool) {
@@ -292,7 +316,11 @@ func activeCamera2DComponents(world *ecs.World) (Camera, Projection, GlobalTrans
 
 // ClipFromWorld includes viewport placement for draws into the full output surface.
 func (camera ExtractedCamera) ClipFromWorld() mgl32.Mat4 {
-	clipFromWorld := camera.Camera.ClipFromWorld(camera.Transform, camera.Projection)
+	return camera.PlaceInOutput(camera.Camera.ClipFromWorld(camera.Transform, camera.Projection))
+}
+
+// PlaceInOutput maps a viewport-local projection into the full output surface.
+func (camera *ExtractedCamera) PlaceInOutput(clipFromWorld mgl32.Mat4) mgl32.Mat4 {
 	var width, height float32
 	if camera.Target != nil {
 		targetWidth, targetHeight := camera.Target.Size()
@@ -323,10 +351,10 @@ func (viewport CameraViewport) PlacementMatrix(width, height float32) mgl32.Mat4
 	}
 }
 
-func visibleRenderItems2D(world *ecs.World, items []renderItem2D, camera ExtractedCamera, defaultUICamera ecs.Entity) []uint32 {
+func visibleRenderItems2D(world *ecs.World, items []renderItem2D, camera ExtractedCamera) []uint32 {
 	visible := world.FrameScratch[visibleRenderItems2DScratch, uint32]()
 	for i := range items {
-		if renderItemForCamera2D(&items[i], camera, defaultUICamera) {
+		if items[i].visibleIn(&camera) {
 			visible.Values = append(visible.Values, uint32(i))
 		}
 	}

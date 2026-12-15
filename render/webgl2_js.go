@@ -1,10 +1,10 @@
-//go:build js && wasm && (wechat || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
+//go:build js && wasm && (wechat || harmonyos || onix_webgl) && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgpu
 
 package render
 
 import (
-	_ "embed"
 	"errors"
+	"slices"
 	"strconv"
 	"syscall/js"
 	"unsafe"
@@ -86,7 +86,6 @@ const (
 type webGLProgram struct {
 	value           js.Value
 	uniforms        map[string]js.Value
-	generatedWGSL   bool
 	projectionBytes js.Value
 	projectionData  js.Value
 	projection      [16]float32
@@ -107,6 +106,8 @@ type webGLRenderTarget struct {
 	color       TextureHandle
 	descriptor  RenderTargetDescriptor
 }
+
+func (m webGLMesh) indexLimit() int { return m.indexCount }
 
 type webGLMesh struct {
 	indexStride  uint32
@@ -237,7 +238,7 @@ func NewWebGL2Driver(context js.Value) (Driver, error) {
 	}
 	for pipeline, sources := range [2][2]string{
 		{spriteMultiVertexGLSL, spriteMultiFragmentGLSL},
-		{glesShapeVertex, webGLShapeFragment},
+		{glesShapeVertex, glesShapeFragment},
 	} {
 		program, err := driver.createProgram(sources[0], sources[1])
 		if err != nil {
@@ -571,23 +572,11 @@ func (d *webGL2Driver) UpdateTextures(updates []TextureUpdate) error {
 		return nil
 	}
 	if len(updates) >= 8 && len(updates) <= 512 {
-		length := 0
-		batch := true
-		for _, update := range updates {
-			texture, ok := d.textures.Get(update.Texture)
-			region := update.Region
-			texelBytes := texture.format.TexelBytes()
-			if !ok || texelBytes == 0 || region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0 ||
-				len(update.Pixels) != region.Width*region.Height*texelBytes {
-				return errors.New("render: invalid WebGL2 texture update")
-			}
-			length += len(update.Pixels)
-			if length > 256<<10 {
-				batch = false
-				break
-			}
+		length, err := d.prepareTextureBatch(updates)
+		if err != nil {
+			return err
 		}
-		if batch {
+		if length != 0 {
 			return d.updateTexturesBatch(updates, length)
 		}
 	}
@@ -601,14 +590,11 @@ func (d *webGL2Driver) UpdateTextures(updates []TextureUpdate) error {
 	}()
 	var uploadBytes uint64
 	for _, update := range updates {
-		texture, ok := d.textures.Get(update.Texture)
-		if !ok {
-			return errors.New("render: invalid WebGL2 texture handle " + update.Texture.String())
+		texture, err := d.textureForUpdate(update)
+		if err != nil {
+			return err
 		}
 		region := update.Region
-		if texelBytes := texture.format.TexelBytes(); texelBytes == 0 || region.Width <= 0 || region.Height <= 0 || len(update.Pixels) != region.Width*region.Height*texelBytes {
-			return errors.New("render: invalid WebGL2 texture update")
-		}
 		d.bindTexture(texture.value)
 		data := copyBytesToJS(&d.textureData, &d.textureDataRetention, update.Pixels)
 		format := webGLRGBA
@@ -632,27 +618,48 @@ func (d *webGL2Driver) UpdateTextures(updates []TextureUpdate) error {
 	return nil
 }
 
+func (d *webGL2Driver) textureForUpdate(update TextureUpdate) (webGLTexture, error) {
+	texture, ok := d.textures.Get(update.Texture)
+	if !ok {
+		return webGLTexture{}, errors.New("render: invalid WebGL2 texture handle " + update.Texture.String())
+	}
+	if !update.Region.validBytes(texture.format.TexelBytes(), len(update.Pixels)) {
+		return webGLTexture{}, errors.New("render: invalid WebGL2 texture update")
+	}
+	return texture, nil
+}
+
+// Build the commands during validation. Zero bytes selects direct upload for
+// batches exceeding the staging budget, before submitting any JS calls.
+func (d *webGL2Driver) prepareTextureBatch(updates []TextureUpdate) (int, error) {
+	const maxBytes = 256 << 10
+	d.textureCommands = slices.Grow(d.textureCommands[:0], len(updates)*8)
+	offset := 0
+	for _, update := range updates {
+		texture, err := d.textureForUpdate(update)
+		if err != nil {
+			return 0, err
+		}
+		if len(update.Pixels) > maxBytes-offset {
+			return 0, nil
+		}
+		format := uint32(webGLRGBA)
+		if texture.format == TextureFormatR8 {
+			format = webGLRed
+		}
+		mipmap := uint32(boolInt(texture.filter == TextureFilterLinearMipmapLinear))
+		d.textureCommands = append(d.textureCommands, update.Texture.ID(), uint32(update.Region.X), uint32(update.Region.Y),
+			uint32(update.Region.Width), uint32(update.Region.Height), format, uint32(offset), mipmap)
+		offset += len(update.Pixels)
+	}
+	return offset, nil
+}
+
 // Small region batches cross the Go/JS boundary once for their pixels and
 // once for the command list. WebGL still uploads each region in source order.
 func (d *webGL2Driver) updateTexturesBatch(updates []TextureUpdate, length int) error {
 	d.textureBatchPix = packTexturePixels(d.textureBatchPix, updates, length)
 	d.textureBatchUsed = max(d.textureBatchUsed, length)
-	d.textureCommands = d.textureCommands[:0]
-	offset := 0
-	for _, update := range updates {
-		texture, _ := d.textures.Get(update.Texture)
-		format := uint32(webGLRGBA)
-		if texture.format == TextureFormatR8 {
-			format = webGLRed
-		}
-		mipmap := uint32(0)
-		if texture.filter == TextureFilterLinearMipmapLinear {
-			mipmap = 1
-		}
-		d.textureCommands = append(d.textureCommands, update.Texture.ID(), uint32(update.Region.X), uint32(update.Region.Y),
-			uint32(update.Region.Width), uint32(update.Region.Height), format, uint32(offset), mipmap)
-		offset += len(update.Pixels)
-	}
 	if !d.textureBatchCall.Truthy() {
 		d.textureBatchCall = js.Global().Get("Function").New("gl", "textures", webGLTextureBatchHelper).Invoke(d.gl, d.meshTextureTable)
 	}
@@ -789,10 +796,13 @@ func (d *webGL2Driver) EndRenderTarget() error {
 	return nil
 }
 
-func (d *webGL2Driver) ReadRenderTarget(handle RenderTargetHandle, region RenderTargetRegion, destination []byte) error {
+func (d *webGL2Driver) ReadRenderTarget(handle RenderTargetHandle, region TextureRegion, destination []byte) error {
 	target, ok := d.targets.Get(handle)
-	if !ok || target == nil || target.descriptor.ColorFormat == RenderTargetDepth || d.activeTarget.Valid() {
+	if !ok || target == nil || d.activeTarget.Valid() {
 		return errors.New("render: invalid WebGL2 render target readback " + handle.String())
+	}
+	if err := target.descriptor.validateReadback(region, len(destination)); err != nil {
+		return err
 	}
 	d.gl.Call("bindFramebuffer", webGLFramebuffer, target.framebuffer)
 	defer d.gl.Call("bindFramebuffer", webGLFramebuffer, d.surfaceFramebuffer())
@@ -923,19 +933,9 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 	}
 	scratch := spriteUploadBuffers.get()
 	defer spriteUploadBuffers.put(scratch)
-	scratch.data = scratch.data[:0]
-	var sprites uint64
-	for _, draw := range batch.Draws {
-		sprites += uint64(draw.InstanceCount)
-		if draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
-			return errors.New("render: invalid WebGL2 sprite draw range")
-		}
-		for slot := range SpriteTextureSlots {
-			if _, ok := d.textures.Get(draw.TextureAt(slot)); !ok {
-				return errors.New("render: invalid WebGL2 texture handle " + draw.TextureAt(slot).String())
-			}
-		}
-		scratch.data = appendSpriteDrawInstances(scratch.data, batch.Instances, draw)
+	sprites, err := packSpriteBatch(scratch, &batch, &d.textures, &d.material2DShaders)
+	if err != nil {
+		return err
 	}
 	d.setDepthEnabled(false)
 	d.setBlendEnabled(true)
@@ -948,24 +948,14 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 	for _, draw := range batch.Draws {
 		program := &d.programs[PipelineSprite]
 		if draw.Shader.Valid() {
-			var ok bool
-			program, ok = d.material2DShaders.Get(draw.Shader)
-			if !ok {
-				return errors.New("render: invalid WebGL2 Material2D shader handle " + draw.Shader.String())
-			}
+			program, _ = d.material2DShaders.Get(draw.Shader)
 		}
 		if program != currentProgram {
 			currentProgram = program
 			d.useRawProgram(program)
 			d.setProjection(program, batch.Projection)
 		}
-		texture, ok := d.textures.Get(draw.Texture)
-		if !ok {
-			return errors.New("render: invalid WebGL2 texture handle " + draw.Texture.String())
-		}
-		if draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) {
-			return errors.New("render: invalid WebGL2 sprite draw range")
-		}
+		texture, _ := d.textures.Get(draw.Texture)
 		d.bindTexture(texture.value)
 		var coverage [SpriteTextureSlots]float32
 		if texture.format == TextureFormatR8 {
@@ -995,10 +985,10 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 }
 
 func (d *webGL2Driver) CreateMaterial2DShader(descriptor ShaderDescriptor) (Material2DShaderHandle, error) {
-	handle, err := d.createWebGLShader(descriptor, glesSpriteVertex, webGLSpriteFragment, "Material2D", &d.material2DShaders)
+	handle, err := d.createWebGLShader(descriptor, glesSpriteVertex, webGLSpriteFragment, &d.material2DShaders)
 	if err == nil {
 		program, _ := d.material2DShaders.Get(handle)
-		program.spriteCoverage = descriptor.WebGL2FragmentSource == ""
+		program.spriteCoverage = len(descriptor.Fragment) == 0
 	}
 	return handle, err
 }
@@ -1072,7 +1062,7 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 	if len(batch.Instances) == 0 || len(batch.Draws) == 0 {
 		return nil
 	}
-	counts, err := d.validateMeshBatch(&batch, false)
+	counts, err := validateMeshBatch(&batch, false, &d.meshes, &d.textures, &d.meshShaders)
 	if err != nil {
 		return err
 	}
@@ -1123,8 +1113,8 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 				program = &d.meshBuiltins[variant-1]
 			}
 			if !program.value.Truthy() {
-				source := [meshVariantCount]string{webGLMeshFragment, webGLMeshUnlitFragment, webGLMeshDepthFragment, webGLMeshBasicFragment}[variant]
-				compiled, err := d.createProgram(webGLMeshVertex, source)
+				source := glMeshFragment(variant)
+				compiled, err := d.createProgram(glesMeshVertex, source)
 				if err != nil {
 					return err
 				}
@@ -1213,7 +1203,7 @@ func (d *webGL2Driver) DrawMeshPicking(batch MeshBatch3D) error {
 	if !ok || target == nil || target.descriptor.ColorFormat != RenderTargetUint32 {
 		return errors.New("render: WebGL2 mesh picking requires an active R32Uint target")
 	}
-	if _, err := d.validateMeshBatch(&batch, true); err != nil {
+	if _, err := validateMeshBatch(&batch, true, &d.meshes, &d.textures, &d.meshShaders); err != nil {
 		return err
 	}
 	if !d.pickingProgram.value.Truthy() {
@@ -1254,58 +1244,6 @@ func (d *webGL2Driver) DrawMeshPicking(batch MeshBatch3D) error {
 	return nil
 }
 
-func (d *webGL2Driver) validateMeshBatch(batch *MeshBatch3D, picking bool) (meshDrawStatistics, error) {
-	var counts meshDrawStatistics
-	kind, meshLabel := "mesh", "mesh"
-	if picking {
-		kind, meshLabel = "picking", "picking mesh"
-	}
-	dynamic := len(batch.Vertices) != 0 || len(batch.Indices) != 0
-	if dynamic && (len(batch.Vertices) == 0 || len(batch.Indices) == 0) {
-		return counts, errors.New("render: incomplete WebGL2 dynamic " + meshLabel + " data")
-	}
-	for _, draw := range batch.Draws {
-		indexCount := len(batch.Indices)
-		if draw.Mesh.Valid() {
-			mesh, ok := d.meshes.Get(draw.Mesh)
-			if !ok {
-				return counts, errors.New("render: invalid WebGL2 " + meshLabel + " handle " + draw.Mesh.String())
-			}
-			indexCount = mesh.indexCount
-		} else if !dynamic {
-			return counts, errors.New("render: WebGL2 " + kind + " draw has no geometry")
-		}
-		if draw.IndexCount == 0 || uint64(draw.FirstIndex)+uint64(draw.IndexCount) > uint64(indexCount) ||
-			draw.BaseVertex != 0 || draw.InstanceCount == 0 || uint64(draw.FirstInstance)+uint64(draw.InstanceCount) > uint64(len(batch.Instances)) ||
-			!picking && (draw.AlphaMode > 2 || draw.BlendMode > MeshBlendScreen) {
-			return counts, errors.New("render: invalid WebGL2 " + kind + " draw range")
-		}
-		if picking {
-			continue
-		}
-		counts.add(draw)
-		if _, ok := d.textures.Get(draw.Texture); !ok {
-			return counts, errors.New("render: invalid WebGL2 texture handle " + draw.Texture.String())
-		}
-		if draw.NormalTexture.Valid() {
-			if _, ok := d.textures.Get(draw.NormalTexture); !ok {
-				return counts, errors.New("render: invalid WebGL2 normal texture handle " + draw.NormalTexture.String())
-			}
-		}
-		if draw.MetallicRoughnessTexture.Valid() {
-			if _, ok := d.textures.Get(draw.MetallicRoughnessTexture); !ok {
-				return counts, errors.New("render: invalid WebGL2 metallic roughness texture handle " + draw.MetallicRoughnessTexture.String())
-			}
-		}
-		if draw.Shader.Valid() {
-			if _, ok := d.meshShaders.Get(draw.Shader); !ok {
-				return counts, errors.New("render: invalid WebGL2 mesh shader handle " + draw.Shader.String())
-			}
-		}
-	}
-	return counts, nil
-}
-
 func (d *webGL2Driver) uploadMeshBatch(batch *MeshBatch3D) {
 	if len(batch.Vertices) != 0 {
 		vertices, vertexBytes := (&d.instanceDataRetention).copySliceToJS(&d.instanceData, batch.Vertices)
@@ -1339,39 +1277,24 @@ func (d *webGL2Driver) setRawBlend(blend BlendState) {
 }
 
 func (d *webGL2Driver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	return d.createWebGLShader(descriptor, webGLMeshVertex, webGLMeshFragment, "mesh", &d.meshShaders)
+	return d.createWebGLShader(descriptor, glesMeshVertex, glesMeshFragment, &d.meshShaders)
 }
 
 func (d *webGL2Driver) DestroyMeshShader(handle MeshShaderHandle) error {
 	return d.destroyWebGLShader(handle, "mesh", &d.meshShaders)
 }
 
-func (d *webGL2Driver) createWebGLShader[R ShaderResource](descriptor ShaderDescriptor, defaultVertex, defaultFragment, kind string, pool *GenerationPool[R, *webGLProgram]) (Handle[R], error) {
+func (d *webGL2Driver) createWebGLShader[R ShaderResource](descriptor ShaderDescriptor, defaultVertex, defaultFragment string, pool *GenerationPool[R, *webGLProgram]) (Handle[R], error) {
 	if err := descriptor.Validate(); err != nil {
 		return Handle[R]{}, err
 	}
-	if descriptor.WebGL2VertexSource == "" && descriptor.WebGL2FragmentSource == "" {
-		return Handle[R]{}, errors.New("render: " + kind + " shader has no WebGL2 source")
-	}
-	vertex := descriptor.WebGL2VertexSource
-	if vertex == "" {
-		vertex = defaultVertex
-	}
-	fragment := descriptor.WebGL2FragmentSource
-	if fragment == "" {
-		fragment = defaultFragment
-	}
+	vertex, fragment := descriptor.sources(defaultVertex, defaultFragment)
 	program, err := d.createProgram(vertex, fragment)
 	if err != nil {
 		return Handle[R]{}, err
 	}
 	d.useRawProgram(&program)
 	d.uniformInt(&program, "tex", 0)
-	if descriptor.WebGL2Generated {
-		program.generatedWGSL = true
-		d.uniformInt(&program, "_group_0_binding_1_vs", 0)
-		d.uniformInt(&program, "_group_0_binding_1_fs", 0)
-	}
 	return pool.Insert(&program), nil
 }
 
@@ -1773,10 +1696,6 @@ func (d *webGL2Driver) setProjection(program *webGLProgram, projection [16]float
 	}
 	js.CopyBytesToJS(program.projectionBytes, sliceBytes(projection[:]))
 	d.gl.Call("uniformMatrix4fv", d.uniform(program, "projection"), false, program.projectionData)
-	if program.generatedWGSL {
-		d.gl.Call("uniformMatrix4fv", d.uniform(program, "_immediates_binding_vs.projection"), false, program.projectionData)
-		d.gl.Call("uniformMatrix4fv", d.uniform(program, "_immediates_binding_fs.projection"), false, program.projectionData)
-	}
 	program.projection = projection
 	program.projectionSet = true
 }
@@ -1831,14 +1750,6 @@ func (d *webGL2Driver) uniformInt(program *webGLProgram, name string, value int)
 
 func (d *webGL2Driver) uniformVec4(program *webGLProgram, name string, value [4]float32) {
 	d.gl.Call("uniform4f", d.uniform(program, name), value[0], value[1], value[2], value[3])
-	if program.generatedWGSL {
-		if generatedName := webGLGeneratedUniformName("_immediates_binding_vs", name); generatedName != "" {
-			d.gl.Call("uniform4f", d.uniform(program, generatedName), value[0], value[1], value[2], value[3])
-		}
-		if generatedName := webGLGeneratedUniformName("_immediates_binding_fs", name); generatedName != "" {
-			d.gl.Call("uniform4f", d.uniform(program, generatedName), value[0], value[1], value[2], value[3])
-		}
-	}
 }
 
 func (d *webGL2Driver) uniformVec4Array(program *webGLProgram, name string, data js.Value, offset, length int) {
@@ -1855,25 +1766,6 @@ func (data *webGLUniformData) write(values []float32) js.Value {
 	}
 	js.CopyBytesToJS(data.bytes, sliceBytes(values))
 	return data.floats
-}
-
-func webGLGeneratedUniformName(block, name string) string {
-	if block == "_immediates_binding_vs" {
-		switch name {
-		case "cameraPosition":
-			return "_immediates_binding_vs.cameraPosition"
-		case "ambientLight":
-			return "_immediates_binding_vs.ambientLight"
-		}
-	} else {
-		switch name {
-		case "cameraPosition":
-			return "_immediates_binding_fs.cameraPosition"
-		case "ambientLight":
-			return "_immediates_binding_fs.ambientLight"
-		}
-	}
-	return ""
 }
 
 func (d *webGL2Driver) setTextureParameters(filter TextureFilter, wrapU, wrapV TextureAddressMode) {
@@ -1928,93 +1820,6 @@ void main() {
     if (coverage.x > 0.5) sampled = vec4(1.0, 1.0, 1.0, sampled.r);
     color = sampled * _vs2fs_location1;
     color.rgb *= color.a;
-}`
-
-//go:embed shaders/gles_mesh.compact.vert
-var webGLMeshVertex string
-
-//go:embed shaders/gles_mesh.frag
-var webGLMeshFragment string
-
-//go:embed shaders/gles_mesh_unlit.frag
-var webGLMeshUnlitFragment string
-
-//go:embed shaders/gles_mesh_depth.frag
-var webGLMeshDepthFragment string
-
-//go:embed shaders/gles_mesh_basic.frag
-var webGLMeshBasicFragment string
-
-const webGLShapeFragment = `#version 300 es
-precision highp float;
-precision highp int;
-in vec2 vLocal;
-flat in vec4 vFill;
-flat in vec4 vBorder;
-flat in vec4 vParams;
-flat in uint vKind;
-out vec4 color;
-
-float sdRoundedBox(vec2 point, vec2 size, float radius) {
-    radius = clamp(radius, 0.0, min(size.x, size.y) * 0.5);
-    vec2 q = abs(point) - size * 0.5 + radius;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-}
-
-float sdSegment(vec2 point, vec2 a, vec2 b) {
-    vec2 pa = point - a;
-    vec2 ba = b - a;
-    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-    return length(pa - ba * h);
-}
-
-float coverage(float distance) {
-    return clamp(0.5 - distance / max(fwidth(distance), 0.0001), 0.0, 1.0);
-}
-
-vec4 premultiply(vec4 value) {
-    return vec4(value.rgb * value.a, value.a);
-}
-
-void main() {
-    vec2 size = vParams.xy;
-    if (vKind == 2u) {
-        vec2 a = size * vec2(0.18, 0.56);
-        vec2 b = size * vec2(0.42, 0.78);
-        vec2 c = size * vec2(0.84, 0.22);
-        float thickness = max(min(size.x, size.y) * 0.14, 1.4);
-        float distance = min(sdSegment(vLocal, a, b), sdSegment(vLocal, b, c)) - thickness * 0.5;
-        color = premultiply(vFill) * coverage(distance);
-        return;
-    }
-    if (vKind == 4u) {
-        float direction = vParams.w;
-        vec2 a, b, d;
-        if (direction < 0.5) { a=vec2(size.x*.5,size.y*.40); b=vec2(size.x*.20,size.y*.73); d=vec2(size.x*.80,size.y*.73); }
-        else if (direction < 1.5) { a=vec2(size.x*.20,size.y*.20); b=vec2(size.x*.80,size.y*.20); d=vec2(size.x*.5,size.y*.50); }
-        else if (direction < 2.5) { a=vec2(size.x*.73,size.y*.20); b=vec2(size.x*.73,size.y*.80); d=vec2(size.x*.40,size.y*.5); }
-        else { a=vec2(size.x*.27,size.y*.20); b=vec2(size.x*.27,size.y*.80); d=vec2(size.x*.60,size.y*.5); }
-        float e0=(b.x-a.x)*(vLocal.y-a.y)-(b.y-a.y)*(vLocal.x-a.x);
-        float e1=(d.x-b.x)*(vLocal.y-b.y)-(d.y-b.y)*(vLocal.x-b.x);
-        float e2=(a.x-d.x)*(vLocal.y-d.y)-(a.y-d.y)*(vLocal.x-d.x);
-        float orientation=sign((b.x-a.x)*(d.y-a.y)-(b.y-a.y)*(d.x-a.x));
-        float distance=(orientation>0.0 ? -min(min(e0,e1),e2) : max(max(e0,e1),e2))/max(length(b-a),1.0);
-        color=premultiply(vFill)*step(distance, 0.0);
-        return;
-    }
-
-    vec2 point = vLocal - size * 0.5;
-    float outer = coverage(sdRoundedBox(point, size, vParams.z));
-    float borderWidth = min(max(vParams.w, 0.0), min(size.x, size.y) * 0.5);
-    if (borderWidth <= 0.0) {
-        color = premultiply(vFill) * outer;
-        return;
-    }
-    vec2 innerSize = max(size - borderWidth * 2.0, vec2(0.0));
-    float inner = min(innerSize.x, innerSize.y) > 0.0
-        ? coverage(sdRoundedBox(point, innerSize, max(vParams.z - borderWidth, 0.0)))
-        : 0.0;
-    color = mix(premultiply(vBorder), premultiply(vFill), inner) * outer;
 }`
 
 func (d *webGL2Driver) insertTexture(texture webGLTexture) TextureHandle {

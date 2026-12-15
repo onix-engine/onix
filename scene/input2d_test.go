@@ -433,14 +433,14 @@ func TestWorldInputCoordinatesRejectOutsideCameraViewport(t *testing.T) {
 	if err := SyncGlobalTransformSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	cameras, _ := collectInputCameras2D(world, nil)
+	cameras := collectInputCameras2D(world, nil)
 	if len(cameras) != 1 {
 		t.Fatalf("input cameras = %d, want 1", len(cameras))
 	}
-	if _, _, ok := inputCoordsForCamera2D(cameras[0], false, 50, 100); ok {
+	if _, _, ok := inputCoordsForCamera2D(&cameras[0], false, 50, 100); ok {
 		t.Fatal("world pointer outside the camera viewport was accepted")
 	}
-	if _, _, ok := inputCoordsForCamera2D(cameras[0], false, 200, 100); !ok {
+	if _, _, ok := inputCoordsForCamera2D(&cameras[0], false, 200, 100); !ok {
 		t.Fatal("world pointer inside the camera viewport was rejected")
 	}
 }
@@ -577,12 +577,15 @@ func TestDispatchInputUsesPressPositionBeforeSameFrameMove(t *testing.T) {
 type inputTargets2DScratch struct{}
 type inputCameras2DScratch struct{}
 
-func collectInputCameras2D(world *ecs.World, capture *inputCaptureLookup2D) ([]inputCamera2D, ecs.Entity) {
-	scratch := world.FrameScratch[inputCameras2DScratch, inputCamera2D]()
-	var captureDefaultCamera ecs.Entity
-	scratch.Values, captureDefaultCamera = collectInputCamerasInto2D(world, scratch.Values, capture)
+func collectInputCameras2D(world *ecs.World, capture *inputCaptureLookup2D) []ExtractedCamera {
+	scratch := world.FrameScratch[inputCameras2DScratch, ExtractedCamera]()
+	state, _ := world.GetResource[*RenderWorld]()
+	scratch.Values = collectCameras(world, scratch.Values, state, nil)
 	scratch.ReleaseUnused()
-	return scratch.Values, captureDefaultCamera
+	if capture != nil {
+		capture.cameras = scratch.Values
+	}
+	return scratch.Values
 }
 
 func collectInputTargets2D(world *ecs.World, capture *inputCaptureLookup2D) []inputPickTarget2D {

@@ -45,10 +45,10 @@ func (a *ModuleEditor) viewport3DTargetAt(index int, element string) (viewport3D
 	}
 	doc := a.previewDocument()
 	mod := doc.Mods[item.Mod]
-	t := viewport3DTarget{index: index, parent: mgl32.Ident4(), transform: mod.Plan.Transform}
+	t := viewport3DTarget{index: index, parent: mgl32.Ident4(), transform: mod.Compiled.Transform}
 	if element != "" {
-		for i, part := range mod.Plan.Elements {
-			if part.Spec.ID != element {
+		for i, part := range mod.Compiled.Elements {
+			if part.ID != element {
 				continue
 			}
 			t.transform, t.parent = part.Transform, item.Content
@@ -60,9 +60,9 @@ func (a *ModuleEditor) viewport3DTargetAt(index int, element string) (viewport3D
 		return t, false
 	}
 	if a.Local == "" {
-		plan := doc.Scene().Plan
-		t.transform = plan.Instances[index].Placement
-		t.parent = previewTransformMatrix(plan.Transform, project.CoordinateSpaceWorld)
+		compiled := doc.Scene().Compiled
+		t.transform = compiled.Instances[index].Placement
+		t.parent = previewTransformMatrix(compiled.Transform, project.CoordinateSpaceWorld)
 		if item.Parent >= 0 {
 			t.parent = a.Preview.Items[item.Parent].Placement
 		}

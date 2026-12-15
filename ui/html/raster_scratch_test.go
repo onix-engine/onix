@@ -2,11 +2,13 @@ package html
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"sync"
 	"testing"
 
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/layout"
 	"github.com/onix-engine/onix/html/style"
 	"github.com/onix-engine/onix/internal/rendertest"
@@ -59,8 +61,9 @@ func TestHTMLConcurrentRasterScratchDoesNotOverwriteResults(t *testing.T) {
 }
 
 type sharedRasterDriver struct {
-	source *byte
-	pixels []byte
+	updateErr error
+	source    *byte
+	pixels    []byte
 	textureTestDriver
 }
 
@@ -68,6 +71,44 @@ func (d *sharedRasterDriver) CreateTexture(descriptor render.TextureDescriptor, 
 	d.source = &pixels[0]
 	d.pixels = append(d.pixels[:0], pixels...)
 	return d.textureTestDriver.CreateTexture(descriptor, pixels)
+}
+
+func (d *sharedRasterDriver) UpdateTextures([]render.TextureUpdate) error { return d.updateErr }
+
+func TestHTMLRasterRetriesFailedUpdates(t *testing.T) {
+	driver := &sharedRasterDriver{}
+	device := rendertest.Activate(t, driver)
+	state := htmlRenderState{}
+	defer state.Textures.dispose()
+	computed := &style.ComputedStyle{
+		BackgroundColor: style.ColorValue(style.Color{R: 231, A: 255}),
+		Opacity:         style.Number(.5),
+		BoxShadow:       []style.Shadow{{Color: style.Color{A: 128}}},
+	}
+	box := &layout.Box{Node: &uinode.Node{}, Style: computed, Content: layout.Rect{Width: 32, Height: 24}}
+	for _, draw := range []func() *graphics.Texture{
+		func() *graphics.Texture { return htmlPaintTextureFor(&state, box.Node, computed, 32, 24) },
+		func() *graphics.Texture {
+			return htmlBoxShadowTextureFor(&state, box.Node, computed, 0, 40, 32, 32, 24, 4)
+		},
+		func() *graphics.Texture { return htmlOpacityTextureMode(&state, box, false) },
+	} {
+		texture := draw()
+		if _, err := texture.RenderHandleFor(device); err != nil {
+			t.Fatal(err)
+		}
+		computed.BackgroundColor.Color.R--
+		computed.BoxShadow[0].Color.A--
+		driver.updateErr = errors.New("upload failed")
+		if draw() != nil {
+			t.Fatal("failed update returned stale texture")
+		}
+		revision := texture.ContentRevision()
+		driver.updateErr = nil
+		if draw() != texture || texture.ContentRevision() == revision {
+			t.Fatal("failed raster update was not retried")
+		}
+	}
 }
 
 func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
@@ -78,7 +119,7 @@ func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 	computed := &style.ComputedStyle{BackgroundColor: style.ColorValue(style.Color{R: 231, A: 255}), Opacity: style.Number(.5)}
 	box := &layout.Box{Node: &uinode.Node{}, Style: computed, Content: layout.Rect{Width: 32, Height: 24}}
 	first := htmlOpacityTextureMode(&state, box, false)
-	if !first.RenderHandleFor(device).Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] {
+	if gotHandle, uploadErr := first.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] {
 		t.Fatal("opacity texture copied its retained raster")
 	}
 	oldPixels := state.Textures.rasters[box.Node].image.Pix
@@ -89,7 +130,7 @@ func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 	if second == first || !bytes.Equal(oldPixels, want) {
 		t.Fatal("resizing overwrote the old texture's CPU pixels")
 	}
-	if !second.RenderHandleFor(device).Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] || bytes.Equal(driver.pixels, want) {
+	if gotHandle, uploadErr := second.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || driver.source != &state.Textures.rasters[box.Node].image.Pix[0] || bytes.Equal(driver.pixels, want) {
 		t.Fatal("replacement opacity texture lost its new pixels")
 	}
 	computed.Background.Image = "linear-gradient(red,blue)"
@@ -113,7 +154,7 @@ func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 			if shadow {
 				texture = htmlBoxShadowTextureFor(&state, box.Node, computed, 0, size, size, size-8, size-8, 4)
 			}
-			if !texture.RenderHandleFor(device).Valid() || driver.source != &pixels()[0] {
+			if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() || driver.source != &pixels()[0] {
 				t.Fatal("paint texture copied its retained raster")
 			}
 		}

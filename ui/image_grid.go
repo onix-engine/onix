@@ -98,6 +98,7 @@ func SpawnImageGrid(world *ecs.World, opts ImageGridOptions) ecs.Entity {
 	padding := imageGridPadding(opts.Padding)
 	labelHeight := imageGridLabelHeight(opts.LabelHeight)
 	grid := spawnAnchor(world, opts.X, opts.Y)
+	enableWidget[ImageGrid](world)
 	_ = world.Insert(grid, ImageGrid{
 		Width: opts.Width, Columns: columns, Gap: gap, Padding: padding, LabelHeight: labelHeight, DeleteIcon: opts.DeleteIcon,
 		Items: slices.Clone(opts.Items),
@@ -131,9 +132,8 @@ func SpawnImageGrid(world *ecs.World, opts ImageGridOptions) ecs.Entity {
 		}
 		if item.Removable {
 			removeSize := min(max(cellSize*.23, 18), 24)
-			remove := spawnInteractiveBox(world, cellSize-removeSize-padding*.5, padding*.5, removeSize, removeSize, theme.StackIndex+3, graphics.ColorRGBA{}, false, opts.PassThrough)
-			setCornerRadius(world, remove, Circle)
-			_ = world.Insert(remove, scene.Parent{Entity: cell})
+			root := ControlOptions{X: cellSize - removeSize - padding*.5, Y: padding * .5, Width: removeSize, Height: removeSize, StackIndex: theme.StackIndex + 3, PassThrough: opts.PassThrough}
+			remove := spawnControlChild(world, cell, root, Circle, graphics.ColorRGBA{})
 			_ = world.Insert(remove, imageGridRemove{Grid: grid, Index: index})
 			if deleteIcon.Texture != nil {
 				iconWidth, iconHeight := fitIconSize(deleteIcon, min(removeSize*.62, 14), min(removeSize*.62, 14))

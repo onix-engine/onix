@@ -79,7 +79,7 @@ func testShapeCoverageNativePixels(t *testing.T, density int, projected bool) {
 			if err := driver.Present(); err != nil {
 				t.Fatal(err)
 			}
-			if err := readback.ReadRenderTarget(handle, render.RenderTargetRegion{Width: size, Height: size}, pixels); err != nil {
+			if err := readback.ReadRenderTarget(handle, render.TextureRegion{Width: size, Height: size}, pixels); err != nil {
 				t.Fatal(err)
 			}
 			inverse := base.Inv()

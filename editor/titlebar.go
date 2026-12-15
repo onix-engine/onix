@@ -119,7 +119,7 @@ func registerEditorHTMLDialogTexture(world *ecs.World, source string, texture *g
 		images.dialogTextures = make(map[string]*graphics.Texture)
 	}
 	images.dialogTextures[source] = texture
-	if provider, ok := world.GetResourceMut[htmlui.ImageProvider](); ok && provider != nil {
+	if provider := world.GetResourceMut[htmlui.ImageProvider](); provider != nil {
 		*provider = images
 	}
 }

@@ -18,6 +18,7 @@ to direct `go build` commands without a renderer tag:
 | macOS | Metal | Vulkan, OpenGL |
 | Linux | OpenGL | Vulkan |
 | Windows | DirectX 11 | Vulkan, OpenGL |
+| HarmonyOS | Vulkan (native ARM64) | WebGL 2 (ArkWeb) |
 | Web | WebGPU | WebGL 2 |
 | WeChat | WebGL 2 | — |
 

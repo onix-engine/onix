@@ -204,7 +204,7 @@ static void draw_target(OnixGPUDriver *driver, uint32_t target, uint32_t texture
 	require(onix_gpu_begin_render_target(driver, target, clear, 0, 1, 1), "begin target");
 	onix_gpu_set_viewport(driver, 0, 0, 16, 16);
 	OnixGPUSpritePush push = {.projection = {[0] = 0.125f, [5] = 0.125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-	OnixGPUInstance instance = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+	OnixNativeInstance instance = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 	OnixNativeSpriteDraw draw = {.texture = texture, .instance_count = 1};
 	require(onix_gpu_draw_sprites(driver, &push, &instance, 1, &draw, 1), "draw sprite");
 	require(onix_gpu_end_render_target(driver), "end target");
@@ -217,7 +217,7 @@ static void test_target_upload_resume(OnixGPUDriver *driver, int depth) {
 	require(target && texture, "create upload resume resources");
 	const float clear[] = {0, 0, 0, 1};
 	OnixGPUSpritePush push = {.projection = {[0] = .125f, [5] = .125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-	OnixGPUInstance instance = {.model = {8, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+	OnixNativeInstance instance = {.model = {8, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 	OnixNativeSpriteDraw draw = {.texture = texture, .instance_count = 1};
 	require(onix_gpu_begin_frame(driver, clear), "begin upload resume frame");
 	require(onix_gpu_begin_render_target(driver, target, clear, 0, 1, 1), "begin upload resume target");
@@ -267,13 +267,13 @@ static void test_mesh_lighting(OnixGPUDriver *driver) {
     uint32_t sky=onix_gpu_create_texture_with_format(driver,64,32,1,ONIX_TEXTURE_FORMAT_RGBA8,0,panorama,sizeof(panorama),0,0);
     require(target && texture && environment && hdr && sky, "create lighting test resources");
 	OnixGPUMeshPush push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-	OnixGPUVertex3D vertices[] = {
+	OnixNativeVertex3D vertices[] = {
 		{.position = {-1, -1, .5f}, .normal = {0, 0, 1}},
 		{.position = {1, -1, .5f}, .normal = {0, 0, 1}},
 		{.position = {0, 1, .5f}, .normal = {0, 0, 1}},
 	};
 	uint32_t indices[] = {0, 1, 2}, deformation[16] = {0};
-	OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}, .material = {.8f, 1.5f, .5f, 256}, .uv_transform = {1, 1, 0, 0}};
+	OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}, .material = {.8f, 1.5f, .5f, 256}, .uv_transform = {1, 1, 0, 0}};
 	OnixNativeMeshDraw3D draw = {.texture = texture, .extra_textures = {[4] = environment}, .index_count = 3, .instance_count = 1};
 	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES / sizeof(float)] = {[18] = 2, [19] = 1, [292] = 1, [296] = 1};
 	const float clear[] = {0, 0, 0, 1};
@@ -319,10 +319,10 @@ static void test_mesh_pipeline_laziness(OnixGPUDriver *driver) {
 	uint32_t color, target = onix_gpu_create_render_target(driver, 16, 16, 0, 1, &color);
 	require(texture && target, "create guide resources");
 	OnixGPUMeshPush push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-	OnixGPUVertex3D vertices[] = {{.position = {-1, -1, .5f}}, {.position = {1, -1, .5f}}, {.position = {0, 1, .5f}}};
+	OnixNativeVertex3D vertices[] = {{.position = {-1, -1, .5f}}, {.position = {1, -1, .5f}}, {.position = {0, 1, .5f}}};
 	uint32_t indices[] = {0, 1, 2}, deformation[16] = {0};
-	OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {.25f, .5f, 1, 1}, .material = {-1}, .uv_transform = {1, 1}};
-	OnixNativeMeshDraw3D draw = {.texture = texture, .index_count = 3, .instance_count = 1, .alpha_mode = 2};
+	OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {.25f, .5f, 1, 1}, .material = {-1}, .uv_transform = {1, 1}};
+	OnixNativeMeshDraw3D draw = {.texture = texture, .index_count = 3, .instance_count = 1, .alpha_mode = 2, .variant = ONIX_MESH_UNLIT};
 	const float clear[] = {0, 0, 0, 1};
 	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES / sizeof(float)] = {0};
 	struct timespec start, end;
@@ -361,13 +361,13 @@ static void test_material_fresnel(OnixGPUDriver *driver) {
 	uint32_t environment=onix_gpu_create_texture_with_format(driver,1,8,1,ONIX_TEXTURE_FORMAT_RGBA8,0,atlas,32,0,0);
 	require(target && texture && environment,"create Fresnel resources");
 	OnixGPUMeshPush push={.view_projection={[0]=1,[5]=1,[10]=1,[15]=1}};
-	OnixGPUVertex3D vertices[]={
+	OnixNativeVertex3D vertices[]={
 		{.position={-1,-1,.5f},.normal={0,0,1}},
 		{.position={1,-1,.5f},.normal={0,0,1}},
 		{.position={0,1,.5f},.normal={0,0,1}},
 	};
 	uint32_t indices[]={0,1,2},deformation[16]={0};
-	OnixGPUInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={0,0,0,1},.material={1,1.5f,.5f,4096},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,0},{0,0,0,0},{0,1,0,1}}};
+	OnixNativeInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={0,0,0,1},.material={1,1.5f,.5f,4096},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,0},{0,0,0,0},{0,1,0,1}}};
 	OnixNativeMeshDraw3D draw={.texture=texture,.index_count=3,.instance_count=1};
 	const float clear[]={0,0,0,1},iors[]={1,1.33f,1.5f,2.42f,32,FLT_MAX,0};
 	int values[7];
@@ -420,13 +420,13 @@ static void test_material_layers(OnixGPUDriver *driver) {
 	uint32_t anisotropy_map=onix_gpu_create_texture_with_format(driver,1,1,1,ONIX_TEXTURE_FORMAT_RGBA8,0,zero_anisotropy,4,0,0);
 	require(target && texture && coat_map && anisotropy_map,"create material layer resources");
 	OnixGPUMeshPush push={.view_projection={[0]=1,[5]=1,[10]=1,[15]=1}};
-	OnixGPUVertex3D vertices[]={
+	OnixNativeVertex3D vertices[]={
 		{.position={-1,-1,.5f},.normal={0,0,1},.uv={.5f,.5f},.tangent={1,0,0,1}},
 		{.position={1,-1,.5f},.normal={0,0,1},.uv={.5f,.5f},.tangent={1,0,0,1}},
 		{.position={0,1,.5f},.normal={0,0,1},.uv={.5f,.5f},.tangent={1,0,0,1}},
 	};
 	uint32_t indices[]={0,1,2},deformation[96]={0};
-	OnixGPUInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.emissive_metallic={0,0,0,1},.material={.45f,1.5f,.5f,4096},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,.6f},{0,0,0,0},{0,1,0,1}}};
+	OnixNativeInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.emissive_metallic={0,0,0,1},.material={.45f,1.5f,.5f,4096},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,.6f},{0,0,0,0},{0,1,0,1}}};
 	OnixNativeMeshDraw3D draw={.texture=texture,.extra_textures={[7]=coat_map,[12]=anisotropy_map},.index_count=3,.instance_count=1};
 	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)]={[16]=.6625f,[17]=-.0625f,[18]=1.3f,[19]=1,[98]=-1,[99]=1,[160]=1,[161]=1,[162]=1,[288]=1,[296]=1};
 	const float clear[]={0,0,0,1};
@@ -488,12 +488,12 @@ static void test_mesh_occlusion(OnixGPUDriver *driver) {
 	require(driver->textures[depth_color - 1].image && !driver->render_targets[depth_target - 1].depth_image,
 		"depth-only target stores its single image in the sampled texture");
 	OnixGPUMeshPush push = {.view_projection = {[0]=1,[5]=1,[10]=1,[15]=1}};
-	OnixGPUVertex3D vertices[] = {
+	OnixNativeVertex3D vertices[] = {
 		{.position={-1,-1,.75f},.normal={0,0,1}}, {.position={1,-1,.75f},.normal={0,0,1}},
 		{.position={1,1,.75f},.normal={0,0,1}}, {.position={-1,1,.75f},.normal={0,0,1}},
 	};
 	uint32_t indices[] = {0,1,2,0,2,3}, deformation[16] = {0};
-	OnixGPUInstance3D instance = {.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={.8f,1.0f,.5f,0},.uv_transform={1,1,0,0},.custom={{1,1,0,0}}};
+	OnixNativeInstance3D instance = {.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={.8f,1.0f,.5f,0},.uv_transform={1,1,0,0},.custom={{1,1,0,0}}};
 	OnixNativeMeshDraw3D draw = {.texture=texture,.index_count=6,.instance_count=1};
 	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES/sizeof(float)] = {[18]=2,[19]=1,[20]=1,[21]=1,[22]=1,[290]=1,[291]=.025f,[296]=1,[303]=16,[880]=1,[885]=1,[890]=1,[895]=1};
 	const float clear[] = {0,0,0,0};
@@ -550,14 +550,14 @@ static void test_screen_reflections(OnixGPUDriver *driver) {
 	uint32_t texture=onix_gpu_create_texture_with_format(driver,1,1,1,ONIX_TEXTURE_FORMAT_RGBA8,0,white,4,0,0);
 	uint32_t ao_map=onix_gpu_create_texture_with_format(driver,1,1,1,ONIX_TEXTURE_FORMAT_RGBA8,0,black,4,0,0);
 	require(depth && scene && target && texture && ao_map,"create SSR resources");
-	OnixGPUVertex3D vertices[]={
+	OnixNativeVertex3D vertices[]={
 		{.position={-1,-1,-2},.normal={.8f,0,.6f}}, {.position={.4f,-1,-2},.normal={.8f,0,.6f}},
 		{.position={.4f,1,-2},.normal={.8f,0,.6f}}, {.position={-1,1,-2},.normal={.8f,0,.6f}},
 		{.position={.5f,-.5f,-2.2f},.normal={0,0,1}}, {.position={1.5f,-.5f,-2.2f},.normal={0,0,1}},
 		{.position={1.5f,.5f,-2.2f},.normal={0,0,1}}, {.position={.5f,.5f,-2.2f},.normal={0,0,1}},
 	};
 	uint32_t indices[]={0,1,2,0,2,3,4,5,6,4,6,7},deformation[16]={0};
-	OnixGPUInstance3D instances[]={
+	OnixNativeInstance3D instances[]={
 		{.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.emissive_metallic={.05f,.05f,.05f,1},.material={.045f,1.5f,.5f,0},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,.045f},{0,0,0,0},{0,1,0,1}}},
 		{.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.emissive_metallic={4,0,0,0},.material={.8f,1.5f,.5f,0},.uv_transform={1,1,0,0},.custom={{1,1,1,0},{1,1,1,0},{0,0,0,0},{0,1,0,1}}},
 	};
@@ -634,13 +634,13 @@ static void test_screen_reflections(OnixGPUDriver *driver) {
 
 static void draw_mesh(OnixGPUDriver *driver, uint32_t texture, uint32_t picking_target) {
 	OnixGPUMeshPush push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-	OnixGPUVertex3D vertices[] = {
+	OnixNativeVertex3D vertices[] = {
 		{.position = {-1, -1, 0.5f}, .normal = {0, 0, 1}},
 		{.position = {1, -1, 0.5f}, .normal = {0, 0, 1}},
 		{.position = {0, 1, 0.5f}, .normal = {0, 0, 1}},
 	};
 	uint32_t indices[] = {0, 1, 2};
-	OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}};
+	OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}};
 	uint32_t deformation[16] = {0};
 	OnixNativeMeshDraw3D draw = {.texture = texture, .index_count = 3, .instance_count = 1};
 	if (picking_target == 0) {
@@ -713,7 +713,7 @@ static void test_surface_2d_laziness(OnixGPUDriver *driver) {
 	const float clear[] = {0, 0, 0, 1};
 	uint32_t texture = onix_gpu_create_texture_with_format(driver, 1, 1, 1, ONIX_TEXTURE_FORMAT_RGBA8, 0, white, sizeof(white), 0, 0);
 	OnixGPUSpritePush push = {.projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-	OnixGPUInstance instance = {.model = {2, 0, -1, 0, 2, -1}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+	OnixNativeInstance instance = {.model = {2, 0, -1, 0, 2, -1}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 	OnixNativeSpriteDraw draw = {.texture = texture, .instance_count = 1};
 	onix_gpu_set_corner_radius(driver, 8);
 	for (int frame = 0; frame < 6; frame++) {
@@ -742,17 +742,17 @@ static void test_surface_depth(OnixGPUDriver *driver) {
 		require(onix_gpu_begin_frame(driver, clear), "begin surface depth frame");
 		onix_gpu_set_viewport(driver, 0, 0, (int32_t)driver->extent.width, (int32_t)driver->extent.height);
 		OnixGPUSpritePush sprite_push = {.projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-		OnixGPUInstance sprite = {.model = {2, 0, -1, 0, 2, -1}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {0, 1, 0, 1}};
+		OnixNativeInstance sprite = {.model = {2, 0, -1, 0, 2, -1}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {0, 1, 0, 1}};
 		OnixNativeSpriteDraw sprite_draw = {.texture = texture, .instance_count = 1};
 		require(onix_gpu_draw_sprites(driver, &sprite_push, &sprite, 1, &sprite_draw, 1), "draw 2D before upgrading surface depth");
 		OnixGPUMeshPush push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-		OnixGPUVertex3D vertices[] = {
+		OnixNativeVertex3D vertices[] = {
 			{.position = {-1, -1, expected}, .normal = {0, 0, 1}},
 			{.position = {1, -1, expected}, .normal = {0, 0, 1}},
 			{.position = {0, 1, expected}, .normal = {0, 0, 1}},
 		};
 		uint32_t indices[] = {0, 1, 2}, deformation[16] = {0};
-		OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}, .material = {[3] = 256}};
+		OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}, .material = {[3] = 256}};
 		OnixNativeMeshDraw3D draw = {.texture = texture, .index_count = 3, .instance_count = 1};
 		require(onix_gpu_draw_meshes(driver, &push, vertices, 3, indices, 3, &instance, 1, deformation, 16, &draw, 1, NULL), "draw near surface mesh");
 		// Interrupt the surface pass, then draw behind the first mesh.
@@ -777,14 +777,14 @@ static void draw_multi_texture(OnixGPUDriver *driver, uint32_t target, const uin
 	require(onix_gpu_begin_render_target(driver, target, clear, 0, 1, 1), "begin multi-texture target");
 	onix_gpu_set_viewport(driver, 0, 0, 16, 16);
 	OnixGPUSpritePush push = {.projection = {[0] = 0.125f, [5] = 0.125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-	OnixGPUInstance instances[8] = {0};
+	OnixNativeInstance instances[8] = {0};
 	OnixNativeSpriteDraw draws[3] = {{.instance_count = 6}, {.shader = shader, .texture = textures[2], .first_instance = 6, .instance_count = 1}, {.texture = textures[0], .first_instance = 7, .instance_count = 1}};
 	// Change the binding order every frame, including after the allocation reset.
 	uint32_t rotation = (uint32_t)frame % 4;
 	draws[0].texture = textures[rotation];
 	for (uint32_t slot = 1; slot < 4; slot++) draws[0].additional_textures[slot - 1] = textures[(slot + rotation) % 4];
 	for (uint32_t index = 0; index < 8; index++) {
-		instances[index] = (OnixGPUInstance){.model = {4, 0, (float)(index % 4) * 4, 0, 8, index < 4 ? 0 : 8}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+		instances[index] = (OnixNativeInstance){.model = {4, 0, (float)(index % 4) * 4, 0, 8, index < 4 ? 0 : 8}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 		if (index < 6) instances[index].texture_slot = (float)((index % 4 + 4 - rotation) % 4);
 	}
 	instances[3].color[1] = 0;
@@ -876,7 +876,7 @@ static void test_texture_addressing(OnixGPUDriver *driver) {
    require(onix_gpu_begin_render_target(driver,target,clear,0,1,1),"begin sampler target");
    onix_gpu_set_viewport(driver,0,0,16,16);
    OnixGPUSpritePush push={.projection={[0]=.125f,[5]=.125f,[10]=1,[12]=-1,[13]=-1,[15]=1}};
-   OnixGPUInstance instance={.model={16,0,0,0,16,0},.texture_model={0,0,1.25f+point*.5f,0,0,.5f},.color={1,1,1,1}};
+   OnixNativeInstance instance={.model={16,0,0,0,16,0},.texture_model={0,0,1.25f+point*.5f,0,0,.5f},.color={1,1,1,1}};
    OnixNativeSpriteDraw draw={.texture=texture,.instance_count=1};
    require(onix_gpu_draw_sprites(driver,&push,&instance,1,&draw,1),"draw addressed texture");
    require(onix_gpu_end_render_target(driver),"end sampler target");
@@ -897,7 +897,7 @@ static void test_texture_update_batch(OnixGPUDriver *driver) {
 	uint32_t color, target = onix_gpu_create_render_target(driver, 16, 16, 0, 0, &color);
 	uint32_t mask_target = onix_gpu_create_render_target(driver, 16, 16, 0, 0, &color);
 	require(texture && r8 && target && mask_target, "create batch update resources");
-	OnixGPUTextureUpdate updates[] = {
+	OnixNativeTextureUpdate updates[] = {
 		{.texture = r8, .width = 3, .height = 1, .data_length = 3},
 		{.texture = texture, .width = 3, .height = 1, .data_offset = 4, .data_length = 12},
 	};
@@ -952,17 +952,17 @@ static void test_fxaa(OnixGPUDriver *driver) {
  const uint8_t white[]={255,255,255,255};
  uint32_t texture=onix_gpu_create_texture_with_format(driver,1,1,1,ONIX_TEXTURE_FORMAT_RGBA8,0,white,4,0,0);
  require(source && result && texture,"create FXAA resources");
- OnixGPUVertex3D vertices[]={
+ OnixNativeVertex3D vertices[]={
   {.position={-1,-1,1},.normal={0,0,1},.uv={0,0}}, {.position={1,-1,1},.normal={0,0,1},.uv={1,0}},
   {.position={1,1,1},.normal={0,0,1},.uv={1,1}}, {.position={-1,1,1},.normal={0,0,1},.uv={0,1}},
   {.position={-1,0,1},.normal={0,0,1}}, {.position={1,0,1},.normal={0,0,1}},
  };
  uint32_t indices[]={0,1,2,0,2,3,0,1,5,0,5,4,4,5,2,4,2,3},deformation[16]={0};
- OnixGPUInstance3D instances[2]={
+ OnixNativeInstance3D instances[2]={
   {.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={.8f,1.5f,.5f,768},.uv_transform={1,1,0,0}},
   {.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={0,1,0,.5f},.material={.8f,1.5f,.5f,770},.uv_transform={1,1,0,0}},
  };
- OnixGPUInstance3D composite={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={0,1.5f,0,512},.uv_transform={1,1,0,0}};
+ OnixNativeInstance3D composite={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={0,1.5f,0,512},.uv_transform={1,1,0,0}};
  OnixGPUMeshPush push={.view_projection={[0]=1,[5]=1,[10]=1,[15]=1}};
  OnixNativeMeshDraw3D draws[2]={{.texture=texture,.index_count=6,.instance_count=1},{.texture=texture,.first_index=12,.index_count=6,.first_instance=1,.instance_count=1,.alpha_mode=2}};
  OnixNativeMeshDraw3D filter={.texture=source_color,.index_count=6,.instance_count=1,.alpha_mode=2};
@@ -1021,12 +1021,12 @@ static void test_camera_color(OnixGPUDriver *driver) {
  const uint8_t white[]={255,255,255,255};
  uint32_t texture=onix_gpu_create_texture_with_format(driver,1,1,1,ONIX_TEXTURE_FORMAT_RGBA8,0,white,4,0,0);
  require(target && texture,"create camera color resources");
- OnixGPUVertex3D vertices[]={
+ OnixNativeVertex3D vertices[]={
   {.position={-1,-1,-4},.normal={0,0,1}}, {.position={1,-1,-4},.normal={0,0,1}},
   {.position={1,1,-4},.normal={0,0,1}}, {.position={-1,1,-4},.normal={0,0,1}},
  };
  uint32_t indices[]={0,1,2,0,2,3},deformation[16]={0};
- OnixGPUInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={0,0,0,1},.material={.8f,1.5f,.5f,512+4096},.uv_transform={1,1,0,0},.custom={{1,1,0,0},{1,1,1,0},{0,0,0,0},{0,1,0,1}}};
+ OnixNativeInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={0,0,0,1},.material={.8f,1.5f,.5f,512+4096},.uv_transform={1,1,0,0},.custom={{1,1,0,0},{1,1,1,0},{0,0,0,0},{0,1,0,1}}};
  OnixNativeMeshDraw3D draw={.texture=texture,.index_count=6,.instance_count=1};
  OnixGPUMeshPush push={.view_projection={[0]=1,[5]=1,[14]=.5f,[15]=1}};
  const float clear[]={0,0,0,0},radiance[]={0,.001f,.18f,1,4,100,FLT_MAX},distances[]={1,2,4,6,10};
@@ -1189,7 +1189,7 @@ static void test_surface_descriptor_cache(OnixGPUDriver *driver) {
 
 static void test_draw_descriptor_reuse(OnixGPUDriver *driver, const uint32_t textures[4], uint32_t shader) {
 	uint32_t color, target = onix_gpu_create_render_target(driver, 16, 16, 0, 1, &color);
-	OnixGPUVertex3D vertices[] = {
+	OnixNativeVertex3D vertices[] = {
 		{.position = {-1, -1, .5f}, .normal = {0, 0, 1}},
 		{.position = {1, -1, .5f}, .normal = {0, 0, 1}},
 		{.position = {0, 1, .5f}, .normal = {0, 0, 1}},
@@ -1206,7 +1206,7 @@ static void test_draw_descriptor_reuse(OnixGPUDriver *driver, const uint32_t tex
 		}
 	}
 	OnixGPUMeshPush push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-	OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}, .material = {[3] = 512}};
+	OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {1, 1, 1, 1}, .material = {[3] = 512}};
 	uint32_t deformation[16] = {0};
 	const float clear[] = {0, 0, 0, 1};
 	VkDescriptorSet retained_deformation[ONIX_VK_FRAMES_IN_FLIGHT] = {0};
@@ -1268,7 +1268,7 @@ static void test_draw_descriptor_reuse(OnixGPUDriver *driver, const uint32_t tex
 				"frame fence permits tail pool reclaim while preserving live draw handles");
 		}
 		OnixGPUSpritePush sprite_push = {.projection = {[0] = .125f, [5] = .125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-		OnixGPUInstance sprite = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
+		OnixNativeInstance sprite = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}};
 		OnixNativeSpriteDraw sprites[6] = {
 			{.texture = textures[0], .instance_count = 1},
 			{.texture = textures[0], .additional_textures = {textures[0], textures[0], textures[0]}, .instance_count = 1},
@@ -1308,7 +1308,7 @@ static void test_static_deformation_residency(OnixGPUDriver *driver) {
  const uint8_t red[]={255,0,0,255};
  uint32_t texture=onix_gpu_create_texture_with_format(driver,1,1,1,ONIX_TEXTURE_FORMAT_RGBA8,0,red,4,0,0),color;
  uint32_t target=onix_gpu_create_render_target(driver,16,16,0,1,&color);
- OnixGPUVertex3D vertices[]={ {.position={-.25f,-.25f,.5f},.normal={0,0,1}}, {.position={.25f,-.25f,.5f},.normal={0,0,1}}, {.position={0,.25f,.5f},.normal={0,0,1}} };
+ OnixNativeVertex3D vertices[]={ {.position={-.25f,-.25f,.5f},.normal={0,0,1}}, {.position={.25f,-.25f,.5f},.normal={0,0,1}}, {.position={0,.25f,.5f},.normal={0,0,1}} };
  uint32_t indices[]={0,1,2},meshes[2];
  for (uint32_t mesh_index=0;mesh_index<2;mesh_index++) {
   uint32_t stream[52]={0};float one=1,delta=mesh_index==0?.2f:-.2f;
@@ -1318,7 +1318,7 @@ static void test_static_deformation_residency(OnixGPUDriver *driver) {
   memset(stream,0,sizeof(stream)); // The driver owns a copy after upload.
  }
  OnixGPUMeshPush push={.view_projection={[0]=1,[5]=1,[10]=1,[15]=1}};
- OnixGPUInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={-1,1.5f,.5f},.uv_transform={1,1}};
+ OnixNativeInstance3D instance={.model={[0]=1,[5]=1,[10]=1,[15]=1},.base_color={1,1,1,1},.material={-1,1.5f,.5f},.uv_transform={1,1}};
  OnixNativeMeshDraw3D draws[2]={{.mesh=meshes[0],.texture=texture,.index_count=3,.instance_count=1,.deformation_index=1},{.mesh=meshes[1],.texture=texture,.index_count=3,.instance_count=1,.deformation_index=1}};
  uint32_t animated[25]={1,25,8,24,3,1,1,1};
  const float clear[]={0,0,0,0};float matrix[16]={[0]=1,[5]=1,[10]=1,[15]=1},weight=.5f;
@@ -1382,7 +1382,7 @@ static void test_interleaved_upload_cancellation(OnixGPUDriver *driver) {
 			driver->pending_external[driver->pending_external_count++] = textures[index] - 1;
 			driver->textures[textures[index] - 1].pending_external_index = driver->pending_external_count;
 		}
-		OnixGPUTextureUpdate updates[] = {
+		OnixNativeTextureUpdate updates[] = {
 			{.texture = textures[0], .width = 1, .height = 1, .data_length = 4},
 			{.texture = textures[1], .width = 1, .height = 1, .data_offset = 4, .data_length = 4},
 			{.texture = textures[2], .width = 1, .height = 1, .data_offset = 8, .data_length = 4},
@@ -1401,7 +1401,7 @@ static void test_interleaved_upload_cancellation(OnixGPUDriver *driver) {
 		draw_target(driver, target, textures[1]);
 		require(onix_gpu_present(driver), "present surviving interleaved uploads");
 		check_pixel(driver, target, 0, 255, -1);
-		OnixGPUTextureUpdate fresh_update = {.texture = fresh, .width = 1, .height = 1, .data_length = 4};
+		OnixNativeTextureUpdate fresh_update = {.texture = fresh, .width = 1, .height = 1, .data_length = 4};
 		require(onix_gpu_update_textures(driver, &fresh_update, 1, blue, sizeof(blue)), "queue next upload epoch");
 		require(onix_gpu_destroy_texture(driver, textures[1]) && driver->upload_live_count == 1, "stale upload heads cannot cancel a new queue epoch");
 		require(onix_gpu_begin_frame(driver, clear), "begin next epoch frame");
@@ -1499,7 +1499,7 @@ static void test_texture_pool_hole(OnixGPUDriver *driver) {
 }
 
 static void test_mesh_memory_reuse(OnixGPUDriver *driver) {
-	OnixGPUVertex3D vertices[3] = {{.position = {-.5f, -.5f, .5f}}, {.position = {.5f, -.5f, .5f}}, {.position = {0, .5f, .5f}}};
+	OnixNativeVertex3D vertices[3] = {{.position = {-.5f, -.5f, .5f}}, {.position = {.5f, -.5f, .5f}}, {.position = {0, .5f, .5f}}};
 	uint32_t indices[] = {0, 1, 2}, stream[64] = {1, 2, 3};
 	require(onix_index_stride((uint32_t[]){65535}, 1, UINT16_MAX) == 2 && onix_index_stride((uint32_t[]){65536}, 1, UINT16_MAX) == 4, "mesh index width boundary");
 	uint32_t first = onix_gpu_create_mesh(driver, vertices, 3, indices, 3);
@@ -1541,7 +1541,7 @@ static void test_mesh_memory_reuse(OnixGPUDriver *driver) {
 		OnixNativeUpload original, same, changed, aligned;
 		require(onix_vk_mesh_upload(driver, vertices, sizeof(vertices), 16, 1, &original), "upload frame geometry snapshot");
 		VkDeviceSize before = frame->instance_bytes_used;
-		OnixGPUVertex3D copy[3];
+		OnixNativeVertex3D copy[3];
 		memcpy(copy, vertices, sizeof(copy));
 		require(onix_vk_mesh_upload(driver, copy, sizeof(copy), 16, 1, &same), "reuse geometry in another pass");
 		require(original.resource == same.resource && original.offset == same.offset && frame->instance_bytes_used == before,
@@ -1610,11 +1610,11 @@ static void test_lcd_text_blend(OnixGPUDriver *driver) {
 	const float background[] = {.2f, .4f, .6f, 1};
 	const float foreground[2][3] = {{.8f, .1f, .5f}, {.1f, .9f, .2f}};
 	OnixGPUSpritePush push = {.projection = {[0] = .125f, [5] = .125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-	OnixGPUInstance glyphs[2] = {
+	OnixNativeInstance glyphs[2] = {
 		{.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, 1}},
 		{.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, .5f}},
 	};
-	OnixGPUInstance next = {.model = {8, 0, 8, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, .5f}};
+	OnixNativeInstance next = {.model = {8, 0, 8, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {1, 1, 1, .5f}};
 	for (uint32_t depth = 0; depth < 2; depth++) {
 		uint32_t color, target = onix_gpu_create_render_target(driver, 16, 16, 0, depth, &color);
 		require(target != 0, "create LCD target");
@@ -1667,16 +1667,16 @@ static void test_color_only_targets(OnixGPUDriver *driver) {
 		driver->material2d_pipelines[sprite_shader - 1].pipeline == VK_NULL_HANDLE, "custom shaders compile only consumed variants");
 	const float clear[] = {0, 0, 0, 1};
 	OnixGPUSpritePush push = {.projection = {[0] = .125f, [5] = .125f, [10] = 1, [12] = -1, [13] = -1, [15] = 1}};
-	OnixGPUInstance sprite = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {.25f, .5f, 1, 1}};
+	OnixNativeInstance sprite = {.model = {16, 0, 0, 0, 16, 0}, .texture_model = {1, 0, 0, 0, 1, 0}, .color = {.25f, .5f, 1, 1}};
 	OnixNativeSpriteDraw sprite_draw = {.texture = texture, .instance_count = 1};
-	OnixGPUShapeInstance shapes[2] = {
+	OnixNativeShapeInstance shapes[2] = {
 		{.model = {16, 0, 0, 0, 16, 0}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {1, 1, 1, 1}, .params = {16, 16, 0, 0}},
-		{.model = {16, 0, 0, 0, 16, 0}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {1, 1, 1, 1}, .params = {16, 16, 0, 0}, .kind = 3},
+		{.model = {16, 0, 0, 0, 16, 0}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {1, 1, 1, 1}, .params = {16, 16, 0, 0}, .kind = 2},
 	};
 	OnixGPUMeshPush mesh_push = {.view_projection = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}};
-	OnixGPUVertex3D vertices[] = {{.position = {-1, -1, .5f}}, {.position = {1, -1, .5f}}, {.position = {0, 1, .5f}}};
+	OnixNativeVertex3D vertices[] = {{.position = {-1, -1, .5f}}, {.position = {1, -1, .5f}}, {.position = {0, 1, .5f}}};
 	uint32_t indices[] = {0, 1, 2}, deformation[16] = {0};
-	OnixGPUInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {.25f, .5f, 1, 1}, .material = {-1}, .uv_transform = {1, 1}};
+	OnixNativeInstance3D instance = {.model = {[0] = 1, [5] = 1, [10] = 1, [15] = 1}, .base_color = {.25f, .5f, 1, 1}, .material = {-1}, .uv_transform = {1, 1}};
 	OnixNativeMeshDraw3D mesh_draw = {.texture = texture, .index_count = 3, .instance_count = 1};
 	float lighting[ONIX_GPU_MESH_LIGHTING_BYTES / sizeof(float)] = {0};
 	size_t heap = 0, resources = 0;
@@ -1685,7 +1685,7 @@ static void test_color_only_targets(OnixGPUDriver *driver) {
 		require(onix_gpu_begin_frame(driver, clear), "begin color-only frame");
 		require(onix_gpu_begin_render_target(driver, target, clear, 0, 1, 1), "begin color-only pass");
 		onix_gpu_set_viewport(driver, 0, 0, 16, 16);
-		require(onix_gpu_draw_shapes(driver, &push, shapes, 2), "draw shapes and corner masks without depth");
+		require(onix_gpu_draw_shapes(driver, &push, shapes, 2), "draw shapes and checkmarks without depth");
 		for (uint32_t blend = 0; blend < 2; blend++) {
 			onix_gpu_set_sprite_blend(driver, blend, .25f, .5f, 1, 0);
 			sprite_draw.shader = 0;
@@ -2087,7 +2087,7 @@ int main(void) {
 	uint32_t multi_target = onix_gpu_create_render_target(driver, 16, 16, 0, 1, &color);
 	require(multi_target != 0, "create multi-texture target");
 	require(first != 0 && second != 0 && picking != 0, "create targets");
-	OnixGPUTextureUpdate update = {.texture = texture, .width = 1024, .height = 1024, .data_length = length};
+	OnixNativeTextureUpdate update = {.texture = texture, .width = 1024, .height = 1024, .data_length = length};
 	const float clear[] = {0, 0, 0, 1};
 	for (int frame = 0; frame < 12; frame++) {
 		if (frame == 8) host_allocations = resource_allocations = 0;

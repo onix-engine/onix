@@ -15,9 +15,6 @@ func modContentSize(c ModComponents) (width, height float32) {
 	if len(c.Size) == 2 {
 		width, height = c.Size[0], c.Size[1]
 	}
-	if c.Sprite != nil && len(c.Sprite.Size) == 2 {
-		width, height = c.Sprite.Size[0], c.Sprite.Size[1]
-	}
 	return
 }
 
@@ -45,13 +42,9 @@ func (*Resources) AppendModContentSize(b *ecs.Bundle, c ModComponents) {
 func (r *Resources) AppendModContentSprite(b *ecs.Bundle, c ModComponents) error {
 	if s := c.Sprite; s != nil {
 		tint := graphics.White
-		color := s.Color
-		if s.Texture != nil {
-			color = s.Texture.Color
-		}
-		if color != "" {
+		if s.Texture != nil && s.Texture.Color != "" {
 			var err error
-			tint, err = ParseColor(color, 1)
+			tint, err = ParseColor(s.Texture.Color, 1)
 			if err != nil {
 				return err
 			}

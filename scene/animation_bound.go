@@ -2,184 +2,199 @@ package scene
 
 import (
 	"errors"
+	"iter"
 	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 )
 
-// This file contains playback for clips whose bindings were resolved to real
-// scene entities during plan compilation. It shares the typed sampling
-// primitives with direct animators, but never parses Binding.Path or performs
-// a name lookup during a frame.
+// Root-only playback uses precompiled indices and resolves its components once.
+// Bound playback visits every track in the same order with its concrete target.
+func playbackTracks[T AnimationClipValue](tracks []AnimationTrack[T], roots []int, a *Animator, targets []ecs.Entity) iter.Seq2[int, ecs.Entity] {
+	return func(yield func(int, ecs.Entity) bool) {
+		if !a.IsBound() {
+			for _, i := range roots {
+				if !yield(i, 0) {
+					return
+				}
+			}
+			return
+		}
+		for i := range tracks {
+			if !yield(i, a.boundTarget(targets, i, tracks[i].root)) {
+				return
+			}
+		}
+	}
+}
 
-func applyBoundAnimator(world *ecs.World, animator *Animator, bindings *animationComponentBindings) error {
-	if animator == nil || animator.Clip == nil {
+func applyAnimator(world *ecs.World, entity ecs.Entity, a *Animator, bindings *animationComponentBindings) error {
+	if a == nil || a.Clip == nil || !isFiniteAnimationValue(a.Time()) {
 		return nil
 	}
-	clip := animator.Clip
-	time := animator.Time()
-	floatTargets, textureTargets, boolTargets := animator.boundTargetSlices()
-	floatCursors, textureCursors, boolCursors := animator.cursorSlices()
-	animator.prepareBoundRotationBaselines(world)
-
-	for trackIndex := range clip.TextureTracks {
-		track := &clip.TextureTracks[trackIndex]
-		entity, ok := animator.boundTarget(textureTargets, trackIndex, track.root)
-		if !ok {
-			return animationTargetError("texture", trackIndex)
+	clip, time := a.Clip, a.Time()
+	floats, textures, bools := a.boundTargetSlices()
+	floatCursors, textureCursors, boolCursors := a.cursorSlices()
+	bound := a.IsBound()
+	var root animationTargetComponents
+	var rotation animationRotationValues
+	if !bound {
+		var err error
+		root, err = animationComponents(world, entity, clip.rootRequirements, bindings)
+		if err != nil {
+			return err
 		}
-		value, sampled := track.sampleDiscreteAt(time, &textureCursors[trackIndex])
-		if !sampled {
+		if clip.hasRootRotationTracks {
+			rotation = animationRotationValuesForEntity(world, entity)
+		}
+	}
+	for i, target := range playbackTracks(clip.TextureTracks, clip.rootTextureTracks, a, textures) {
+		if bound && target == 0 {
+			return animationTargetError("texture", i)
+		}
+		value, ok := clip.TextureTracks[i].sampleDiscreteAt(time, &textureCursors[i])
+		if !ok {
 			continue
 		}
-		access := bindings.sprite.Access(world.Row(entity))
-		sprite := access.Ref()
-		if sprite == nil {
-			return animationEntityComponentError(entity, "Sprite2D")
+		access := root.sprite
+		if bound {
+			access = bindings.sprite.Access(world.Row(target))
+			if access.Ref() == nil {
+				return animationEntityComponentError(target, "Sprite2D")
+			}
 		}
-		if sprite.Texture != value || sprite.Slice != nil {
+		// Animated textures replace the static texture's nine-slice settings.
+		if sprite := access.Ref(); sprite.Texture != value || sprite.Slice != nil {
 			sprite = access.Mut()
 			sprite.Texture, sprite.Slice = value, nil
 		}
 	}
-
-	for trackIndex := range clip.FloatTracks {
-		track := &clip.FloatTracks[trackIndex]
-		entity, ok := animator.boundTarget(floatTargets, trackIndex, track.root)
-		if !ok {
-			return animationTargetError("float", trackIndex)
+	for i, target := range playbackTracks(clip.FloatTracks, clip.rootFloatTracks, a, floats) {
+		if bound && target == 0 {
+			return animationTargetError("float", i)
 		}
-		if isAnimationRotationTarget(track.target) {
-			if trackIndex >= len(animator.rotationGroupFirst) || animator.rotationGroupFirst[trackIndex] != trackIndex {
-				continue
-			}
-			rotation := animator.rotationBaseline(trackIndex)
-			for candidateIndex := trackIndex; candidateIndex >= 0; candidateIndex = animator.rotationGroupNext[candidateIndex] {
-				candidate := &clip.FloatTracks[candidateIndex]
-				value, sampled := sampleAnimationFloatTrackAt(candidate, time, &floatCursors[candidateIndex])
-				if sampled {
-					rotation.set(candidate.target, value)
-				}
-			}
-			if rotation.any() {
-				components, err := animationComponentsForTarget(world, entity, animationNeedsTransform, bindings)
-				if err != nil {
-					return err
-				}
-				if err := applyRotationAnimationTarget(&components, rotation); err != nil {
+		track := &clip.FloatTracks[i]
+		if bound && isAnimationRotationTarget(track.target) {
+			if a.rotationGroupFirst[i] == i {
+				if err := a.applyBoundRotation(world, target, bindings, i, floatCursors, time); err != nil {
 					return err
 				}
 			}
 			continue
 		}
-		value, sampled := sampleAnimationFloatTrackAt(track, time, &floatCursors[trackIndex])
-		if !sampled {
+		value, ok := sampleAnimationFloatTrackAt(track, time, &floatCursors[i])
+		if !ok || !bound && rotation.set(track.target, value) {
 			continue
 		}
-		components, err := animationComponentsForTarget(world, entity, animationRequirement(track.target), bindings)
-		if err != nil {
-			return err
+		components := &root
+		if bound {
+			resolved, err := animationComponents(world, target, animationRequirement(track.target), bindings)
+			if err != nil {
+				return err
+			}
+			components = &resolved
 		}
-		if err := applyFloatAnimationTarget(&components, track.target, value); err != nil {
+		if err := applyFloatAnimationTarget(components, track.target, value); err != nil {
 			return err
 		}
 	}
-
-	for trackIndex := range clip.BoolTracks {
-		track := &clip.BoolTracks[trackIndex]
-		entity, ok := animator.boundTarget(boolTargets, trackIndex, track.root)
-		if !ok {
-			return animationTargetError("bool", trackIndex)
+	if rotation.any() {
+		if err := applyRotationAnimationTarget(&root, rotation); err != nil {
+			return err
 		}
-		value, sampled := track.sampleDiscreteAt(time, &boolCursors[trackIndex])
-		if !sampled {
+	}
+	a.baselinesReady = true
+	for i, target := range playbackTracks(clip.BoolTracks, clip.rootBoolTracks, a, bools) {
+		if bound && target == 0 {
+			return animationTargetError("bool", i)
+		}
+		value, ok := clip.BoolTracks[i].sampleDiscreteAt(time, &boolCursors[i])
+		if !ok {
 			continue
 		}
-		access := bindings.visibility.Access(world.Row(entity))
-		if access.Ref() == nil {
-			return animationEntityComponentError(entity, "Visibility")
+		access := root.visibility
+		if bound {
+			access = bindings.visibility.Access(world.Row(target))
+			if access.Ref() == nil {
+				return animationEntityComponentError(target, "Visibility")
+			}
 		}
 		ecs.CommitComponent(access, Visibility{Visible: value})
 	}
 	return nil
 }
 
-func (a *Animator) prepareBoundRotationBaselines(world *ecs.World) {
-	if a == nil || a.Clip == nil || !a.Clip.hasRotationTracks || a.rotationBindingsReady {
+func (a *Animator) applyBoundRotation(world *ecs.World, target ecs.Entity, bindings *animationComponentBindings, first int, cursors []int, time float32) error {
+	if !a.baselinesReady {
+		a.rotationBaselines[first] = animationRotationValuesForEntity(world, target)
+	}
+	group := a.rotationBaselines[first]
+	for i := first; i >= 0; i = a.rotationGroupNext[i] {
+		track := &a.Clip.FloatTracks[i]
+		if value, ok := sampleAnimationFloatTrackAt(track, time, &cursors[i]); ok {
+			group.set(track.target, value)
+		}
+	}
+	if !group.any() {
+		return nil
+	}
+	components, err := animationComponents(world, target, animationNeedsTransform, bindings)
+	if err != nil {
+		return err
+	}
+	return applyRotationAnimationTarget(&components, group)
+}
+
+// Link each entity's rotation tracks in authoring order in one pass. A seek
+// refreshes only the baseline angles. It leaves these links intact.
+func (a *Animator) bindRotationGroups() {
+	a.baselinesReady = false
+	clear(a.rotationTails)
+	count := 0
+	if a.IsBound() && a.Clip != nil && a.Clip.hasRotationTracks {
+		count = len(a.Clip.FloatTracks)
+	}
+	a.rotationBaselines = reuseAnimationSlice(a.rotationBaselines, count)
+	a.rotationGroupFirst = reuseAnimationSlice(a.rotationGroupFirst, count)
+	a.rotationGroupNext = reuseAnimationSlice(a.rotationGroupNext, count)
+	if count == 0 {
 		return
 	}
-	trackCount := len(a.Clip.FloatTracks)
-	a.rotationBaselines = reuseAnimationSlice(a.rotationBaselines, trackCount)
-	a.rotationGroupFirst = reuseAnimationSlice(a.rotationGroupFirst, trackCount)
-	a.rotationGroupNext = reuseAnimationSlice(a.rotationGroupNext, trackCount)
-	for index := range a.rotationGroupFirst {
-		a.rotationGroupFirst[index] = -1
-		a.rotationGroupNext[index] = -1
+	if a.rotationTails == nil {
+		a.rotationTails = make(map[ecs.Entity]int)
 	}
-	floatTargets, _, _ := a.boundTargetSlices()
-	for index, track := range a.Clip.FloatTracks {
+	floats, _, _ := a.boundTargetSlices()
+	for i := range a.Clip.FloatTracks {
+		track := &a.Clip.FloatTracks[i]
 		if !isAnimationRotationTarget(track.target) {
 			continue
 		}
-		entity, ok := a.boundTarget(floatTargets, index, track.root)
-		if !ok {
+		entity := a.boundTarget(floats, i, track.root)
+		if entity == 0 {
 			continue
 		}
-		first := -1
-		for previous := 0; previous < index; previous++ {
-			previousTrack := a.Clip.FloatTracks[previous]
-			if !isAnimationRotationTarget(previousTrack.target) {
-				continue
-			}
-			previousEntity, previousOK := a.boundTarget(floatTargets, previous, previousTrack.root)
-			if previousOK && previousEntity == entity {
-				first = a.rotationGroupFirst[previous]
-				break
-			}
+		first := i
+		if tail, ok := a.rotationTails[entity]; ok {
+			first = a.rotationGroupFirst[tail]
+			a.rotationGroupNext[tail] = i
 		}
-		if first < 0 {
-			a.rotationGroupFirst[index] = index
-			a.rotationBaselines[index] = animationRotationValuesForEntity(world, entity)
-			continue
-		}
-		a.rotationGroupFirst[index] = first
-		last := first
-		for next := a.rotationGroupNext[last]; next >= 0; next = a.rotationGroupNext[last] {
-			last = next
-		}
-		a.rotationGroupNext[last] = index
+		a.rotationGroupFirst[i], a.rotationGroupNext[i] = first, -1
+		a.rotationTails[entity] = i
 	}
-	a.rotationBindingsReady = true
 }
 
-func (a *Animator) rotationBaseline(index int) animationRotationValues {
-	if a == nil || index < 0 || index >= len(a.rotationBaselines) {
-		return animationRotationValues{}
+func (a *Animator) boundTarget(targets []ecs.Entity, index int, root bool) ecs.Entity {
+	if index < len(targets) {
+		return targets[index]
 	}
-	value := a.rotationBaselines[index]
-	value.hasX, value.hasY, value.hasZ = false, false, false
-	return value
-}
-
-func (a *Animator) boundTarget(targets []ecs.Entity, index int, root bool) (ecs.Entity, bool) {
-	if index >= 0 && index < len(targets) && targets[index] != 0 {
-		return targets[index], true
+	if root && len(targets) == 0 {
+		return a.owner
 	}
-	if root && a != nil && a.owner != 0 && len(targets) == 0 {
-		return a.owner, true
-	}
-	return 0, false
+	return 0
 }
 
 func isAnimationRotationTarget(target animationTargetCode) bool {
 	return target == animationTargetRotationX || target == animationTargetRotationY || target == animationTargetRotationZ
-}
-
-func animationComponentsForTarget(world *ecs.World, entity ecs.Entity, requirements uint8, bindings *animationComponentBindings) (animationTargetComponents, error) {
-	if entity == 0 {
-		return animationTargetComponents{}, animationEntityComponentError(entity, "target")
-	}
-	return animationComponents(world, entity, requirements, bindings)
 }
 
 func animationTargetError(kind string, index int) error {

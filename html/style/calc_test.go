@@ -46,7 +46,7 @@ func TestComputeCalcLengthWithViewport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	styles, err := ComputeWithViewport(doc, stylesheet, Viewport{Width: 1200, Height: 800})
+	styles, err := ComputeFresh(doc, stylesheet, Viewport{Width: 1200, Height: 800}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

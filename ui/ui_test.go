@@ -58,7 +58,7 @@ func TestAllBoxUIComponentsSupportCornerRadius(t *testing.T) {
 		if element, ok := world.Get[Relation[SurfaceStyle]](entity); ok && world.Has[Part[BodyPart]](entity) && world.Has[ProgressThumb](element.Owner) {
 			continue
 		}
-		if world.Has[Control](entity) && !world.Has[scene.UIBackground2D](entity) {
+		if world.Has[Control](entity) && !world.Has[scene.UIShape2D[scene.UIBackground]](entity) {
 			continue
 		}
 		surface := uiSurfaceSnapshot(world, entity)
@@ -135,8 +135,8 @@ func TestDialogIsRoundedOutlinedPanel(t *testing.T) {
 	if !world.Has[Panel](entity) || !world.Has[Dialog](entity) {
 		t.Fatal("dialog must retain panel behavior and expose the dialog component")
 	}
-	background, backgroundOK := world.Get[scene.UIBackground2D](entity)
-	outline, outlineOK := world.Get[scene.UIBorder2D](entity)
+	background, backgroundOK := world.Get[scene.UIShape2D[scene.UIBackground]](entity)
+	outline, outlineOK := world.Get[scene.UIShape2D[scene.UIBorder]](entity)
 	if !backgroundOK || !outlineOK || background.Shape.Kind != render.ShapeRoundedRect || background.Shape.Radius != float32(radius) || outline.Shape.Border != border || outline.Shape.BorderWidth != 2 {
 		t.Fatalf("unexpected dialog layers: background=%+v border=%+v", background, outline)
 	}
@@ -257,7 +257,7 @@ func TestTabFrameBorderWrapsHeaderAboveItems(t *testing.T) {
 	}
 
 	borderEntity := findSurfacePart[FrameBorderPart](world, tabs)
-	border, borderOK := world.Get[scene.UIBorder2D](borderEntity)
+	border, borderOK := world.Get[scene.UIShape2D[scene.UIBorder]](borderEntity)
 	size, sizeOK := world.Get[scene.Size2D](borderEntity)
 	borderStack, stackOK := world.Get[scene.UIStackIndex](borderEntity)
 	if borderEntity == 0 || !borderOK || border.Shape.Border != borderColor || border.Shape.BorderWidth != 1 || border.Shape.Radius != 6 {
@@ -266,7 +266,7 @@ func TestTabFrameBorderWrapsHeaderAboveItems(t *testing.T) {
 	if !sizeOK || size.Width != 120 || size.Height != 36 || !stackOK {
 		t.Fatalf("tab frame geometry = size:%#v stack:%d", size, borderStack)
 	}
-	rootBorder, _ := world.Get[scene.UIBorder2D](tabs)
+	rootBorder, _ := world.Get[scene.UIShape2D[scene.UIBorder]](tabs)
 	if rootBorder.Shape.Kind != 0 {
 		t.Fatalf("tab card still has a border: %#v", rootBorder)
 	}
@@ -345,7 +345,7 @@ func TestButtonGroupJoinsButtonsAndSupportsOptionalDividers(t *testing.T) {
 	}
 	frameEntity := findSurfacePart[FrameBorderPart](world, groupEntity)
 	frameSize, sizeOK := world.Get[scene.Size2D](frameEntity)
-	frame, frameOK := world.Get[scene.UIBorder2D](frameEntity)
+	frame, frameOK := world.Get[scene.UIShape2D[scene.UIBorder]](frameEntity)
 	frameStack, stackOK := world.Get[scene.UIStackIndex](frameEntity)
 	if !sizeOK || frameSize.Width != 150 || frameSize.Height != 32 || !frameOK || frame.Shape.Border != frameColor || frame.Shape.BorderWidth != 1 || frame.Shape.Radius != 6 {
 		t.Fatalf("button group frame = size:%#v border:%#v", frameSize, frame)
@@ -397,7 +397,7 @@ func TestButtonGroupJoinsButtonsAndSupportsOptionalDividers(t *testing.T) {
 			t.Fatalf("divider rectangle %d = %+v", i, r)
 		}
 	}
-	if bg := world.GetRef[scene.UIBackground2D](divider); bg.Shape.Fill != dividerColor || bg.Shape.Radius != 0 {
+	if bg := world.GetRef[scene.UIShape2D[scene.UIBackground]](divider); bg.Shape.Fill != dividerColor || bg.Shape.Radius != 0 {
 		t.Fatalf("divider shape = %+v", bg.Shape)
 	}
 	if stack := world.GetRef[scene.UIStackIndex](divider); stack == nil || int(*stack) != group.StackIndex+2 {
@@ -423,7 +423,7 @@ func TestButtonGroupJoinsButtonsAndSupportsOptionalDividers(t *testing.T) {
 		Height: 24,
 		Items:  []ButtonGroupItem[int]{{Value: 1, Width: 30}, {Value: 2, Width: 30}},
 	})
-	plainFrame, plainFrameOK := world.Get[scene.UIBorder2D](findSurfacePart[FrameBorderPart](world, plainGroup))
+	plainFrame, plainFrameOK := world.Get[scene.UIShape2D[scene.UIBorder]](findSurfacePart[FrameBorderPart](world, plainGroup))
 	if plainFrameOK && plainFrame.Shape.Kind != 0 {
 		t.Fatalf("default button group has a border: %#v", plainFrame)
 	}
@@ -869,8 +869,8 @@ func TestLabelSyncsTextValue(t *testing.T) {
 	}
 
 	text := world.GetMut[scene.Text2D](label)
-	if text.Value != "Running" {
-		t.Fatalf("expected label text to sync, got %q", text.Value)
+	if text.Value.String() != "Running" {
+		t.Fatalf("expected label text to sync, got %q", text.Value.String())
 	}
 }
 
@@ -1796,7 +1796,7 @@ func TestTextareaScrollbarDragDoesNotSelectText(t *testing.T) {
 		t.Fatalf("sync pressed scrollbar: %v", err)
 	}
 	body := findSurfacePart[BodyPart](world, field)
-	surface, _ := world.Get[scene.UIBackground2D](body)
+	surface, _ := world.Get[scene.UIShape2D[scene.UIBackground]](body)
 	theme, _ := world.GetResource[Theme]()
 	if surface.Shape.Fill == theme.SurfaceActive {
 		t.Fatal("textarea body used the pressed color while dragging its scrollbar")
@@ -1872,7 +1872,7 @@ func TestTextareaCanWrapLongLinesByCharacters(t *testing.T) {
 		t.Fatalf("textarea wrap mode = %#v", text)
 	}
 	width, height, ok := scene.MeasureText2D(text)
-	_, lastY, _, _, caretOK := scene.TextCaretRect2D(text, text.Text(), text.Text().Runes())
+	_, lastY, _, _, caretOK := scene.TextCaretRect2D(text, text.Value, text.Value.Runes())
 	if !ok || !caretOK || lastY <= 0 || width > 77.5 || height <= 20 {
 		t.Fatalf("wrapped textarea layout = width %.2f height %.2f last row y %.2f ok %v/%v", width, height, lastY, ok, caretOK)
 	}
@@ -2250,8 +2250,8 @@ func assertNumberInputStepIcon(t *testing.T, world *ecs.World, inputEntity ecs.E
 		visual := access.A.Mut()
 		text := access.B.Mut()
 
-		if visual.Owner == stepEntity && world.Has[Part[IconPart]](entity) && text.Value != "" {
-			t.Fatalf("expected custom icon to replace step text, got %q", text.Value)
+		if visual.Owner == stepEntity && world.Has[Part[IconPart]](entity) && text.Value.String() != "" {
+			t.Fatalf("expected custom icon to replace step text, got %q", text.Value.String())
 		}
 	}
 }
@@ -2704,7 +2704,7 @@ func TestSelectorPopupHasDefaultBorder(t *testing.T) {
 	if panel == 0 {
 		t.Fatal("selector popup panel not found")
 	}
-	border, ok := world.Get[scene.UIBorder2D](panel)
+	border, ok := world.Get[scene.UIShape2D[scene.UIBorder]](panel)
 	if !ok || border.Shape.BorderWidth != 1 {
 		t.Fatalf("selector popup surface border = %#v, want 1px", border)
 	}
@@ -3183,7 +3183,7 @@ func assertContextMenuItemLayout(t *testing.T, world *ecs.World, menu ecs.Entity
 
 func assertPaddedCenteredMenuItem(t *testing.T, world *ecs.World, item ecs.Entity, transform *scene.UITransform, wantX, wantY, wantHeight, panelWidth float32) {
 	t.Helper()
-	if body, ok := FindPart[BodyPart, SurfaceStyle](world, item); !ok || body != item || !world.Has[scene.UIBackground2D](item) {
+	if body, ok := FindPart[BodyPart, SurfaceStyle](world, item); !ok || body != item || !world.Has[scene.UIShape2D[scene.UIBackground]](item) {
 		t.Fatalf("menu item %d owns body %d", item, body)
 	}
 	if transform.Translation.X.Value != wantX || transform.Translation.Y.Value != wantY {
@@ -3613,7 +3613,7 @@ func valueText(world *ecs.World, owner ecs.Entity) string {
 		text := access.B.Mut()
 
 		if visual.Owner == owner && world.Has[Part[ValuePart]](entity) {
-			value = text.Value
+			value = text.Value.String()
 			break
 		}
 	}
@@ -3660,7 +3660,7 @@ type uiSurface struct {
 }
 
 func uiSurfaceSnapshot(world *ecs.World, entity ecs.Entity) *uiSurface {
-	if !world.Has[scene.UIBackground2D](entity) && !world.Has[scene.UIImage2D](entity) && !world.Has[scene.UIBorder2D](entity) {
+	if !world.Has[scene.UIShape2D[scene.UIBackground]](entity) && !world.Has[scene.UIImage2D](entity) && !world.Has[scene.UIShape2D[scene.UIBorder]](entity) {
 		entity = findSurfacePart[BodyPart](world, entity)
 		if entity == 0 {
 			return nil
@@ -3671,7 +3671,7 @@ func uiSurfaceSnapshot(world *ecs.World, entity ecs.Entity) *uiSurface {
 		return nil
 	}
 	surface := &uiSurface{Width: size.Width, Height: size.Height}
-	if background, ok := world.Get[scene.UIBackground2D](entity); ok {
+	if background, ok := world.Get[scene.UIShape2D[scene.UIBackground]](entity); ok {
 		surface.Shape = background.Shape
 	}
 	if image, ok := world.Get[scene.UIImage2D](entity); ok {
@@ -3686,7 +3686,7 @@ func TestButtonRootOwnsBody(t *testing.T) {
 	if body := findSurfacePart[BodyPart](world, button); body != button {
 		t.Fatalf("button body = %d, want root %d", body, button)
 	}
-	if !world.Has[scene.UIBackground2D](button) || !world.Has[scene.UIImage2D](button) || !world.Has[scene.UIBorder2D](button) {
+	if !world.Has[scene.UIShape2D[scene.UIBackground]](button) || !world.Has[scene.UIImage2D](button) || !world.Has[scene.UIShape2D[scene.UIBorder]](button) {
 		t.Fatal("button root is missing its surface layers")
 	}
 }
@@ -3839,7 +3839,7 @@ func TestSelectorRecyclesVisibleRowsAndKeepsOffscreenSelection(t *testing.T) {
 		t.Fatalf("row pool size = %d", len(pool.rows))
 	}
 	label, ok := FindPart[LabelPart, scene.Text2D](world, owner)
-	if !ok || world.GetRef[scene.Text2D](label).Value != labels[99] {
+	if !ok || world.GetRef[scene.Text2D](label).Value.String() != labels[99] {
 		t.Fatal("offscreen selection lost its label")
 	}
 	text := world.GetRef[scene.Text2D](pool.rows[0].text)
@@ -3856,7 +3856,7 @@ func TestSelectorRecyclesVisibleRowsAndKeepsOffscreenSelection(t *testing.T) {
 	}
 	for _, slot := range pool.rows {
 		item := world.GetRef[SelectorItem](slot.item)
-		if item.Index < 95 || item.Label != labels[item.Index] || world.GetRef[scene.Text2D](slot.text).Value != item.Label {
+		if item.Index < 95 || item.Label != labels[item.Index] || world.GetRef[scene.Text2D](slot.text).Value.String() != item.Label {
 			t.Fatalf("recycled option = %+v", item)
 		}
 	}
@@ -3902,7 +3902,7 @@ func TestTabBorderRectsFollowSelectedItem(t *testing.T) {
 			if got := paint.Fragments(); len(got) != 4 || [4]scene.UIShapeFragment2D(got) != edges {
 				t.Fatalf("item %d with state %+v: got %+v, want %+v", row.Ref().Index, state, got, edges)
 			}
-			border, _ := world.Get[scene.UIBorder2D](entity)
+			border, _ := world.Get[scene.UIShape2D[scene.UIBorder]](entity)
 			if (border.Shape.BorderWidth > 0) == state.borders {
 				t.Fatalf("item %d body border = %+v", row.Ref().Index, border)
 			}

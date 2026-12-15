@@ -1,4 +1,4 @@
-//go:build js && wasm && !wechat && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
+//go:build js && wasm && !wechat && !harmonyos && !onix_directx && !onix_metal && !onix_vulkan && !onix_opengl && !onix_webgl
 
 package render
 
@@ -125,7 +125,7 @@ func TestBrowserWebGPUFrameRetentionPixels(t *testing.T) {
 		}
 		if frame%15 == 0 || frame == (bufferTrimDelay+4)*webGPUFramesInFlight-1 {
 			var pixel [4]byte
-			if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, RenderTargetRegion{X: 2, Y: 2, Width: 1, Height: 1}, pixel[:]); err != nil {
+			if err := driver.(RenderTargetReadbackDriver).ReadRenderTarget(target, TextureRegion{X: 2, Y: 2, Width: 1, Height: 1}, pixel[:]); err != nil {
 				t.Fatal(err)
 			}
 			if pixel[frame%2] != 255 || pixel[1-frame%2] != 0 || pixel[3] != 255 {
@@ -158,7 +158,7 @@ func TestBrowserWebGPUSharedReadback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := d.ReadRenderTarget(h, RenderTargetRegion{Width: width, Height: height}, pixels); err != nil {
+		if err := d.ReadRenderTarget(h, TextureRegion{Width: width, Height: height}, pixels); err != nil {
 			t.Fatal(err)
 		}
 		if i == 0 {
@@ -203,7 +203,7 @@ func TestWebGPUPendingReadbacksSurviveTrimAndDestroy(t *testing.T) {
 	h := d.targets.Insert(&webGPURenderTarget{color: color, descriptor: RenderTargetDescriptor{Width: 1, Height: 1}})
 	done := make(chan error, 2)
 	for range 2 {
-		go func() { done <- d.ReadRenderTarget(h, RenderTargetRegion{Width: 1, Height: 1}, make([]byte, 4)) }()
+		go func() { done <- d.ReadRenderTarget(h, TextureRegion{Width: 1, Height: 1}, make([]byte, 4)) }()
 	}
 	for d.readbacksInFlight < 2 {
 		runtime.Gosched()

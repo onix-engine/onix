@@ -206,7 +206,7 @@ func TestParticleRendererBindsEachTextureAndRestoresFollowingSprite(t *testing.T
 		t.Fatalf("drawn instances = %d, want %d", len(driver.particles), len(want))
 	}
 	for i, texture := range want {
-		if driver.particles[i].texture != texture.RenderHandleFor(canvas.Device()) {
+		if gotHandle, uploadErr := texture.RenderHandleFor(canvas.Device()); uploadErr != nil || driver.particles[i].texture != gotHandle {
 			t.Fatalf("instance %d used another particle's texture", i)
 		}
 	}
@@ -267,5 +267,19 @@ func TestParticleModelMatrixKeepsYAxisUpInWorldAndUI(t *testing.T) {
 				t.Fatalf("particle center = (%v, %v), want (20, %v)", center.X(), center.Y(), test.wantY)
 			}
 		})
+	}
+}
+
+func TestParticleReservePreservesLiveBurst(t *testing.T) {
+	emitter := NewParticleEmitter2D()
+	emitter.Count = 1
+	emitter.update(.1)
+	first := emitter.particles[0]
+	emitter.Reserve(64)
+	if len(emitter.particles) != 1 || emitter.particles[0] != first || cap(emitter.particles) < 64 {
+		t.Fatal("growing storage discarded a live particle")
+	}
+	if allocations := testing.AllocsPerRun(100, func() { emitter.Reserve(64) }); allocations != 0 {
+		t.Fatalf("reserve within capacity allocated %g times", allocations)
 	}
 }

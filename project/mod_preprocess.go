@@ -8,76 +8,36 @@ import (
 	"path"
 )
 
-// PreprocessModuleAssets compiles native asset families from the module plan.
+// PreprocessModuleAssets compiles native assets for the target package.
 // Authoring manifests are never loaded here. Paths stay relative to each module
 // until the resulting private files are placed in the project resource package.
-func PreprocessModuleAssets(source fs.FS, plan *ProjectPlan, options PreprocessOptions) ([]PreprocessedFile, error) {
-	used := make([]bool, len(plan.Mods))
-	var total, completed int
-	for _, s := range plan.Scenes {
-		for _, i := range s.Instances {
-			if !used[i.Mod] {
-				total++
-				used[i.Mod] = true
-			}
-		}
+func PreprocessModuleAssets(source fs.FS, pkg *PackageInputs, options PreprocessOptions) ([]PreprocessedFile, error) {
+	total, completed := len(pkg.inputs), 0
+	if total == 0 {
+		return nil, nil
 	}
 	var result []PreprocessedFile
-	for i := range plan.Mods {
-		if !used[i] {
+	for i := range pkg.Mods {
+		mod := &pkg.Mods[i]
+		inputs, ok := pkg.inputs[mod.ID]
+		if !ok {
 			continue
 		}
-		mod := &plan.Mods[i]
 		private, err := fs.Sub(source, string(mod.ID))
 		if err != nil {
 			return nil, err
 		}
-		models := map[string]ModelSpec{}
-		spines := map[string]SpineSpec{}
-		var shaderAssets modShaderPreprocessor
-		content := func(c ModComponents) error {
-			if m := c.Model; m != nil {
-				if previous, ok := models[m.ID]; ok && !equalModelSpec(previous, *m) {
-					return fmt.Errorf("%s: conflicting private model id %q", mod.ID, m.ID)
-				}
-				models[m.ID] = *m
-			}
-			if s := c.Spine; s != nil {
-				if previous, ok := spines[s.Source.ID]; ok && previous != s.Source {
-					return fmt.Errorf("%s: conflicting private spine id %q", mod.ID, s.Source.ID)
-				}
-				spines[s.Source.ID] = s.Source
-			}
-			return nil
-		}
-		if err := content(mod.Spec.Components); err != nil {
-			return nil, err
-		}
-		for i, e := range mod.Elements {
-			shaderAssets.add(i, e)
-			if err := content(e.Spec.Components); err != nil {
-				return nil, err
-			}
-		}
-		modelSpecs := make([]ModelSpec, 0, len(models))
-		for _, k := range sortedModKeys(models) {
-			modelSpecs = append(modelSpecs, models[k])
-		}
-		spineSpecs := make([]SpineSpec, 0, len(spines))
-		for _, k := range sortedModKeys(spines) {
-			spineSpecs = append(spineSpecs, spines[k])
-		}
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "models", completed, total)
 		}
-		compiled, err := preprocessModelResources(private, ".", modelSpecs, options.TextureEncoder)
+		compiled, err := preprocessModelResources(private, inputs.models, options.TextureEncoder)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "collisions", completed, total)
 		}
-		collision, err := preprocessCollisionResources(private, ".", modelSpecs)
+		collision, err := preprocessCollisionResources(private, inputs.models)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}
@@ -85,13 +45,17 @@ func PreprocessModuleAssets(source fs.FS, plan *ProjectPlan, options PreprocessO
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "spines", completed, total)
 		}
-		skeletons, err := preprocessSpines(private, ".", spineSpecs)
+		skeletons, err := preprocessSpines(private, inputs.spines)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}
 		compiled = append(compiled, skeletons...)
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "shaders", completed, total)
+		}
+		var shaderAssets modShaderPreprocessor
+		for _, i := range inputs.shaders {
+			shaderAssets.add(i, mod.Elements[i])
 		}
 		shaders, err := shaderAssets.compile(private, mod, options)
 		if err != nil {

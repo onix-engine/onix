@@ -92,10 +92,7 @@ func BenchmarkDOMAttributeParsing(b *testing.B) {
 		for b.Loop() {
 			tokenizer := NewTokenizer(source)
 			for {
-				token, err := tokenizer.Next()
-				if err != nil {
-					b.Fatal(err)
-				}
+				token := tokenizer.Next()
 				if token.Type == TokenEOF {
 					break
 				}

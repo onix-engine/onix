@@ -22,10 +22,7 @@ func androidFontReference(reader io.Reader, directories []string) (systemFontRef
 	bestScore := int(^uint(0) >> 1)
 	familyCount, familyRank := 0, -1
 	for {
-		token, err := tokens.Next()
-		if err != nil || token.Type == parse.TokenError {
-			return systemFontReference{}, false
-		}
+		token := tokens.Next()
 		switch token.Type {
 		case parse.TokenEOF:
 			return best, best.path != ""
@@ -104,10 +101,7 @@ func androidFontFilename(tokens *parse.Tokenizer) string {
 	var name string
 	depth := 0
 	for {
-		token, err := tokens.Next()
-		if err != nil {
-			return ""
-		}
+		token := tokens.Next()
 		switch token.Type {
 		case parse.TokenText:
 			if depth == 0 {

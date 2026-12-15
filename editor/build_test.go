@@ -167,6 +167,7 @@ func TestBuildPlatformsIncludeMacOS(t *testing.T) {
 		BuildPlatformLinux,
 		BuildPlatformAndroid,
 		BuildPlatformIOS,
+		BuildPlatformHarmonyOS,
 		BuildPlatformWeb,
 		BuildPlatformWeChat,
 	}
@@ -191,6 +192,7 @@ func TestDesktopBuildPackageFormats(t *testing.T) {
 		{platform: BuildPlatformWindows, want: []BuildPackageFormat{BuildPackagePortable, BuildPackageMSI}},
 		{platform: BuildPlatformMacOS, want: []BuildPackageFormat{BuildPackageApp, BuildPackageDMG}},
 		{platform: BuildPlatformLinux, want: []BuildPackageFormat{BuildPackagePortable}},
+		{platform: BuildPlatformHarmonyOS, want: []BuildPackageFormat{BuildPackageHAP, BuildPackageProject}},
 		{platform: BuildPlatformWeb},
 	}
 	for _, test := range tests {
@@ -400,8 +402,8 @@ func TestResolveNDKRootSelectsNewestSemanticVersion(t *testing.T) {
 
 func TestResolveAndroidJavaHomeRejectsOldExplicitJDK(t *testing.T) {
 	home := t.TempDir()
-	writeBuildTestFile(t, filepath.Join(home, "bin", androidExecutableName("java")), "")
-	writeBuildTestFile(t, filepath.Join(home, "bin", androidExecutableName("javac")), "")
+	writeBuildTestFile(t, filepath.Join(home, "bin", hostExecutableName("java")), "")
+	writeBuildTestFile(t, filepath.Join(home, "bin", hostExecutableName("javac")), "")
 	writeBuildTestFile(t, filepath.Join(home, "release"), "JAVA_VERSION=\"11.0.29\"\n")
 	t.Setenv("JAVA_HOME", home)
 	_, err := resolveAndroidJavaHome()
@@ -578,6 +580,7 @@ func TestWASMArtifactCompressionFollowsPlatformAndMode(t *testing.T) {
 		filename   string
 		compressed bool
 	}{
+		{name: "HarmonyOS release", platform: BuildPlatformHarmonyOS, mode: BuildModeRelease, filename: wasmFilename},
 		{name: "web debug", platform: BuildPlatformWeb, mode: BuildModeDebug, filename: wasmFilename},
 		{name: "web release", platform: BuildPlatformWeb, mode: BuildModeRelease, compressed: true, filename: wasmBrotliFilename},
 		{name: "wechat debug", platform: BuildPlatformWeChat, mode: BuildModeDebug, compressed: true, filename: wasmBrotliFilename},
@@ -599,7 +602,7 @@ func TestWASMArtifactCompressionFollowsPlatformAndMode(t *testing.T) {
 func TestSyncProjectAppPackageRequiresCanonicalEntry(t *testing.T) {
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "game")
-	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc OnixEntryStart(surfaceWidth, surfaceHeight int) error { return nil }\n")
+	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc main() {}\n")
 	layout := projectBuildLayout{ProjectDir: projectDir, AppDir: filepath.Join(root, "dist", "game", "ios", "app"), PackageName: "game"}
 	if err := syncProjectAppPackage(layout); err != nil {
 		t.Fatalf("sync iOS app package: %v", err)
@@ -608,7 +611,7 @@ func TestSyncProjectAppPackageRequiresCanonicalEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(entry), "package game") || !strings.Contains(string(entry), "func OnixEntryStart") {
+	if !strings.Contains(string(entry), "package game") || !strings.Contains(string(entry), "func OnixMain") {
 		t.Fatalf("unexpected staged entry:\n%s", entry)
 	}
 }
@@ -616,7 +619,7 @@ func TestSyncProjectAppPackageRequiresCanonicalEntry(t *testing.T) {
 func TestSyncProjectAppPackageSkipsProjectDistAndHostDirectories(t *testing.T) {
 	root := t.TempDir()
 	projectDir := filepath.Join(root, "game")
-	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc OnixEntryStart(surfaceWidth, surfaceHeight int) error { return nil }\n")
+	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc main() {}\n")
 	writeBuildTestFile(t, filepath.Join(projectDir, "dist", "web", "stale.go"), "package stale\n")
 	writeBuildTestFile(t, filepath.Join(projectDir, "host", "android", "MainActivity.java"), "class MainActivity {}\n")
 	writeBuildTestFile(t, filepath.Join(projectDir, "host", "ios", "OnixMetalView.swift"), "import Metal\n")
@@ -639,31 +642,15 @@ func TestSyncProjectAppPackageSkipsProjectDistAndHostDirectories(t *testing.T) {
 	}
 }
 
-func TestSyncProjectAppPackageGeneratesMobileEntryForMain(t *testing.T) {
-	root := t.TempDir()
-	projectDir := filepath.Join(root, "game")
-	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc main() {}\n")
-	layout := projectBuildLayout{ProjectDir: projectDir, AppDir: filepath.Join(root, "dist", "game", "android", "app"), PackageName: "game"}
-	if err := syncProjectAppPackage(layout); err != nil {
-		t.Fatalf("sync project with standard main: %v", err)
-	}
-	entry, err := os.ReadFile(filepath.Join(layout.AppDir, "onix_mobile_entry.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(entry), "func OnixEntryStart(_, _ int) error") || !strings.Contains(string(entry), "main()") {
-		t.Fatalf("unexpected generated mobile entry:\n%s", entry)
-	}
-}
-
-func TestSyncProjectAppPackageRejectsInvalidExplicitMobileEntry(t *testing.T) {
-	root := t.TempDir()
-	projectDir := filepath.Join(root, "game")
-	writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\nfunc main() {}\nfunc OnixEntryStart() {}\n")
-	layout := projectBuildLayout{ProjectDir: projectDir, AppDir: filepath.Join(root, "dist", "game", "android", "app"), PackageName: "game"}
-	err := syncProjectAppPackage(layout)
-	if err == nil || !strings.Contains(err.Error(), "must define OnixEntryStart") {
-		t.Fatalf("expected invalid mobile entry error, got %v", err)
+func TestSyncProjectAppPackageRequiresMain(t *testing.T) {
+	for _, source := range []string{"func Other() {}", "func main(width int) {}", "func main() error { return nil }"} {
+		root := t.TempDir()
+		projectDir := filepath.Join(root, "game")
+		writeBuildTestFile(t, filepath.Join(projectDir, "main.go"), "package main\n"+source+"\n")
+		err := syncProjectAppPackage(projectBuildLayout{ProjectDir: projectDir, AppDir: filepath.Join(root, "app"), PackageName: "game"})
+		if err == nil || !strings.Contains(err.Error(), "must define main()") {
+			t.Fatalf("entry %q: %v", source, err)
+		}
 	}
 }
 

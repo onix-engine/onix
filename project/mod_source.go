@@ -8,8 +8,8 @@ import (
 	"github.com/onix-engine/onix/resource"
 )
 
-func openModuleAuthoringProject() (*ProjectPlan, fs.FS, error) {
+func openModuleAuthoringProject() (*CompiledProject, fs.FS, error) {
 	source := resource.OpenDirectory(".")
-	plan, err := CompileProject(source, ".")
-	return plan, source, err
+	compiled, err := CompileProject(source, ".")
+	return compiled, source, err
 }

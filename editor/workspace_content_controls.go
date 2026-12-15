@@ -247,20 +247,16 @@ func (a *ModuleEditor) contentChoice(b *editorVNodeView, target DocumentID, poin
 }
 
 func (a *ModuleEditor) contentSprite(b *editorVNodeView, target DocumentID, pointer string, p *workspaceContentProperty, sprite project.ModSpriteSpec) {
-	texture := project.TextureSpec{Color: sprite.Color}
+	texture := project.TextureSpec{Color: "#ffffff"}
 	if sprite.Texture != nil {
 		texture = *sprite.Texture
 	}
-	colorPointer := ""
-	if sprite.Texture == nil {
-		colorPointer = pointer + "/color"
-	}
-	a.contentTexture(b, target, pointer+"/texture", texture, colorPointer)
+	a.contentTexture(b, target, pointer+"/texture", texture)
 	b.open("div", pointer+"-fields", "class", "content-fields")
 	value := reflect.ValueOf(sprite)
 	for i := range p.Fields {
 		child := &p.Fields[i]
-		if child.Name == "texture" || child.Name == "color" || child.Name == "size" {
+		if child.Name == "texture" {
 			continue
 		}
 		// Optional authoring groups keep their own add/remove controls.
@@ -276,9 +272,9 @@ func (a *ModuleEditor) contentSprite(b *editorVNodeView, target DocumentID, poin
 	b.close()
 }
 
-func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, pointer string, texture project.TextureSpec, colorPointer string) {
+func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, pointer string, texture project.TextureSpec) {
 	if detail := &a.animation.Detail; detail.ValuePointer != "" && detail.Target == target && detail.Pointer == pointer {
-		pointer, texture, colorPointer = detail.ValuePointer, detail.Texture, ""
+		pointer, texture = detail.ValuePointer, detail.Texture
 	}
 	mode := "Color"
 	if texture.Image != "" {
@@ -308,10 +304,7 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 		a.contentTextureField(b, target, pointer+"/atlas", "Atlas", "string", texture.Atlas, "atlas")
 		a.contentAtlasFrame(b, target, pointer, texture.Atlas, texture.Frame)
 	case "Color":
-		if colorPointer == "" {
-			colorPointer = pointer + "/color"
-		}
-		a.contentTextureField(b, target, colorPointer, "Sprite Color", "color", texture.Color, "")
+		a.contentTextureField(b, target, pointer+"/color", "Sprite Color", "color", texture.Color, "")
 	}
 	if mode != "Color" {
 		a.contentTextureField(b, target, pointer+"/mipmap", "Mipmap", "bool", strconv.FormatBool(texture.Mipmap), "")
@@ -536,9 +529,6 @@ func (a *ModuleEditor) setContentTextureSource(field workspaceField) error {
 	for _, name := range [...]string{"image", "atlas", "frame", "color"} {
 		patches[field.Target] = append(patches[field.Target], DocumentPatch{Pointer: field.Pointer + "/" + name, Remove: true})
 	}
-	if parent, ok := strings.CutSuffix(field.Pointer, "/sprite/texture"); ok {
-		patches[field.Target] = append(patches[field.Target], DocumentPatch{Pointer: parent + "/sprite/color", Remove: true})
-	}
 	value := `""`
 	if source == "color" {
 		value = `"#ffffff"`
@@ -600,7 +590,7 @@ func (a *ModuleEditor) pickContentResource(field workspaceField) error {
 	if field.Value == "font" || field.Value == "html" {
 		name := ""
 		for key, resource := range a.viewMod(mod).Resources {
-			if resource.Kind == field.Value && resource.Path == path {
+			if resource.Kind == project.ResourceID(field.Value) && resource.Path == path {
 				name = key
 				break
 			}

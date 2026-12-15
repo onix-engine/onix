@@ -28,18 +28,17 @@ func (m *entityMeta) reservedFor(entity Entity) bool {
 }
 
 type World struct {
-	queryPlans              map[uint64]*queryPlan
+	queryCaches             map[uint64]*queryCache
 	scopes                  *QueryScope
 	queryScope              *QueryScope
 	entityChanges           *[entityChangeCapacity]Entity
-	simpleQueryPlans        map[simpleQueryKey]*queryPlan
+	simpleQueryCaches       map[simpleQueryKey]*queryCache
 	directSystemContexts    map[string]*SystemContext
 	componentTypes          map[reflect.Type]componentID
 	frameScratch            map[reflect.Type]any
 	messages                map[reflect.Type]messageStore
 	resources               map[reflect.Type]any
 	archetypesByHash        map[uint64]*archetype
-	commands                Commands
 	queryMasks              querySpec
 	free                    []uint32
 	storageCandidates       []*archetype
@@ -47,6 +46,7 @@ type World struct {
 	entities                []entityMeta
 	archetypes              []*archetype
 	componentInfos          []componentInfo
+	commands                Commands
 	entityCount             int
 	maintenance             uint64
 	activeQueryIterators    int
@@ -124,13 +124,13 @@ func (w *World) EntitySlots() int {
 
 func NewWorld() *World {
 	world := &World{
-		componentTypes:   map[reflect.Type]componentID{},
-		archetypesByHash: map[uint64]*archetype{},
-		queryPlans:       map[uint64]*queryPlan{},
-		simpleQueryPlans: map[simpleQueryKey]*queryPlan{},
-		resources:        map[reflect.Type]any{},
-		messages:         map[reflect.Type]messageStore{},
-		frameScratch:     map[reflect.Type]any{},
+		componentTypes:    map[reflect.Type]componentID{},
+		archetypesByHash:  map[uint64]*archetype{},
+		queryCaches:       map[uint64]*queryCache{},
+		simpleQueryCaches: map[simpleQueryKey]*queryCache{},
+		resources:         map[reflect.Type]any{},
+		messages:          map[reflect.Type]messageStore{},
+		frameScratch:      map[reflect.Type]any{},
 	}
 	world.archetypeFor(nil)
 	world.commands.world = world
@@ -144,9 +144,7 @@ func requireWorld(world *World) {
 }
 
 func (w *World) Spawn(bundle Bundle) Entity {
-	if w == nil {
-		panic("ecs: world is nil")
-	}
+	requireWorld(w)
 	w.assertStructuralMutationAllowed()
 
 	var inline [8]preparedBundleEntry
@@ -168,9 +166,9 @@ func (w *World) Spawn(bundle Bundle) Entity {
 // with SpawnPrepared when the same component shape is spawned repeatedly.
 func (w *World) PrepareBundle(bundle Bundle) PreparedBundle {
 	requireWorld(w)
-	plan := &bundlePlan{world: w, entries: make([]preparedBundleEntry, len(bundle.entries))}
-	plan.hasBuilders = w.prepareBundle(bundle, plan.entries)
-	return PreparedBundle{plan: plan}
+	binding := &bundleBinding{world: w, entries: make([]preparedBundleEntry, len(bundle.entries))}
+	binding.hasBuilders = w.prepareBundle(bundle, binding.entries)
+	return PreparedBundle{binding: binding}
 }
 
 // SpawnPrepared spawns a previously prepared bundle without rebuilding its
@@ -178,9 +176,9 @@ func (w *World) PrepareBundle(bundle Bundle) PreparedBundle {
 func (w *World) SpawnPrepared(bundle PreparedBundle) Entity {
 	requireWorld(w)
 	w.assertStructuralMutationAllowed()
-	plan := bundle.forWorld(w)
+	binding := bundle.forWorld(w)
 	entity := w.reserveEntity()
-	plan.spawnReserved(entity)
+	binding.spawnReserved(entity)
 	return entity
 }
 
@@ -210,7 +208,7 @@ func comparePreparedBundleEntry(a, b preparedBundleEntry) int {
 	return cmp.Compare(a.id, b.id)
 }
 
-func (p *bundlePlan) spawnReserved(entity Entity) {
+func (p *bundleBinding) spawnReserved(entity Entity) {
 	p.table = p.world.spawnReserved(entity, p.entries, p.hasBuilders, p.table)
 }
 
@@ -278,22 +276,14 @@ func (w *World) spawnReserved(entity Entity, entries []preparedBundleEntry, hasB
 
 // commitSpawn publishes a reserved entity as alive in its new table row.
 func (w *World) commitSpawn(index uint32, archetype *archetype, row int) {
-	meta := &w.entities[index]
-	meta.archetypeID = archetype.id
-	meta.row = uint32(row)
-	if row == 0 {
-		w.occupiedArchetypes[archetype.id/64] |= uint64(1) << (archetype.id % 64)
-	}
+	w.bindEntityRow(index, archetype, row)
 	w.entityCount++
 	w.recordEntityChange(archetype.entities[row])
-	w.structureVersion++
 	w.mutationVersion++
 }
 
 func (w *World) Despawn(entity Entity) bool {
-	requireWorld(w)
-	w.assertStructuralMutationAllowed()
-	index, meta, ok := w.entityMeta(entity)
+	index, meta, ok := w.structuralEntity(entity)
 	if !ok {
 		return false
 	}
@@ -347,38 +337,13 @@ func (w *World) EntityByPickingID(id uint32) (Entity, bool) {
 	return makeEntity(index, meta.generation), true
 }
 
-// Slot creates a cached lookup for an alive entity in this world. The slot
-// does not keep the entity alive; EntityBySlot reports false after despawn or
-// slot reuse. An invalid entity produces the zero slot.
-func (w *World) Slot(entity Entity) EntitySlot {
-	requireWorld(w)
-	if _, _, ok := w.entityMeta(entity); !ok {
-		return EntitySlot{}
-	}
-	return EntitySlot{world: w, entity: entity}
-}
-
-// EntityBySlot resolves a cached entity lookup without string or map
-// allocation. Slots from another world and stale generations are rejected.
-func (w *World) EntityBySlot(slot EntitySlot) (Entity, bool) {
-	requireWorld(w)
-	if slot.world != w {
-		return 0, false
-	}
-	_, _, ok := w.entityMeta(slot.entity)
-	if !ok {
-		return 0, false
-	}
-	return slot.entity, true
-}
-
 func (world *World) Insert[T any](entity Entity, value T) error {
-	index, meta, err := world.structuralEntity(entity)
-	if err != nil {
-		return err
+	_, meta, ok := world.structuralEntity(entity)
+	if !ok {
+		return missingEntityError(entity)
 	}
 	id := world.registerComponent[T]()
-	storage, row := world.insertColumn(entity, index, meta, id)
+	storage, row := world.insertColumn(meta, id)
 	column := storage.typed[T]()
 	if row < 0 {
 		column.appendValue(value)
@@ -388,39 +353,46 @@ func (world *World) Insert[T any](entity Entity, value T) error {
 	return nil
 }
 
-func (w *World) structuralEntity(entity Entity) (uint32, *entityMeta, error) {
+func (w *World) structuralEntity(entity Entity) (uint32, *entityMeta, bool) {
 	requireWorld(w)
 	w.assertStructuralMutationAllowed()
-	index, meta, ok := w.entityMeta(entity)
-	if !ok {
-		return 0, nil, errors.New("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " does not exist")
-	}
-	return index, meta, nil
+	return w.entityMeta(entity)
+}
+
+func missingEntityError(entity Entity) error {
+	return errors.New("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " does not exist")
 }
 
 // insertColumn returns the existing row, or migrates the entity and returns
 // -1 so the caller appends the entity's value to the destination column.
-func (world *World) insertColumn(entity Entity, index uint32, meta *entityMeta, id componentID) (*columnState, int) {
+func (world *World) insertColumn(meta *entityMeta, id componentID) (*columnState, int) {
 	tick := world.mutationTick()
 	source, row := world.archetypes[meta.archetypeID], int(meta.row)
 	if column := source.column(id); column != nil {
 		column.markChanged(row, tick)
 		return column, row
 	}
-	target := world.archetypeWithAdded(source, id)
-	targetRow := target.appendEntity(entity)
+	target := world.adjacentArchetype(source, id)
 	added := target.columnIndex(id)
 	moveSharedRow(source, target, row, added)
-	world.removeArchetypeEntity(source, row)
-	world.commitMigration(index, target, targetRow)
+	world.moveEntity(source, target, row)
 	column := target.columns[added]
 	column.appendNewTicks(tick)
 	return column, -1
 }
 
-// commitMigration binds one metadata slot to its destination row and records
+// moveEntity publishes a migration once all shared columns have moved.
+func (w *World) moveEntity(source, target *archetype, row int) {
+	entity := source.entities[row]
+	index, _ := entity.Index()
+	targetRow := target.appendEntity(entity)
+	w.removeArchetypeEntity(source, row)
+	w.bindEntityRow(index, target, targetRow)
+}
+
+// bindEntityRow binds one metadata slot to its destination row and records
 // the structural change.
-func (w *World) commitMigration(index uint32, target *archetype, row int) {
+func (w *World) bindEntityRow(index uint32, target *archetype, row int) {
 	w.entities[index].archetypeID = target.id
 	w.entities[index].row = uint32(row)
 	if row == 0 {
@@ -469,9 +441,7 @@ func (world *World) Discard(entity Entity, component ComponentType) bool {
 }
 
 func (world *World) removalColumn(entity Entity, typ reflect.Type) (*archetype, int, int) {
-	requireWorld(world)
-	world.assertStructuralMutationAllowed()
-	_, meta, ok := world.entityMeta(entity)
+	_, meta, ok := world.structuralEntity(entity)
 	if !ok {
 		return nil, 0, 0
 	}
@@ -491,14 +461,11 @@ func (world *World) migrateRemoving(entity Entity, source *archetype, row, remov
 	if world.componentInfos[id].onRemove != nil {
 		world.cleanupComponent(id, entity, column, row)
 	}
-	target := world.archetypeWithRemoved(source, id)
-	targetRow := target.appendEntity(entity)
+	target := world.adjacentArchetype(source, id)
 	moveSharedRow(source, target, row, -1)
 	column.swapRemove(row)
 	world.componentInfos[id].detached++
-	world.removeArchetypeEntity(source, row)
-	index, _ := entity.Index()
-	world.commitMigration(index, target, targetRow)
+	world.moveEntity(source, target, row)
 }
 
 func (world *World) Has[T any](entity Entity) bool {
@@ -566,12 +533,7 @@ func (world *World) GetMut[T any](entity Entity) *T {
 // It does not insert components and may be used during query iteration.
 func (world *World) SetIfChanged[T comparable](entity Entity, value T) bool {
 	column, row := world.componentRow[T](entity)
-	if column == nil || column.values[row] == value {
-		return false
-	}
-	column.values[row] = value
-	column.state.markChanged(row, 0)
-	return true
+	return CommitComponent(column.access(uint32(row)), value)
 }
 
 // MustMut returns an existing component with write access. A missing component
@@ -645,21 +607,12 @@ func (w *World) archetypeForOwned(ids []componentID) *archetype {
 	return w.archetypeForIDs(ids, true)
 }
 
-func (w *World) archetypeWithAdded(source *archetype, id componentID) *archetype {
+// An edge toggles one component. Both directions share the same lookup.
+func (w *World) adjacentArchetype(source *archetype, id componentID) *archetype {
 	if targetID, ok := source.edge(id); ok {
 		return w.archetypes[targetID]
 	}
-	target := w.archetypeForOwned(addComponentID(source.ids, id))
-	source.edges = setArchetypeEdge(source.edges, id, target.id)
-	target.edges = setArchetypeEdge(target.edges, id, source.id)
-	return target
-}
-
-func (w *World) archetypeWithRemoved(source *archetype, id componentID) *archetype {
-	if targetID, ok := source.edge(id); ok {
-		return w.archetypes[targetID]
-	}
-	target := w.archetypeForOwned(removeComponentID(source.ids, id))
+	target := w.archetypeForOwned(toggleComponentID(source.ids, id))
 	source.edges = setArchetypeEdge(source.edges, id, target.id)
 	target.edges = setArchetypeEdge(target.edges, id, source.id)
 	return target

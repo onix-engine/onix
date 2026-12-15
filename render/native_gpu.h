@@ -15,15 +15,16 @@ enum {
     ONIX_GPU_SURFACE_WIN32 = 4,
     ONIX_GPU_SURFACE_DRM = 5,
     ONIX_GPU_SURFACE_METAL = 6,
+    ONIX_GPU_SURFACE_OHOS = 7,
 };
 
 typedef struct OnixGPUDriver OnixGPUDriver;
 void onix_gpu_buffer_memory(OnixGPUDriver *driver, OnixBufferMemory *memory);
 
 typedef struct {
-    int kind;
     void *display;
     uintptr_t window;
+    int kind;
     uint32_t width;
     uint32_t height;
     int transparent;
@@ -38,63 +39,9 @@ typedef struct {
 } OnixGPUShader;
 
 typedef struct {
-	float model[6];
-	float texture_model[6];
-	float color[4];
-	float custom[4][4];
-	float texture_slot;
-} OnixGPUInstance;
-
-typedef struct {
-	float model[6];
-	float local_model[6];
-	float fill[4];
-	float border[4];
-	float params[4];
-	uint32_t kind;
-} OnixGPUShapeInstance;
-
-typedef struct {
-	uint32_t texture;
-	int32_t x;
-	int32_t y;
-	uint32_t width;
-	uint32_t height;
-	uint64_t data_offset;
-	uint64_t data_length;
-} OnixGPUTextureUpdate;
-
-/* These values mirror render.TextureFormat so the driver can pass the Go enum
- * straight through. Block-compressed entries start at BC1 and are contiguous,
- * which is what onix_vk_texture_format_is_compressed relies on. */
-#define ONIX_TEXTURE_FORMAT_RGBA8 0
-#define ONIX_TEXTURE_FORMAT_R8 1
-#define ONIX_TEXTURE_FORMAT_SRGBA8 2
-#define ONIX_TEXTURE_FORMAT_BC1 3
-#define ONIX_TEXTURE_FORMAT_BC1_SRGB 4
-#define ONIX_TEXTURE_FORMAT_BC3 5
-#define ONIX_TEXTURE_FORMAT_BC3_SRGB 6
-#define ONIX_TEXTURE_FORMAT_BC4 7
-#define ONIX_TEXTURE_FORMAT_BC5 8
-#define ONIX_TEXTURE_FORMAT_BC7 9
-#define ONIX_TEXTURE_FORMAT_BC7_SRGB 10
-#define ONIX_TEXTURE_FORMAT_ASTC_4X4 11
-#define ONIX_TEXTURE_FORMAT_ASTC_4X4_SRGB 12
-#define ONIX_TEXTURE_FORMAT_COUNT 13
-
-typedef struct {
     float projection[16];
 	float shader_padding[8];
 } OnixGPUSpritePush;
-
-typedef struct {
-	float position[3];
-	float normal[3];
-	float uv[2];
-	float tangent[4];
-} OnixGPUVertex3D;
-
-typedef OnixNativeInstance3D OnixGPUInstance3D;
 
 typedef struct {
 	float view_projection[16];
@@ -149,11 +96,11 @@ uint32_t onix_gpu_texture_mip_level_count(uint32_t width, uint32_t height);
 uint32_t onix_gpu_create_external_d3d11_texture(OnixGPUDriver *driver, uintptr_t texture, uint32_t width, uint32_t height);
 uint32_t onix_gpu_create_external_dmabuf_texture(OnixGPUDriver *driver, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t offset, uint64_t modifier);
 int onix_gpu_refresh_external_texture(OnixGPUDriver *driver, uint32_t texture);
-int onix_gpu_update_textures(OnixGPUDriver *driver, const OnixGPUTextureUpdate *updates, uint32_t update_count, const uint8_t *pixels, size_t length);
+int onix_gpu_update_textures(OnixGPUDriver *driver, const OnixNativeTextureUpdate *updates, uint32_t update_count, const uint8_t *pixels, size_t length);
 /* Prepare validates the entire batch and returns native mapped storage. Fill
  * every data range before calling commit or any other driver entry point.
  * data_offset values must be multiples of four. */
-uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *driver, const OnixGPUTextureUpdate *updates, uint32_t update_count, size_t length);
+uint8_t *onix_gpu_prepare_texture_updates(OnixGPUDriver *driver, const OnixNativeTextureUpdate *updates, uint32_t update_count, size_t length);
 int onix_gpu_commit_texture_updates(OnixGPUDriver *driver);
 int onix_gpu_destroy_texture(OnixGPUDriver *driver, uint32_t texture);
 
@@ -164,7 +111,7 @@ int onix_gpu_begin_render_target(OnixGPUDriver *driver, uint32_t target, const f
 int onix_gpu_end_render_target(OnixGPUDriver *driver);
 int onix_gpu_read_render_target(OnixGPUDriver *driver, uint32_t target, int32_t x, int32_t y, uint32_t width, uint32_t height, uint8_t *destination, size_t length);
 
-uint32_t onix_gpu_create_mesh(OnixGPUDriver *driver, const OnixGPUVertex3D *vertices, uint32_t vertex_count, const uint32_t *indices, uint32_t index_count);
+uint32_t onix_gpu_create_mesh(OnixGPUDriver *driver, const OnixNativeVertex3D *vertices, uint32_t vertex_count, const uint32_t *indices, uint32_t index_count);
 int onix_gpu_set_mesh_deformation(OnixGPUDriver *driver, uint32_t mesh, const uint32_t *words, uint32_t word_count, uint32_t vertex_count);
 int onix_gpu_destroy_mesh(OnixGPUDriver *driver, uint32_t mesh);
 
@@ -181,7 +128,7 @@ int onix_gpu_destroy_material2d_shader(OnixGPUDriver *driver, uint32_t shader);
 int onix_gpu_draw_sprites(
 	OnixGPUDriver *driver,
 	const OnixGPUSpritePush *push,
-	const OnixGPUInstance *instances,
+	const OnixNativeInstance *instances,
 	uint32_t instance_count,
 	const OnixNativeSpriteDraw *draws,
 	uint32_t draw_count);
@@ -189,17 +136,17 @@ int onix_gpu_draw_sprites(
 int onix_gpu_draw_shapes(
 	OnixGPUDriver *driver,
 	const OnixGPUSpritePush *push,
-	const OnixGPUShapeInstance *instances,
+	const OnixNativeShapeInstance *instances,
 	uint32_t instance_count);
 
 int onix_gpu_draw_meshes(
 	OnixGPUDriver *driver,
 	const OnixGPUMeshPush *push,
-	const OnixGPUVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count,
-	const OnixGPUInstance3D *instances,
+	const OnixNativeInstance3D *instances,
 	uint32_t instance_count,
 	const uint32_t *deformation_words,
 	uint32_t deformation_word_count,
@@ -209,11 +156,11 @@ int onix_gpu_draw_meshes(
 int onix_gpu_draw_mesh_picking(
 	OnixGPUDriver *driver,
 	const OnixGPUMeshPush *push,
-	const OnixGPUVertex3D *vertices,
+	const OnixNativeVertex3D *vertices,
 	uint32_t vertex_count,
 	const uint32_t *indices,
 	uint32_t index_count,
-	const OnixGPUInstance3D *instances,
+	const OnixNativeInstance3D *instances,
 	uint32_t instance_count,
 	const OnixNativeMeshDraw3D *draws,
 	uint32_t draw_count);

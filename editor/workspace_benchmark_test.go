@@ -11,7 +11,7 @@ import (
 func benchmarkWorkspaceDocument(b *testing.B, count int) *WorkspaceDocument {
 	b.Helper()
 	directory := b.TempDir()
-	if _, err := project.CreateProjectDirectory(directory, project.CreateProjectOptions{Width: 750, Height: 1624}); err != nil {
+	if _, err := CreateModuleProject(directory, CreateProjectOptions{Width: 750, Height: 1624}); err != nil {
 		b.Fatal(err)
 	}
 	mod := project.ModSpec{Elements: make([]project.ModElementSpec, 100)}
@@ -19,7 +19,7 @@ func benchmarkWorkspaceDocument(b *testing.B, count int) *WorkspaceDocument {
 		mod.Elements[i] = project.ModElementSpec{
 			ID:         fmt.Sprintf("part%d", i),
 			Transform:  project.ModTransformSpec{Position: []float32{float32(i), 0}},
-			Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{10, 10}}},
+			Components: project.ModComponents{Size: []float32{10, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}},
 		}
 	}
 	data, err := documentJSON(mod)

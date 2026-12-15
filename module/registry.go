@@ -1,4 +1,4 @@
-// Package module runs independent minimum systems composed by project scene plans.
+// Package module runs the modules defined by compiled scenes.
 package module
 
 import (
@@ -39,57 +39,38 @@ func (r *Registry) RegisterMod[T any](id project.ModID, create func() T, hooks L
 	if r == nil || create == nil {
 		return ErrInvalid
 	}
-	if r.mods == nil {
-		r.mods = make(map[project.ModID]installer)
-	}
-	if _, ok := r.mods[id]; ok {
-		return errors.New("module " + strconv.Quote(string(id)) + " already registered")
-	}
-	r.mods[id] = hooks.installer(create)
-	return nil
+	return registerInstaller(&r.mods, id, "module", hooks.installer(create))
 }
 
 func (r *Registry) RegisterScene[T any](id project.SceneID, create func() T, hooks Lifecycle[T]) error {
 	if r == nil || create == nil {
 		return ErrInvalid
 	}
-	if r.scenes == nil {
-		r.scenes = make(map[project.SceneID]installer)
+	return registerInstaller(&r.scenes, id, "scene", hooks.installer(create))
+}
+
+func registerInstaller[ID project.ModID | project.SceneID](entries *map[ID]installer, id ID, kind string, install installer) error {
+	if *entries == nil {
+		*entries = make(map[ID]installer)
 	}
-	if _, ok := r.scenes[id]; ok {
-		return errors.New("scene " + strconv.Quote(string(id)) + " already registered")
+	if _, ok := (*entries)[id]; ok {
+		return errors.New(kind + " " + strconv.Quote(string(id)) + " already registered")
 	}
-	r.scenes[id] = hooks.installer(create)
+	(*entries)[id] = install
 	return nil
 }
 
 func (hooks Lifecycle[T]) installer(create func() T) installer {
 	return func(c *Context) error {
 		state := create()
-		if hooks.Enter != nil {
-			c.enter = func(v SceneStartup) error { return hooks.Enter(c, &state, v) }
-		}
-		if hooks.Exit != nil {
-			c.exit = func() error { return hooks.Exit(c, &state) }
-		}
-		if hooks.Suspend != nil {
-			c.suspend = func() error { return hooks.Suspend(c, &state) }
-		}
-		if hooks.Resume != nil {
-			c.resume = func(v SceneStartup) error { return hooks.Resume(c, &state, v) }
-		}
-		if hooks.Destroy != nil {
-			c.destroy = func() error { return hooks.Destroy(c, &state) }
-		}
-		if hooks.Update != nil {
-			c.update = func(t Tick) error { return hooks.Update(c, &state, t) }
-		}
-		if hooks.FrameUpdate != nil {
-			c.frameUpdate = func(t Tick) error { return hooks.FrameUpdate(c, &state, t) }
-		}
-		if hooks.OnMessage != nil {
-			c.message = func(e Message) error { return hooks.OnMessage(c, &state, e) }
-		}
+		c.enter = bindEvent(c, &state, hooks.Enter)
+		c.exit = bindHook(c, &state, hooks.Exit)
+		c.suspend = bindHook(c, &state, hooks.Suspend)
+		c.resume = bindEvent(c, &state, hooks.Resume)
+		c.destroy = bindHook(c, &state, hooks.Destroy)
+		c.update = bindEvent(c, &state, hooks.Update)
+		c.frameUpdate = bindEvent(c, &state, hooks.FrameUpdate)
+		c.message = bindEvent(c, &state, hooks.OnMessage)
 		if hooks.Install != nil {
 			return hooks.Install(c, &state)
 		}
@@ -97,24 +78,46 @@ func (hooks Lifecycle[T]) installer(create func() T) installer {
 	}
 }
 
+// Infer S from the state pointer so all behavior types share the same
+// binding code. Each closure captures only the hook it invokes.
+func bindHook[S any](c *Context, state S, hook func(*Context, S) error) func() error {
+	if hook == nil {
+		return nil
+	}
+	return func() error { return hook(c, state) }
+}
+
+func bindEvent[S any, V SceneStartup | Tick | Message](c *Context, state S, hook func(*Context, S, V) error) func(V) error {
+	if hook == nil {
+		return nil
+	}
+	return func(v V) error { return hook(c, state, v) }
+}
+
 // RegisterValue connects a JSON protocol name to a concrete Go type. Decode is
 // used only for slot reads, never to encode message payloads.
 // Slice/pointer fields in event values are immutable until delivery completes.
 func (r *Registry) RegisterValue[T any](name project.ValueType, decode func(project.SlotValue) (T, error)) error {
-	if r == nil || name == "" {
-		return ErrInvalid
-	}
-	switch name {
-	case project.StringValue, project.BoolValue, project.IntValue, project.NumberValue, project.Vec2Value, project.Vec3Value, project.ColorValue, project.VisualValue, "SceneSwitchRequest", "SceneSwitchResult", "SceneStartup", "TextRenderRequest", "TextRenderResult", "Collision2D", "Collision3D":
-		return errors.New("protocol " + strconv.Quote(string(name)) + " is reserved by the engine")
+	if err := r.checkValueName(name); err != nil {
+		return err
 	}
 	if r.values == nil {
 		r.values = make(map[project.ValueType]any)
 	}
+	r.values[name] = decode
+	return nil
+}
+
+func (r *Registry) checkValueName(name project.ValueType) error {
+	if r == nil || name == "" {
+		return ErrInvalid
+	}
+	if name.Reserved() {
+		return errors.New("protocol " + strconv.Quote(string(name)) + " is reserved by the engine")
+	}
 	if _, ok := r.values[name]; ok {
 		return errors.New("value " + strconv.Quote(string(name)) + " already registered")
 	}
-	r.values[name] = decode
 	return nil
 }
 

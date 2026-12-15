@@ -1,11 +1,18 @@
 #content textarea { resize: none; white-space: pre-wrap; }
 
-#content textarea, #build-error-body, #workspace-dialog-error {
+#content #build-output {
+    line-height: 20px;
+    overflow-wrap: anywhere;
+    overflow: auto;
+    pointer-events: auto;
+}
+
+#content textarea, #build-output, #build-error-body, #workspace-dialog-error {
     scrollbar-width: thin;
     scrollbar-color: #65708280 transparent;
 }
 
 #content textarea:hover, #content textarea:focus,
-#build-error-body:hover, #workspace-dialog-error:hover {
+#build-output:hover, #build-error-body:hover, #workspace-dialog-error:hover {
     scrollbar-color: #8992a280 transparent;
 }

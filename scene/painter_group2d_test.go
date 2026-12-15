@@ -26,13 +26,13 @@ func TestPainterGroupsKeepRenderingAndPickingInTheSameOrder(t *testing.T) {
 	state := RenderWorldFor(world)
 	cache := world.ScopeValue[inputPickCache2D, inputPickCache2D]()
 	cache.refresh(world, 0, 0)
-	cameras := []inputCamera2D{inputPickCamera(1, 0, 0)}
+	cameras := []ExtractedCamera{inputPickCamera(1, 0, 0)}
 	check := func(want ecs.Entity) {
 		t.Helper()
 		if state.Items2D[len(state.Items2D)-1].entity != want {
 			t.Fatal("rendering ignored inherited painter group")
 		}
-		target, _, _, hit := pickInputTarget2D(cameras, 1, cache.targets, 1, 1)
+		target, _, _, hit := pickInputTarget2D(cameras, cache.targets, 1, 1)
 		if !hit || target.entity != want {
 			t.Fatal("picking disagrees with grouped painter order")
 		}

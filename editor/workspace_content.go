@@ -42,7 +42,7 @@ func contentSchema[T any]() workspaceContentProperty {
 	defaults := make(map[reflect.Type]reflect.Value)
 	contentDefault(defaults, scene.AnchorTopLeft)
 	contentDefault(defaults, project.LayoutSpec(engineui.NewLayout()))
-	contentDefault(defaults, project.ModSpriteSpec{Color: "#ffffff", Size: []float32{100, 100}})
+	contentDefault(defaults, project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}})
 	trail := scene.NewSpriteTrail2D()
 	contentDefault(defaults, project.SpriteTrailSpec{Lifetime: trail.Lifetime, Interval: trail.Interval, MinDistance: trail.MinDistance, AlphaStart: trail.AlphaStart, AlphaEnd: trail.AlphaEnd, MaxSamples: trail.MaxSamples})
 	contentDefault(defaults, project.TextureSpec{Color: "#ffffff"})
@@ -279,9 +279,7 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 		path := pointer + "/" + p.Name
 		if p.Name == "size" || p.Name == "anchor" {
 			if p.Name == "size" {
-				if sprite := element.Components.Sprite; sprite != nil && len(sprite.Size) == 2 {
-					path, v = pointer+"/sprite/size", reflect.ValueOf(sprite.Size)
-				} else if v.IsNil() {
+				if v.IsNil() {
 					v = reflect.ValueOf([2]float32{})
 				}
 			} else if v.IsNil() {
@@ -489,7 +487,7 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 			return
 		}
 		if p.Type == reflect.TypeFor[project.TextureSpec]() {
-			a.contentTexture(b, target, pointer, value.Interface().(project.TextureSpec), "")
+			a.contentTexture(b, target, pointer, value.Interface().(project.TextureSpec))
 			return
 		}
 		class := "content-fields content-component-fields"
@@ -591,6 +589,12 @@ func (a *ModuleEditor) addContentField(field workspaceField) error {
 		return fmt.Errorf("Select a module before adding components")
 	}
 	if a.selectedElement != "" {
+		if base, sprite := strings.CutSuffix(field.Pointer, "/sprite"); sprite {
+			spec := a.viewMod(a.selectedMod())
+			if index, ok := a.selectedElementIndex(spec.Elements); ok && len(spec.Elements[index].Components.Size) == 0 {
+				patches[field.Target] = append(patches[field.Target], DocumentPatch{Pointer: base + "/size", Value: json.RawMessage("[100,100]")})
+			}
+		}
 		if strings.HasSuffix(field.Pointer, "/components/animation") {
 			spec := a.viewMod(a.selectedMod())
 			index, ok := a.selectedElementIndex(spec.Elements)

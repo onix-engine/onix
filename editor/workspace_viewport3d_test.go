@@ -132,8 +132,7 @@ func (d *workspace3DTestDriver) DrawMeshes(batch render.MeshBatch3D) error {
 func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 	driver := &workspace3DTestDriver{viewport3DTestDriver: &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 960}}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 960)
+	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 960)
 	a, context := workspace3DEditorFixture(t, canvas)
 	// Include the origin guides and the translated scene in the same frustum.
 	a.viewport3D.view.target, a.viewport3D.view.distance = mgl32.Vec3{0, 10, 0}, 70
@@ -154,9 +153,13 @@ func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 	if w != int(bounds.W) || h != int(bounds.H) {
 		t.Fatalf("3D target crossed panel boundaries: %dx%d, %+v", w, h, bounds)
 	}
+	handle, err := a.viewport3D.view.colorTexture.RenderHandleFor(canvas.Device())
+	if err != nil {
+		t.Fatal(err)
+	}
 	count, index := 0, 0
 	for i, texture := range driver.spriteTextures {
-		if texture == a.viewport3D.view.colorTexture.RenderHandleFor(canvas.Device()) {
+		if texture == handle {
 			count, index = count+1, i
 		}
 	}
@@ -189,7 +192,7 @@ func TestWorkspace3DRenderTargetModelsAndGuides(t *testing.T) {
 		if err := canvas.FinishFrame(); err != nil {
 			t.Fatal(err)
 		}
-		if len(driver.clears) != want || !slices.Contains(driver.spriteTextures, a.viewport3D.view.colorTexture.RenderHandleFor(canvas.Device())) {
+		if gotHandle, uploadErr := a.viewport3D.view.colorTexture.RenderHandleFor(canvas.Device()); uploadErr != nil || len(driver.clears) != want || !slices.Contains(driver.spriteTextures, gotHandle) {
 			t.Fatalf("3D viewport expected scene composite and %d offscreen passes, got %d passes", want, len(driver.clears))
 		}
 	}
@@ -393,8 +396,7 @@ func TestWorkspace3DStudioAndSceneAppearanceIsolation(t *testing.T) {
 func TestWorkspace3DGuideDrawingDoesNotAllocate(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 900}}
 
-	rendertest.Activate(t, driver)
-	canvas := graphics.NewCanvas2D(render.ActiveDevice(), 1600, 900)
+	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 900)
 	a, context := workspace3DEditorFixture(t, canvas)
 	a.viewport3D.view.yaw, a.viewport3D.view.pitch = -.6, .45
 	frame := func() {

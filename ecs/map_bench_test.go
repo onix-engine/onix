@@ -52,7 +52,7 @@ func BenchmarkArchetypeEdgeDistribution(b *testing.B) {
 				ids := auditRegisterColumns(world, count)
 				source := world.archetypeFor(nil)
 				for _, id := range ids {
-					world.archetypeWithAdded(source, id)
+					world.adjacentArchetype(source, id)
 				}
 				b.ReportAllocs()
 				var i int
@@ -60,10 +60,10 @@ func BenchmarkArchetypeEdgeDistribution(b *testing.B) {
 					if cold {
 						source.edges = nil
 						for _, id := range ids {
-							edgeBenchmarkSink = world.archetypeWithAdded(source, id)
+							edgeBenchmarkSink = world.adjacentArchetype(source, id)
 						}
 					} else {
-						edgeBenchmarkSink = world.archetypeWithAdded(source, ids[(i*17)&(count-1)])
+						edgeBenchmarkSink = world.adjacentArchetype(source, ids[(i*17)&(count-1)])
 						i++
 					}
 				}

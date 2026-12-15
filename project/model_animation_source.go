@@ -26,7 +26,7 @@ type ModelAnimationTrackSource struct {
 }
 
 func (r *Resources) loadModelAnimations(path string, nodes []ModelNode) ([]compiledModelAnimation, error) {
-	resolved, err := ResolveResourcePath(r.baseDir, path)
+	resolved, err := NormalizeLocalResourcePath(path)
 	if err != nil {
 		return nil, err
 	}

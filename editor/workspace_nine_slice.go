@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
 )
 
@@ -36,7 +37,7 @@ func (a *ModuleEditor) openWorkspaceNineSlice(field workspaceField) error {
 	if err != nil {
 		return err
 	}
-	mod, err := decodeDocument[project.ModSpec](data)
+	mod, err := strictjson.Read[project.ModSpec](data)
 	if err != nil {
 		return err
 	}

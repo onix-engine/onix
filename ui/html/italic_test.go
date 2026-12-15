@@ -27,7 +27,7 @@ func TestHTMLItalicAndBoldItalic(t *testing.T) {
 		if !ok {
 			continue
 		}
-		switch text.Value {
+		switch text.Value.String() {
 		case "italic":
 			found["italic"] = text.Font == regular.Italic()
 		case "both":

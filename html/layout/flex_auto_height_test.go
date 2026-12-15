@@ -33,7 +33,7 @@ func TestFlexAutoHeightIncludesBlocksAndWrappedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := Build(doc, styles, nil, 500, 600)
+	root, err := BuildWithFonts(doc, styles, nil, nil, 500, 600)
 	if err != nil {
 		t.Fatal(err)
 	}

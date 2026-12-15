@@ -55,8 +55,8 @@ func TestWorkspaceEditorPreviewsPrivatePartsWithRuntimeComponents(t *testing.T) 
 	center := scene.AnchorCenter
 	if err := a.Document.EditMod("button", "Add private parts", func(mod *project.ModSpec) error {
 		mod.Elements = []project.ModElementSpec{
-			{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{4, 5}}, Components: project.ModComponents{Anchor: &center, Sprite: &project.ModSpriteSpec{Color: "#ff0000", Size: []float32{30, 10}}}},
-			{ID: "child", Parent: "parent", Transform: project.ModTransformSpec{Position: []float32{2, 3}}, Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Color: "#ffffff", Size: []float32{2, 2}}}},
+			{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{4, 5}}, Components: project.ModComponents{Anchor: &center, Size: []float32{30, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
+			{ID: "child", Parent: "parent", Transform: project.ModTransformSpec{Position: []float32{2, 3}}, Components: project.ModComponents{Size: []float32{2, 2}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 		}
 		return nil
 	}); err != nil {
@@ -189,7 +189,7 @@ func TestWorkspaceModuleInspectorUsesContentSize(t *testing.T) {
 	if err := a.Document.EditMod("button", "Nested sprites", func(mod *project.ModSpec) error {
 		mod.Elements = []project.ModElementSpec{
 			{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{50, 30}, Scale: []float32{2, 3}}},
-			{ID: "child", Parent: "parent", Components: project.ModComponents{Sprite: &project.ModSpriteSpec{Size: []float32{10, 20}}}},
+			{ID: "child", Parent: "parent", Components: project.ModComponents{Size: []float32{10, 20}, Sprite: &project.ModSpriteSpec{}}},
 			{ID: "sibling", Transform: project.ModTransformSpec{Position: []float32{80, 40}}, Components: project.ModComponents{Size: []float32{10, 20}}},
 		}
 		return nil
@@ -593,7 +593,7 @@ func TestWorkspaceEditorOpenInvalidatesPriorPreviewAndDrafts(t *testing.T) {
 	}
 	original := a.viewport2D.world
 	other := workspaceFixture(t)
-	if err := other.EditMod("button", "Color", func(mod *project.ModSpec) error { mod.Components.Sprite.Color = "#ff0000"; return nil }); err != nil {
+	if err := other.EditMod("button", "Color", func(mod *project.ModSpec) error { mod.Components.Sprite.Texture.Color = "#ff0000"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if err := other.Save(); err != nil {

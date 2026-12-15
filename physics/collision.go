@@ -27,6 +27,11 @@ type worldSegment struct {
 func (world *World) buildContacts() {
 	world.stats.ContactBuilds++
 	world.buildBroadphase()
+	if !world.contactsDirty {
+		world.wakeContactIslands()
+		return
+	}
+	world.contactsDirty, world.hasSolids = false, false
 	world.contacts = world.contacts[:0]
 	for _, pair := range world.pairs {
 		colliderA := &world.colliders[pair.a]
@@ -39,8 +44,7 @@ func (world *World) buildContacts() {
 		}
 		contact.sensor = colliderA.sensor || colliderB.sensor
 		contact.generations = [2]uint32{colliderA.generation, colliderB.generation}
-		contact.friction = math.Sqrt(colliderA.friction * colliderB.friction)
-		contact.restitution = max(colliderA.restitution, colliderB.restitution)
+		world.hasSolids = world.hasSolids || !contact.sensor
 		world.contacts = append(world.contacts, contact)
 	}
 	world.wakeContactIslands()

@@ -27,7 +27,7 @@ func TestHTMLUsesSharedSystemFontWithoutExplicitFont(t *testing.T) {
 		if value.Font != font {
 			t.Fatal("HTML did not use the shared system font")
 		}
-		found = found || value.Value != ""
+		found = found || value.Value.String() != ""
 	}
 	if !found {
 		t.Fatal("HTML produced no text without an explicit font")

@@ -46,7 +46,7 @@ func TestHTMLSelectInteractionPaletteUpdatesRetainedOptions(t *testing.T) {
 			if !state.Disabled && (state.Selected || state.Hovered || state.Pressed) {
 				wantBackground, wantText = active, foreground
 			}
-			if got := world.GetRef[scene.UIBackground2D](body).Shape.Fill; got != wantBackground {
+			if got := world.GetRef[scene.UIShape2D[scene.UIBackground]](body).Shape.Fill; got != wantBackground {
 				t.Fatalf("state %+v: background = %v, want %v", state, got, wantBackground)
 			}
 			labels := 0

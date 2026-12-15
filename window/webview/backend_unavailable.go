@@ -1,4 +1,4 @@
-//go:build (!android && !(cgo && windows) && !(cgo && (darwin || linux) && !ios) && !(js && wasm && !wechat)) || (linux && onix_drm)
+//go:build (!android && !(cgo && windows) && !(cgo && (darwin || linux) && !ios) && !(js && wasm && !wechat)) || (linux && onix_drm) || openharmony
 
 package webview
 

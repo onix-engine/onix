@@ -31,9 +31,7 @@ func OnixClearMetalLayer() {
 
 //export OnixStart
 func OnixStart(width, height C.int) {
-	if err := onixapp.OnixEntryStart(int(width), int(height)); err != nil {
-		panic(err)
-	}
+	onixapp.OnixMain()
 	window.SetSurfaceSize(int(width), int(height))
 }
 

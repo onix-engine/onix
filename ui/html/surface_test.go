@@ -321,7 +321,7 @@ func TestHTMLRendersImagesWhenProviderIsInstalledAfterFirstSync(t *testing.T) {
 	}
 	firstChildren := slices.Clone(firstState.Children)
 
-	texture := graphics.CreateTextureByImageNoMipmap(image.NewRGBA(image.Rect(0, 0, 16, 16)))
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 16, 16)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
 	world.InsertResource[ImageProvider](testHTMLImageProvider{texture: texture})
 	if err := Sync(world); err != nil {
@@ -381,7 +381,7 @@ func TestHTMLComponentBuildsAndCachesVisualTree(t *testing.T) {
 		}
 		if text, exists := world.Get[scene.Text2D](entity); exists {
 			texts++
-			if strings.Contains(text.Value, ".card") {
+			if strings.Contains(text.Value.String(), ".card") {
 				t.Fatal("style element was rendered as visible text")
 			}
 		}
@@ -441,7 +441,7 @@ func TestHTMLNodeOffsetMovesDescendantTextWithElementSurface(t *testing.T) {
 		if child.Owner != owner {
 			continue
 		}
-		if text, ok := world.Get[scene.Text2D](entity); ok && text.Value == "Notice" {
+		if text, ok := world.Get[scene.Text2D](entity); ok && text.Value.String() == "Notice" {
 			textEntity = entity
 		}
 		if sprite, ok := world.Get[scene.Sprite2D](entity); ok && sprite.Shape.Fill == wantFill {
@@ -484,7 +484,7 @@ func TestHTMLTextPassesLayoutGlyphsToPainter(t *testing.T) {
 	var plain, control *scene.Text2D
 	for _, access := range world.Query[scene.Text2D]().All {
 		text := access.Get()
-		switch text.Value {
+		switch text.Value.String() {
 		case "AV":
 			plain = &text
 		case "editable":
@@ -532,7 +532,7 @@ func TestHTMLBoldTextUsesBoldAdvanceForFollowingText(t *testing.T) {
 		if !ok {
 			continue
 		}
-		switch text.Value {
+		switch text.Value.String() {
 		case "bold":
 			bold, boldTransform = &text, transform
 		case "suffix":
@@ -542,7 +542,7 @@ func TestHTMLBoldTextUsesBoldAdvanceForFollowingText(t *testing.T) {
 	if bold == nil || suffix == nil {
 		t.Fatalf("bold/suffix text visuals were not found: bold=%#v suffix=%#v", bold, suffix)
 	}
-	measured, _, _ := bold.Font.MeasureString(bold.Font.FontFace(bold.FontSize, bold.DPI), bold.Value)
+	measured, _, _ := bold.Font.MeasureString(bold.Font.FontFace(bold.FontSize, bold.DPI), bold.Value.String())
 	actualAdvance := suffixTransform.Translation.X.Value - boldTransform.Translation.X.Value
 	if actualAdvance+0.01 < float32(measured) {
 		t.Fatalf("suffix starts inside bold text: advance=%v bold width=%v", actualAdvance, measured)
@@ -682,8 +682,8 @@ func TestHTMLInputPlaceholderKeepsDefaultMutedColor(t *testing.T) {
 			continue
 		}
 		count++
-		if text.Value != "输入你的名字" {
-			t.Fatalf("placeholder text = %q", text.Value)
+		if text.Value.String() != "输入你的名字" {
+			t.Fatalf("placeholder text = %q", text.Value.String())
 		}
 		if text.Color != (graphics.ColorFromRGB(117, 117, 117)) {
 			t.Fatalf("placeholder color = %#v", text.Color)
@@ -758,7 +758,7 @@ func TestHTMLFlexButtonRendersItsSizeAndLabel(t *testing.T) {
 		link := access.A.Get()
 		text := access.B.Get()
 
-		if link.Control == control && text.Value == "Save" {
+		if link.Control == control && text.Value.String() == "Save" {
 			if text.LineHeight != 19.2 {
 				t.Errorf("flex button line height = %v, want 19.2", text.LineHeight)
 			}
@@ -853,7 +853,7 @@ func TestHTMLParagraphHasDefaultPreviousSiblingSpacing(t *testing.T) {
 		if !ok || child.Owner != owner {
 			continue
 		}
-		switch strings.TrimSpace(text.Value) {
+		switch strings.TrimSpace(text.Value.String()) {
 		case "before":
 			size, _ := world.Get[scene.Size2D](entity)
 			beforeBottom = transform.Translation.Y.Value + size.Height
@@ -910,7 +910,7 @@ func TestHTMLRendersLineThroughDecoration(t *testing.T) {
 
 	found := false
 	for entity, access := range world.Query2[htmlChild, scene.Text2D]().All {
-		if access.A.Ref().Owner != owner || access.B.Ref().Value != "deleted" {
+		if access.A.Ref().Owner != owner || access.B.Ref().Value.String() != "deleted" {
 			continue
 		}
 		paint := world.GetRef[scene.UIPaint2D](entity)
@@ -1058,9 +1058,9 @@ func TestHTMLLiveFormStateDoesNotRewriteAuthoredAttributes(t *testing.T) {
 		t.Fatal("live form state update failed")
 	}
 	state, _ := world.Get[htmlRenderState](owner)
-	check := findHTMLNodeByID(state.Root, "check")
-	first := findHTMLNodeByID(state.Root, "first")
-	second := findHTMLNodeByID(state.Root, "second")
+	check := state.Root.FindByID("check")
+	first := state.Root.FindByID("first")
+	second := state.Root.FindByID("second")
 	if _, authored := check.Attr("checked"); !authored || element.IsChecked(check) {
 		t.Fatalf("checkbox authored/live state = attr:%v checked:%v", authored, element.IsChecked(check))
 	}
@@ -1306,22 +1306,9 @@ func TestHTMLFormControlAppearanceDisablesNativeVisuals(t *testing.T) {
 
 	defaultMarks, customMarks := 0, 0
 	defaultIndicators, customIndicators := 0, 0
-	for _, access := range world.Query[htmlCheckboxMark]().All {
-		mark := access.Get()
-
-		control, ok := world.Get[Control](mark.Control)
-		if !ok || control.Owner != owner {
-			continue
-		}
-		switch control.ID {
-		case "default-check":
-			defaultMarks++
-		case "custom-check":
-			customMarks++
-		}
-	}
 	for entity, access := range world.Query[htmlChild]().All {
-		if access.Ref().role != htmlRoleIndicator {
+		role := access.Ref().role
+		if role != htmlRoleCheckbox && role != htmlRoleIndicator {
 			continue
 		}
 		parent, _ := world.Get[scene.Parent](entity)
@@ -1330,6 +1317,10 @@ func TestHTMLFormControlAppearanceDisablesNativeVisuals(t *testing.T) {
 			continue
 		}
 		switch control.ID {
+		case "default-check":
+			defaultMarks++
+		case "custom-check":
+			customMarks++
 		case "default-select":
 			defaultIndicators++
 		case "custom-select":
@@ -1462,5 +1453,26 @@ func TestHTMLStableContainerSkipsDocumentRecascade(t *testing.T) {
 	state = sync()
 	if state.Styles[child.node].Height != style.LengthPx(10) {
 		t.Fatalf("container resized by sibling: child height=%v", state.Styles[child.node].Height)
+	}
+}
+
+func TestHTMLGradientFunctionAndSampling(t *testing.T) {
+	for _, input := range []string{"radial-gradient(red, blue)", "linear-gradient(to invalid, red, blue)", "linear-gradient(to left right, red, blue)", "linear-gradient(red 10% junk, blue)", "linear-gradient(red 0% 10%)", "linear-gradient(45deg, red, )"} {
+		if _, _, ok := parseHTMLLinearGradient(input); ok {
+			t.Errorf("accepted %q", input)
+		}
+	}
+	stops, direction, ok := parseHTMLLinearGradient("LINEAR-GRADIENT(to right top, red, transparent)")
+	if !ok {
+		t.Fatal("valid corner rejected")
+	}
+	for _, p := range [][2]float64{{0, 0}, {100, 50}, {200, 100}} {
+		if got := direction.sample(stops, p[0], p[1], 200, 100); got != (color.RGBA{R: 255, A: 128}) {
+			t.Errorf("corner projection %v = %+v", p, got)
+		}
+	}
+	stops, _, ok = parseHTMLLinearGradient("linear-gradient(100grad, red 0% 50%, blue 50% 100%)")
+	if !ok || len(stops) != 4 || htmlGradientColorAt(stops, .5).B != 255 {
+		t.Fatalf("hard stop = %+v", stops)
 	}
 }

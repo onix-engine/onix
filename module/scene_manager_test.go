@@ -8,15 +8,15 @@ import (
 	"github.com/onix-engine/onix/scene"
 )
 
-func managerPlan(t testing.TB) (*project.ProjectPlan, Registry, *managerProbe) {
+func managerFixture(t testing.TB) (*project.CompiledProject, Registry, *managerProbe) {
 	t.Helper()
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/project.json":       `{"entry":"main.json","scenes":["main.json","game.json","broken.json","loop.json"]}`,
 		"resources/scenes/main.json":   `{"modules":[{"id":"button","mod":"button"}]}`,
 		"resources/scenes/game.json":   `{"modules":[{"id":"button","mod":"button"}]}`,
 		"resources/scenes/broken.json": `{"modules":[]}`,
 		"resources/scenes/loop.json":   `{"modules":[]}`,
-		"button/mod.json":              `{"components":{"sprite":{"color":"#ffffff","size":[10,10]},"input":{"pointer":true}},"slots":{"text":{"type":"string"}}}`,
+		"button/mod.json":              `{"components":{"size":[10,10],"sprite":{"texture":{"color":"#ffffff"}},"input":{"pointer":true}},"slots":{"text":{"type":"string"}}}`,
 	})
 	p := &managerProbe{}
 	r := Registry{}
@@ -65,7 +65,7 @@ func managerPlan(t testing.TB) (*project.ProjectPlan, Registry, *managerProbe) {
 		}
 		return emit.Emit(Signal{})
 	}}))
-	return plan, r, p
+	return compiled, r, p
 }
 
 type managerProbe struct {
@@ -79,8 +79,8 @@ type managerProbe struct {
 }
 
 func TestSceneManagerDeclarativeClickBridgePreparesBeforeActivation(t *testing.T) {
-	plan, registry, p := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, p := managerFixture(t)
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	if main.State() != SceneActive {
@@ -110,8 +110,8 @@ func TestSceneManagerDeclarativeClickBridgePreparesBeforeActivation(t *testing.T
 func TestSceneManagerFailurePreservesSourceAndReportsResult(t *testing.T) {
 	for _, target := range []project.SceneID{"broken.json", "loop.json", "missing.json"} {
 		t.Run(string(target), func(t *testing.T) {
-			plan, registry, p := managerPlan(t)
-			r := newFixture(t, plan, registry, Options{StartupBatches: 3})
+			compiled, registry, p := managerFixture(t)
+			r := newFixture(t, compiled, registry, Options{StartupBatches: 3})
 			main, err := r.Manager().StartEntry()
 			must(t, err)
 			count := r.world.EntityCount()
@@ -136,8 +136,9 @@ func TestSceneManagerFailurePreservesSourceAndReportsResult(t *testing.T) {
 }
 
 func TestSceneManagerRetainsPausesAndResumesSameGeneration(t *testing.T) {
-	plan, registry, p := managerPlan(t)
-	r := newFixture(t, plan, registry, Options{})
+	compiled, registry, p := managerFixture(t)
+	compiled.Scenes[compiled.Entry].ExitPolicy = project.SceneExitRetain
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
 	writer, err := main.SlotWriter("button", "text")
@@ -147,7 +148,7 @@ func TestSceneManagerRetainsPausesAndResumesSameGeneration(t *testing.T) {
 	button := p.buttons[0]
 	clicked, err := button.BindEmitter[Signal]("clicked")
 	must(t, err)
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json"}))
 	must(t, r.Dispatch())
 	game := r.Manager().Active()
 	if main.State() != SceneSuspended || !main.Alive() {
@@ -204,7 +205,7 @@ func TestPreparationPreservesParkedPayloadsAndRequestDeadlines(t *testing.T) {
 	before := f.runtime.pending[index]
 	extra, _ := compileFixture(t, map[string]string{"resources/scenes/main.json": `{"modules":[]}`})
 	extra.Scenes[0].ID = "loop.json"
-	f.runtime.plan.Scenes = append(f.runtime.plan.Scenes, extra.Scenes[0])
+	f.runtime.compiled.Scenes = append(f.runtime.compiled.Scenes, extra.Scenes[0])
 	f.runtime.registry.scenes["loop.json"] = func(c *Context) error {
 		emit, err := c.BindEmitter[int64]("loop")
 		if err != nil {
@@ -215,7 +216,7 @@ func TestPreparationPreservesParkedPayloadsAndRequestDeadlines(t *testing.T) {
 		}
 		return emit.Emit(99)
 	}
-	_, err = f.runtime.Manager().prepare("loop.json", SceneStartup{})
+	_, err = f.runtime.Manager().prepareScene(nil, &extra.Scenes[0], SceneStartup{}, false)
 	if !errors.Is(err, ErrStartupLimit) || f.runtime.pending[index].id != before.id || f.runtime.pending[index].deadline != before.deadline || f.runtime.tick != 1 || f.runtime.Queued() != 2 {
 		t.Fatal("failed preparation altered active pending requests")
 	}
@@ -231,16 +232,17 @@ func TestPreparationPreservesParkedPayloadsAndRequestDeadlines(t *testing.T) {
 }
 
 func TestRetainedSceneResumeFailureKeepsCurrentActiveScene(t *testing.T) {
-	plan, registry, _ := managerPlan(t)
+	compiled, registry, _ := managerFixture(t)
+	compiled.Scenes[compiled.Entry].ExitPolicy = project.SceneExitRetain
 	starts, resumes := 0, 0
 	registry.scenes["main.json"] = func(c *Context) error {
 		c.resume = func(SceneStartup) error { resumes++; return ErrInvalid }
 		return handleValue(c, "scene.startup", func(*Context, SceneStartup) error { starts++; return nil })
 	}
-	r := newFixture(t, plan, registry, Options{})
+	r := newFixture(t, compiled, registry, Options{})
 	main, err := r.Manager().StartEntry()
 	must(t, err)
-	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json", Retain: true}))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json"}))
 	must(t, r.Dispatch())
 	game := r.Manager().Active()
 	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "main.json"}))

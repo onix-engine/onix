@@ -1,12 +1,55 @@
 package editor
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/onix-engine/onix/render"
 )
+
+func TestReleaseTextOmissions(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	const opt = `"staticScene":{"omitUnusedCFFGlyphs":true,"omitUnusedTextLayout":true},"staticHTML":true`
+	moduleBuildFile(t, dir, "asset/mod.json", `{"resources":{"face":{"kind":"font","path":"face.ttf"},"page":{"kind":"html","path":"page.html"}},"components":{"html":{"resource":"page","font":"face"}}}`)
+	moduleBuildFile(t, dir, "asset/page.html", "<button>Play</button>")
+	font, err := os.ReadFile("../examples/2048/resources/game/fonts/NotoSansSC-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moduleBuildFile(t, dir, "asset/face.ttf", string(font))
+	check := func(mode BuildMode, noCFF, noLayout bool) {
+		t.Helper()
+		build, err := collectModuleBuild(dir, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := build.omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_no_cff_glyphs") != noCFF || slices.Contains(tags, "onix_no_text_layout") != noLayout {
+			t.Fatalf("%s tags %v, want CFF omitted %t and general layout omitted %t", mode, tags, noCFF, noLayout)
+		}
+	}
+	check(BuildModeRelease, false, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+opt+`,"dynamicPackages":true}`)
+	check(BuildModeRelease, false, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+opt+`}`)
+	check(BuildModeDebug, false, false)
+	check(BuildModeRelease, true, true)
+	for _, page := range []string{"<textarea></textarea>", "<input>", "<select></select>", "<script></script>"} {
+		moduleBuildFile(t, dir, "asset/page.html", page)
+		check(BuildModeRelease, true, false)
+	}
+	moduleBuildFile(t, dir, "asset/page.html", "<p>Score</p>")
+	moduleBuildFile(t, dir, "a/mod.json", `{"components":{"text":{"value":"Native"}}}`)
+	check(BuildModeRelease, true, false)
+	moduleBuildFile(t, dir, "a/mod.json", "{}")
+	// A filename alone cannot prove a font uses TrueType outlines.
+	for _, header := range []string{"OTTO", "ttcf", "wOF2", "unknown", "\x00\x01\x00\x00\x00\x01"} {
+		moduleBuildFile(t, dir, "asset/face.ttf", header)
+		check(BuildModeRelease, false, true)
+	}
+}
 
 func TestStaticScenePNGGlyphBuildTag(t *testing.T) {
 	dir := moduleBuildFixture(t)
@@ -102,7 +145,7 @@ func TestStaticSceneReleaseBuildTags(t *testing.T) {
 	build(BuildModeRelease, true, false)
 
 	moduleBuildFile(t, dir, "asset/mod.json", `{}`)
-	moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","scenes":["main.json","game.json"],"engine":{"features":["render2d","input2d","ui-markdown"],"resources":["fonts"]}}`)
+	moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","scenes":["main.json","game.json"],"engine":{"features":["render2d","input2d","ui-markdown"],"resources":["font"]}}`)
 	build(BuildModeRelease, false, false)
 }
 

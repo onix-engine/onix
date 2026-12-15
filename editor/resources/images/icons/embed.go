@@ -42,6 +42,7 @@ const (
 	Folder                          Name = "folder"
 	Grid                            Name = "grid"
 	Group                           Name = "group"
+	HarmonyOS                       Name = "harmonyos"
 	ImageFile                       Name = "image-file"
 	Info                            Name = "info"
 	Input                           Name = "input"

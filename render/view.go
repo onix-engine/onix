@@ -4,8 +4,6 @@ type RenderViewMode uint8
 
 const (
 	RenderViewLit RenderViewMode = iota
-	RenderViewUnlit
-	RenderViewWireframe
 	RenderViewPicking
 )
 

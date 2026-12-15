@@ -9,7 +9,7 @@ import (
 	"github.com/onix-engine/onix/scene/node"
 )
 
-type htmlFeatures uint16
+type htmlFeatures uint32
 
 const (
 	htmlTextEditing htmlFeatures = 1 << iota
@@ -27,8 +27,10 @@ const (
 	htmlOverflow
 	htmlTransform
 	htmlBackgroundLayers
+	htmlCalc
+	htmlWideKeywords
 	htmlSourceParser
-	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter | htmlFloat | htmlComposite | htmlOverflow | htmlTransform | htmlBackgroundLayers
+	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter | htmlFloat | htmlComposite | htmlOverflow | htmlTransform | htmlBackgroundLayers | htmlCalc | htmlWideKeywords
 	allHTMLFeatures = htmlTextEditing | htmlSelect | htmlImageSize | htmlForms | htmlCSSFeatures
 )
 
@@ -48,6 +50,9 @@ func (omitted *htmlFeatures) inspectNode(n *node.Node) {
 			*omitted &^= htmlImageSize
 		case "form", "input":
 			*omitted &^= htmlForms
+			if element.HasInputType(n, "image") {
+				*omitted &^= htmlImageSize
+			}
 		case "select", "option", "optgroup":
 			*omitted &^= htmlSelect
 		case "filter":
@@ -85,6 +90,15 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 		if strings.Contains(css, token) {
 			*omitted &^= htmlCSSFeatures
 			return
+		}
+	}
+	if strings.Contains(css, "calc(") {
+		*omitted &^= htmlCalc
+	}
+	for _, keyword := range [...]string{"inherit", "initial", "unset", "revert"} {
+		if strings.Contains(css, keyword) {
+			*omitted &^= htmlWideKeywords
+			break
 		}
 	}
 	if strings.Contains(css, "gradient") {

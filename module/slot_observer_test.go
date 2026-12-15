@@ -8,7 +8,7 @@ import (
 )
 
 func TestSlotChangeCoalescesAndIgnoresUnchangedWrites(t *testing.T) {
-	plan, _ := compileFixture(t, map[string]string{
+	compiled, _ := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"box","mod":"box"}]}`,
 		"box/mod.json":               `{"slots":{"text":{"type":"string"},"size":{"type":"number"}}}`,
 	})
@@ -20,8 +20,8 @@ func TestSlotChangeCoalescesAndIgnoresUnchangedWrites(t *testing.T) {
 		size, _ = c.Slot("size")
 		return OnSlotsChange(c, []string{"text", "size"}, func(*Context) error { callbacks++; return nil })
 	}}))
-	r := newFixture(t, plan, registry, Options{EventCapacity: 1})
-	_, err := r.MountEntry()
+	r := newFixture(t, compiled, registry, Options{EventCapacity: 1})
+	_, err := r.Manager().StartEntry()
 	must(t, err)
 	revision := text.Revision()
 	must(t, text.Set(project.SlotValue{Type: project.StringValue}))

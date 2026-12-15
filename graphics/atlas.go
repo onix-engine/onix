@@ -177,18 +177,6 @@ func NewAtlas(texture *Texture, metadata *AtlasMetadata) (*Atlas, error) {
 	return &Atlas{Texture: texture, frames: frames}, nil
 }
 
-func (m *AtlasMetadata) Frame(name string) (AtlasFrame, bool) {
-	if m == nil {
-		return AtlasFrame{}, false
-	}
-	for _, frame := range m.Frames {
-		if frame.Filename == name {
-			return frame, true
-		}
-	}
-	return AtlasFrame{}, false
-}
-
 type atlasEncoder struct{ data []byte }
 
 func (e *atlasEncoder) uvarint(value uint64) {

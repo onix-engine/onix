@@ -11,11 +11,27 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
+func TestColorTextureUsesQuantizedPixelKey(t *testing.T) {
+	clr := ColorRGBA{R: .5, G: .25, B: .125, A: .75}
+	pixel := clr.GoColor()
+	texture := CreateTextureByColor(clr)
+	defer texture.Dispose()
+	if pixel.R != 127 || pixel.G != 63 || pixel.B != 31 || pixel.A != 191 || clr.Int32() != 0x7f3f1fbf {
+		t.Fatalf("unexpected RGBA quantization: %v", pixel)
+	}
+	if texture.colorOwner.key != clr.Int32() || texture != CreateTextureByColor(ColorFromRGBA(pixel.R, pixel.G, pixel.B, pixel.A)) {
+		t.Fatal("equivalent quantized colors did not share a texture")
+	}
+	if got := [4]byte(texture.pix); got != [4]byte{pixel.R, pixel.G, pixel.B, pixel.A} {
+		t.Fatalf("texture bytes disagree with key: %v", got)
+	}
+}
+
 func abandonedColorTexture(t *testing.T, color ColorRGBA, devices ...*render.Device) *colorTextureEntry {
 	t.Helper()
 	texture := CreateTextureByColor(color)
 	for _, device := range devices {
-		if !texture.RenderHandleFor(device).Valid() {
+		if gotHandle, uploadErr := texture.RenderHandleFor(device); uploadErr != nil || !gotHandle.Valid() {
 			t.Fatal("color texture upload failed")
 		}
 	}
@@ -126,7 +142,7 @@ func queueColorTexture(canvas *Canvas2D, color ColorRGBA, subtexture bool) weak.
 	} else {
 		canvas.BindTexture(texture)
 	}
-	canvas.DrawMatrices(mgl32.Ident4(), mgl32.Ident3(), 1)
+	canvas.DrawTintedMatrices(mgl32.Ident4(), mgl32.Ident3(), White, 1, [4][4]float32{})
 	canvas.BindTexture(CreateTextureByColor(White))
 	return weak.Make(texture)
 }

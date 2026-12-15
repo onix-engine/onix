@@ -81,7 +81,7 @@ int main(void) {
         const float clear[4] = {0, 0, 0, 1};
         OnixMetalSpriteUniforms uniforms = {0};
         uniforms.projection[0] = uniforms.projection[5] = uniforms.projection[10] = uniforms.projection[15] = 1;
-        OnixMetalShapeInstance shape = {.model = {2, 0, -1, 0, 2, -1}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {0, 1, 0, 1}, .params = {64, 64, 0, 0}};
+        OnixNativeShapeInstance shape = {.model = {2, 0, -1, 0, 2, -1}, .local_model = {1, 0, 0, 0, 1, 0}, .fill = {0, 1, 0, 1}, .params = {64, 64, 0, 0}};
         const uint8_t white[] = {255, 255, 255, 255};
         uint32_t target_texture;
         uint32_t target = onix_metal_create_render_target(driver, 16, 16, 0, 0, &target_texture);

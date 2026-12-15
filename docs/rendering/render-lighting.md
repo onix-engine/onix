@@ -443,8 +443,8 @@ if err != nil {
 	return err
 }
 options := graphics.TextureOptions{Usage: graphics.ResourceUsageDefault}
-atlas := graphics.TextureFromOwnedNRGBA(images.Atlas, options)
-panorama := graphics.TextureFromOwnedNRGBA(images.Panorama, options)
+atlas := graphics.TextureFromOwnedImage(images.Atlas, options)
+panorama := graphics.TextureFromOwnedImage(images.Panorama, options)
 environment := render3d.Environment{
 	Atlas: atlas, Panorama: panorama, Encoding: render.EnvironmentRGBE,
 	Intensity: 1, Exposure: 1, Background: true,

@@ -1,6 +1,16 @@
 package scene
 
-import "time"
+import (
+	"time"
+
+	"github.com/onix-engine/onix/ecs"
+)
+
+// A world without a running clock has no elapsed simulation time.
+func frameDeltaSeconds(world *ecs.World) float32 {
+	clock, _ := world.GetResource[*Time]()
+	return max(0, clock.DeltaSeconds())
+}
 
 type Time struct {
 	last    time.Time

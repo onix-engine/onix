@@ -118,16 +118,16 @@ func TestSetDefaultManagerLoadsNamedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	if err := SetDefaultProject(manager, "apps/game"); err != nil {
+	if err := SetDefault(manager); err != nil {
 		t.Fatal(err)
 	}
-	source, root, ok := Default()
-	if !ok || root != "apps/game" {
-		t.Fatalf("default project source root = %q, mounted = %t", root, ok)
+	source, ok := Default()
+	if !ok || source != manager {
+		t.Fatal("default did not retain the project root")
 	}
 	for name, want := range map[string]string{
-		"apps/game/resources/project.json": "{}",
-		"shared/font.txt":                  "font",
+		"resources/project.json": "{}",
+		"shared/font.txt":        "font",
 	} {
 		data, err := fs.ReadFile(source, name)
 		if err != nil || string(data) != want {

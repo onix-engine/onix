@@ -444,8 +444,11 @@ func (b *uiTransformBindings) baseSize(row ecs.EntityRow) mgl32.Vec2 {
 		return mgl32.Vec2{width, height}
 	}
 	if text := b.text.Access(row).Ref(); text != nil {
-		width, height, _ := MeasureText2D(text)
-		return mgl32.Vec2{width, height}
+		if layout, ok := b.world.GetResource[textLayout2D](); ok {
+			width, height, _ := layout.measure(text)
+			return mgl32.Vec2{width, height}
+		}
+		return mgl32.Vec2{}
 	}
 	if clip, ok := b.clip.Get(row); ok {
 		return mgl32.Vec2{clip.Width, clip.Height}
