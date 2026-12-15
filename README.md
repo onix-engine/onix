@@ -1,6 +1,6 @@
 # Onix
 
-[![Watch the Onix engine trailer (26 seconds, MP4)](docs/media/onix-banner.webp)](docs/media/onix.mp4?raw=true)
+https://github.com/user-attachments/assets/963f43e4-13d9-4a5c-b12a-b0eab4befa13
 
 [简体中文](README.zh-CN.md) · [Supported platforms](#supported-platforms) · [Quick start](#quick-start) · [Examples](#examples) · [Docs](docs/README.md) · [☆ Star on GitHub](https://github.com/onix-engine/onix)
 

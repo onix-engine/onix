@@ -1,6 +1,6 @@
 # Onix
 
-[![观看 Onix 引擎宣传片（26 秒，MP4）](docs/media/onix-banner.webp)](docs/media/onix.mp4?raw=true)
+https://github.com/user-attachments/assets/963f43e4-13d9-4a5c-b12a-b0eab4befa13
 
 [English](README.md) · [支持的平台](#支持的平台) · [快速开始](#快速开始) · [示例](#示例) · [开发文档](docs/README.zh-CN.md) · [☆ 在 GitHub 上 Star](https://github.com/onix-engine/onix)
 
