@@ -1053,15 +1053,15 @@ func BenchmarkCollectRenderItems2D10000(b *testing.B) {
 
 func TestBuildRenderPhase2DBatchesSortsByIndexDepthAndOrder(t *testing.T) {
 	items := []renderItem2D{
-		{order: 2, depth: 0, sortIndex: 8, material: renderMaterialKey{textureID: 7}},
-		{order: 1, depth: 10, sortIndex: 4, material: renderMaterialKey{textureID: 3}},
-		{order: 0, depth: -2, sortIndex: 4, material: renderMaterialKey{textureID: 3}},
+		{entity: 2, depth: 0, sortIndex: 8, material: renderMaterialKey{textureID: 7}},
+		{entity: 1, depth: 10, sortIndex: 4, material: renderMaterialKey{textureID: 3}},
+		{entity: 0, depth: -2, sortIndex: 4, material: renderMaterialKey{textureID: 3}},
 	}
 
 	batches := buildRenderPhase2DBatches(items)
 
-	got := []uint64{items[0].order, items[1].order, items[2].order}
-	want := []uint64{0, 1, 2}
+	got := []ecs.Entity{items[0].entity, items[1].entity, items[2].entity}
+	want := []ecs.Entity{0, 1, 2}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("unexpected render order at %d: got %v want %v", i, got, want)
@@ -1105,16 +1105,16 @@ func TestCollectRenderItemsIncludesMountedTilemap(t *testing.T) {
 	}
 
 	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
-	if len(items) != 1 || items[0].kind != renderItemTilemap2D || items[0].order != uint64(entity) {
+	if len(items) != 1 || items[0].kind != renderItemTilemap2D || items[0].entity != entity {
 		t.Fatalf("unexpected tilemap render items: %+v", items)
 	}
 }
 
 func TestBuildRenderPhase2DBatchesDrawsHigherZInFront(t *testing.T) {
 	items := []renderItem2D{
-		{order: 0, depth: 12, sortIndex: 0},
-		{order: 1, depth: -4, sortIndex: 0},
-		{order: 2, depth: 3, sortIndex: 0},
+		{entity: 0, depth: 12, sortIndex: 0},
+		{entity: 1, depth: -4, sortIndex: 0},
+		{entity: 2, depth: 3, sortIndex: 0},
 	}
 
 	buildRenderPhase2DBatches(items)
@@ -1125,11 +1125,11 @@ func TestBuildRenderPhase2DBatchesDrawsHigherZInFront(t *testing.T) {
 
 func TestBuildRenderPhase2DBatchesKeepsAdjacentMaterialRuns(t *testing.T) {
 	items := []renderItem2D{
-		{order: 0, sortIndex: 5, material: renderMaterialKey{textureID: 2}},
-		{order: 1, sortIndex: 5, material: renderMaterialKey{textureID: 3}},
-		{order: 2, sortIndex: 5, material: renderMaterialKey{textureID: 3}},
-		{order: 3, sortIndex: 5, material: renderMaterialKey{textureID: 2}},
-		{order: 4, sortIndex: 6, material: renderMaterialKey{textureID: 2}},
+		{entity: 0, sortIndex: 5, material: renderMaterialKey{textureID: 2}},
+		{entity: 1, sortIndex: 5, material: renderMaterialKey{textureID: 3}},
+		{entity: 2, sortIndex: 5, material: renderMaterialKey{textureID: 3}},
+		{entity: 3, sortIndex: 5, material: renderMaterialKey{textureID: 2}},
+		{entity: 4, sortIndex: 6, material: renderMaterialKey{textureID: 2}},
 	}
 
 	batches := buildRenderPhase2DBatches(items)
@@ -1152,9 +1152,9 @@ func TestBuildRenderPhase2DBatchesKeepsAdjacentMaterialRuns(t *testing.T) {
 
 func TestBuildRenderPhase2DBatchesUsesExplicitSequenceForEqualKeys(t *testing.T) {
 	items := []renderItem2D{
-		{order: 1, sequence: 2, sortIndex: 4},
-		{order: 1, sequence: 0, sortIndex: 4},
-		{order: 1, sequence: 1, sortIndex: 4},
+		{entity: 1, sequence: 2, sortIndex: 4},
+		{entity: 1, sequence: 0, sortIndex: 4},
+		{entity: 1, sequence: 1, sortIndex: 4},
 	}
 	buildRenderPhase2DBatches(items)
 	for index := range items {
@@ -1324,7 +1324,7 @@ func TestDrawRenderPhase2DBatchesUsesWorldAndCameraViews(t *testing.T) {
 	if err := SyncGlobalTransformSystem("").Run(world); err != nil {
 		t.Fatal(err)
 	}
-	items := []renderItem2D{{order: 1, sortIndex: 0}}
+	items := []renderItem2D{{entity: 1, sortIndex: 0}}
 	view := mgl32.Translate3D(7, 11, 0)
 
 	drawRenderPhase2D(ctx, world, items, DrawViews2D{World: view}, false, nil, func(renderBatch2D, renderViewport2D, bool) {})

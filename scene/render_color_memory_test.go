@@ -16,10 +16,10 @@ func BenchmarkRoundedClipChangingColor(b *testing.B) {
 	canvas := graphics.NewCanvas2D(device, 100, 80)
 	rounded := roundedClip2D{minX: 1, minY: 1, maxX: 99, maxY: 79, radius: 8}
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Width: 98, Height: 78, Alpha: .7}
-	item := newSpriteRenderItem2D(0, 0, &sprite, nil, AnchorTopLeft,
+	item := appendSprite2D(nil, 0, &renderEntity2DInfo{}, &sprite, nil, AnchorTopLeft,
 		mgl32.Translate3D(1, 1, 0),
 		clipRect2D{minX: 1, minY: 1, maxX: 99, maxY: 79, valid: true, hasRounded: true, rounded: rounded},
-		98, 78, true, 0)
+		98, 78, true, 0)[0]
 	viewport := renderViewport2D{clipFromLayer: canvas.ProjectionMatrix(), active: true}
 	drawShapeRenderItem2D(canvas, &item, viewport)
 	canvas.FinishFrame()

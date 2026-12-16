@@ -16,8 +16,11 @@ type ControlState struct {
 }
 
 // StateStyle resolves a value for an input state. Missing overrides fall
-// back to Normal.
+// back to Normal. Compare resolved values when checking for changes.
 type StateStyle[T any] struct {
+	// Compare resolved values. Whole-style equality would compare override pointers
+	// and generate a large equality function for each enclosing widget style.
+	_        [0]func()
 	Normal   T
 	Hovered  *T
 	Pressed  *T
@@ -314,7 +317,7 @@ type ImageGridStyle struct {
 }
 
 // Skin contains the visual styles used by all built-in widgets.
-// Compare individual styles or the source theme instead of the entire skin.
+// Compare resolved values or the source theme when checking for changes.
 type Skin struct {
 	// Avoid generating a field-by-field equality function for every widget at once.
 	_               [0]func()
@@ -336,9 +339,14 @@ type Skin struct {
 }
 
 type defaultSkinCache struct {
-	Skin    Skin
-	Theme   Theme
-	widgets bool
+	Skin     Skin
+	Theme    Theme
+	widgets  bool
+	checkbox bool
+	tabs     bool
+	joystick bool
+	grid     bool
+	tree     bool
 }
 
 func DefaultSkin(theme Theme) Skin {
@@ -346,6 +354,11 @@ func DefaultSkin(theme Theme) Skin {
 	var skin Skin
 	skin.setFormDefaults(theme)
 	skin.setWidgetDefaults(theme)
+	skin.setCheckboxDefaults(theme)
+	skin.setTabDefaults(theme)
+	skin.setJoystickDefaults(theme)
+	skin.setGridDefaults(theme)
+	skin.setTreeDefaults(theme)
 	return skin
 }
 
@@ -393,28 +406,19 @@ func (skin *Skin) setWidgetDefaults(theme Theme) {
 	skin.ContextMenu = MenuStyle{Trigger: buttonPrimary, Popup: surface.Normal, Item: surface}
 	skin.Menu = skin.ContextMenu
 	skin.Menu.Indicator = TextIcon("v")
-
-	checkboxMark := interactiveSurface(theme.Primary, theme.PrimaryHover, theme.PrimaryActive, alphaColor(theme.Text, 0.55))
-	checkboxMark.Normal.Background = scene.CheckmarkShape2D(theme.Primary)
-	checkboxMark.Hovered.Background = scene.CheckmarkShape2D(theme.PrimaryHover)
-	checkboxMark.Pressed.Background = scene.CheckmarkShape2D(theme.PrimaryActive)
-	checkboxMark.Disabled.Background = scene.CheckmarkShape2D(alphaColor(theme.Text, 0.55))
-	skin.Checkbox = CheckboxStyle{Track: ToggleStyle[SurfaceStyle]{Off: checkboxTrackStates(theme, false), On: checkboxTrackStates(theme, true)}, Mark: checkboxMark}
-	skin.Tab = TabStyle{
-		Frame: ColorSurface(alphaColor(theme.Background, 0.98)),
-		Item: ToggleStyle[SurfaceStyle]{
-			Off: interactiveSurface(alphaColor(theme.Surface, 0.92), theme.SurfaceHover, theme.SurfaceActive, theme.SurfaceDisabled),
-			On:  StateStyle[SurfaceStyle]{Normal: ColorSurface(theme.Accent), Disabled: new(ColorSurface(theme.SurfaceDisabled))},
-		},
-		Panel: ColorSurface(alphaColor(theme.Surface, 0.32)),
-	}
 	skin.Progress = ProgressStyle{Track: surface, Fill: ColorSurface(theme.Accent), Thumb: NewStateStyle(ColorSurface(theme.Text))}
+}
+
+func (skin *Skin) setJoystickDefaults(theme Theme) {
 	skin.VirtualJoystick = VirtualJoystickStyle{
 		Track: interactiveSurface(alphaColor(theme.Surface, 0.68), alphaColor(theme.SurfaceHover, 0.78), alphaColor(theme.SurfaceActive, 0.84), alphaColor(theme.SurfaceDisabled, 0.68)),
 		Knob:  interactiveSurface(alphaColor(theme.Primary, 0.9), theme.PrimaryHover, theme.PrimaryActive, alphaColor(theme.Muted, 0.55)),
 	}
+}
+
+func (skin *Skin) setTreeDefaults(theme Theme) {
 	skin.Tree = TreeStyle{
-		Background: background,
+		Background: ColorSurface(theme.Background),
 		Row: ToggleStyle[SurfaceStyle]{
 			Off: interactiveSurface(graphics.ColorRGBA{}, alphaColor(theme.SurfaceHover, 0.7), alphaColor(theme.SurfaceActive, 0.85), alphaColor(theme.SurfaceDisabled, 0.85)),
 			On:  StateStyle[SurfaceStyle]{Normal: ColorSurface(alphaColor(theme.PrimaryHover, 0.75)), Disabled: new(ColorSurface(alphaColor(theme.SurfaceDisabled, 0.85)))},
@@ -423,9 +427,32 @@ func (skin *Skin) setWidgetDefaults(theme Theme) {
 		Expanded:  TextIcon("v"),
 		Leaf:      TextIcon("-"),
 	}
+}
+
+func (skin *Skin) setGridDefaults(theme Theme) {
 	skin.ImageGrid = ImageGridStyle{
-		Cell:   surface.Normal,
+		Cell:   skin.TextField.Body.Normal,
 		Remove: interactiveSurface(graphics.ColorRGBA{}, theme.SurfaceHover, theme.SurfaceActive, theme.SurfaceDisabled),
+	}
+}
+
+func (skin *Skin) setCheckboxDefaults(theme Theme) {
+	checkboxMark := interactiveSurface(theme.Primary, theme.PrimaryHover, theme.PrimaryActive, alphaColor(theme.Text, 0.55))
+	checkboxMark.Normal.Background = scene.CheckmarkShape2D(theme.Primary)
+	checkboxMark.Hovered.Background = scene.CheckmarkShape2D(theme.PrimaryHover)
+	checkboxMark.Pressed.Background = scene.CheckmarkShape2D(theme.PrimaryActive)
+	checkboxMark.Disabled.Background = scene.CheckmarkShape2D(alphaColor(theme.Text, 0.55))
+	skin.Checkbox = CheckboxStyle{Track: ToggleStyle[SurfaceStyle]{Off: checkboxTrackStates(theme, false), On: checkboxTrackStates(theme, true)}, Mark: checkboxMark}
+}
+
+func (skin *Skin) setTabDefaults(theme Theme) {
+	skin.Tab = TabStyle{
+		Frame: ColorSurface(alphaColor(theme.Background, 0.98)),
+		Item: ToggleStyle[SurfaceStyle]{
+			Off: interactiveSurface(alphaColor(theme.Surface, 0.92), theme.SurfaceHover, theme.SurfaceActive, theme.SurfaceDisabled),
+			On:  StateStyle[SurfaceStyle]{Normal: ColorSurface(theme.Accent), Disabled: new(ColorSurface(theme.SurfaceDisabled))},
+		},
+		Panel: ColorSurface(alphaColor(theme.Surface, 0.32)),
 	}
 }
 
@@ -471,6 +498,25 @@ func skinFor(world *ecs.World, theme Theme) *Skin {
 		cache.Skin.setWidgetDefaults(cache.Theme)
 		cache.widgets = true
 	}
+	if systems, _ := world.GetResource[*runtimeSystems](); systems != nil {
+		widgets := &systems.widgets
+		if !cache.checkbox && widgets.checkbox != nil {
+			widgets.checkbox.defaults(&cache.Skin, cache.Theme)
+			cache.checkbox = true
+		}
+		if !cache.grid && widgets.grid != nil {
+			widgets.grid.defaults(&cache.Skin, cache.Theme)
+			cache.grid = true
+		}
+		if !cache.joystick && widgets.joystick != nil {
+			widgets.joystick.defaults(&cache.Skin, cache.Theme)
+			cache.joystick = true
+		}
+		if !cache.tabs && widgets.tabs != nil {
+			widgets.tabs.defaults(&cache.Skin, cache.Theme)
+			cache.tabs = true
+		}
+	}
 	return &cache.Skin
 }
 
@@ -492,6 +538,8 @@ func cachedFormSkin(world *ecs.World, theme Theme) *defaultSkinCache {
 	}
 	if cache.Theme != theme {
 		cache.Theme, cache.widgets = theme, false
+		cache.checkbox, cache.tabs = false, false
+		cache.grid, cache.joystick, cache.tree = false, false, false
 		cache.Skin.setFormDefaults(theme)
 	}
 	return cache

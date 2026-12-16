@@ -180,21 +180,86 @@ func scrollHoverBarSize(size, thumbBarSize, barSize float32) float32 {
 	return max(base+4, base)
 }
 
-func scrollThumbSize(trackSize, viewportSize, contentSize, minThumbSize float32) float32 {
-	if trackSize <= 0 {
-		return 0
+// Resolve the painted interval in track coordinates for both drawing and hit testing.
+func scrollThumb(track, viewport, content, minimum, offset float32) (position, size float32) {
+	size = scene.ScrollThumbSize(track, viewport, content, minimum)
+	if distance := content - viewport; distance > 0 && track > size {
+		position = (track - size) * (offset / distance)
 	}
-	if contentSize <= 0 || viewportSize <= 0 || contentSize <= viewportSize {
-		return trackSize
-	}
-	size := trackSize * (viewportSize / contentSize)
-	size = max(size, scrollMinThumbSize(minThumbSize))
-	return min(size, trackSize)
+	return position, size
 }
 
-func scrollThumbOffset(trackSize, thumbSize, scroll, maxScroll float32) float32 {
-	if maxScroll <= 0 || trackSize <= thumbSize {
-		return 0
+// A part is resolved once per sync, without adding a component to the entity.
+type scrollPart uint8
+
+const (
+	scrollTrackX scrollPart = iota + 1
+	scrollTrackY
+	scrollThumbX
+	scrollThumbY
+)
+
+func (part scrollPart) vertical() bool {
+	return part == scrollTrackY || part == scrollThumbY
+}
+
+func (part scrollPart) thumb() bool {
+	return part == scrollThumbX || part == scrollThumbY
+}
+
+func scrollPartFor(world *ecs.World, entity ecs.Entity) scrollPart {
+	switch {
+	case world.Has[Part[ScrollTrackHorizontalPart]](entity):
+		return scrollTrackX
+	case world.Has[Part[ScrollTrackVerticalPart]](entity):
+		return scrollTrackY
+	case world.Has[Part[ScrollThumbHorizontalPart]](entity):
+		return scrollThumbX
+	case world.Has[Part[ScrollThumbVerticalPart]](entity):
+		return scrollThumbY
 	}
-	return (trackSize - thumbSize) * (scroll / maxScroll)
+	return 0
+}
+
+type scrollGeometry struct {
+	X, Y, Width, Height float32
+	state               ControlState
+	visible             bool
+}
+
+// Authored sprites keep their size when hidden. Native surfaces instead collapse to zero.
+func (area *ScrollArea) scrollbarGeometry(world *ecs.World, owner ecs.Entity, part scrollPart) scrollGeometry {
+	m := area.Measure()
+	bar := scrollBarSize(area.BarSize)
+	length, content := m.ViewportWidth, area.ContentWidth
+	edge := max(area.Height-bar, 0)
+	vertical := part.vertical()
+	g := scrollGeometry{visible: m.HorizontalVisible}
+	if vertical {
+		length, content = m.ViewportHeight, area.ContentHeight
+		edge = max(area.Width-bar, 0)
+		g.visible = m.VerticalVisible
+	}
+	pos := float32(0)
+	if part.thumb() {
+		offset, _ := GetScrollAreaOffset(world, owner)
+		value, hover, drag := offset.X(), area.HoverHorizontal, area.DraggingHorizontal
+		if vertical {
+			value, hover, drag = offset.Y(), area.HoverVertical, area.DraggingVertical
+		}
+		g.state = ControlState{Hovered: hover || drag, Pressed: drag}
+		thickness := scrollThumbBarSize(area.ThumbBarSize, area.BarSize)
+		if g.state.Hovered {
+			thickness = scrollHoverBarSize(area.HoverBarSize, area.ThumbBarSize, area.BarSize)
+		}
+		pos, length = scrollThumb(length, length, content, area.MinThumbSize, value)
+		edge += (bar - thickness) * .5
+		bar = thickness
+	}
+	if !vertical {
+		g.X, g.Y, g.Width, g.Height = pos, edge, length, bar
+	} else {
+		g.X, g.Y, g.Width, g.Height = edge, pos, bar, length
+	}
+	return g
 }

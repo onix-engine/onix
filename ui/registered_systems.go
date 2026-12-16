@@ -11,7 +11,8 @@ type RuntimeFeature interface {
 type runtimeSystems struct {
 	layoutScope    *ecs.QueryScope
 	variants       func(*ecs.World)
-	html           htmlControlHandlers
+	html           *htmlControlHandlers
+	htmlEditing    *htmlEditHandlers
 	widgets        widgetSystems
 	update         [runtimeSystemCapacity]runtimeStep
 	sync           [runtimeSystemCapacity]runtimeStep
@@ -65,9 +66,9 @@ func (Widgets) registerRuntime(systems *runtimeSystems) {
 	systems.setControls(update, syncWidgets, syncAfterLayout)
 }
 
-// HTMLRenderer enables synchronization of html.Surface components into UI
-// entities. It is kept separate so tools can opt into HTML without enabling
-// Markdown parsing.
+// HTMLRenderer synchronizes html.Surface components and their form controls.
+// Worlds that also use native controls can register Widgets or AllWidgets
+// alongside HTMLRenderer in either order.
 type HTMLRenderer struct{}
 
 func (HTMLRenderer) registerRuntime(systems *runtimeSystems) {
@@ -81,17 +82,6 @@ func (HTMLRenderer) registerRuntime(systems *runtimeSystems) {
 	systems.bindHTMLControls()
 	addRuntimeSystem(&systems.update, runtimeStep{run: updateHTMLRuntime})
 	prependRuntimeSystem(&systems.sync, syncHTMLRuntime)
-}
-
-// FullRuntime selects HTML and all native widgets for editor and tool worlds.
-// Optional feature packages can add their own synchronizers with
-// RegisterRuntimeExtension. Widgets also synchronize authored control
-// compositions.
-type FullRuntime struct{}
-
-func (FullRuntime) registerRuntime(systems *runtimeSystems) {
-	HTMLRenderer{}.registerRuntime(systems)
-	AllWidgets{}.registerRuntime(systems)
 }
 
 // RuntimeExtension adds an optional synchronizer to an existing UI runtime.

@@ -166,9 +166,7 @@ func changedHTMLScrollbars(world *ecs.World) *htmlScrollIndex[ScrollbarPart, htm
 		snapshot.size, _ = world.Get[scene.Size2D](area)
 		snapshot.clip, _ = world.Get[scene.ClipRect2D](area)
 		snapshot.rounded, _ = world.Get[scene.RoundedClip2D](area)
-		for axis := range uint8(2) {
-			snapshot.active[axis] = scene.UIScrollScrollbarActive(world, area, axis)
-		}
+		snapshot.active = snapshot.scroll.ActiveScrollbars(world, area, snapshot.size)
 		if !group.dirty && group.snapshot == snapshot {
 			continue
 		}

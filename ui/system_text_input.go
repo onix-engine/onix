@@ -192,8 +192,8 @@ func editFocused(world *ecs.World, entity ecs.Entity, uiInputState *input.State)
 	changed := next.Text() != previous.Text()
 	var editing *htmlEditHandlers
 	if (editable || control != nil) && (changed || submits > 0) {
-		if handlers := htmlHandlersFor(world); handlers != nil {
-			editing = handlers.editing
+		if systems, _ := world.GetResource[*runtimeSystems](); systems != nil {
+			editing = systems.htmlEditing
 		}
 	}
 	if editable && changed && editing != nil {
@@ -646,6 +646,7 @@ func textFieldSelecting(world *ecs.World, entity ecs.Entity) bool {
 }
 
 const (
+	textareaMinThumbSize               = 20
 	textareaScrollAxisHorizontal uint8 = 1
 	textareaScrollAxisVertical   uint8 = 2
 )
@@ -760,12 +761,12 @@ func updateTextareaScrollDrags(world *ecs.World, uiInputState *input.State) {
 				return true
 			}
 			if textarea.scrollDragAxis == textareaScrollAxisHorizontal {
-				available := geometry.trackWidth - scrollThumbSize(geometry.trackWidth, geometry.viewportWidth, geometry.contentWidth, 20)
+				available := geometry.trackWidth - scene.ScrollThumbSize(geometry.trackWidth, geometry.viewportWidth, geometry.contentWidth, textareaMinThumbSize)
 				if available > 0 {
 					textarea.ScrollX = min(max(textarea.scrollDragOffset+(localX-textarea.scrollDragPointer)*max(geometry.contentWidth-geometry.viewportWidth, 0)/available, 0), max(geometry.contentWidth-geometry.viewportWidth, 0))
 				}
 			} else if textarea.scrollDragAxis == textareaScrollAxisVertical {
-				available := geometry.trackHeight - scrollThumbSize(geometry.trackHeight, geometry.viewportHeight, geometry.contentHeight, 20)
+				available := geometry.trackHeight - scene.ScrollThumbSize(geometry.trackHeight, geometry.viewportHeight, geometry.contentHeight, textareaMinThumbSize)
 				if available > 0 {
 					textarea.ScrollY = min(max(textarea.scrollDragOffset+(localY-textarea.scrollDragPointer)*max(geometry.contentHeight-geometry.viewportHeight, 0)/available, 0), max(geometry.contentHeight-geometry.viewportHeight, 0))
 				}
@@ -782,10 +783,14 @@ func textareaScrollGeometryFor(world *ecs.World, owner ecs.Entity) (textareaScro
 	if !ok {
 		return textareaScrollGeometry{}, false
 	}
-	textarea, ok := world.Get[Textarea](owner)
-	if !ok {
+	textarea := world.GetRef[Textarea](owner)
+	if textarea == nil {
 		return textareaScrollGeometry{}, false
 	}
+	return textarea.scrollGeometry(world, owner, control)
+}
+
+func (textarea *Textarea) scrollGeometry(world *ecs.World, owner ecs.Entity, control controlView) (textareaScrollGeometry, bool) {
 	textEntity, ok := FindPart[ValuePart, scene.Text2D](world, owner)
 	if !ok {
 		return textareaScrollGeometry{}, false
@@ -798,7 +803,7 @@ func textareaScrollGeometryFor(world *ecs.World, owner ecs.Entity) (textareaScro
 	if !measured {
 		return textareaScrollGeometry{}, false
 	}
-	_, _, viewportWidth, viewportHeight := textareaContentBox(world, textEntity, &textarea, control)
+	_, _, viewportWidth, viewportHeight := textareaContentBox(world, textEntity, textarea, control)
 	barSize := scrollBarSize(textarea.BarSize)
 	box := scene.TextRangeRect2D{Width: control.Width, Height: control.Height}
 	if authored, ok := world.Get[html.Control](owner); ok {
@@ -848,22 +853,18 @@ func textareaScrollAxisAt(geometry textareaScrollGeometry, x, y float32) uint8 {
 }
 
 func textareaScrollThumbContains(trackSize, viewportSize, contentSize, scroll, pointer float32) bool {
-	thumbSize := scrollThumbSize(trackSize, viewportSize, contentSize, 20)
-	return pointer >= scrollThumbOffset(trackSize, thumbSize, scroll, max(contentSize-viewportSize, 0)) && pointer <= scrollThumbOffset(trackSize, thumbSize, scroll, max(contentSize-viewportSize, 0))+thumbSize
+	start, size := scrollThumb(trackSize, viewportSize, contentSize, textareaMinThumbSize, scroll)
+	return pointer >= start && pointer <= start+size
 }
 
 func textareaScrollAtPointer(trackSize, viewportSize, contentSize, pointer float32) float32 {
-	thumbSize := scrollThumbSize(trackSize, viewportSize, contentSize, 20)
+	thumbSize := scene.ScrollThumbSize(trackSize, viewportSize, contentSize, textareaMinThumbSize)
 	maximum := max(contentSize-viewportSize, 0)
 	available := trackSize - thumbSize
 	if maximum <= 0 || available <= 0 {
 		return 0
 	}
 	return min(max((pointer-thumbSize*.5)*maximum/available, 0), maximum)
-}
-
-func stepNumberInputValue(value string, input NumberInput, direction int) (string, bool) {
-	return StepNumberInputValue(value, input, direction)
 }
 
 func StepNumberInputValue(value string, input NumberInput, direction int) (string, bool) {

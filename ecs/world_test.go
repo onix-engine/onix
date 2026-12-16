@@ -132,9 +132,18 @@ func TestWorldStateAPIsPanicForNilWorld(t *testing.T) {
 
 func TestResourcesAndMessages(t *testing.T) {
 	world := NewWorld()
+	if world.GetResourceRef[string]() != nil || world.GetResourceMut[string]() != nil || world.ResourceChangeTick[string]() != 0 {
+		t.Fatal("missing resource reported a value or change")
+	}
+	if _, ok := world.RemoveResource[string](); ok || world.resources != nil {
+		t.Fatal("missing resource access created the resource registry")
+	}
 	world.InsertResource("onix")
 	if name, ok := world.GetResource[string](); !ok || name != "onix" {
 		t.Fatalf("unexpected resource: %q ok=%v", name, ok)
+	}
+	if world.messages != nil {
+		t.Fatal("resource insertion initialized the message registry")
 	}
 
 	world.WriteMessage(1)

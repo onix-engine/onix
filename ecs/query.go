@@ -160,9 +160,19 @@ func (world *World) QueryEntities(component ComponentType, options ...QueryOptio
 	if component.typ == nil {
 		return result
 	}
-	id := world.identifyComponent(component.typ)
-	result.initCache(world, simpleQueryKey{count: 1, ids: [7]componentID{id}}, options)
+	result.initSingle(world, component.typ, options)
 	return result
+}
+
+func singleQueryKey(id componentID) simpleQueryKey {
+	return simpleQueryKey{count: 1, ids: [7]componentID{id}}
+}
+
+// Single-component queries already have a sorted key.
+func (view *EntityQuery) initSingle(world *World, typ reflect.Type, options []QueryOption) componentID {
+	id := world.identifyComponent(typ)
+	view.initCache(world, singleQueryKey(id), options)
+	return id
 }
 
 // In uses a borrowed entity list in place of the current scope. It preserves
@@ -181,7 +191,22 @@ func (context *SystemContext) ChangedEntities(component ComponentType) (result E
 	world := context.World
 	filter := world.resolveChangeFilter(component.typ, context, filterChanged)
 	result.world = world
-	result.cache = world.simpleQueryCache(simpleQueryKey{count: 1, ids: [7]componentID{filter.component}})
+	result.cache = world.simpleQueryCache(singleQueryKey(filter.component))
+	result.filters.append(filter)
+	return result
+}
+
+// ChangedEntitiesWith limits a change query to entities also carrying T.
+func (context *SystemContext) ChangedEntitiesWith[T any](component ComponentType) (result EntityQuery) {
+	if component.typ == nil {
+		return result
+	}
+	world := context.World
+	filter := world.resolveChangeFilter(component.typ, context, filterChanged)
+	spec := &world.queryMasks
+	spec.required = maskForInto(spec.required, []componentID{world.identifyComponent(reflect.TypeFor[T]()), filter.component})
+	result.world = world
+	result.cache = world.queryCache(querySpec{required: spec.required})
 	result.filters.append(filter)
 	return result
 }
@@ -198,7 +223,8 @@ func (view EntityQuery) All(yield func(Entity) bool) {
 	if cursor.open(yield != nil) == 0 {
 		return
 	}
-	defer cursor.close()
+	closeCursor := cursor.close
+	defer closeCursor()
 	filters := view.filters.count
 	for start, end := cursor.nextRows(0); start < end; start, end = cursor.nextRows(end) {
 		entities := cursor.archetype.entities
@@ -210,7 +236,7 @@ func (view EntityQuery) All(yield func(Entity) bool) {
 			}
 			continue
 		}
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for row := start; row < end; row++ {
 			if first.matches(row) && (filters == 1 || cursor.remainingFiltersMatch(row)) && !yield(entities[row]) {
 				return

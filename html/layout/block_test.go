@@ -1680,3 +1680,29 @@ func TestTextOverflowEllipsisTruncatesNowrapLine(t *testing.T) {
 		}
 	}
 }
+
+func TestTranslateLayoutBoxMovesControlAndOrdinaryFragments(t *testing.T) {
+	rect := Rect{X: 10, Y: 20, Width: 3, Height: 4}
+	text := func() []TextFragment {
+		return []TextFragment{{Rect: rect, Glyphs: []GlyphFragment{{X: 11, PenX: 10.5, Y: 22}}}}
+	}
+	box := &Box{
+		TextFragments: text(), ImageFragments: []ImageFragment{{Rect: rect}},
+		ControlFragments: []ControlFragment{{
+			Rect: rect, Content: rect, TextFragments: text(), ImageFragments: []ImageFragment{{Rect: rect}},
+		}},
+	}
+	translateBox(box, 1.5, -2, nil)
+	control := &box.ControlFragments[0]
+	want := Rect{X: 11.5, Y: 18, Width: 3, Height: 4}
+	for _, got := range []Rect{box.TextFragments[0].Rect, box.ImageFragments[0].Rect, control.Rect, control.Content, control.TextFragments[0].Rect, control.ImageFragments[0].Rect} {
+		if got != want {
+			t.Fatalf("translated rectangle = %+v, want %+v", got, want)
+		}
+	}
+	for _, glyph := range []GlyphFragment{box.TextFragments[0].Glyphs[0], control.TextFragments[0].Glyphs[0]} {
+		if glyph.X != 12.5 || glyph.Y != 20 || glyph.PenX != 12 {
+			t.Fatalf("translated glyph = %+v", glyph)
+		}
+	}
+}

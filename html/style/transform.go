@@ -229,12 +229,13 @@ func addTransformLengths(base, x Value, cx float64, y Value, cy float64) Value {
 }
 
 func parseTransformOrigin(input string, ctx parseContext) (Value, Value, error) {
-	fields := splitCSSFields(input)
-	if len(fields) < 1 || len(fields) > 2 {
+	var fields [2]string
+	count, ok := cssValuesInto(input, css.Whitespace, fields[:])
+	if !ok || count == 0 {
 		return Value{}, Value{}, errutil.Quoted("invalid transform-origin ", input)
 	}
 	x, y := strings.ToLower(fields[0]), "center"
-	if len(fields) == 2 {
+	if count == 2 {
 		y = strings.ToLower(fields[1])
 	}
 	if x == "top" || x == "bottom" || y == "left" || y == "right" {

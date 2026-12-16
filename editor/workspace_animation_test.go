@@ -303,7 +303,7 @@ func TestWorkspaceAnimationCurveSaveAppliesPendingInputs(t *testing.T) {
 
 func TestWorkspaceAnimationCurveSelectorScrollsOutsideControlClip(t *testing.T) {
 	a := animationEditorFixture(t)
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](a.world)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](a.world)
 	in := input.NewState()
 	a.world.InsertResource(in)
 	a.world.InsertResource(scene.ViewportSize{Width: a.width, Height: a.height})

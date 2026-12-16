@@ -18,6 +18,8 @@ func TestFormSkinSharesDefaultsWithNativeWidgets(t *testing.T) {
 		t.Fatal("HTML form defaults differ from native defaults")
 	}
 	hovered := forms.Selector.Item.Hovered
+	RegisterRuntimeFeature[AllWidgets](world)
+	treeStyleFor(world, theme)
 	if full := skinFor(world, theme); full != forms || full.Selector.Item.Hovered != hovered || !reflect.DeepEqual(*full, complete) {
 		t.Fatal("enabling native widgets did not complete the cached form skin")
 	}
@@ -33,6 +35,7 @@ func TestFormSkinSharesDefaultsWithNativeWidgets(t *testing.T) {
 	if got := formSkinFor(world, theme).Selector.Item.Normal.Background.Fill; got != theme.Surface {
 		t.Fatalf("select color after theme change = %v, want %v", got, theme.Surface)
 	}
+	treeStyleFor(world, theme)
 	if !reflect.DeepEqual(*skinFor(world, theme), DefaultSkin(theme)) {
 		t.Fatal("native styles did not follow the new palette")
 	}

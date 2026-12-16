@@ -164,8 +164,13 @@ func (h *Hierarchy) sync(world *ecs.World) {
 		return
 	}
 	versions := [4]uint64{componentValueVersion[Parent](world), componentValueVersion[Activity](world), componentValueVersion[Visibility](world), componentValueVersion[SiblingOrder](world)}
-	detached := [4]uint64{world.ComponentDetachRevision[Parent](), world.ComponentDetachRevision[Activity](), world.ComponentDetachRevision[Visibility](), world.ComponentDetachRevision[SiblingOrder]()}
 	h.invalidated, h.recomputed = 0, 0
+	// A transform or resource write alone cannot change the hierarchy.
+	if h.initialized && h.entityVersion == world.EntityVersion() && h.versions == versions {
+		h.mutationVersion, h.lastRun = mutation, world.ChangeTick()
+		return
+	}
+	detached := [4]uint64{world.ComponentDetachRevision[Parent](), world.ComponentDetachRevision[Activity](), world.ComponentDetachRevision[Visibility](), world.ComponentDetachRevision[SiblingOrder]()}
 	if !h.initialized {
 		world.EntityChangesSince(world.EntityVersion(), nil)
 		h.rebuild(world)

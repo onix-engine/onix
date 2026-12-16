@@ -176,11 +176,7 @@ func (s *QueryScope) maintain() {
 	}
 	s.directory = s.retention[0].Trim(s.directory[:length], 64)
 	s.tables = s.retention[1].Trim(s.tables, 4)
-	for _, value := range s.values {
-		if cache, ok := value.(interface{ MaintainCache() }); ok {
-			cache.MaintainCache()
-		}
-	}
+	maintainCaches(s.values)
 }
 
 // ScopeValue keeps long-lived system caches separate for execution and

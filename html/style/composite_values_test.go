@@ -56,7 +56,7 @@ func TestCompositeBorderTokenOrder(t *testing.T) {
 	}
 	for _, input := range []string{"2px solid #123456", "#123456 2px solid", "solid #123456 2px", "SOLID #123456 2PX", ".1em solid #123456"} {
 		width, style, colors, err := parseBorder(input, ctx)
-		if err != nil || width != uniformEdges(LengthPx(2)) || style != uniformEdges(Keyword("solid")) || colors != uniformEdges(color) {
+		if err != nil || width != LengthPx(2) || style != Keyword("solid") || colors != color {
 			t.Errorf("border %q = %+v, %+v, %+v, %v", input, width, style, colors, err)
 		}
 	}
@@ -103,7 +103,8 @@ var compositeCSSCases = []struct{ property, input string }{
 	{"padding", "4px 8px"}, {"margin", "0 auto"}, {"border-radius", "4px 8px 12px 16px"},
 	{"border-top-left-radius", "4px 8px"}, {"border", "1px solid #123456"},
 	{"border-color", "red blue green black"}, {"border-style", "solid none"},
-	{"flex", "1 1 0"}, {"gap", "4px 8px"}, {"overflow", "hidden auto"},
+	{"border-spacing", "1px 2px"}, {"transform-origin", "left top"}, {"scrollbar-color", "red black"},
+	{"border-top", "1px solid #123456"}, {"flex", "1 1 0"}, {"gap", "4px 8px"}, {"overflow", "hidden auto"},
 }
 
 func TestCompositeCSSAllocations(t *testing.T) {

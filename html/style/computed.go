@@ -305,3 +305,66 @@ func uniformCorners(value Value) Corners {
 	radius := uniformRadius(value)
 	return Corners{TopLeft: radius, TopRight: radius, BottomRight: radius, BottomLeft: radius}
 }
+
+func (s *ComputedStyle) borderSide(property propertyID) (width, line, color *Value) {
+	switch property {
+	case propertyBorderTop:
+		return &s.BorderWidth.Top, &s.BorderStyle.Top, &s.BorderColor.Top
+	case propertyBorderRight:
+		return &s.BorderWidth.Right, &s.BorderStyle.Right, &s.BorderColor.Right
+	case propertyBorderBottom:
+		return &s.BorderWidth.Bottom, &s.BorderStyle.Bottom, &s.BorderColor.Bottom
+	default:
+		return &s.BorderWidth.Left, &s.BorderStyle.Left, &s.BorderColor.Left
+	}
+}
+
+// Keep the multi-field writes shared across cascade and form defaults.
+// Inlining these large assignments duplicates their write barriers.
+//
+//go:noinline
+func (edges *Edges) setUniform(v Value) {
+	*edges = uniformEdges(v)
+}
+
+//go:noinline
+func (corners *Corners) setUniform(v Value) {
+	*corners = uniformCorners(v)
+}
+
+func (s *ComputedStyle) gridLine(property propertyID) *int64 {
+	switch property {
+	case propertyGridColumnStart:
+		return &s.GridColumnStart
+	case propertyGridColumnEnd:
+		return &s.GridColumnEnd
+	case propertyGridRowStart:
+		return &s.GridRowStart
+	default:
+		return &s.GridRowEnd
+	}
+}
+
+func (s *ComputedStyle) scrollbarColor(property propertyID) *Value {
+	switch property {
+	case propertyScrollbarTrackColor:
+		return &s.ScrollbarTrackColor
+	case propertyScrollbarThumbColor:
+		return &s.ScrollbarThumbColor
+	default:
+		return &s.ScrollbarThumbHoverColor
+	}
+}
+
+func (s *ComputedStyle) cornerRadius(property propertyID) *Radius {
+	switch property {
+	case propertyBorderTopLeftRadius:
+		return &s.BorderRadius.TopLeft
+	case propertyBorderTopRightRadius:
+		return &s.BorderRadius.TopRight
+	case propertyBorderBottomRightRadius:
+		return &s.BorderRadius.BottomRight
+	default:
+		return &s.BorderRadius.BottomLeft
+	}
+}

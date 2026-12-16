@@ -3,7 +3,6 @@ package ui
 import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/scene"
-	"github.com/onix-engine/onix/text/piecetree"
 )
 
 func syncAuthoredTextPositions(world *ecs.World) {
@@ -23,45 +22,34 @@ func syncAuthoredTextPositions(world *ecs.World) {
 }
 
 func syncAuthoredControlParts(world *ecs.World) {
-	ensureTextFieldCaches(world)
-	for entity, access := range world.Query3[Relation[Control], scene.UITransform, scene.Sprite2D]().All {
-		if !func(entity ecs.Entity, elementAccess ecs.ComponentAccess[Relation[Control]], transformAccess ecs.ComponentAccess[scene.UITransform], spriteAccess ecs.ComponentAccess[scene.Sprite2D]) bool {
-			element := elementAccess.Ref()
-			nextTransform, nextSprite := *transformAccess.Ref(), *spriteAccess.Ref()
-			transform, sprite := &nextTransform, &nextSprite
-			defer func() {
-				ecs.CommitComponent(transformAccess, nextTransform)
-				ecs.CommitComponent(spriteAccess, nextSprite)
-			}()
-			switch {
-			case world.Has[Part[CaretPart]](entity):
-				syncAuthoredCaret(world, entity, element.Owner, transform, sprite)
-			case world.Has[Part[FillPart]](entity):
-				syncAuthoredProgressFill(world, element.Owner, sprite)
-			case isScrollPart(world, entity):
-				syncAuthoredScrollElement(world, entity, element.Owner, transform, sprite)
+	for entity, row := range world.Query3[Relation[Control], scene.UITransform, scene.Sprite2D]().All {
+		owner := row.A.Ref().Owner
+		transform, sprite := row.B.Get(), row.C.Get()
+		switch {
+		case world.Has[Part[CaretPart]](entity):
+			syncAuthoredCaret(world, entity, owner, &transform, &sprite)
+		case world.Has[Part[FillPart]](entity):
+			syncAuthoredProgressFill(world, owner, &sprite)
+		default:
+			part := scrollPartFor(world, entity)
+			if part == 0 {
+				continue
 			}
-			return true
-		}(entity, access.A, access.B, access.C) {
-			break
+			syncAuthoredScrollElement(world, entity, owner, part, &transform, &sprite)
 		}
+		ecs.CommitComponent(row.B, transform)
+		ecs.CommitComponent(row.C, sprite)
 	}
-	for entity, access := range world.Query3[Relation[Control], scene.SpriteLayers2D, scene.Visibility]().All {
-		elementAccess := access.A
-		layersAccess := access.B
-		visibilityAccess := access.C
-
-		if world.Has[Part[SelectionPart]](entity) {
-			syncAuthoredSelectionLayers(world, entity, elementAccess.Ref().Owner, layersAccess, visibilityAccess)
-		}
+	for entity, row := range world.Query3[Relation[Control], scene.SpriteLayers2D, scene.Visibility](ecs.With[Part[SelectionPart]]()).All {
+		syncAuthoredSelectionLayers(world, entity, row.A.Ref().Owner, row.B, row.C)
 	}
 }
 
 func syncAuthoredCaret(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, sprite *scene.Sprite2D) {
-	r, ok := textCaretRect(world, owner)
+	r, ok := textCaretRect(world, owner, authoredValueEntity(world, owner))
 	if ok {
 		transform.Translation.X.Value, transform.Translation.Y.Value = r.X, r.Y
-		sprite.Width, sprite.Height = 1, r.H
+		sprite.Width, sprite.Height = r.W, r.H
 	}
 	if visibility, exists := world.Get[scene.Visibility](entity); exists {
 		visibility.Visible = visibility.Visible && ok && CaretVisible(world)
@@ -70,16 +58,14 @@ func syncAuthoredCaret(world *ecs.World, entity, owner ecs.Entity, transform *sc
 }
 
 func syncAuthoredSelectionLayers(world *ecs.World, entity, owner ecs.Entity, layersAccess ecs.ComponentAccess[scene.SpriteLayers2D], visibilityAccess ecs.ComponentAccess[scene.Visibility]) {
-	text, textTransform, ok := textFieldElement(world, owner)
-	if !ok {
+	valueEntity := authoredValueEntity(world, owner)
+	text := world.GetRef[scene.Text2D](valueEntity)
+	textTransform := world.GetRef[scene.UITransform](valueEntity)
+	if text == nil || textTransform == nil {
 		ecs.CommitComponent(visibilityAccess, scene.Visibility{})
 		return
 	}
-	value := textFieldValue(world, owner)
-	if field, exists := world.Get[TextField](owner); exists && field.Password {
-		value = piecetree.FromString(maskedTextFieldValue(world, owner, field))
-	}
-	start, end, focused := textFieldSelection(world, owner)
+	value, start, end, selected := fieldSelection(world, owner)
 	viewportHeight := textFieldViewportHeight(world, owner)
 	visibleLayers := 0
 	layers := layersAccess.Ref()
@@ -90,7 +76,7 @@ func syncAuthoredSelectionLayers(world *ecs.World, entity, owner ecs.Entity, lay
 			break
 		}
 		layer := layers.Layers[slot]
-		layer.Visible = focused
+		layer.Visible = selected
 		layer.Transform.X, layer.Transform.Y = r.X, r.Y
 		layer.Sprite.Width, layer.Sprite.Height = r.W, r.H
 		visibleLayers++
@@ -116,50 +102,17 @@ func syncAuthoredSelectionLayers(world *ecs.World, entity, owner ecs.Entity, lay
 		layers.InvalidateMatrices()
 	}
 	visibility := visibilityAccess.Get()
-	visibility.Visible = visibility.Visible && focused && visibleLayers > 0
+	visibility.Visible = visibility.Visible && selected && visibleLayers > 0
 	ecs.CommitComponent(visibilityAccess, visibility)
 	world.SetIfChanged(entity, scene.Size2D{Width: 1, Height: 1})
 }
 
-func textCaretRect(world *ecs.World, owner ecs.Entity) (selectionRect, bool) {
-	text, transform, ok := textFieldElement(world, owner)
-	if !ok || text.Font == nil {
-		return selectionRect{}, false
-	}
-	value, composition, caret, focused := textFieldState(world, owner)
-	field, fieldExists := world.Get[TextField](owner)
-	caret = max(0, min(caret, value.Runes()))
-	if !fieldExists {
-		field = TextField{Value: value.String(), Composition: composition, Caret: caret, Focused: focused}
-	}
-	caretValue := value
-	caretIndex := caret
-	if field.Password {
-		caretValue = piecetree.FromString(maskedTextFieldPrefix(world, owner, field, caret))
-	} else if composition != "" {
-		caretValue = textFieldVisualSnapshot(world, owner, field)
-		caretIndex = caret + piecetree.FromString(composition).Runes()
-	}
-	x, y, width, height, measured := scene.TextCaretRect2D(text, caretValue, caretIndex)
-	if !measured {
-		return selectionRect{}, false
-	}
-	return selectionRect{
-		X: transform.Translation.X.Value + x,
-		Y: transform.Translation.Y.Value + y,
-		W: width,
-		H: height,
-	}, true
-}
-
-func textFieldElement(world *ecs.World, owner ecs.Entity) (*scene.Text2D, *scene.UITransform, bool) {
+func authoredValueEntity(world *ecs.World, owner ecs.Entity) ecs.Entity {
 	entity, ok := FindPart[ValuePart, scene.Text2D](world, owner)
 	if !ok || !world.Has[Relation[Control]](entity) {
-		return nil, nil, false
+		return 0
 	}
-	text := world.GetRef[scene.Text2D](entity)
-	transform := world.GetRef[scene.UITransform](entity)
-	return text, transform, text != nil && transform != nil
+	return entity
 }
 
 func syncAuthoredProgressFill(world *ecs.World, owner ecs.Entity, sprite *scene.Sprite2D) {
@@ -175,56 +128,16 @@ func syncAuthoredProgressFill(world *ecs.World, owner ecs.Entity, sprite *scene.
 	sprite.Width, sprite.Height = width, control.Height
 }
 
-func isScrollPart(world *ecs.World, entity ecs.Entity) bool {
-	return world.Has[Part[ScrollTrackHorizontalPart]](entity) ||
-		world.Has[Part[ScrollTrackVerticalPart]](entity) ||
-		world.Has[Part[ScrollThumbHorizontalPart]](entity) ||
-		world.Has[Part[ScrollThumbVerticalPart]](entity)
-}
-
-func syncAuthoredScrollElement(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, sprite *scene.Sprite2D) {
+func syncAuthoredScrollElement(world *ecs.World, entity, owner ecs.Entity, part scrollPart, transform *scene.UITransform, sprite *scene.Sprite2D) {
 	area := world.GetRef[ScrollArea](owner)
 	if area == nil {
 		return
 	}
-	metrics := area.Measure()
-	offset, _ := GetScrollAreaOffset(world, owner)
-	barSize := scrollBarSize(area.BarSize)
-	thumbBarSize := scrollThumbBarSize(area.ThumbBarSize, area.BarSize)
-	hoverBarSize := scrollHoverBarSize(area.HoverBarSize, area.ThumbBarSize, area.BarSize)
-	visible := false
-	switch {
-	case world.Has[Part[ScrollTrackHorizontalPart]](entity):
-		visible = metrics.HorizontalVisible
-		transform.Translation.X.Value, transform.Translation.Y.Value = 0, max(area.Height-barSize, 0)
-		sprite.Width, sprite.Height = metrics.ViewportWidth, barSize
-	case world.Has[Part[ScrollTrackVerticalPart]](entity):
-		visible = metrics.VerticalVisible
-		transform.Translation.X.Value, transform.Translation.Y.Value = max(area.Width-barSize, 0), 0
-		sprite.Width, sprite.Height = barSize, metrics.ViewportHeight
-	case world.Has[Part[ScrollThumbHorizontalPart]](entity):
-		visible = metrics.HorizontalVisible
-		height := thumbBarSize
-		if area.HoverHorizontal || area.DraggingHorizontal {
-			height = hoverBarSize
-		}
-		width := scrollThumbSize(metrics.ViewportWidth, metrics.ViewportWidth, area.ContentWidth, area.MinThumbSize)
-		transform.Translation.X.Value = scrollThumbOffset(metrics.ViewportWidth, width, offset.X(), metrics.MaxScrollX)
-		transform.Translation.Y.Value = max(area.Height-barSize, 0) + (barSize-height)*.5
-		sprite.Width, sprite.Height = width, height
-	case world.Has[Part[ScrollThumbVerticalPart]](entity):
-		visible = metrics.VerticalVisible
-		width := thumbBarSize
-		if area.HoverVertical || area.DraggingVertical {
-			width = hoverBarSize
-		}
-		height := scrollThumbSize(metrics.ViewportHeight, metrics.ViewportHeight, area.ContentHeight, area.MinThumbSize)
-		transform.Translation.X.Value = max(area.Width-barSize, 0) + (barSize-width)*.5
-		transform.Translation.Y.Value = scrollThumbOffset(metrics.ViewportHeight, height, offset.Y(), metrics.MaxScrollY)
-		sprite.Width, sprite.Height = width, height
-	}
+	g := area.scrollbarGeometry(world, owner, part)
+	transform.Translation.X.Value, transform.Translation.Y.Value = g.X, g.Y
+	sprite.Width, sprite.Height = g.Width, g.Height
 	if visibility, ok := world.Get[scene.Visibility](entity); ok {
-		visibility.Visible = visibility.Visible && visible
+		visibility.Visible = visibility.Visible && g.visible
 		world.SetIfChanged(entity, visibility)
 	}
 }

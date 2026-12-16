@@ -76,26 +76,56 @@ func (t Transform) LookingAt(target, up mgl32.Vec3) Transform {
 
 type transformWorkspaceTag struct{}
 
+const (
+	transformUnvisited uint8 = iota
+	transformVisiting
+	transformResolved
+)
+
+type transformVisit struct {
+	dirty bool
+	state uint8
+}
+
+func (v *transformVisit) mark(queue *[]ecs.Entity, entity ecs.Entity) {
+	if !v.dirty {
+		v.dirty, v.state = true, transformUnvisited
+		*queue = append(*queue, entity)
+	}
+}
+
+// Marking a child extends the same queue. Each transform enters it once,
+// including when both a parent and its descendant changed in this pass.
+func (h *Hierarchy) propagateTransforms(queue *[]ecs.Entity, mark func(ecs.Entity)) {
+	for index := 0; index < len(*queue); index++ {
+		for child := h.FirstChild((*queue)[index]); child != 0; child = h.NextSibling(child) {
+			mark(child)
+		}
+	}
+}
+
 type transformNode struct {
 	parent    ecs.Entity
 	transform Transform
 	local     mgl32.Mat4
-	dirty     bool
-	state     uint8
+	transformVisit
 }
 
 type transformWorkspace struct {
-	changes            ecs.SystemContext
-	global             ecs.ComponentBinding[GlobalTransform]
-	queue              []ecs.Entity
-	nodes              entitycache.Store[transformNode]
-	versions, detached [3]uint64
-	entityVersion      uint64
-	retention          reuse.Retention
-	scopeVersion       uint64
-	recomputed         int
-	lastRun            ecs.Tick
-	initialized        bool
+	changes           ecs.SystemContext
+	global            ecs.ComponentBinding[GlobalTransform]
+	queue             []ecs.Entity
+	nodes             entitycache.Store[transformNode]
+	versions          [3]uint64
+	structureVersion  uint64
+	transformDetached uint64
+	parentDetached    uint64
+	entityVersion     uint64
+	retention         reuse.Retention
+	scopeVersion      uint64
+	recomputed        int
+	lastRun           ecs.Tick
+	initialized       bool
 }
 
 func SyncGlobalTransformSystem(name string) ecs.SystemConfig {
@@ -126,9 +156,15 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 		workspace.global = world.BindComponent[GlobalTransform]()
 	}
 	hierarchy := HierarchyFor(world)
-	detached := [3]uint64{world.ComponentDetachRevision[Transform](), world.ComponentDetachRevision[Parent](), world.ComponentDetachRevision[GlobalTransform]()}
-	if rebuild || detached[0] != workspace.detached[0] || detached[2] != workspace.detached[2] ||
-		(entityVersion != workspace.entityVersion && !workspace.retireEntities(world, hierarchy)) {
+	parentDetached := workspace.parentDetached
+	if rebuild || workspace.structureVersion != world.StructureVersion() {
+		// Removing either transform component requires rebuilding the same cache.
+		detached := world.ComponentDetachRevision[Transform]() + world.ComponentDetachRevision[GlobalTransform]()
+		rebuild = rebuild || detached != workspace.transformDetached
+		workspace.transformDetached = detached
+		parentDetached = world.ComponentDetachRevision[Parent]()
+	}
+	if rebuild || (entityVersion != workspace.entityVersion && !workspace.retireEntities(world, hierarchy)) {
 		workspace.nodes.Reset()
 		for entity, access := range world.Query[Transform]().All {
 			workspace.add(entity, access.Get(), hierarchy.Parent(entity))
@@ -141,15 +177,15 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 			refreshParent := func(entity ecs.Entity, node *transformNode) {
 				if parent := hierarchy.Parent(entity); node != nil && node.parent != parent {
 					node.parent = parent
-					workspace.mark(entity)
+					node.mark(&workspace.queue, entity)
 				}
 			}
-			if detached[1] != workspace.detached[1] {
+			if parentDetached != workspace.parentDetached {
 				for entity, node := range workspace.nodes.All {
 					refreshParent(entity, node)
 				}
 			} else {
-				for entity := range world.QueryEntities(ecs.Type[Transform](), changes.Changed[Parent]()).All {
+				for entity := range changes.ChangedEntitiesWith[Transform](ecs.Type[Parent]()).All {
 					refreshParent(entity, workspace.node(entity))
 				}
 			}
@@ -161,22 +197,22 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 					workspace.add(entity, transform, hierarchy.Parent(entity))
 				} else if node.transform != transform {
 					node.transform, node.local = transform, transform.LocalMatrix()
-					workspace.mark(entity)
+					node.mark(&workspace.queue, entity)
 				}
 			}
 		}
 		if workspace.versions[2] != versions[2] {
 			for entity, access := range world.Query[GlobalTransform](changes.Changed[GlobalTransform]()).All {
 				if node := workspace.node(entity); node != nil && !node.dirty && workspace.expectedMatrix(world, node) != access.Ref().Matrix {
-					workspace.mark(entity)
+					node.mark(&workspace.queue, entity)
 				}
 			}
 		}
-		for index := 0; index < len(workspace.queue); index++ {
-			for child := hierarchy.FirstChild(workspace.queue[index]); child != 0; child = hierarchy.NextSibling(child) {
-				workspace.mark(child)
+		hierarchy.propagateTransforms(&workspace.queue, func(child ecs.Entity) {
+			if node := workspace.node(child); node != nil {
+				node.mark(&workspace.queue, child)
 			}
-		}
+		})
 	}
 	for _, entity := range workspace.queue {
 		if _, err := workspace.resolve(world, entity); err != nil {
@@ -185,7 +221,8 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 		}
 	}
 	versions[2] = componentValueVersion[GlobalTransform](world)
-	workspace.versions, workspace.detached = versions, detached
+	workspace.versions, workspace.parentDetached = versions, parentDetached
+	workspace.structureVersion = world.StructureVersion()
 	workspace.initialized, workspace.scopeVersion, workspace.entityVersion = true, scopeVersion, entityVersion
 	workspace.retention.Record(len(workspace.queue))
 	workspace.lastRun = world.ChangeTick()
@@ -193,8 +230,9 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 }
 
 func (workspace *transformWorkspace) add(entity ecs.Entity, transform Transform, parent ecs.Entity) {
-	*workspace.nodes.Ensure(entity) = transformNode{parent: parent, transform: transform, local: transform.LocalMatrix(), dirty: true}
-	workspace.queue = append(workspace.queue, entity)
+	node := workspace.nodes.Ensure(entity)
+	*node = transformNode{parent: parent, transform: transform, local: transform.LocalMatrix()}
+	node.mark(&workspace.queue, entity)
 }
 
 func (workspace *transformWorkspace) retireEntities(world *ecs.World, hierarchy *Hierarchy) bool {
@@ -221,50 +259,44 @@ func (workspace *transformWorkspace) node(entity ecs.Entity) *transformNode {
 	return workspace.nodes.Get(entity)
 }
 
-func (workspace *transformWorkspace) mark(entity ecs.Entity) {
-	node := workspace.node(entity)
-	if node != nil && !node.dirty {
-		node.dirty, node.state = true, 0
-		workspace.queue = append(workspace.queue, entity)
-	}
-}
-
 func (workspace *transformWorkspace) resolve(world *ecs.World, entity ecs.Entity) (mgl32.Mat4, error) {
 	node := workspace.node(entity)
 	if node == nil {
 		return mgl32.Ident4(), nil
 	}
 	if !node.dirty {
-		if value, ok := workspace.global.Get(world.Row(entity)); ok {
+		if value := workspace.global.Access(world.Row(entity)).Ref(); value != nil {
 			return value.Matrix, nil
 		}
 	}
-	if node.state == 1 {
+	if node.state == transformVisiting {
 		return mgl32.Mat4{}, errors.New("ecs: cycle detected in Parent hierarchy at entity " + strconv.FormatUint(uint64(entity), 10))
 	}
-	node.state = 1
-	parent, err := workspace.resolve(world, node.parent)
-	if err != nil {
-		return mgl32.Mat4{}, err
+	node.state = transformVisiting
+	matrix := node.local
+	if node.parent != 0 {
+		parent, err := workspace.resolve(world, node.parent)
+		if err != nil {
+			return mgl32.Mat4{}, err
+		}
+		matrix = parent.Mul4(matrix)
 	}
-	matrix := parent.Mul4(node.local)
 	access := workspace.global.Access(world.Row(entity))
 	if access.Ref() != nil {
 		ecs.CommitComponent(access, GlobalTransform{Matrix: matrix})
 	} else if err := world.Insert(entity, GlobalTransform{Matrix: matrix}); err != nil {
 		return mgl32.Mat4{}, err
 	}
-	node.dirty, node.state = false, 0
+	node.dirty, node.state = false, transformUnvisited
 	workspace.recomputed++
 	return matrix, nil
 }
 
 func (workspace *transformWorkspace) expectedMatrix(world *ecs.World, node *transformNode) mgl32.Mat4 {
-	parent := mgl32.Ident4()
 	if workspace.node(node.parent) != nil {
-		if global, ok := workspace.global.Get(world.Row(node.parent)); ok {
-			parent = global.Matrix
+		if global := workspace.global.Access(world.Row(node.parent)).Ref(); global != nil {
+			return global.Matrix.Mul4(node.local)
 		}
 	}
-	return parent.Mul4(node.local)
+	return node.local
 }

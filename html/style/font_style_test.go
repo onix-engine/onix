@@ -33,3 +33,63 @@ func TestFontStyleCascade(t *testing.T) {
 		t.Fatalf("missing nodes: %v", want)
 	}
 }
+
+func TestShorthandLineHeightUsesWinningFontSize(t *testing.T) {
+	for _, test := range []struct {
+		rule, inline string
+		size, height float64
+		normal       bool
+	}{
+		{"font: italic 700 12px/1.5 ui", "font-size:20px", 20, 30, false},
+		{"font:12px/150% ui", "font-size:20px", 20, 30, false},
+		{"font:12px/1.5em ui", "font-size:20px", 20, 30, false},
+		{"line-height:42px!important", "font:12px/1.5 ui", 12, 42, false},
+		{"font:12px/2 ui!important", "line-height:42px", 12, 24, false},
+		{"font:12px/2 ui!important", "line-height:42px!important", 12, 42, false},
+		{"line-height:42px", "font:12px ui;font-size:20px", 20, 24, true},
+		{"font:InHeRiT", "line-height:1.5", 18, 27, false},
+		{"font:12px/2 ui", "line-height:UnSeT", 12, 32, false},
+		{"line-height:42px", "font:inherit", 18, 32, false},
+	} {
+		doc, err := parse.Parse(`<div style="font-size:18px;line-height:32px"><span id="child" style="` + test.inline + `"></span></div>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sheet, err := css.Parse("#child {" + test.rule + "}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		PrecompileConstants(sheet)
+		styles, err := Compute(doc, sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := styles[cachedStyleNode(doc, "child")]
+		if got.FontSize != LengthPx(test.size) || got.LineHeight != LengthPx(test.height) || got.LineHeightNormal != test.normal {
+			t.Errorf("rule %q inline %q got size %g height %g normal %v", test.rule, test.inline, got.FontSize.LengthPx, got.LineHeight.LengthPx, got.LineHeightNormal)
+		}
+	}
+}
+
+func TestFontShorthandWarmAllocations(t *testing.T) {
+	doc, err := parse.Parse(`<div style="font:italic 700 12px/1.5 'Open Sans';font-size:20px"></div>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cache MutationCache
+	styles, err := cache.Compute(doc, nil, Viewport{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if styles[doc.Children[0]].FontFamily != Keyword("Open Sans") {
+		t.Fatal("quoted font family was split")
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		styles, err = cache.Compute(doc, nil, Viewport{}, nil, styles)
+		if err != nil {
+			panic(err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("warm font shorthand allocated %g times", allocs)
+	}
+}

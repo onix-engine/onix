@@ -153,3 +153,35 @@ func BenchmarkTransformReplaceParentedLeaf(b *testing.B) {
 		}
 	}
 }
+
+func TestUITransformPropagationAfterParentRemoval(t *testing.T) {
+	w := ecs.NewWorld()
+	spawn := w.NewSpawner2[UITransform, Parent]()
+	root := spawn.Spawn(UITransformFromXY(10, 0), Parent{})
+	child := spawn.Spawn(UITransformFromXY(2, 0), Parent{root})
+	leaf := spawn.Spawn(UITransformFromXY(3, 0), Parent{child})
+	sync := SyncUIGlobalTransformSystem("")
+	check := func(x float32, recomputed int) {
+		t.Helper()
+		if err := sync.Run(w); err != nil {
+			t.Fatal(err)
+		}
+		cache := w.ScopeValue[uiTransformWorkspaceScratch, uiTransformWorkspace]()
+		if got := w.GetRef[UIGlobalTransform](leaf).Matrix[12]; got != x || cache.recomputed != recomputed {
+			t.Fatalf("x=%v recomputed=%d, want %v/%d", got, cache.recomputed, x, recomputed)
+		}
+	}
+	check(15, 3)
+	w.Remove[UITransform](root)
+	check(5, 2)
+	if err := w.Insert(root, UITransformFromXY(20, 0)); err != nil {
+		t.Fatal(err)
+	}
+	check(25, 3)
+	w.GetMut[UITransform](root).Translation.X.Value++
+	w.GetMut[UITransform](child).Translation.X.Value++
+	check(27, 3)
+	w.Despawn(root)
+	check(6, 2)
+	check(6, 0)
+}

@@ -50,7 +50,6 @@ type htmlAutofocusApplied struct{}
 // Shared controls only need document operations when HTML is installed.
 // Bind them once per world so native widgets don't link the DOM and CSS state.
 type htmlControlHandlers struct {
-	editing     *htmlEditHandlers
 	keyboard    func(*ecs.World, ecs.Entity, *input.State)
 	focus       func(*ecs.World, ecs.Entity, bool, bool) bool
 	scroll      func(*ecs.World)
@@ -69,27 +68,30 @@ var htmlEditing = htmlEditHandlers{
 	submit:      submitHTMLControl,
 }
 
+var htmlControls = htmlControlHandlers{
+	keyboard:    updateHTMLKeyboard,
+	focus:       htmlui.SetFocusableFocusVisible,
+	scroll:      syncHTMLScroll,
+	optionColor: htmlOptionColor,
+}
+
 func (systems *runtimeSystems) bindHTMLControls() {
-	handlers := &systems.html
-	handlers.keyboard = updateHTMLKeyboard
-	handlers.focus = htmlui.SetFocusableFocusVisible
-	handlers.scroll = syncHTMLScroll
+	systems.html = &htmlControls
 	if htmlfeatures.Select {
-		handlers.optionColor = htmlOptionColor
 		systems.widgets.selectors = &nativeSelectors
 	}
 	if htmlfeatures.TextEditing {
-		handlers.editing = &htmlEditing
+		systems.htmlEditing = &htmlEditing
 		systems.widgets.fields = &nativeFields
 	}
 }
 
 func htmlHandlersFor(world *ecs.World) *htmlControlHandlers {
 	systems, _ := world.GetResource[*runtimeSystems]()
-	if systems == nil || systems.html.keyboard == nil {
+	if systems == nil {
 		return nil
 	}
-	return &systems.html
+	return systems.html
 }
 
 func SetHTMLControlChecked(world *ecs.World, control ecs.Entity, checked bool) bool {
@@ -819,6 +821,9 @@ func htmlSelectStyleFor(world *ecs.World, selector ecs.Entity) *HTMLSelectStyle 
 }
 
 func htmlOptionColor(world *ecs.World, owner ecs.Entity) (graphics.ColorRGBA, bool) {
+	if !htmlfeatures.Select {
+		return graphics.ColorRGBA{}, false
+	}
 	item := world.GetRef[SelectorItem](owner)
 	if item == nil {
 		return graphics.ColorRGBA{}, false

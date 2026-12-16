@@ -41,6 +41,8 @@ type preparedDeclaration struct {
 	value     string
 	order     cascadePropertyOrder
 	important bool
+	inline    bool
+	wide      wideKeyword
 }
 
 func prepareDeclarations(declarations []css.Declaration) []preparedDeclaration {
@@ -51,6 +53,7 @@ func prepareDeclarations(declarations []css.Declaration) []preparedDeclaration {
 		if constant := declaration.Constant; constant != nil {
 			if literal, ok := unpackConstant(constant); ok {
 				entry := preparedDeclaration{order: lookupCascadeProperty(property), value: value, important: declaration.Important}
+				entry.wide = classifyWideKeyword(value)
 				entry.parsed = &preparedValue{value: literal}
 				prepared = append(prepared, entry)
 				continue
@@ -172,7 +175,7 @@ func (c *compiledStylesheet) add(selector css.Selector, ref compiledSelectorRef)
 	}
 }
 
-// Candidate order is irrelevant: cascadeWeight includes source order. Stream
+// Candidate order is irrelevant: cascadedValue includes source order. Stream
 // the indexed buckets without a per-node copy, sort or retained candidate slice.
 func (c *compiledStylesheet) candidates(node *uinode.Node) iter.Seq[compiledSelectorRef] {
 	return func(yield func(compiledSelectorRef) bool) {

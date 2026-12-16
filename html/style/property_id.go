@@ -18,6 +18,11 @@ func (id propertyID) name() string {
 	return propertyNames[propertyNameOffsets[id]:propertyNameOffsets[id+1]]
 }
 
+func (id propertyID) keywords() []string {
+	span := propertyKeywords[id]
+	return keywordValues[span.start:span.end]
+}
+
 // IDs follow declaration order within their group.
 type cascadePropertyOrder struct {
 	id    propertyID
@@ -47,16 +52,17 @@ type cascadedValues struct {
 }
 
 func (v *cascadedValues) reset() {
-	for _, entry := range v.entries {
+	for i := range v.entries {
+		entry := &v.entries[i]
 		v.indices[entry.order.id] = 0
+		entry.preparedDeclaration = nil
 	}
-	clear(v.entries)
 	v.entries = v.entries[:0]
 }
 
-func (v *cascadedValues) get(id propertyID) (cascadedValue, bool) {
+func (v *cascadedValues) get(id propertyID) *cascadedValue {
 	if position := v.indices[id]; position != 0 {
-		return v.entries[position-1], true
+		return &v.entries[position-1]
 	}
-	return cascadedValue{}, false
+	return nil
 }

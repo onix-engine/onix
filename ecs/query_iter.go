@@ -2,15 +2,12 @@
 
 package ecs
 
-import (
-	"reflect"
-	"runtime"
-)
+import "reflect"
 
 // Query iterates matching entities. Get and Ref do not mark changes; Mut does.
 // Access values and component pointers must not outlive the iteration.
 func (world *World) Query[A any](options ...QueryOption) (result QueryView1[A]) {
-	result.view.init(world, result.ids[:], []reflect.Type{reflect.TypeFor[A]()}, options)
+	result.ids[0] = result.view.initSingle(world, reflect.TypeFor[A](), options)
 	return result
 }
 
@@ -34,18 +31,14 @@ func (v QueryView1[A]) All(yield func(Entity, ComponentAccess[A]) bool) {
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
 		a := table.componentColumn[A](v.ids[0])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]
@@ -99,19 +92,15 @@ func (v QueryView2[A, B]) All(yield func(Entity, Components2[A, B]) bool) {
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
 		a := table.componentColumn[A](v.ids[0])
 		b := table.componentColumn[B](v.ids[1])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]
@@ -170,12 +159,8 @@ func (v QueryView3[A, B, C]) All(yield func(Entity, Components3[A, B, C]) bool) 
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
@@ -183,7 +168,7 @@ func (v QueryView3[A, B, C]) All(yield func(Entity, Components3[A, B, C]) bool) 
 		a := table.componentColumn[A](v.ids[0])
 		b := table.componentColumn[B](v.ids[1])
 		c := table.componentColumn[C](v.ids[2])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]
@@ -245,12 +230,8 @@ func (v QueryView4[A, B, C, D]) All(yield func(Entity, Components4[A, B, C, D]) 
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
@@ -259,7 +240,7 @@ func (v QueryView4[A, B, C, D]) All(yield func(Entity, Components4[A, B, C, D]) 
 		b := table.componentColumn[B](v.ids[1])
 		c := table.componentColumn[C](v.ids[2])
 		d := table.componentColumn[D](v.ids[3])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]
@@ -324,12 +305,8 @@ func (v QueryView5[A, B, C, D, E]) All(yield func(Entity, Components5[A, B, C, D
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
@@ -339,7 +316,7 @@ func (v QueryView5[A, B, C, D, E]) All(yield func(Entity, Components5[A, B, C, D
 		c := table.componentColumn[C](v.ids[2])
 		d := table.componentColumn[D](v.ids[3])
 		e := table.componentColumn[E](v.ids[4])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]
@@ -407,12 +384,8 @@ func (v QueryView6[A, B, C, D, E, F]) All(yield func(Entity, Components6[A, B, C
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
@@ -423,7 +396,7 @@ func (v QueryView6[A, B, C, D, E, F]) All(yield func(Entity, Components6[A, B, C
 		d := table.componentColumn[D](v.ids[3])
 		e := table.componentColumn[E](v.ids[4])
 		f := table.componentColumn[F](v.ids[5])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]
@@ -494,12 +467,8 @@ func (v QueryView7[A, B, C, D, E, F, G]) All(yield func(Entity, Components7[A, B
 	if tick == 0 {
 		return
 	}
-	if runtime.GOARCH == "wasm" {
-		closeCursor := cursor.close
-		defer closeCursor()
-	} else {
-		defer cursor.close()
-	}
+	closeCursor := cursor.close
+	defer closeCursor()
 	tickBits := uint64(tick) << 32
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
@@ -511,7 +480,7 @@ func (v QueryView7[A, B, C, D, E, F, G]) All(yield func(Entity, Components7[A, B
 		e := table.componentColumn[E](v.ids[4])
 		f := table.componentColumn[F](v.ids[5])
 		g := table.componentColumn[G](v.ids[6])
-		first := cursor.inline[0]
+		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
 			aValues := a.values[:end]

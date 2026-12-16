@@ -13,7 +13,7 @@ import (
 type renderCollector2D func(*graphics.Canvas2D, *ecs.World, *renderSnapshots2D, *renderHierarchy2DCache, []renderItem2D) []renderItem2D
 type renderItemDrawer2D func(*graphics.Canvas2D, *renderItem2D, renderViewport2D)
 type renderBatchDrawer2D func(*graphics.Canvas2D, *ecs.World, renderItemList2D, renderViewport2D)
-type registeredCameraRenderer func(*graphics.Canvas2D, *ecs.World, *RenderWorld, ExtractedCamera) error
+type registeredCameraRenderer func(*graphics.Canvas2D, *ecs.World, *RenderWorld, *ExtractedCamera) error
 
 type renderCollector2DKind uint8
 
@@ -48,6 +48,7 @@ func RegisterSpriteRenderer2D(world *ecs.World) {
 	state.collectors2D[renderCollectorUIPaint2D] = collectUIPaint2D
 	if paintListsEnabled2D {
 		state.collectors2D[renderCollectorUIPaintList2D] = collectUIPaintLists2D
+		state.patchPaintLists2D = (*renderTree2D).patchPaintLists
 	}
 	state.drawers2D[renderItemSprite2D] = drawSpriteRenderItem2D
 	state.drawers2D[renderItemShape2D] = drawShapeRenderItem2D
@@ -69,9 +70,10 @@ func RegisterUIRenderer2D(world *ecs.World) {
 // Register the component change query with its collector so unused renderers
 // and their ECS query instantiations can be removed by the linker.
 func (state *RenderWorld) registerDynamicCollector[T any](kind renderCollector2DKind, collect renderCollector2D, drawable func(*T, *render.Device) bool) {
-	if state.registerCollector(kind, collect) {
-		state.inputs2D = append(state.retainedInputs(), dynamicRetainedInput2D(kind, drawable))
+	if !state.registerCollector(kind, collect) {
+		return
 	}
+	state.addDynamicInput(dynamicRetainedInput2D(drawable))
 }
 
 func RegisterSpriteTrailRenderer2D(world *ecs.World) {
@@ -220,7 +222,9 @@ func renderCameras(context *ecs.SystemContext) error {
 		}
 	}()
 	swapchainStarted := false
-	for _, camera := range state.Cameras {
+	cameras := state.Cameras
+	for i := range cameras {
+		camera := &cameras[i]
 		renderCamera := state.cameraRenderers[camera.Pipeline]
 		if renderCamera == nil && state.camera2DLayer == nil {
 			continue
@@ -233,7 +237,7 @@ func renderCameras(context *ecs.SystemContext) error {
 			swapchainStarted = true
 		}
 		if renderCamera != nil {
-			if err := renderCamera(c, world, camera); err != nil {
+			if err := renderCamera(c, world, *camera); err != nil {
 				return err
 			}
 		}
@@ -246,10 +250,9 @@ func renderCameras(context *ecs.SystemContext) error {
 	return nil
 }
 
-func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera ExtractedCamera) error {
+func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera *ExtractedCamera) error {
 	if camera.Pipeline == CameraPipeline2D {
 		state.activeCamera2D = camera
-		state.activeCamera2DSet = true
 	}
 	cache := world.ScopeValue[renderTree2D, renderTree2D]()
 	if state.compositeAllowed2D && cache.initialized && !cache.direct && state.cameraRenderers[camera.Pipeline] == nil && cache.shouldComposite() {
@@ -272,7 +275,7 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 				budget -= int64(other.width) * int64(other.height) * 4
 			}
 		}
-		drawn, err := view.draw(c, world, state, camera, cache, budget)
+		drawn, err := view.draw(c, world, state, *camera, cache, budget)
 		state.Composite2D.Tiles += view.stats.Tiles
 		state.Composite2D.DirtyTiles += view.stats.DirtyTiles
 		state.Composite2D.ReusedTiles += view.stats.ReusedTiles
@@ -284,7 +287,7 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 		state.Composite2D.CacheBytes += view.stats.CacheBytes
 		state.Composite2D.Direct = state.Composite2D.Direct || view.stats.Direct
 		if drawn || err != nil {
-			state.activeCamera2DSet = false
+			state.activeCamera2D = nil
 			return err
 		}
 	}
@@ -293,14 +296,14 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 	drawItems := state.Items2D
 	if cache.initialized && !cache.direct {
 		drawItems = cache.items
-		items = cache.visiblePositions(world, camera)
+		items = cache.visiblePositions(world, *camera)
 	} else {
-		items = visibleRenderItems2D(world, state.Items2D, camera)
+		items = visibleRenderItems2D(world, state.Items2D, *camera)
 	}
 	if camera.Pipeline == CameraPipeline2D || len(items) > 0 {
 		drawRenderItemList2D(c, world, renderItemList2D{items: drawItems, indices: items, count: len(items)}, DrawViews2D{}, true)
 	}
-	state.activeCamera2DSet = false
+	state.activeCamera2D = nil
 	return nil
 }
 

@@ -134,13 +134,18 @@ type widgetInputHandlers struct {
 
 func update(context *ecs.SystemContext) error {
 	var editing *textEditingHandlers
-	if fields := widgetsFor(context.World).fields; fields != nil {
+	systems := widgetsFor(context.World)
+	if fields := systems.fields; fields != nil {
 		editing = fields.input
 	}
-	return updateControlInput(context, editing, &widgetInputHandlers{
+	handlers := widgetInputHandlers{
 		reset: resetWidgetFrameState, press: dismissWidgetPopups,
-		pointer: updateWidgetPointer, wheel: updateFocusedNumberInputWheel,
-	})
+		pointer: updateWidgetPointer,
+	}
+	if systems.number != nil {
+		handlers.wheel = systems.number.wheel
+	}
+	return updateControlInput(context, editing, &handlers)
 }
 
 func updateForms(context *ecs.SystemContext) error {
@@ -158,13 +163,14 @@ func dismissWidgetPopups(world *ecs.World, picked ecs.Entity) {
 }
 
 func updateWidgetPointer(world *ecs.World, state *uiEventState, event *scene.InputEvent) {
-	if joystick := widgetsFor(world).joystick; joystick != nil {
+	widgets := widgetsFor(world)
+	if joystick := widgets.joystick; joystick != nil {
 		joystick.input(world, event)
 	}
 	switch event.Kind {
 	case scene.InputEventPress, scene.InputEventMove:
-		if progress, ok := sliderProgressOwner(world, event.Entity); ok {
-			updateSliderProgressValue(world, progress, event.X, event.Y)
+		if widgets.progress != nil {
+			widgets.progress.pointer(world, event)
 		}
 		if event.Kind == scene.InputEventPress && isSelectorPick(world, event.Entity) && !isHTMLActivationTarget(world, event.Entity) {
 			activate(world, event.Entity)
@@ -255,7 +261,7 @@ func updateControlInput(context *ecs.SystemContext, editing *textEditingHandlers
 		switch event.Kind {
 		case scene.InputEventWheel:
 			handled := editing != nil && editing.wheel(world, event.Entity, event.WheelX, event.WheelY)
-			if !handled && widgets != nil {
+			if !handled && widgets != nil && widgets.wheel != nil {
 				handled = widgets.wheel(world, state.Focused, event.WheelY)
 			}
 			if handled {
@@ -389,24 +395,28 @@ func updateFocusedNumberInputWheel(world *ecs.World, entity ecs.Entity, wheelY f
 	if entity == 0 || wheelY == 0 {
 		return false
 	}
-	config, ok := world.Get[NumberInput](entity)
-	if !ok {
-		return false
-	}
-	field := world.GetMut[TextField](entity)
-	if field == nil {
-		return false
-	}
 	direction := 1
 	if wheelY < 0 {
 		direction = -1
 	}
-	next, changed := stepNumberInputValue(field.Value, config, direction)
+	return stepNumberInput(world, entity, direction, true)
+}
+
+func stepNumberInput(world *ecs.World, entity ecs.Entity, direction int, moveCaret bool) bool {
+	config := world.GetRef[NumberInput](entity)
+	field := world.GetRef[TextField](entity)
+	if config == nil || field == nil {
+		return false
+	}
+	next, changed := StepNumberInputValue(field.Value, *config, direction)
 	if !changed {
 		return false
 	}
+	field = world.GetMut[TextField](entity)
 	field.Value = next
-	field.Caret = runeCount(next)
+	if moveCaret {
+		field.Caret = runeCount(next)
+	}
 	if input := world.GetMut[NumberInput](entity); input != nil {
 		input.Changed = true
 	}
@@ -446,8 +456,8 @@ func syncWidgets(context *ecs.SystemContext) error {
 		widgets.groups(world, skin)
 	}
 	prepareScrollAreas(world)
-	if widgets.fields != nil {
-		syncNumberInputs(world)
+	if widgets.number != nil {
+		widgets.number.sync(world)
 	}
 	if widgets.menus != nil {
 		widgets.menus.indicators(world, skin)
@@ -460,13 +470,13 @@ func syncWidgets(context *ecs.SystemContext) error {
 		widgets.menus.sync(world, metrics)
 	}
 	if widgets.tabs != nil {
-		widgets.tabs(world, skin)
+		widgets.tabs.sync(world, skin)
 	}
 	if widgets.selectors != nil {
 		widgets.selectors.sync(world, metrics.selectors, true, skin)
 	}
 	syncControls(world)
-	applyUISyncVisuals(world, skin, metrics)
+	widgets.applyVisuals(world, skin, metrics)
 	return nil
 }
 
@@ -477,30 +487,36 @@ func syncAfterLayout(context *ecs.SystemContext) error {
 	}
 	theme := controlTheme(world)
 	skin := skinFor(world, theme)
-	metrics := widgetsFor(world).metrics(world)
+	widgets := widgetsFor(world)
+	// A standalone layout pass may run without the normal field preparation.
+	if widgets.fields != nil && widgets.authored != nil {
+		widgets.fields.input.prepare(world)
+	}
+	metrics := widgets.metrics(world)
 	metrics.labelWidths = collectButtonLabelWidths(world)
-	if selectors := widgetsFor(world).selectors; selectors != nil {
+	if selectors := widgets.selectors; selectors != nil {
 		selectors.sync(world, metrics.selectors, false, skin)
 	}
-	applyUISyncVisuals(world, skin, metrics)
+	widgets.applyVisuals(world, skin, metrics)
 	return nil
 }
 
-func applyUISyncVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
+func (widgets *widgetSystems) applyVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
 	syncPanels(world, skin)
-	widgets := widgetsFor(world)
 	if widgets.joystick != nil {
 		widgets.joystick.sync(world, skin)
 	}
-	syncJoinedEdges(world, skin)
-	syncProgress(world, skin)
+	widgets.syncJoinedEdges(world, skin)
+	if widgets.progress != nil {
+		widgets.progress.sync(world, skin)
+	}
 	if widgets.grid != nil {
-		widgets.grid(world, skin)
+		widgets.grid.sync(world, skin)
 	}
 	if widgets.fields != nil {
 		widgets.fields.positions(world)
 	}
-	syncSurfaceElements(world, skin, metrics)
+	widgets.syncSurfaceElements(world, skin, metrics)
 	syncTextVisibility(world)
 	syncSurfaceElementVisibility(world)
 	if widgets.authored != nil {
@@ -509,6 +525,7 @@ func applyUISyncVisuals(world *ecs.World, skin *Skin, metrics syncMetrics) {
 	syncInputBlockers(world)
 	syncCornerRadii(world)
 }
+
 func syncInputBlockers(world *ecs.World) {
 	state := world.FrameValue[syncBlockerStateTag, componentSyncState]()
 	var versions [4]uint64
@@ -547,26 +564,45 @@ func resetTextFieldFrameState(world *ecs.World) {
 }
 
 func resetWidgetFrameState(world *ecs.World) {
+	widgets := widgetsFor(world)
+	if widgets.number != nil {
+		widgets.number.reset(world)
+	}
+	if widgets.checkbox != nil {
+		widgets.checkbox.reset(world)
+	}
+	if widgets.progress != nil {
+		widgets.progress.reset(world)
+	}
+}
+
+func resetNumberInputs(world *ecs.World) {
 	for _, row := range world.Query[NumberInput]().All {
-		access := row
-
-		if access.Ref().Changed {
-			access.Mut().Changed = false
+		if row.Ref().Changed {
+			row.Mut().Changed = false
 		}
 	}
+}
+
+func resetCheckboxes(world *ecs.World) {
 	for _, row := range world.Query[Toggle[bool]]().All {
-		access := row
-
-		if access.Ref().Changed {
-			access.Mut().Changed = false
+		if row.Ref().Changed {
+			row.Mut().Changed = false
 		}
 	}
-	for _, row := range world.Query[Progress]().All {
-		access := row
+}
 
-		if access.Ref().Changed {
-			access.Mut().Changed = false
+func resetProgress(world *ecs.World) {
+	for _, row := range world.Query[Progress]().All {
+		if row.Ref().Changed {
+			row.Mut().Changed = false
 		}
+	}
+}
+
+func updateProgressPointer(world *ecs.World, event *scene.InputEvent) {
+	if progress, ok := sliderProgressOwner(world, event.Entity); ok {
+		updateSliderProgressValue(world, progress, event.X, event.Y)
 	}
 }
 
@@ -817,22 +853,12 @@ func activate(world *ecs.World, entity ecs.Entity) {
 		world.WriteMessage(ImageGridEvent{Grid: remove.Grid, Index: remove.Index})
 		return
 	}
-	if step := world.GetRef[NumberInputStep](entity); step != nil {
-		if config, ok := world.Get[NumberInput](step.Input); ok {
-			field := world.GetMut[TextField](step.Input)
-			if field == nil {
-				return
-			}
-			next, changed := stepNumberInputValue(field.Value, config, step.Direction)
-			if changed {
-				field.Value = next
-				if input := world.GetMut[NumberInput](step.Input); input != nil {
-					input.Changed = true
-				}
-				world.WriteMessage(ChangedEvent[string]{Entity: step.Input, Value: field.Value})
-			}
+	widgets := widgetsFor(world)
+	if widgets.number != nil {
+		if step := world.GetRef[NumberInputStep](entity); step != nil {
+			widgets.number.step(world, step.Input, step.Direction, false)
+			return
 		}
-		return
 	}
 	if item, ok := world.Get[ContextMenuItem](entity); ok && !item.Disabled {
 		if menu := world.GetMut[ContextMenu](item.Owner); menu != nil {
@@ -879,14 +905,19 @@ func activate(world *ecs.World, entity ecs.Entity) {
 		selector.Open = !selector.Open
 		return
 	}
+	if widgets.checkbox != nil {
+		widgets.checkbox.activate(world, entity)
+	}
+}
+
+func activateCheckbox(world *ecs.World, entity ecs.Entity) {
+	if target := world.GetRef[scene.InputTarget2D](entity); target != nil && target.Disabled {
+		return
+	}
 	if toggle := world.GetMut[Toggle[bool]](entity); toggle != nil {
-		if target := world.GetRef[scene.InputTarget2D](entity); target != nil && target.Disabled {
-			return
-		}
 		toggle.Value = !toggle.Value
 		toggle.Changed = true
 		world.WriteMessage(ChangedEvent[bool]{Entity: entity, Value: toggle.Value})
-		return
 	}
 }
 
@@ -928,31 +959,39 @@ func syncControls(world *ecs.World) {
 	*state = controlSizeState{versions: versions, scope: scope, mutation: world.MutationVersion(), initialized: true}
 }
 
-func syncControlSurface(world *ecs.World, entity ecs.Entity, control *controlView, skin *Skin, rootBody bool) SurfaceStyle {
+// Skip unrelated component lookups for every surface in a widget-only world.
+func widgetPart[T any](world *ecs.World, entity ecs.Entity, enabled bool) *T {
+	if !enabled {
+		return nil
+	}
+	return world.GetRef[T](entity)
+}
+
+func (widgets *widgetSystems) syncControlSurface(world *ecs.World, entity ecs.Entity, control *controlView, skin *Skin, rootBody bool) SurfaceStyle {
 	state := controlState(control, false)
 	var body *StateStyle[SurfaceStyle]
-	if remove := world.GetRef[imageGridRemove](entity); remove != nil {
+	if remove := widgetPart[imageGridRemove](world, entity, widgets.grid != nil); remove != nil {
 		body = &styleFor(world, remove.Grid, &skin.ImageGrid).Remove
-	} else if step := world.GetRef[NumberInputStep](entity); step != nil {
+	} else if step := widgetPart[NumberInputStep](world, entity, widgets.number != nil); step != nil {
 		body = &styleFor(world, step.Input, &skin.NumberInput).Step
-	} else if thumb := world.GetRef[ProgressThumb](entity); thumb != nil {
+	} else if thumb := widgetPart[ProgressThumb](world, entity, widgets.progress != nil); thumb != nil {
 		body = &styleFor(world, thumb.Progress, &skin.Progress).Thumb
-	} else if progress := world.GetRef[Progress](entity); progress != nil {
+	} else if progress := widgetPart[Progress](world, entity, widgets.progress != nil); progress != nil {
 		body = &styleFor(world, entity, &skin.Progress).Track
 		if !progress.Slider || progress.Indeterminate {
 			state.Hovered, state.Pressed = false, false
 		}
-	} else if item := world.GetRef[TabItem](entity); item != nil {
-		return syncTabItemSurface(world, entity, item, control, skin, rootBody, state)
-	} else if item := world.GetRef[SelectorItem](entity); item != nil {
+	} else if item := widgetPart[TabItem](world, entity, widgets.tabs != nil); item != nil {
+		return widgets.tabs.item(world, entity, *item, *control, skin, rootBody, state)
+	} else if item := widgetPart[SelectorItem](world, entity, widgets.selectors != nil); item != nil {
 		return selectorItemSurface(world, item.Owner, skin, state)
-	} else if item := world.GetRef[MenuItem](entity); item != nil {
+	} else if item := widgetPart[MenuItem](world, entity, widgets.menus != nil); item != nil {
 		body = &styleFor(world, item.Owner, &skin.Menu).Item
-	} else if item := world.GetRef[ContextMenuItem](entity); item != nil {
+	} else if item := widgetPart[ContextMenuItem](world, entity, widgets.menus != nil); item != nil {
 		body = &styleFor(world, item.Owner, &skin.ContextMenu).Item
-	} else if item := world.GetRef[buttonGroupItem](entity); item != nil {
+	} else if item := widgetPart[buttonGroupItem](world, entity, widgets.groups != nil); item != nil {
 		body = &styleFor(world, item.Group, &skin.ButtonGroup).Button.Body
-	} else if world.Has[NumberInput](entity) {
+	} else if widgets.number != nil && world.Has[NumberInput](entity) {
 		field := world.GetRef[TextField](entity)
 		state.Focused = field != nil && field.Focused
 		body = &styleFor(world, entity, &skin.NumberInput).Field.Body
@@ -968,9 +1007,9 @@ func syncControlSurface(world *ecs.World, entity ecs.Entity, control *controlVie
 			state.Pressed = false
 		}
 		body = &styleFor(world, entity, &skin.TextField).Body
-	} else if world.Has[Selector](entity) {
+	} else if widgets.selectors != nil && world.Has[Selector](entity) {
 		body = &styleFor(world, entity, &skin.Selector).Body
-	} else if world.Has[Menu](entity) {
+	} else if widgets.menus != nil && world.Has[Menu](entity) {
 		body = &styleFor(world, entity, &skin.Menu).Trigger.Body
 	} else if world.Has[Button](entity) {
 		variant, _ := world.Get[ButtonVariant](entity)
@@ -982,7 +1021,7 @@ func syncControlSurface(world *ecs.World, entity ecs.Entity, control *controlVie
 	return body.resolveOr(state, &body.Normal)
 }
 
-func syncTabItemSurface(world *ecs.World, entity ecs.Entity, item *TabItem, control *controlView, skin *Skin, rootBody bool, state ControlState) SurfaceStyle {
+func syncTabItemSurface(world *ecs.World, entity ecs.Entity, item TabItem, control controlView, skin *Skin, rootBody bool, state ControlState) SurfaceStyle {
 	tabs, _ := world.Get[Tab](item.Tabs)
 	selected := tabs.Selected == item.Index
 	style := styleFor(world, item.Tabs, &skin.Tab)
@@ -1037,13 +1076,15 @@ func syncNumberInputs(world *ecs.World) {
 }
 
 func syncText(world *ecs.World, theme Theme) map[ecs.Entity]float32 {
-	syncTextContent(world, theme)
-	iconWidths, labelWidths := collectTextWidths(world, theme)
+	iconWidths, labelWidths := syncTextContent(world, theme)
 	layoutTextVisuals(world, iconWidths, labelWidths)
 	return labelWidths
 }
 
-func syncTextContent(world *ecs.World, theme Theme) {
+func syncTextContent(world *ecs.World, theme Theme) (map[ecs.Entity]float32, map[ecs.Entity]float32) {
+	icons := world.FrameScratchMap[iconWidthsScratch, ecs.Entity, float32]()
+	labels := world.FrameScratchMap[buttonLabelWidthsScratch, ecs.Entity, float32]()
+
 	widgets := widgetsFor(world)
 	var selectorLabels map[ecs.Entity]string
 	if widgets.selectors != nil {
@@ -1062,6 +1103,9 @@ func syncTextContent(world *ecs.World, theme Theme) {
 				next.Color = graphics.White
 			}
 		}
+		labelPart := world.Has[Part[LabelPart]](entity)
+		iconPart := world.Has[Part[IconPart]](entity)
+		var icon IconStyle
 		switch {
 		case world.Has[Part[TitlePart]](entity):
 			if panel := world.GetRef[Panel](owner); panel != nil {
@@ -1070,20 +1114,43 @@ func syncTextContent(world *ecs.World, theme Theme) {
 		case widgets.fields != nil && world.Has[Part[ValuePart]](entity):
 			next = widgets.fields.content(world, entity, owner, next, theme, authored)
 		case authored:
-			if world.Has[Part[LabelPart]](entity) {
+			if iconPart {
+				icon = syncIconText(world, owner, nil, theme)
+			}
+			if labelPart {
 				syncSelectorLabel(world, owner, &next, selectorLabels)
 			} else if world.Has[Part[ItemPart]](entity) {
 				syncOptionColor(world, owner, &next)
 			}
-		case world.Has[Part[IconPart]](entity):
-			syncIconText(world, owner, &next, theme)
-		case world.Has[Part[LabelPart]](entity):
+		case iconPart:
+			icon = syncIconText(world, owner, &next, theme)
+		case labelPart:
 			syncLabelText(world, owner, &next, theme, selectorLabels)
 		case world.Has[Part[ItemPart]](entity):
 			syncItemText(world, entity, owner, &next, theme)
 		}
 		commitControlText(row.B, next)
+		if iconPart && (icon.Texture != nil || icon.Width > 0) {
+			icons[owner] = measureIconWidth(theme, icon)
+			iconPart = false
+		}
+		if labelPart {
+			_, exists := labels[owner]
+			labelPart = !exists
+		}
+		if labelPart || iconPart {
+			// Measure the committed value so Text2D keeps its layout cache.
+			text := row.B.Ref()
+			width, _, _ := scene.MeasureTextValue2D(text, text.Value)
+			if labelPart {
+				labels[owner] = width
+			}
+			if iconPart {
+				icons[owner] = width
+			}
+		}
 	}
+	return icons, labels
 }
 
 func commitControlText(access ecs.ComponentAccess[scene.Text2D], next scene.Text2D) {
@@ -1100,7 +1167,7 @@ func syncSelectorLabel(world *ecs.World, owner ecs.Entity, text *scene.Text2D, l
 }
 
 func syncOptionColor(world *ecs.World, owner ecs.Entity, text *scene.Text2D) {
-	if handlers := htmlHandlersFor(world); handlers != nil && handlers.optionColor != nil {
+	if handlers := htmlHandlersFor(world); handlers != nil {
 		if color, ok := handlers.optionColor(world, owner); ok {
 			text.Color = color
 		}
@@ -1144,48 +1211,6 @@ func syncTextareaTextLayout(world *ecs.World, entity, owner ecs.Entity, text *sc
 	if textarea.WrapWidthPercent > 0 {
 		text.WrapWidth *= min(textarea.WrapWidthPercent, 100) / 100
 	}
-}
-
-func collectTextWidths(world *ecs.World, theme Theme) (map[ecs.Entity]float32, map[ecs.Entity]float32) {
-	icons := world.FrameScratchMap[iconWidthsScratch, ecs.Entity, float32]()
-	labels := world.FrameScratchMap[buttonLabelWidthsScratch, ecs.Entity, float32]()
-	for entity, access := range world.Query2[Relation[scene.Text2D], scene.Text2D]().All {
-		relation := access.A.Ref()
-		text := access.B.Ref()
-
-		width, measured := float32(0), false
-		measureText := func() float32 {
-			if !measured {
-				width, _, _ = scene.MeasureTextValue2D(text, text.Value)
-				measured = true
-			}
-			return width
-		}
-		if world.Has[Part[LabelPart]](entity) {
-			if _, exists := labels[relation.Owner]; !exists {
-				labels[relation.Owner] = measureText()
-			}
-		}
-		if !world.Has[Part[IconPart]](entity) {
-			continue
-		}
-		icon := IconStyle{}
-		if content := world.GetRef[IconContent](relation.Owner); content != nil {
-			icon = content.Value
-		} else if item := world.GetRef[TabItem](relation.Owner); item != nil {
-			icon = item.Icon
-		} else if selector := world.GetRef[Selector](relation.Owner); selector != nil {
-			icon = selector.Icon
-		} else if step := world.GetRef[NumberInputStep](relation.Owner); step != nil {
-			icon = numberInputStepIcon(world, step)
-		}
-		if icon.Texture != nil || icon.Width > 0 {
-			icons[relation.Owner] = measureIconWidth(theme, icon)
-		} else {
-			icons[relation.Owner] = measureText()
-		}
-	}
-	return icons, labels
 }
 
 func layoutTextVisuals(world *ecs.World, iconWidths, labelWidths map[ecs.Entity]float32) {
@@ -1526,26 +1551,30 @@ func syncTextareaVisual(world *ecs.World, entity, owner ecs.Entity, textarea *Te
 	transform.Translation.Y.Value = paddingY - textarea.ScrollY
 }
 
-func syncIconText(world *ecs.World, owner ecs.Entity, text *scene.Text2D, theme Theme) {
-	if icon := world.GetRef[IconContent](owner); icon != nil {
-		text.SetValue(iconFallback(icon.Value))
-		if typography := world.GetRef[Typography](owner); typography != nil {
-			text.FontSize = sizeOr(typography.FontSize, theme.FontSize)
-			text.DPI = sizeOr(typography.DPI, theme.DPI)
+// Authored icons participate in measurement but keep their own text and font.
+func syncIconText(world *ecs.World, owner ecs.Entity, text *scene.Text2D, theme Theme) IconStyle {
+	var icon IconStyle
+	if content := world.GetRef[IconContent](owner); content != nil {
+		icon = content.Value
+		if text != nil {
+			if typography := world.GetRef[Typography](owner); typography != nil {
+				text.FontSize = sizeOr(typography.FontSize, theme.FontSize)
+				text.DPI = sizeOr(typography.DPI, theme.DPI)
+			}
 		}
-		return
+	} else if item := world.GetRef[TabItem](owner); item != nil {
+		icon = item.Icon
+	} else if selector := world.GetRef[Selector](owner); selector != nil {
+		icon = selector.Icon
+	} else if step := world.GetRef[NumberInputStep](owner); step != nil {
+		icon = numberInputStepIcon(world, step)
+	} else {
+		return IconStyle{}
 	}
-	if item := world.GetRef[TabItem](owner); item != nil {
-		text.SetValue(iconFallback(item.Icon))
-		return
+	if text != nil {
+		text.SetValue(iconFallback(icon))
 	}
-	if selector := world.GetRef[Selector](owner); selector != nil {
-		text.SetValue(iconFallback(selector.Icon))
-		return
-	}
-	if step := world.GetRef[NumberInputStep](owner); step != nil {
-		text.SetValue(iconFallback(numberInputStepIcon(world, step)))
-	}
+	return icon
 }
 
 func syncLabelText(world *ecs.World, owner ecs.Entity, text *scene.Text2D, theme Theme, selectorLabels map[ecs.Entity]string) {
@@ -1733,9 +1762,6 @@ func syncMenus(world *ecs.World, metrics syncMetrics) {
 		padding := menuPadding(menu.Padding)
 		contentWidth := metrics.menus[entity].width
 		width := menuPanelWidth(menu.Width, padding, contentWidth)
-		if control, ok := controlViewFor(world, entity); ok {
-			SetControlBounds(world, entity, width, control.Height)
-		}
 		if size, ok := world.Get[scene.Size2D](entity); ok {
 			size.Width = width
 			world.SetIfChanged(entity, size)
@@ -2064,7 +2090,7 @@ func syncButtonGroups(world *ecs.World, skin *Skin) {
 	}
 }
 
-func syncJoinedEdges(world *ecs.World, skin *Skin) {
+func (widgets *widgetSystems) syncJoinedEdges(world *ecs.World, skin *Skin) {
 	for entity, row := range world.Query[joinedEdge]().All {
 		edge := row.Ref()
 		control, ok := controlViewFor(world, edge.Owner)
@@ -2090,11 +2116,11 @@ func syncJoinedEdges(world *ecs.World, skin *Skin) {
 		}
 		setUIPosition(world, entity, x, y)
 		setUIStackIndex(world, entity, control.StackIndex+1)
-		applySurface(world, entity, width, height, joinedEdgeSurface(world, edge.Owner, &control, skin))
+		applySurface(world, entity, width, height, widgets.joinedEdgeSurface(world, edge.Owner, &control, skin))
 	}
 }
 
-func joinedEdgeSurface(world *ecs.World, owner ecs.Entity, control *controlView, skin *Skin) SurfaceStyle {
+func (widgets *widgetSystems) joinedEdgeSurface(world *ecs.World, owner ecs.Entity, control *controlView, skin *Skin) SurfaceStyle {
 	if world.Has[Button](owner) {
 		var style *ButtonStyle
 		if item := world.GetRef[buttonGroupItem](owner); item != nil {
@@ -2107,7 +2133,7 @@ func joinedEdgeSurface(world *ecs.World, owner ecs.Entity, control *controlView,
 		}
 		return style.JoinedEdge.Resolve(controlState(control, false))
 	}
-	return syncControlSurface(world, owner, control, skin, false)
+	return widgets.syncControlSurface(world, owner, control, skin, false)
 }
 
 func syncProgress(world *ecs.World, skin *Skin) {
@@ -2175,11 +2201,11 @@ func syncSurfaceElementVisibility(world *ecs.World) {
 			menu := world.GetRef[Menu](owner)
 			visible = menu != nil && menu.Open
 		case world.Has[Part[CaretPart]](entity):
-			_, _, _, focused := textFieldState(world, owner)
-			visible = visible && focused && CaretVisible(world)
+			field := world.GetRef[TextField](owner)
+			visible = visible && field != nil && field.Focused && CaretVisible(world)
 		case world.Has[Part[SelectionPart]](entity):
-			start, end, focused := textFieldSelection(world, owner)
-			visible = visible && focused && start != end
+			field := world.GetRef[TextField](owner)
+			visible = visible && field != nil && field.Focused && field.Anchor != field.Caret
 		}
 		ecs.CommitComponent(row.B, scene.Visibility{Visible: visible})
 	}
@@ -2201,11 +2227,10 @@ func syncSelectorPopupPart(world *ecs.World, entity, owner ecs.Entity, row surfa
 	return true
 }
 
-func syncSurfaceElements(world *ecs.World, skin *Skin, metrics syncMetrics) {
-	widgets := widgetsFor(world)
+func (widgets *widgetSystems) syncSurfaceElements(world *ecs.World, skin *Skin, metrics syncMetrics) {
 	var fields fieldParts
 	for entity, row := range world.Query3[Relation[SurfaceStyle], scene.UITransform, scene.Size2D]().All {
-		owner, transform, size := row.A.Ref().Owner, row.B.Get(), row.C.Get()
+		owner, transform := row.A.Ref().Owner, row.B.Get()
 		switch {
 		case world.Has[Part[BodyPart]](entity):
 			control, ok := controlViewFor(world, owner)
@@ -2214,16 +2239,17 @@ func syncSurfaceElements(world *ecs.World, skin *Skin, metrics syncMetrics) {
 					transform.Translation.X.Value, transform.Translation.Y.Value = 0, 0
 					setUIStackIndex(world, entity, control.StackIndex)
 				}
-				surface := syncControlSurface(world, owner, &control, skin, entity == owner)
+				surface := widgets.syncControlSurface(world, owner, &control, skin, entity == owner)
 				applySurface(world, entity, control.Width, control.Height, surface)
 			}
 		case world.Has[Part[IconPart]](entity):
 			syncIconElement(world, entity, owner, &transform, metrics.labelWidths[owner])
-		case world.Has[Part[TrackPart]](entity):
-			syncCheckboxElement(world, entity, owner, false, &transform, &size, skin)
-		case world.Has[Part[KnobPart]](entity):
-			syncCheckboxElement(world, entity, owner, true, &transform, &size, skin)
+		case widgets.checkbox != nil && world.Has[Part[TrackPart]](entity):
+			transform = widgets.checkbox.part(world, entity, owner, false, transform, skin)
+		case widgets.checkbox != nil && world.Has[Part[KnobPart]](entity):
+			transform = widgets.checkbox.part(world, entity, owner, true, transform, skin)
 		case world.Has[Part[FrameBorderPart]](entity):
+			size := row.C.Get()
 			syncFrameBorder(world, entity, owner, &transform, &size, skin)
 		default:
 			if widgets.menus != nil && widgets.menus.part(world, entity, owner, row, skin, metrics) {
@@ -2232,10 +2258,15 @@ func syncSurfaceElements(world *ecs.World, skin *Skin, metrics syncMetrics) {
 			if widgets.selectors != nil && widgets.selectors.part(world, entity, owner, row, skin, metrics.selectors) {
 				continue
 			}
-			if widgets.scroll != nil && world.Has[ScrollArea](owner) && isScrollPart(world, entity) {
-				widgets.scroll.part(world, entity, owner, row, skin)
+			scrollArea := widgets.scroll != nil && world.Has[ScrollArea](owner)
+			if !scrollArea && widgets.fields == nil {
+				continue
+			}
+			part := scrollPartFor(world, entity)
+			if part != 0 && scrollArea {
+				widgets.scroll.part(world, entity, owner, row, skin, part)
 			} else if widgets.fields != nil {
-				fields = widgets.fields.part(fields, world, entity, owner, row, skin)
+				fields = widgets.fields.part(fields, world, entity, owner, row, skin, part)
 			}
 			continue
 		}
@@ -2250,18 +2281,18 @@ type fieldParts struct {
 	scroll map[ecs.Entity]textareaScrollMetrics
 }
 
-func (parts fieldParts) sync(world *ecs.World, entity, owner ecs.Entity, row surfaceRow, skin *Skin) fieldParts {
-	transform, size := row.B.Get(), row.C.Get()
+func (parts fieldParts) sync(world *ecs.World, entity, owner ecs.Entity, row surfaceRow, skin *Skin, part scrollPart) fieldParts {
+	transform := row.B.Get()
 	switch {
-	case isScrollPart(world, entity):
+	case part != 0:
 		if textarea := world.GetRef[Textarea](owner); textarea != nil {
 			if parts.scroll == nil {
 				parts.scroll = world.FrameScratchMap[textareaScrollMetrics, ecs.Entity, textareaScrollMetrics]()
 			}
-			syncTextareaScrollElement(world, entity, owner, textarea, &transform, &size, skin, parts.scroll)
+			syncTextareaScrollElement(world, entity, owner, textarea, &transform, skin, parts.scroll, part)
 		}
 	case world.Has[Part[CaretPart]](entity):
-		syncCaretElement(world, entity, owner, parts.valueText(world, owner), &transform, &size, skin)
+		syncCaretElement(world, entity, owner, parts.valueText(world, owner), &transform, skin)
 	case world.Has[Part[SelectionPart]](entity):
 		syncSelection(world, entity, owner, parts.valueText(world, owner), skin)
 	}
@@ -2337,7 +2368,7 @@ func finalizeScrollAreas(world *ecs.World) {
 	if scroll := systems.widgets.scroll; scroll != nil {
 		scroll.finalize(world)
 	}
-	if systems.html.scroll != nil {
+	if systems.html != nil {
 		systems.html.scroll(world)
 	}
 }
@@ -2358,14 +2389,14 @@ func progressRatio(progress Progress) float32 {
 	return ratio
 }
 
-func syncCheckboxElement(world *ecs.World, entity, owner ecs.Entity, knob bool, transform *scene.UITransform, size *scene.Size2D, skin *Skin) {
+func syncCheckboxElement(world *ecs.World, entity, owner ecs.Entity, knob bool, transform scene.UITransform, skin *Skin) scene.UITransform {
 	control, ok := controlViewFor(world, owner)
 	if !ok {
-		return
+		return transform
 	}
 	toggle := world.GetRef[Toggle[bool]](owner)
 	if toggle == nil {
-		return
+		return transform
 	}
 	boxSize := checkboxBoxSize(control.Height)
 	boxY := (control.Height - boxSize) * 0.5
@@ -2374,17 +2405,13 @@ func syncCheckboxElement(world *ecs.World, entity, owner ecs.Entity, knob bool, 
 	if !knob {
 		transform.Translation.X.Value = 0
 		transform.Translation.Y.Value = boxY
-		size.Width = boxSize
-		size.Height = boxSize
 		surface := style.Track.Resolve(toggle.Value, state)
 		setUIStackIndex(world, entity, control.StackIndex)
 		applySurface(world, entity, boxSize, boxSize, surface)
 	} else {
 		if !toggle.Value {
-			size.Width = 0
-			size.Height = 0
 			applySurface(world, entity, 0, 0, SurfaceStyle{})
-			return
+			return transform
 		}
 		markSize := boxSize - 6
 		if markSize < 10 {
@@ -2392,128 +2419,85 @@ func syncCheckboxElement(world *ecs.World, entity, owner ecs.Entity, knob bool, 
 		}
 		transform.Translation.X.Value = 3
 		transform.Translation.Y.Value = boxY + (boxSize-markSize)*0.5
-		size.Width = markSize
-		size.Height = markSize
 		surface := style.Mark.Resolve(state)
 		setUIStackIndex(world, entity, control.StackIndex+1)
 		applySurface(world, entity, markSize, markSize, surface)
 	}
+	return transform
 }
 
-func syncContextMenuPanelElement(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin, metrics map[ecs.Entity]itemMetrics) {
-	menu := world.GetRef[ContextMenu](owner)
-	if menu == nil {
-		return
+func syncMenuPanelElement(world *ecs.World, entity, owner ecs.Entity, row surfaceRow, skin *Skin, metrics syncMetrics) bool {
+	var width, padding, height, offset float32
+	var stack int
+	var metric itemMetrics
+	var style *MenuStyle
+	switch {
+	case world.Has[Part[MenuPanelPart]](entity):
+		menu := world.GetRef[Menu](owner)
+		if menu == nil {
+			return true
+		}
+		width, padding, height, offset, stack = menu.Width, menu.Padding, menu.ItemHeight, menu.ItemHeight, menu.StackIndex
+		style, metric = &skin.Menu, metrics.menus[owner]
+	case world.Has[Part[ContextMenuPanelPart]](entity):
+		menu := world.GetRef[ContextMenu](owner)
+		if menu == nil {
+			return true
+		}
+		width, padding, height, stack = menu.Width, menu.Padding, menu.ItemHeight, menu.StackIndex
+		style, metric = &skin.ContextMenu, metrics.contextMenus[owner]
+	default:
+		return false
 	}
-	transform.Translation.X.Value = 0
-	transform.Translation.Y.Value = 0
-	padding := menuPadding(menu.Padding)
-	metric := metrics[owner]
-	contentWidth := metric.width
-	height := itemPanelHeight(metric.count, menu.ItemHeight, padding)
-	size.Width = menuPanelWidth(menu.Width, padding, contentWidth)
-	size.Height = height
-	setUIStackIndex(world, entity, menu.StackIndex+1)
-	style := styleFor(world, owner, &skin.ContextMenu)
-	applySurface(world, entity, size.Width, size.Height, style.Popup)
+	padding = menuPadding(padding)
+	transform := row.B.Get()
+	transform.Translation.X.Value, transform.Translation.Y.Value = 0, offset
+	setUIStackIndex(world, entity, stack+1)
+	applySurface(world, entity, menuPanelWidth(width, padding, metric.width), itemPanelHeight(metric.count, height, padding), styleFor(world, owner, style).Popup)
+	ecs.CommitComponent(row.B, transform)
+	return true
 }
 
-func syncMenuPanelElement(world *ecs.World, entity, owner ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin, metrics map[ecs.Entity]itemMetrics) {
-	menu := world.GetRef[Menu](owner)
-	if menu == nil {
-		return
-	}
-	padding := menuPadding(menu.Padding)
-	metric := metrics[owner]
-	contentWidth := metric.width
-	transform.Translation.X.Value = 0
-	transform.Translation.Y.Value = menu.ItemHeight
-	size.Width = menuPanelWidth(menu.Width, padding, contentWidth)
-	size.Height = itemPanelHeight(metric.count, menu.ItemHeight, padding)
-	setUIStackIndex(world, entity, menu.StackIndex+1)
-	style := styleFor(world, owner, &skin.Menu)
-	applySurface(world, entity, size.Width, size.Height, style.Popup)
-}
-
-func syncScrollAreaElement(world *ecs.World, entity, owner ecs.Entity, row surfaceRow, skin *Skin) {
+func syncScrollAreaElement(world *ecs.World, entity, owner ecs.Entity, row surfaceRow, skin *Skin, part scrollPart) {
 	area := world.GetRef[ScrollArea](owner)
 	if area == nil {
 		return
 	}
-	transform, size := row.B.Get(), row.C.Get()
-	metrics := area.Measure()
-	offset, _ := GetScrollAreaOffset(world, owner)
-	barSize := scrollBarSize(area.BarSize)
-	thumbBarSize := scrollThumbBarSize(area.ThumbBarSize, area.BarSize)
-	hoverBarSize := scrollHoverBarSize(area.HoverBarSize, area.ThumbBarSize, area.BarSize)
-	barStackIndex := area.StackIndex
-	if area.ScrollBarStackIndex != 0 {
-		barStackIndex = area.ScrollBarStackIndex
+	g := area.scrollbarGeometry(world, owner, part)
+	transform := row.B.Get()
+	transform.Translation.X.Value, transform.Translation.Y.Value = g.X, g.Y
+	stack := area.ScrollBarStackIndex
+	if stack == 0 {
+		stack = area.StackIndex
 	}
 	style := styleFor(world, owner, &skin.Scroll)
-	var surface SurfaceStyle
-	switch {
-	case world.Has[Part[ScrollTrackHorizontalPart]](entity):
-		transform.Translation.X.Value = 0
-		transform.Translation.Y.Value = max(area.Height-barSize, 0)
-		size.Width = visibleLength(metrics.HorizontalVisible, metrics.ViewportWidth)
-		size.Height = visibleLength(metrics.HorizontalVisible, barSize)
-		surface = style.Track
-	case world.Has[Part[ScrollTrackVerticalPart]](entity):
-		transform.Translation.X.Value = max(area.Width-barSize, 0)
-		transform.Translation.Y.Value = 0
-		size.Width = visibleLength(metrics.VerticalVisible, barSize)
-		size.Height = visibleLength(metrics.VerticalVisible, metrics.ViewportHeight)
-		surface = style.Track
-	case world.Has[Part[ScrollThumbHorizontalPart]](entity):
-		thumbHeight := thumbBarSize
-		if area.HoverHorizontal || area.DraggingHorizontal {
-			thumbHeight = hoverBarSize
-		}
-		thumbWidth := scrollThumbSize(metrics.ViewportWidth, metrics.ViewportWidth, area.ContentWidth, area.MinThumbSize)
-		transform.Translation.X.Value = scrollThumbOffset(metrics.ViewportWidth, thumbWidth, offset.X(), metrics.MaxScrollX)
-		transform.Translation.Y.Value = max(area.Height-barSize, 0) + (barSize-thumbHeight)*0.5
-		size.Width = visibleLength(metrics.HorizontalVisible, thumbWidth)
-		size.Height = visibleLength(metrics.HorizontalVisible, thumbHeight)
-		barStackIndex++
-		state := ControlState{Hovered: area.HoverHorizontal || area.DraggingHorizontal, Pressed: area.DraggingHorizontal}
-		surface = style.Thumb.Resolve(state)
-	case world.Has[Part[ScrollThumbVerticalPart]](entity):
-		thumbWidth := thumbBarSize
-		if area.HoverVertical || area.DraggingVertical {
-			thumbWidth = hoverBarSize
-		}
-		thumbHeight := scrollThumbSize(metrics.ViewportHeight, metrics.ViewportHeight, area.ContentHeight, area.MinThumbSize)
-		transform.Translation.X.Value = max(area.Width-barSize, 0) + (barSize-thumbWidth)*0.5
-		transform.Translation.Y.Value = scrollThumbOffset(metrics.ViewportHeight, thumbHeight, offset.Y(), metrics.MaxScrollY)
-		size.Width = visibleLength(metrics.VerticalVisible, thumbWidth)
-		size.Height = visibleLength(metrics.VerticalVisible, thumbHeight)
-		barStackIndex++
-		state := ControlState{Hovered: area.HoverVertical || area.DraggingVertical, Pressed: area.DraggingVertical}
-		surface = style.Thumb.Resolve(state)
-	default:
-		return
+	surface := style.Track
+	if part.thumb() {
+		stack++
+		surface = style.Thumb.Resolve(g.state)
 	}
-	width, height := size.Width, size.Height
-	setUIStackIndex(world, entity, barStackIndex)
-	applySurface(world, entity, width, height, surface)
+	setUIStackIndex(world, entity, stack)
+	applySurface(world, entity, visibleLength(g.visible, g.Width), visibleLength(g.visible, g.Height), surface)
 	ecs.CommitComponent(row.B, transform)
 }
 
 type textareaScrollMetrics struct {
 	textareaScrollGeometry
-	control   controlView
-	hoverAxis uint8
-	valid     bool
+	stackIndex int
+	hoverAxis  uint8
+	valid      bool
 }
 
-func measureTextareaScroll(world *ecs.World, owner ecs.Entity) textareaScrollMetrics {
+func measureTextareaScroll(world *ecs.World, owner ecs.Entity, textarea *Textarea) textareaScrollMetrics {
 	control, ok := controlViewFor(world, owner)
-	geometry, measured := textareaScrollGeometryFor(world, owner)
-	if !ok || !measured {
+	if !ok {
 		return textareaScrollMetrics{}
 	}
-	metrics := textareaScrollMetrics{textareaScrollGeometry: geometry, control: control, valid: true}
+	geometry, measured := textarea.scrollGeometry(world, owner, control)
+	if !measured {
+		return textareaScrollMetrics{}
+	}
+	metrics := textareaScrollMetrics{textareaScrollGeometry: geometry, stackIndex: control.StackIndex, valid: true}
 	if state, ok := world.GetResource[*input.State](); ok && state != nil {
 		pointer := state.Pointer()
 		if x, y, ok := textareaLocalPoint(world, owner, pointer.X, pointer.Y); ok {
@@ -2523,67 +2507,50 @@ func measureTextareaScroll(world *ecs.World, owner ecs.Entity) textareaScrollMet
 	return metrics
 }
 
-func syncTextareaScrollElement(world *ecs.World, entity, owner ecs.Entity, textarea *Textarea, transform *scene.UITransform, size *scene.Size2D, skin *Skin, scrollTexts map[ecs.Entity]textareaScrollMetrics) {
+func syncTextareaScrollElement(world *ecs.World, entity, owner ecs.Entity, textarea *Textarea, transform *scene.UITransform, skin *Skin, scrollTexts map[ecs.Entity]textareaScrollMetrics, part scrollPart) {
 	metrics, exists := scrollTexts[owner]
 	if !exists {
-		metrics = measureTextareaScroll(world, owner)
+		metrics = measureTextareaScroll(world, owner, textarea)
 		scrollTexts[owner] = metrics
 	}
 	if !metrics.valid {
 		applySurface(world, entity, 0, 0, SurfaceStyle{})
 		return
 	}
-	control := metrics.control
-	contentWidth, contentHeight := metrics.contentWidth, metrics.contentHeight
-	trackX, trackY := metrics.trackX, metrics.trackY
-	viewportWidth, viewportHeight := metrics.viewportWidth, metrics.viewportHeight
-	horizontal, vertical := metrics.horizontal, metrics.vertical
-	barSize := metrics.barSize
-	trackWidth, trackHeight := metrics.trackWidth, metrics.trackHeight
-	barStackIndex := control.StackIndex + 3
-	if world.Has[Part[ScrollThumbHorizontalPart]](entity) || world.Has[Part[ScrollThumbVerticalPart]](entity) {
-		barStackIndex++
+	axis := textareaScrollAxisHorizontal
+	pos, edge, length := metrics.trackX, metrics.horizontalY, metrics.trackWidth
+	viewport, content, value := metrics.viewportWidth, metrics.contentWidth, textarea.ScrollX
+	visible := metrics.horizontal
+	if part.vertical() {
+		axis = textareaScrollAxisVertical
+		pos, edge, length = metrics.trackY, metrics.verticalX, metrics.trackHeight
+		viewport, content, value = metrics.viewportHeight, metrics.contentHeight, textarea.ScrollY
+		visible = metrics.vertical
 	}
-	setUIStackIndex(world, entity, barStackIndex)
+	thickness := metrics.barSize
+	stack := metrics.stackIndex + 3
 	style := styleFor(world, owner, &skin.Scroll)
-	switch {
-	case world.Has[Part[ScrollTrackHorizontalPart]](entity):
-		transform.Translation.X.Value = trackX
-		transform.Translation.Y.Value = metrics.horizontalY
-		size.Width = visibleLength(horizontal, trackWidth)
-		size.Height = visibleLength(horizontal, barSize)
-		applySurface(world, entity, size.Width, size.Height, style.Track)
-	case world.Has[Part[ScrollTrackVerticalPart]](entity):
-		transform.Translation.X.Value = metrics.verticalX
-		transform.Translation.Y.Value = trackY
-		size.Width = visibleLength(vertical, barSize)
-		size.Height = visibleLength(vertical, trackHeight)
-		applySurface(world, entity, size.Width, size.Height, style.Track)
-	case world.Has[Part[ScrollThumbHorizontalPart]](entity):
-		state := ControlState{Hovered: metrics.hoverAxis == textareaScrollAxisHorizontal, Pressed: textarea.scrollDragging && textarea.scrollDragAxis == textareaScrollAxisHorizontal}
-		inset := min(max(barSize*.2, 1), 3)
-		if state.Hovered || state.Pressed {
-			inset = 0
+	surface := style.Track
+	if part.thumb() {
+		stack++
+		state := ControlState{Hovered: metrics.hoverAxis == axis, Pressed: textarea.scrollDragging && textarea.scrollDragAxis == axis}
+		if !state.Hovered && !state.Pressed {
+			inset := min(max(thickness*.2, 1), 3)
+			edge += inset
+			thickness = max(thickness-2*inset, 0)
 		}
-		thumbWidth := scrollThumbSize(trackWidth, viewportWidth, contentWidth, 20)
-		transform.Translation.X.Value = trackX + scrollThumbOffset(trackWidth, thumbWidth, textarea.ScrollX, max(contentWidth-viewportWidth, 0))
-		transform.Translation.Y.Value = metrics.horizontalY + inset
-		size.Width = visibleLength(horizontal, thumbWidth)
-		size.Height = visibleLength(horizontal, max(barSize-inset*2, 0))
-		applySurface(world, entity, size.Width, size.Height, style.Thumb.Resolve(state))
-	case world.Has[Part[ScrollThumbVerticalPart]](entity):
-		state := ControlState{Hovered: metrics.hoverAxis == textareaScrollAxisVertical, Pressed: textarea.scrollDragging && textarea.scrollDragAxis == textareaScrollAxisVertical}
-		inset := min(max(barSize*.2, 1), 3)
-		if state.Hovered || state.Pressed {
-			inset = 0
-		}
-		thumbHeight := scrollThumbSize(trackHeight, viewportHeight, contentHeight, 20)
-		transform.Translation.X.Value = metrics.verticalX + inset
-		transform.Translation.Y.Value = trackY + scrollThumbOffset(trackHeight, thumbHeight, textarea.ScrollY, max(contentHeight-viewportHeight, 0))
-		size.Width = visibleLength(vertical, max(barSize-inset*2, 0))
-		size.Height = visibleLength(vertical, thumbHeight)
-		applySurface(world, entity, size.Width, size.Height, style.Thumb.Resolve(state))
+		offset, thumb := scrollThumb(length, viewport, content, textareaMinThumbSize, value)
+		pos += offset
+		length = thumb
+		surface = style.Thumb.Resolve(state)
 	}
+	if axis == textareaScrollAxisVertical {
+		pos, edge = edge, pos
+		length, thickness = thickness, length
+	}
+	transform.Translation.X.Value, transform.Translation.Y.Value = pos, edge
+	setUIStackIndex(world, entity, stack)
+	applySurface(world, entity, visibleLength(visible, length), visibleLength(visible, thickness), surface)
 }
 
 func syncCornerRadii(world *ecs.World) {

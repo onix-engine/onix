@@ -33,7 +33,6 @@ type retainedEntity2D struct {
 	count                 int
 	id                    uint64
 	matrix                mgl32.Mat4
-	clip                  clipRect2D
 	mixedCamera           bool
 	dynamic               uint8
 	dirty                 renderNodeDirty2D
@@ -146,14 +145,20 @@ func (tree *renderTree2D) itemForPart(part renderPart2D) *renderItem2D {
 	return &tree.items[tree.partPositions[part]]
 }
 
-func (node *retainedEntity2D) captureCamera(world *ecs.World, entity ecs.Entity, items []renderItem2D) {
+func (node *retainedEntity2D) captureProperties(world *ecs.World, entity ecs.Entity, items []renderItem2D, paintLists bool) {
+	node.properties = false
 	node.mixedCamera = false
 	if node.first < 0 {
 		node.paintList = nil
 		return
 	}
 	first := &items[node.first]
-	if paintListsEnabled2D {
+	node.ui = first.ui
+	var clip clipRect2D
+	if !renderOutputsEnabled2D || !world.Has[RenderOutput2D](entity) {
+		node.properties = node.readTransform(world, entity, &node.matrix, &clip)
+	}
+	if paintListsEnabled2D && paintLists {
 		binding := world.GetRef[*UIPaintList2D](entity)
 		if binding != nil && *binding != nil {
 			if node.paintList == nil {
@@ -169,7 +174,10 @@ func (node *retainedEntity2D) captureCamera(world *ecs.World, entity ecs.Entity,
 		if paintListsEnabled2D && item.paintSlot != 0 {
 			node.paintList.record(item, position)
 		}
-		if !sameRenderCamera2D(item, first) {
+		if item.ui != node.ui || item.clip != clip {
+			node.properties = false
+		}
+		if item != first && !sameRenderCamera2D(item, first) {
 			node.mixedCamera = true
 		}
 	}
@@ -312,7 +320,7 @@ func (cache *renderTree2D) snapshot(node *retainedEntity2D, position int, item r
 
 type renderInput2D struct {
 	component ecs.ComponentType
-	poll      func(*ecs.World, *renderTree2D) int
+	poll      func(*ecs.World, *renderTree2D, uint8) int
 	dirty     renderNodeDirty2D
 }
 
@@ -385,10 +393,9 @@ func (cache *renderTree2D) mark(entity ecs.Entity, flags renderNodeDirty2D) {
 	node.dirty |= flags
 }
 
-func dynamicRetainedInput2D[T any](kind renderCollector2DKind, drawable func(*T, *render.Device) bool) renderInput2D {
+func dynamicRetainedInput2D[T any](drawable func(*T, *render.Device) bool) renderInput2D {
 	input := retainedInput2D[T](renderNodeDirtyContent2D)
-	flag := uint8(1 << kind)
-	input.poll = func(world *ecs.World, cache *renderTree2D) int {
+	input.poll = func(world *ecs.World, cache *renderTree2D, flag uint8) int {
 		active := 0
 		for entity, access := range world.Query2[T, Visibility]().All {
 			node := cache.nodes[entity]
@@ -456,8 +463,20 @@ func init() {
 
 const inheritedRenderInputs2D = 6
 
-// Each collector can register at most one additional input.
-const retainedRenderInputCount2D = baseRenderInputCount2D + int(renderCollector2DCount)
+// Each dynamic input owns one bit in retainedEntity2D.dynamic. Number them
+// by registration order, independently of the collector's paint order.
+const retainedRenderInputCount2D = baseRenderInputCount2D + 8
+
+func (state *RenderWorld) addDynamicInput(input renderInput2D) {
+	if state.inputs2D == nil {
+		state.inputs2D = make([]renderInput2D, baseRenderInputCount2D, retainedRenderInputCount2D)
+		copy(state.inputs2D, baseRetainedInputs2D[:])
+	}
+	if len(state.inputs2D) == retainedRenderInputCount2D {
+		panic("scene: too many dynamic 2D render inputs")
+	}
+	state.inputs2D = append(state.inputs2D, input)
+}
 
 func (state *RenderWorld) retainedInputs() []renderInput2D {
 	if state.inputs2D == nil {
@@ -468,8 +487,8 @@ func (state *RenderWorld) retainedInputs() []renderInput2D {
 
 func (state *RenderWorld) pollDynamicInputs(world *ecs.World, cache *renderTree2D) int {
 	active := 0
-	for _, input := range state.retainedInputs()[len(baseRetainedInputs2D):] {
-		active += input.poll(world, cache)
+	for i, input := range state.retainedInputs()[baseRenderInputCount2D:] {
+		active += input.poll(world, cache, 1<<i)
 	}
 	return active
 }
@@ -496,7 +515,7 @@ type renderTree2D struct {
 	nodeBlocks          [][]retainedEntity2D
 	scope               ecs.QueryScope
 	versions            [retainedRenderInputCount2D]uint64
-	structures          [retainedRenderInputCount2D]uint64
+	mutationVersion     uint64
 	hierarchyRetention  [2]reuse.Retention
 	stats               RenderPreparation2D
 	textureMapRetention reuse.MapRetention
@@ -517,18 +536,18 @@ type renderTree2D struct {
 	registry            uint64
 	textureRevision     uint64
 	// Generation advances when a new set of changes is published.
-	generation        uint64
-	routingRevision   uint64
-	materialStructure uint64
-	scopeVersion      uint64
-	height            float32
-	width             float32
-	lastRun           ecs.Tick
-	direct            bool
-	missing           bool
-	initialized       bool
-	damageValid       bool
-	directFrames      uint8
+	generation      uint64
+	routingRevision uint64
+	membership      uint64
+	scopeVersion    uint64
+	height          float32
+	width           float32
+	lastRun         ecs.Tick
+	direct          bool
+	missing         bool
+	initialized     bool
+	damageValid     bool
+	directFrames    uint8
 }
 
 type renderDamage2D struct {
@@ -561,52 +580,31 @@ type RenderPreparation2D struct {
 	PaintUpdated      int
 }
 
-func (node *retainedEntity2D) captureProperties(world *ecs.World, entity ecs.Entity, items []renderItem2D) {
-	node.properties = node.positionCount() != 0 && (!renderOutputsEnabled2D || !world.Has[RenderOutput2D](entity))
-	if !node.properties {
-		return
-	}
-	node.ui = items[node.first].ui
+func (node *retainedEntity2D) readTransform(world *ecs.World, entity ecs.Entity, matrix *mgl32.Mat4, clip *clipRect2D) bool {
 	if node.ui {
 		value := world.GetRef[UIGlobalTransform](entity)
 		if value == nil {
-			node.properties = false
-			return
+			return false
 		}
-		node.matrix, node.clip = value.Matrix, value.clip
+		*matrix, *clip = value.Matrix, value.clip
 	} else {
 		value := world.GetRef[GlobalTransform](entity)
 		if value == nil {
-			node.properties = false
-			return
+			return false
 		}
-		node.matrix, node.clip = value.Matrix, clipRect2D{}
+		*matrix, *clip = value.Matrix, clipRect2D{}
 	}
-	for position := range node.positions {
-		item := &items[position]
-		if item.ui != node.ui || item.clip != node.clip {
-			node.properties = false
-		}
-	}
+	return true
 }
 
 func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.World, entity ecs.Entity, items []renderItem2D) bool {
 	if !node.properties {
 		return false
 	}
-	matrix, clip := node.matrix, node.clip
-	if node.ui {
-		value := world.GetRef[UIGlobalTransform](entity)
-		if value == nil {
-			return false
-		}
-		matrix, clip = value.Matrix, value.clip
-	} else {
-		value := world.GetRef[GlobalTransform](entity)
-		if value == nil {
-			return false
-		}
-		matrix = value.Matrix
+	var matrix mgl32.Mat4
+	var clip clipRect2D
+	if !node.readTransform(world, entity, &matrix, &clip) {
+		return false
 	}
 	linear := matrix
 	linear[12], linear[13] = node.matrix[12], node.matrix[13]
@@ -644,15 +642,42 @@ func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.
 			item.paint.rawBounds[3] += dy
 		}
 	}
-	node.matrix, node.clip = matrix, clip
+	node.matrix = matrix
 	node.dirty = 0
 	return true
 }
 
-func (state *RenderWorld) revisions2D(world *ecs.World) (versions, structures [retainedRenderInputCount2D]uint64) {
-	for i, input := range state.retainedInputs() {
-		versions[i], structures[i] = input.component.ValueRevision(world)
+type renderInputChanges2D struct {
+	mask       uint64
+	writes     uint64
+	dirty      renderNodeDirty2D
+	structural bool
+}
+
+// Only ECS revisions are gated by MutationVersion. Textures, material
+// pointers and dynamic renderers can change without writing to the world.
+func (cache *renderTree2D) syncInputs(world *ecs.World, state *RenderWorld) (changes renderInputChanges2D) {
+	mutation := world.MutationVersion()
+	if cache.mutationVersion == mutation && cache.registry == state.registry2D {
+		return
 	}
+	// Membership counters only increase and any change requires a rebuild.
+	membership := state.materialStructure(world)
+	for i, input := range state.retainedInputs() {
+		version, members := input.component.ValueRevision(world)
+		membership += members
+		previous := cache.versions[i]
+		if version != previous {
+			cache.versions[i] = version
+			changes.mask |= 1 << i
+			changes.dirty |= input.dirty
+			if i >= inheritedRenderInputs2D {
+				changes.writes += version - previous
+			}
+		}
+	}
+	changes.structural = cache.membership != membership || cache.registry != state.registry2D
+	cache.membership, cache.registry, cache.mutationVersion = membership, state.registry2D, mutation
 	return
 }
 
@@ -663,34 +688,17 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	}
 	cache.damageRetention.Record(len(cache.damage))
 	cache.damage, cache.damageValid = cache.damage[:0], false
-	cache.trim(world)
-	inputs := state.retainedInputs()
-	versions, structures := state.revisions2D(world)
+	cache.trim(world, state)
+	changes := cache.syncInputs(world, state)
 	width, height := c.Size()
 	scope, scopeVersion := world.QueryScopeKey()
-	full := !cache.initialized || cache.structures != structures || cache.registry != state.registry2D || cache.width != width || cache.height != height || cache.rasterScale != c.RasterScale() || cache.device != c.Device() || cache.queryScope != scope || cache.scopeVersion != scopeVersion || (renderOutputsEnabled2D && cache.outputRevision != renderOutputRevision2D)
-	full = full || cache.materialStructure != state.materialStructure(world)
-	writes := uint64(0)
-	propertiesOnly := true
-	inputsChanged := versions != cache.versions
-	if inputsChanged && cache.initialized && cache.structures == structures {
-		for i, input := range inputs {
-			if versions[i] == cache.versions[i] {
-				continue
-			}
-			if i >= inheritedRenderInputs2D {
-				writes += versions[i] - cache.versions[i]
-			}
-			if input.dirty != renderNodeDirtyGeometry2D {
-				propertiesOnly = false
-			}
-		}
-	}
+	full := !cache.initialized || changes.structural || cache.width != width || cache.height != height || cache.rasterScale != c.RasterScale() || cache.device != c.Device() || cache.queryScope != scope || cache.scopeVersion != scopeVersion || (renderOutputsEnabled2D && cache.outputRevision != renderOutputRevision2D)
+	propertiesOnly := changes.dirty&^renderNodeDirtyGeometry2D == 0
 	nodeCount := len(cache.nodes)
 	if cache.direct && cache.nodes == nil {
 		nodeCount = cache.retiredNodes
 	}
-	if cache.initialized && !propertiesOnly && writes > uint64(max(16, nodeCount/4)) {
+	if cache.initialized && !changes.structural && !propertiesOnly && changes.writes > uint64(max(16, nodeCount/4)) {
 		// Content that changes densely keeps the sequential extraction path.
 		// Do not copy it into per-entity retained storage or build paint hashes.
 		return cache.extractDirect(c, world, state)
@@ -723,7 +731,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		if len(cache.dirty) != 0 {
 			propertiesOnly = false
 		}
-		if !cache.direct && !cache.missing && len(cache.dirty) == 0 && !inputsChanged {
+		if !cache.direct && !cache.missing && len(cache.dirty) == 0 && changes.mask == 0 {
 			cache.stats.Reused = len(cache.items)
 			if cache.stats.PaintUpdated != 0 {
 				cache.generation++
@@ -735,25 +743,24 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 			since--
 		}
 		cache.changes = world.ChangesSince(since)
-		hierarchyChanged, paintListsChanged := false, false
-		for i, input := range inputs {
-			if cache.versions[i] != versions[i] {
-				if i < inheritedRenderInputs2D && !hierarchyChanged {
-					cache.beginHierarchyChanges(world)
-					hierarchyChanged = true
+		hierarchyChanged := changes.mask&((1<<inheritedRenderInputs2D)-1) != 0
+		if hierarchyChanged {
+			cache.beginHierarchyChanges(world)
+		}
+		inputs := state.retainedInputs()
+		for mask := changes.mask; mask != 0; mask &= mask - 1 {
+			i := bits.TrailingZeros64(mask)
+			input := inputs[i]
+			changed := cache.changes.ChangedEntities(input.component)
+			if i < inheritedRenderInputs2D {
+				for entity := range changed.Unscoped().All {
+					cache.enqueueHierarchy(entity)
 				}
-				paintListsChanged = paintListsChanged || input.dirty == renderNodeDirtyPaintList2D
-				changed := cache.changes.ChangedEntities(input.component)
-				if i < inheritedRenderInputs2D {
-					for entity := range changed.Unscoped().All {
-						cache.enqueueHierarchy(entity)
-					}
-				} else {
-					for entity := range changed.All {
-						// Local order alone cannot introduce a drawable.
-						if input.dirty != renderNodeDirtyOrder2D || cache.nodes[entity] != nil {
-							cache.mark(entity, input.dirty)
-						}
+			} else {
+				for entity := range changed.All {
+					// Local order alone cannot introduce a drawable.
+					if input.dirty != renderNodeDirtyOrder2D || cache.nodes[entity] != nil {
+						cache.mark(entity, input.dirty)
 					}
 				}
 			}
@@ -763,19 +770,9 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		}
 		// Consume slot journals before deciding density by ECS entity count.
 		// One surface can own thousands of independently retained items.
-		if paintListsEnabled2D && paintListsChanged && !cache.direct && !cache.missing {
-			pending := cache.dirty[:0]
-			for _, entity := range cache.dirty {
-				node := cache.nodes[entity]
-				if node.dirty == renderNodeDirtyPaintList2D && cache.patchPaintList(c, world, entity, node) {
-					node.dirty = 0
-					cache.dirtyNodes--
-				} else {
-					pending = append(pending, entity)
-				}
-			}
-			cache.dirty = pending
-			if len(pending) == 0 {
+		if paintListsEnabled2D && changes.dirty&renderNodeDirtyPaintList2D != 0 && !cache.direct && !cache.missing && state.patchPaintLists2D != nil {
+			state.patchPaintLists2D(cache, c, world)
+			if len(cache.dirty) == 0 {
 				cache.stats.Reused = len(cache.items) - cache.stats.Extracted
 				cache.capture(c, world, state)
 				if cache.stats.Extracted != 0 || cache.stats.PaintUpdated != 0 {
@@ -844,8 +841,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 			full = full || node.count != node.positionCount()
 			node.dirty = 0
 			cache.releaseNode(entity, node)
-			node.captureProperties(world, entity, cache.items)
-			node.captureCamera(world, entity, cache.items)
+			node.captureProperties(world, entity, cache.items, state.patchPaintLists2D != nil)
 		}
 		if !full {
 			cache.stats.Extracted += len(items)
@@ -903,8 +899,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		for entity, node := range cache.nodes {
 			node.dirty = 0
 			cache.releaseNode(entity, node)
-			node.captureProperties(world, entity, cache.items)
-			node.captureCamera(world, entity, cache.items)
+			node.captureProperties(world, entity, cache.items, state.patchPaintLists2D != nil)
 			for position := range node.positions {
 				cache.items[position].part = part
 				cache.partPositions[part] = uint32(position)
@@ -963,7 +958,7 @@ func (cache *renderTree2D) extractDirect(c *graphics.Canvas2D, world *ecs.World,
 }
 
 // Observe once per extraction, including clean frames where no collector runs.
-func (cache *renderTree2D) trim(world *ecs.World) {
+func (cache *renderTree2D) trim(world *ecs.World, state *RenderWorld) {
 	snapshots := world.FrameValue[renderSnapshots2DScratch, renderSnapshots2D]()
 	if world.FrameValue[renderSnapshots2DScratch, reuse.Retention]().TrimCapacity(snapshots.capacity(), 0, 64) != 0 {
 		// These are collector intermediates. Retained owners have copied their
@@ -971,7 +966,9 @@ func (cache *renderTree2D) trim(world *ecs.World) {
 		// the next extraction replaces them.
 		*snapshots = renderSnapshots2D{}
 	}
-	world.FrameValue[spineRenderBatch2DScratch, spineRenderScratch2D]().trim()
+	if state.batchDrawers2D[renderItemSpine2D] != nil {
+		world.FrameValue[spineRenderBatch2DScratch, spineRenderScratch2D]().trim()
+	}
 	cache.trimNested()
 	cache.hierarchyQueue = cache.hierarchyRetention[0].Trim(cache.hierarchyQueue[:0], 64)
 	cache.hierarchyMarks = cache.hierarchyRetention[1].Trim(cache.hierarchyMarks[:0], 64)
@@ -1002,15 +999,15 @@ func (cache *renderTree2D) trim(world *ecs.World) {
 }
 
 func (cache *renderTree2D) capture(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld) {
-	cache.versions, cache.structures = state.revisions2D(world)
+	// Collectors can write back to components, e.g. when laying out text.
+	cache.syncInputs(world, state)
 	cache.width, cache.height = c.Size()
 	cache.rasterScale, cache.device = c.RasterScale(), c.Device()
-	cache.registry, cache.textureRevision = state.registry2D, graphics.TextureRevision()
+	cache.textureRevision = graphics.TextureRevision()
 	cache.queryScope, cache.scopeVersion = world.QueryScopeKey()
 	if renderOutputsEnabled2D {
 		cache.outputRevision = renderOutputRevision2D
 	}
-	cache.materialStructure = state.materialStructure(world)
 	cache.nodeMapRetention.Record(len(cache.nodes))
 	cache.textureMapRetention.Record(len(cache.textures))
 	cache.lastRun, cache.initialized = world.ChangeTick(), true

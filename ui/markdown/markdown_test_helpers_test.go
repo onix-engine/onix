@@ -13,7 +13,7 @@ import (
 func newUIWorld(t *testing.T) *ecs.World {
 	t.Helper()
 	world := ecs.NewWorld()
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](world)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](world)
 	world.InsertResource(input.NewState())
 	camera := scene.SpawnCamera2D(world)
 	component := world.GetMut[scene.Camera](camera)

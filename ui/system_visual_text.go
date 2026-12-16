@@ -176,14 +176,13 @@ func syncSelectorScrollElement(world *ecs.World, entity, owner ecs.Entity, thumb
 		setUIStackIndex(world, entity, selectorPopupStackBase+3)
 		applySurface(world, entity, size.Width, size.Height, style.Track)
 	} else {
-		maxScroll := max(contentHeight-listHeight, 0)
-		thumbHeight := scrollThumbSize(listHeight, listHeight, contentHeight, selectorScrollMinThumbSize)
 		transform.Translation.X.Value = listSize.Width - (selectorScrollBarSize+selectorScrollThumbSize)*.5
 		scrollY := float32(0)
 		if scroll, exists := world.Get[scene.UIScroll](owner); exists {
 			scrollY = -scroll.Position.Y()
 		}
-		transform.Translation.Y.Value = scrollThumbOffset(listHeight, thumbHeight, scrollY, maxScroll)
+		position, thumbHeight := scrollThumb(listHeight, listHeight, contentHeight, selectorScrollMinThumbSize, scrollY)
+		transform.Translation.Y.Value = position
 		size.Width = visibleLength(visible, selectorScrollThumbSize)
 		size.Height = visibleLength(visible, thumbHeight)
 		setUIStackIndex(world, entity, selectorPopupStackBase+4)
@@ -191,42 +190,40 @@ func syncSelectorScrollElement(world *ecs.World, entity, owner ecs.Entity, thumb
 	}
 }
 
-func syncCaretElement(world *ecs.World, entity, owner, valueEntity ecs.Entity, transform *scene.UITransform, size *scene.Size2D, skin *Skin) {
-	value, composition, caret, focused := textFieldState(world, owner)
-	field, fieldExists := world.Get[TextField](owner)
-	valueText := world.GetRef[scene.Text2D](valueEntity)
-	valueTransform, transformOK := world.Get[scene.UITransform](valueEntity)
-	if valueText == nil || !transformOK || valueText.Font == nil {
-		applySurface(world, entity, 0, 0, SurfaceStyle{})
-		return
-	}
-
-	caret = max(0, caret) // TextCaretRect2D clamps while locating the caret.
-	caretValue := value
-	caretIndex := caret
-	if fieldExists && field.Password {
-		caretValue = piecetree.FromString(maskedTextFieldPrefix(world, owner, field, caret))
-		caretIndex = caretValue.Runes()
-	} else if composition != "" {
-		if !fieldExists {
-			field = TextField{Value: value.String(), Composition: composition, Caret: caret, Focused: focused}
-		}
-		caretValue = textFieldVisualSnapshot(world, owner, field)
-		caretIndex = caret + utf8.RuneCountInString(composition)
-	}
-	caretX, caretY, caretWidth, caretHeight, ok := scene.TextCaretRect2D(valueText, caretValue, caretIndex)
+func syncCaretElement(world *ecs.World, entity, owner, valueEntity ecs.Entity, transform *scene.UITransform, skin *Skin) {
+	rect, ok := textCaretRect(world, owner, valueEntity)
 	if !ok {
 		applySurface(world, entity, 0, 0, SurfaceStyle{})
 		return
 	}
-	transform.Translation.X.Value = valueTransform.Translation.X.Value + caretX
-	transform.Translation.Y.Value = valueTransform.Translation.Y.Value + caretY
-	size.Width = caretWidth
-	size.Height = caretHeight
-	applySurface(world, entity, size.Width, size.Height, textFieldStyleFor(world, owner, skin).Caret)
+	transform.Translation.X.Value, transform.Translation.Y.Value = rect.X, rect.Y
+	applySurface(world, entity, rect.W, rect.H, textFieldStyleFor(world, owner, skin).Caret)
 	if control, ok := controlViewFor(world, owner); ok {
 		setUIStackIndex(world, entity, control.StackIndex+3)
 	}
+}
+
+// Both sprite and surface carets are measured in the displayed text, including IME preedit.
+func textCaretRect(world *ecs.World, owner, valueEntity ecs.Entity) (selectionRect, bool) {
+	text := world.GetRef[scene.Text2D](valueEntity)
+	transform := world.GetRef[scene.UITransform](valueEntity)
+	field := world.GetRef[TextField](owner)
+	if text == nil || text.Font == nil || transform == nil || field == nil {
+		return selectionRect{}, false
+	}
+	value, caret := field.Text(), max(0, field.Caret)
+	if field.Password {
+		mask := maskedTextFieldPrefix(world, owner, *field, caret)
+		value, caret = piecetree.FromString(mask), len(mask)
+	} else if field.Composition != "" {
+		value = textFieldVisualSnapshot(world, owner, *field)
+		if field.Buffer != nil {
+			caret = max(0, min(field.Anchor, field.Caret))
+		}
+		caret += utf8.RuneCountInString(field.Composition)
+	}
+	x, y, w, h, ok := scene.TextCaretRect2D(text, value, caret)
+	return selectionRect{X: transform.Translation.X.Value + x, Y: transform.Translation.Y.Value + y, W: w, H: h}, ok
 }
 
 type selectionRect struct{ X, Y, W, H float32 }
@@ -239,15 +236,9 @@ func syncSelection(world *ecs.World, entity, owner, valueEntity ecs.Entity, skin
 	rects := *visual
 	count := 0
 	changed := false
-	field := world.GetRef[TextField](owner)
 	text := world.GetRef[scene.Text2D](valueEntity)
 	transform := world.GetRef[scene.UITransform](valueEntity)
-	if field != nil && field.Focused && field.Anchor != field.Caret && text != nil && text.Font != nil && transform != nil {
-		value := field.Text()
-		if field.Password {
-			value = piecetree.FromString(maskedTextFieldValue(world, owner, *field))
-		}
-		start, end := orderedSelection(field.Anchor, field.Caret)
+	if value, start, end, ok := fieldSelection(world, owner); ok && text != nil && text.Font != nil && transform != nil {
 		for r := range textSelectionRects(text, *transform, value, start, end, textFieldViewportHeight(world, owner)) {
 			rect := scene.TextRangeRect2D{X: r.X, Y: r.Y, Width: r.W, Height: r.H}
 			if count == len(rects) {
@@ -269,7 +260,7 @@ func syncSelection(world *ecs.World, entity, owner, valueEntity ecs.Entity, skin
 	applySurface(world, entity, 0, 0, textFieldStyleFor(world, owner, skin).Selection)
 }
 
-func textSelectionRects[V piecetree.Value](text *scene.Text2D, transform scene.UITransform, value V, start, end int, viewportHeight float32) iter.Seq[selectionRect] {
+func textSelectionRects(text *scene.Text2D, transform scene.UITransform, value piecetree.Snapshot, start, end int, viewportHeight float32) iter.Seq[selectionRect] {
 	x, y := transform.Translation.X.Value, transform.Translation.Y.Value
 	return func(yield func(selectionRect) bool) {
 		top, bottom := float32(0), float32(0)
@@ -296,19 +287,17 @@ func textFieldViewportHeight(world *ecs.World, owner ecs.Entity) float32 {
 	return 0
 }
 
-func textFieldSelection(world *ecs.World, owner ecs.Entity) (int, int, bool) {
-	if field, ok := world.Get[TextField](owner); ok {
-		start, end := orderedSelection(field.Anchor, field.Caret)
-		return start, end, field.Focused
+func fieldSelection(world *ecs.World, owner ecs.Entity) (piecetree.Snapshot, int, int, bool) {
+	field := world.GetRef[TextField](owner)
+	if field == nil || !field.Focused || field.Anchor == field.Caret {
+		return piecetree.Snapshot{}, 0, 0, false
 	}
-	return 0, 0, false
-}
-
-func textFieldState(world *ecs.World, owner ecs.Entity) (value piecetree.Snapshot, composition string, caret int, focused bool) {
-	if field, ok := world.Get[TextField](owner); ok {
-		return field.Text(), field.Composition, field.Caret, field.Focused
+	start, end := orderedSelection(field.Anchor, field.Caret)
+	value := field.Text()
+	if field.Password {
+		value = piecetree.FromString(maskedTextFieldValue(world, owner, *field))
 	}
-	return piecetree.Snapshot{}, "", 0, false
+	return value, start, end, true
 }
 
 type textFieldMaskCache struct {

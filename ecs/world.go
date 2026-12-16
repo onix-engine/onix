@@ -128,8 +128,6 @@ func NewWorld() *World {
 		archetypesByHash:  map[uint64]*archetype{},
 		queryCaches:       map[uint64]*queryCache{},
 		simpleQueryCaches: map[simpleQueryKey]*queryCache{},
-		resources:         map[reflect.Type]any{},
-		messages:          map[reflect.Type]messageStore{},
 		frameScratch:      map[reflect.Type]any{},
 	}
 	world.archetypeFor(nil)
@@ -265,9 +263,7 @@ func (w *World) spawnReserved(entity Entity, entries []preparedBundleEntry, hasB
 		} else {
 			value = prepared.entry.(bundleValue)
 		}
-		column := table.columns[i]
-		value.appendTo(column)
-		column.appendNewTicks(tick)
+		value.appendTo(table.columns[i], tick)
 	}
 	w.commitSpawn(index, table, row)
 	committed = true
@@ -346,7 +342,7 @@ func (world *World) Insert[T any](entity Entity, value T) error {
 	storage, row := world.insertColumn(meta, id)
 	column := storage.typed[T]()
 	if row < 0 {
-		column.appendValue(value)
+		column.appendValue(&value, 0)
 	} else {
 		column.values[row] = value
 	}
@@ -359,6 +355,9 @@ func (w *World) structuralEntity(entity Entity) (uint32, *entityMeta, bool) {
 	return w.entityMeta(entity)
 }
 
+// Keep error formatting out of every typed insert and patch.
+//
+//go:noinline
 func missingEntityError(entity Entity) error {
 	return errors.New("ecs: entity " + strconv.FormatUint(uint64(entity), 10) + " does not exist")
 }
@@ -757,4 +756,15 @@ func (w *World) mutationTick() Tick {
 		return w.activeChangeTick
 	}
 	return w.nextChangeTick()
+}
+
+// Allocate each registry on its first write. Share insertion and its write
+// barrier across the concrete resource and message types.
+//
+//go:noinline
+func storeTyped[V any](registry *map[reflect.Type]V, key reflect.Type, value V) {
+	if *registry == nil {
+		*registry = make(map[reflect.Type]V)
+	}
+	(*registry)[key] = value
 }

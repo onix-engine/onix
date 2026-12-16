@@ -62,3 +62,30 @@ func BenchmarkCandidateCascade(b *testing.B) {
 		})
 	}
 }
+
+func TestCascadeBorrowsWinningDeclarationsUntilReset(t *testing.T) {
+	node := uinode.NewElement("div", uinode.Attribute{Name: "style", Value: "color:blue;width:2px!important"})
+	sheet, err := css.Parse("div{color:red!important;width:1px!important}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	PrecompileConstants(sheet)
+	scratch := acquireCascadeScratch()
+	defer releaseCascadeScratch(scratch)
+	scratch.compiled = compileStylesheet(sheet)
+	inline := inlineStyleCache.parse(node.AttrValue("style"))
+	values := collectSpecifiedValuesInto(node, sheet, nil, nil, scratch)
+	if color, width := values.get(propertyColor), values.get(propertyWidth); color == nil || width == nil || color.preparedDeclaration != &scratch.compiled.declarations[0][0] || width.preparedDeclaration != &inline[1] {
+		t.Fatal("cascade did not borrow the winning stylesheet and inline declarations")
+	}
+	entries := values.entries
+	values.reset()
+	if values.get(propertyColor) != nil || values.get(propertyWidth) != nil {
+		t.Fatal("reset left stale property indices")
+	}
+	for i := range entries {
+		if entries[i].preparedDeclaration != nil {
+			t.Fatal("reused workspace retained a declaration")
+		}
+	}
+}

@@ -178,7 +178,7 @@ func Run(directory string) error {
 func (a *ModuleEditor) installSystems(app *onix.App) error {
 	registerEditorUIRenderers2D(app.World)
 	scene.RegisterCameraRenderer2D(app.World)
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](app.World)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](app.World)
 	app.World.InsertResource(editorUITheme(a.font))
 	camera := scene.SpawnCamera2D(app.World)
 	app.World.GetMut[scene.Camera](camera).Clear = false

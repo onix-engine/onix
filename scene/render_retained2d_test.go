@@ -65,6 +65,31 @@ func TestRetainedRender2DUnusedDynamicInputs(t *testing.T) {
 	}
 }
 
+func TestRetainedRender2DMixedInputChanges(t *testing.T) {
+	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
+	state := RenderWorldFor(world)
+	incrementalFrame(t, world, canvas)
+	world.InsertResource(42)
+	incrementalFrame(t, world, canvas)
+	if state.Preparation2D.Reused != len(entities) || state.Preparation2D.Sorted {
+		t.Fatal("unrelated resource write invalidated the render tree")
+	}
+	world.GetMut[Sprite2D](entities[0]).Shape.Fill = graphics.Black
+	world.GetMut[UIGlobalTransform](entities[1]).Matrix[12] = 123
+	incrementalFrame(t, world, canvas)
+	if state.Preparation2D.Extracted != 2 || state.Items2D[0].snapshot[Sprite2D]().Shape.Fill != graphics.Black || state.Items2D[1].transform[12] != 123 {
+		t.Fatalf("mixed content and geometry changes were lost: %+v", state.Preparation2D)
+	}
+	world.Remove[Visibility](entities[0])
+	if err := world.Insert(entities[1], RenderOrder2D(1)); err != nil {
+		t.Fatal(err)
+	}
+	incrementalFrame(t, world, canvas)
+	if len(state.Items2D) != len(entities)-1 || state.Items2D[0].entity != entities[1] {
+		t.Fatal("simultaneous component addition and removal retained a stale item")
+	}
+}
+
 func TestRetainedRender2DLateTilemapRegistration(t *testing.T) {
 	world, canvas, _, entities := incrementalRenderFixture(t, 10, false)
 	state := RenderWorldFor(world)
@@ -371,5 +396,34 @@ func BenchmarkRetainedRender2DStatic(b *testing.B) {
 			}
 			b.ReportMetric(float64(bytes), "retained-B")
 		})
+	}
+}
+
+func TestDynamicRenderInputsAreLocalAndIdempotent(t *testing.T) {
+	w := ecs.NewWorld()
+	state := RenderWorldFor(w)
+	RegisterTextRenderer2D(w)
+	if state.patchPaintLists2D != nil {
+		t.Fatal("text-only renderer installed the paint list patcher")
+	}
+	RegisterSpriteRenderer2D(w)
+	if (state.patchPaintLists2D != nil) != paintListsEnabled2D {
+		t.Fatal("paint list patcher and collector registration differ")
+	}
+	register := func() {
+		RegisterSpineRenderer2D(w)
+		RegisterParticleRenderer2D(w)
+		RegisterTilemapRenderer2D(w)
+		RegisterSpriteTrailRenderer2D(w)
+		RegisterSpriteLayersRenderer2D(w)
+	}
+	register()
+	revision := state.registry2D
+	register()
+	if len(state.inputs2D) != baseRenderInputCount2D+5 || state.registry2D != revision {
+		t.Fatalf("duplicate registration changed inputs or revision: %d/%d", len(state.inputs2D), state.registry2D)
+	}
+	if got := len(NewRenderWorld().retainedInputs()); got != baseRenderInputCount2D {
+		t.Fatalf("a second world inherited %d dynamic inputs", got-baseRenderInputCount2D)
 	}
 }

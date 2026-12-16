@@ -89,3 +89,17 @@ func TestFilterFunctionDefaultsAndInvalidArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedKeywordFields(t *testing.T) {
+	for id := propertyInvalid + 1; id < propertyCount; id++ {
+		for _, keyword := range id.keywords() {
+			var computed ComputedStyle
+			if err := applyProperty(&computed, id, keyword, nil, parseContext{}); err != nil {
+				t.Fatalf("%s rejected %q: %v", id.name(), keyword, err)
+			}
+			if got := compiledValueField(&computed, id); got == nil || *got != Keyword(keyword) {
+				t.Fatalf("%s did not store %q", id.name(), keyword)
+			}
+		}
+	}
+}

@@ -7,8 +7,10 @@ import (
 )
 
 type webViewTestHandle struct {
-	navigate    []string
+	onDestroy   func()
+	destroyErr  error
 	navigateErr error
+	navigate    []string
 	html        []string
 	bounds      []WebViewBounds
 	visible     []bool
@@ -39,7 +41,10 @@ func (h *webViewTestHandle) SetVisible(visible bool) error {
 
 func (h *webViewTestHandle) Destroy() error {
 	h.destroy++
-	return nil
+	if h.onDestroy != nil {
+		h.onDestroy()
+	}
+	return h.destroyErr
 }
 
 type webViewTestBackend struct {
@@ -229,5 +234,94 @@ func TestWebViewRetriesOnlyFailedUpdates(t *testing.T) {
 	sync()
 	if len(backend.handle.navigate) != 2 || len(backend.handle.bounds) != 1 {
 		t.Fatal("incorrect retry", backend.handle)
+	}
+}
+
+func TestWebViewRecreationIgnoresRetiredCallbacks(t *testing.T) {
+	w := ecs.NewWorld()
+	backend := &webViewTestBackend{}
+	runtime := NewWebViewRuntime(backend)
+	w.InsertResource(runtime)
+	view := NewWebView("https://example.test")
+	calls := 0
+	view.Bind("test", func(payload string) (string, error) {
+		calls++
+		return payload, nil
+	})
+	spawner := w.NewSpawner1[WebView]()
+	entity := spawner.Spawn(view)
+	run := func() {
+		t.Helper()
+		if err := WebViewSystem("").Run(w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	retired := backend.handle
+	retired.onDestroy = func() {
+		if _, err := backend.invoke[0]("test", "destroying"); err != ErrWebViewUnavailable {
+			t.Error("callback was still active during destruction", err)
+		}
+		backend.events[0](WebViewEvent{Kind: WebViewEventClosed})
+	}
+	backend.handle = nil
+	w.GetMut[WebView](entity).DevTools = true
+	run()
+	current := backend.handle
+	backend.events[0](WebViewEvent{Kind: WebViewEventNavigation, URL: "old"})
+	if _, err := backend.invoke[0]("test", "old"); err == nil || calls != 0 {
+		t.Error("retired callback invoked a current binding")
+	}
+	backend.events[1](WebViewEvent{Kind: WebViewEventReady})
+	run()
+	if h, ok := runtime.Handle(entity); !ok || h != current || len(backend.options) != 2 || retired.destroy != 1 {
+		t.Fatalf("stale close replaced the new handle, creates=%d", len(backend.options))
+	}
+	reader := &ecs.MessageReader[WebViewEvent]{}
+	events := reader.ReadInto(w, nil)
+	if len(events) != 1 || events[0].Kind != WebViewEventReady {
+		t.Fatalf("unexpected events after recreation: %+v", events)
+	}
+	if got, err := backend.invoke[1]("test", "new"); err != nil || got != "new" || calls != 1 {
+		t.Fatal("replacement lost its bindings", got, err)
+	}
+	backend.events[1](WebViewEvent{Kind: WebViewEventClosed})
+	backend.events[1](WebViewEvent{Kind: WebViewEventNavigation, URL: "after close"})
+	run()
+	if len(backend.options) != 3 {
+		t.Fatal("current handle close was ignored")
+	}
+	events = reader.ReadInto(w, nil)
+	if len(events) != 2 || events[0].Kind != WebViewEventMessage || events[1].Kind != WebViewEventClosed {
+		t.Fatalf("unexpected events around close: %+v", events)
+	}
+}
+
+func TestWebViewFailedDestroyKeepsLiveBindings(t *testing.T) {
+	w := ecs.NewWorld()
+	backend := &webViewTestBackend{}
+	w.InsertResource(NewWebViewRuntime(backend))
+	view := NewWebViewHTML("initial")
+	view.OnInvoke = func(name, payload string) (string, error) { return payload, nil }
+	spawner := w.NewSpawner1[WebView]()
+	entity := spawner.Spawn(view)
+	system := WebViewSystem("")
+	if err := system.Run(w); err != nil {
+		t.Fatal(err)
+	}
+	backend.handle.destroyErr = ErrWebViewUnavailable
+	w.GetMut[WebView](entity).Transparent = true
+	if err := system.Run(w); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := backend.invoke[0]("echo", "live"); err != nil || got != "live" || len(backend.options) != 1 {
+		t.Fatalf("failed destruction lost the live view: %q %v", got, err)
+	}
+	backend.handle.destroyErr = nil
+	if err := system.Run(w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.invoke[0]("echo", "old"); err != ErrWebViewUnavailable || len(backend.options) != 2 {
+		t.Fatalf("successful retry did not retire old view: %v", err)
 	}
 }

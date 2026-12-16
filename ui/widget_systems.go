@@ -15,15 +15,52 @@ type widgetSystems struct {
 	menus     *menuSystems
 	selectors *selectorSystems
 	joystick  *joystickSystems
-	tabs      func(*ecs.World, *Skin)
+	tabs      *tabSystems
+	checkbox  *checkboxSystems
+	progress  *progressSystems
+	number    *numberSystems
 	groups    func(*ecs.World, *Skin)
-	grid      func(*ecs.World, *Skin)
+	grid      *gridSystems
 }
+
+type checkboxSystems struct {
+	reset    func(*ecs.World)
+	activate func(*ecs.World, ecs.Entity)
+	part     func(*ecs.World, ecs.Entity, ecs.Entity, bool, scene.UITransform, *Skin) scene.UITransform
+	defaults func(*Skin, Theme)
+}
+
+var nativeCheckbox = checkboxSystems{resetCheckboxes, activateCheckbox, syncCheckboxElement, (*Skin).setCheckboxDefaults}
+
+type progressSystems struct {
+	reset   func(*ecs.World)
+	pointer func(*ecs.World, *scene.InputEvent)
+	sync    func(*ecs.World, *Skin)
+}
+
+var nativeProgress = progressSystems{resetProgress, updateProgressPointer, syncProgress}
+
+type numberSystems struct {
+	reset func(*ecs.World)
+	wheel func(*ecs.World, ecs.Entity, float32) bool
+	step  func(*ecs.World, ecs.Entity, int, bool) bool
+	sync  func(*ecs.World)
+}
+
+var nativeNumber = numberSystems{resetNumberInputs, updateFocusedNumberInputWheel, stepNumberInput, syncNumberInputs}
+
+type tabSystems struct {
+	sync     func(*ecs.World, *Skin)
+	item     func(*ecs.World, ecs.Entity, TabItem, controlView, *Skin, bool, ControlState) SurfaceStyle
+	defaults func(*Skin, Theme)
+}
+
+var nativeTabs = tabSystems{syncTabs, syncTabItemSurface, (*Skin).setTabDefaults}
 
 type scrollSystems struct {
 	prepare  func(*ecs.World)
 	finalize func(*ecs.World)
-	part     func(*ecs.World, ecs.Entity, ecs.Entity, surfaceRow, *Skin)
+	part     func(*ecs.World, ecs.Entity, ecs.Entity, surfaceRow, *Skin, scrollPart)
 }
 
 var nativeScroll = scrollSystems{prepare: prepareNativeScrollAreas, finalize: finalizeNativeScrollAreas, part: syncScrollAreaElement}
@@ -34,7 +71,7 @@ type fieldSystems struct {
 	content   func(*ecs.World, ecs.Entity, ecs.Entity, scene.Text2D, Theme, bool) scene.Text2D
 	layout    func(*ecs.World, ecs.Entity, ecs.Entity, scene.UITransform, controlView) (scene.UITransform, bool)
 	positions func(*ecs.World)
-	part      func(fieldParts, *ecs.World, ecs.Entity, ecs.Entity, surfaceRow, *Skin) fieldParts
+	part      func(fieldParts, *ecs.World, ecs.Entity, ecs.Entity, surfaceRow, *Skin, scrollPart) fieldParts
 }
 
 var nativeFields = fieldSystems{
@@ -64,19 +101,7 @@ var nativeMenus = menuSystems{
 		syncMenus(world, metrics)
 		syncContextMenus(world, metrics)
 	},
-	part: func(world *ecs.World, entity, owner ecs.Entity, row surfaceRow, skin *Skin, metrics syncMetrics) bool {
-		transform, size := row.B.Get(), row.C.Get()
-		switch {
-		case world.Has[Part[MenuPanelPart]](entity):
-			syncMenuPanelElement(world, entity, owner, &transform, &size, skin, metrics.menus)
-		case world.Has[Part[ContextMenuPanelPart]](entity):
-			syncContextMenuPanelElement(world, entity, owner, &transform, &size, skin, metrics.contextMenus)
-		default:
-			return false
-		}
-		ecs.CommitComponent(row.B, transform)
-		return true
-	},
+	part: syncMenuPanelElement,
 }
 
 type selectorSystems struct {
@@ -87,12 +112,20 @@ type selectorSystems struct {
 
 var nativeSelectors = selectorSystems{metrics: formSelectorMetrics, sync: syncSelectors, part: syncSelectorPopupPart}
 
-type joystickSystems struct {
-	input func(*ecs.World, *scene.InputEvent)
-	sync  func(*ecs.World, *Skin)
+type gridSystems struct {
+	sync     func(*ecs.World, *Skin)
+	defaults func(*Skin, Theme)
 }
 
-var nativeJoystick = joystickSystems{updateVirtualJoystickInput, syncVirtualJoysticks}
+var nativeGrid = gridSystems{syncImageGridSurfaces, (*Skin).setGridDefaults}
+
+type joystickSystems struct {
+	defaults func(*Skin, Theme)
+	input    func(*ecs.World, *scene.InputEvent)
+	sync     func(*ecs.World, *Skin)
+}
+
+var nativeJoystick = joystickSystems{(*Skin).setJoystickDefaults, updateVirtualJoystickInput, syncVirtualJoysticks}
 
 func widgetsFor(world *ecs.World) *widgetSystems {
 	return &runtimeSystemsFor(world).widgets
@@ -102,18 +135,26 @@ func widgetsFor(world *ecs.World) *widgetSystems {
 // the same systems.
 func enableWidget[T any](world *ecs.World) {
 	switch any(*new(T)).(type) {
-	case TextField, Textarea, NumberInput:
+	case Toggle[bool]:
+		widgetsFor(world).checkbox = &nativeCheckbox
+	case Progress:
+		widgetsFor(world).progress = &nativeProgress
+	case NumberInput:
+		widgets := widgetsFor(world)
+		widgets.number = &nativeNumber
+		widgets.fields = &nativeFields
+	case TextField, Textarea:
 		widgetsFor(world).fields = &nativeFields
 	case Menu, ContextMenu:
 		widgetsFor(world).menus = &nativeMenus
 	case Selector:
 		widgetsFor(world).selectors = &nativeSelectors
 	case Tab:
-		widgetsFor(world).tabs = syncTabs
+		widgetsFor(world).tabs = &nativeTabs
 	case ButtonGroup:
 		widgetsFor(world).groups = syncButtonGroups
 	case ImageGrid:
-		widgetsFor(world).grid = syncImageGridSurfaces
+		widgetsFor(world).grid = &nativeGrid
 	case ScrollArea, ScrollContent:
 		widgetsFor(world).scroll = &nativeScroll
 	case VirtualJoystick:
@@ -130,7 +171,8 @@ type AllWidgets struct{}
 func (AllWidgets) registerRuntime(systems *runtimeSystems) {
 	Widgets{}.registerRuntime(systems)
 	systems.widgets = widgetSystems{
+		checkbox: &nativeCheckbox, progress: &nativeProgress, number: &nativeNumber,
 		authored: syncAuthoredControlParts, scroll: &nativeScroll, fields: &nativeFields, menus: &nativeMenus, selectors: &nativeSelectors,
-		joystick: &nativeJoystick, tabs: syncTabs, groups: syncButtonGroups, grid: syncImageGridSurfaces,
+		joystick: &nativeJoystick, tabs: &nativeTabs, groups: syncButtonGroups, grid: &nativeGrid,
 	}
 }

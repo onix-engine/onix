@@ -153,7 +153,7 @@ func TestWorkspaceProgressKeepsNewestLogLineVisible(t *testing.T) {
 	a.runBuilding = true
 	a.buildProgress = newBuildProgressFeed(nil)
 	world := ecs.NewWorld()
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](world)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](world)
 	syncLog := func() ecs.Entity {
 		t.Helper()
 		a.updateBuildProgress()

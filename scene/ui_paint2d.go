@@ -82,9 +82,7 @@ func collectUIPaint2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderS
 			// Retained fragments stay addressable when fully clipped. A scroll
 			// can expose them via a transform-only update.
 			sprite := snapshots.addSprite(Sprite2D{Shape: shape, Width: width, Height: height, Alpha: alpha})
-			item := newSpriteRenderItem2D(uint32(len(items)), entity, sprite, nil, AnchorTopLeft, matrix, transform.clip, width, height, true, info.sortIndex+fragment.StackOffset)
-			item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-			items = append(items, item)
+			items = appendSprite2D(items, entity, &info, sprite, nil, AnchorTopLeft, matrix, transform.clip, width, height, true, info.sortIndex+fragment.StackOffset)
 		}
 	}
 	return items

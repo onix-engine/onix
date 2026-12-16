@@ -220,11 +220,11 @@ func TestCombinedTextWidthsPreserveLabelsAndReadOnlyMeasurement(t *testing.T) {
 		t.Fatal(err)
 	}
 	version := world.MutationVersion()
-	icons, labels := collectTextWidths(world, theme)
+	icons, labels := syncTextContent(world, theme)
 	if icons[owner] <= 0 || labels[owner] <= 0 || world.MutationVersion() != version {
 		t.Fatal("combined measurement failed or marked text changed")
 	}
-	if allocs := testing.AllocsPerRun(100, func() { collectTextWidths(world, theme) }); allocs != 0 {
+	if allocs := testing.AllocsPerRun(100, func() { syncTextContent(world, theme) }); allocs != 0 {
 		t.Fatalf("combined measurement allocations=%v", allocs)
 	}
 }

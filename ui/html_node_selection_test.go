@@ -10,7 +10,7 @@ import (
 
 func TestHTMLNodeSelectionRefreshesSelectorAndLabel(t *testing.T) {
 	world := ecs.NewWorld()
-	RegisterRuntimeFeature[FullRuntime](world)
+	RegisterRuntimeFeature[HTMLRenderer](world)
 	surface := htmlui.New(`<select id="mode"><option>A</option><option>B</option></select>`)
 	surface.Width, surface.Height = 200, 100
 	spawner := world.NewSpawner1[htmlui.Surface]()

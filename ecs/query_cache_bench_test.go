@@ -72,8 +72,9 @@ func BenchmarkScopeStructuralRefresh(b *testing.B) {
 func spawnQueryDistributionEntity(world *World, table *archetype) Entity {
 	entity := world.reserveEntity()
 	row, tick := table.appendEntity(entity), world.mutationTick()
+	value := 1
 	for _, storage := range table.columns {
-		storage.typed[int]().append(1, tick)
+		storage.typed[int]().appendValue(&value, tick)
 	}
 	index, _ := entity.Index()
 	world.commitSpawn(index, table, row)

@@ -56,7 +56,8 @@ func TestClassicScrollbarDraggingOutsideContentClip(t *testing.T) {
 		if err := SyncUIGlobalTransformSystem("").Run(world); err != nil {
 			t.Fatal(err)
 		}
-		if pointInUIScrollContainer(world, area, 100, 100, 1, point.X(), point.Y()) {
+		size, _ := world.Get[Size2D](area)
+		if _, hit := scroll.hitTest(world, area, scroll.geometry(size), point.X(), point.Y()); hit {
 			t.Fatal("classic scrollbar accepted a point outside its ancestor clip")
 		}
 	}

@@ -35,7 +35,7 @@ func TestScrollAreaHiddenBarsKeepContentScrolling(t *testing.T) {
 		t.Fatalf("hidden bar metrics = %+v", metrics)
 	}
 	for entity, part := range world.Query[Relation[SurfaceStyle]]().All {
-		if part.Ref().Owner == area && isScrollPart(world, entity) {
+		if part.Ref().Owner == area && scrollPartFor(world, entity) != 0 {
 			if size, _ := world.Get[scene.Size2D](entity); size.Width != 0 || size.Height != 0 {
 				t.Fatalf("hidden scrollbar part has size %+v", size)
 			}
@@ -124,5 +124,51 @@ func TestScrollAreaReservedSpace(t *testing.T) {
 	metrics, _ = GetScrollAreaMetrics(world, area)
 	if metrics.ViewportWidth != 120 || metrics.ViewportHeight != 80 || metrics.HorizontalVisible {
 		t.Fatalf("overlay metrics=%+v", metrics)
+	}
+}
+
+func TestScrollThumbSpriteMatchesSurface(t *testing.T) {
+	world := newUIWorld(t)
+	owner := SpawnScrollArea(world, ScrollAreaOptions{
+		Width: 110, Height: 90, ContentWidth: 200, ContentHeight: 160,
+		ReserveScrollbarSpace: true, BarSize: 10, ThumbBarSize: 6, HoverBarSize: 8,
+	})
+	surface, ok := FindPart[ScrollThumbVerticalPart, SurfaceStyle](world, owner)
+	if !ok {
+		t.Fatal("missing vertical thumb")
+	}
+	sprite := spawnAuthoredTextFieldSprite(world, owner, 0, 0, 1, 1)
+	if err := BindRelation[Control](world, sprite, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := BindPart[ScrollThumbVerticalPart](world, sprite); err != nil {
+		t.Fatal(err)
+	}
+	SetScrollAreaOffset(world, owner, mgl32.Vec2{0, 40})
+	for _, drag := range []bool{false, true} {
+		world.GetMut[ScrollArea](owner).DraggingVertical = drag
+		if err := Sync(world); err != nil {
+			t.Fatal(err)
+		}
+		native := world.GetRef[scene.UITransform](surface).Translation
+		authored := world.GetRef[scene.UITransform](sprite).Translation
+		size := world.GetRef[scene.Size2D](surface)
+		image := world.GetRef[scene.Sprite2D](sprite)
+		width := float32(6)
+		if drag {
+			width = 8
+		}
+		if native != authored || native.X.Value != 105-width/2 || native.Y.Value != 20 ||
+			size.Width != width || size.Height != 40 || image.Width != width || image.Height != 40 {
+			t.Fatalf("drag=%t: surface at %v size %v, sprite at %v size %vx%v", drag, native, *size, authored, image.Width, image.Height)
+		}
+	}
+	world.GetMut[ScrollArea](owner).ContentHeight = 40
+	if err := Sync(world); err != nil {
+		t.Fatal(err)
+	}
+	assertVisibility(t, world, sprite, false)
+	if size := world.GetRef[scene.Size2D](surface); *size != (scene.Size2D{}) {
+		t.Fatalf("hidden surface still occupies %v", *size)
 	}
 }

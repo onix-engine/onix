@@ -748,7 +748,7 @@ func layoutTextFlowBox(child *Box, originX, width, flowHeight float64, absoluteC
 	collapse := min(*previousMarginBottom, childMarginTop)
 	containing := Rect{X: originX, Y: *penY - collapse, Width: width, Height: flowHeight}
 	if ctx != nil && ctx.hasFloatAreas() && establishesFloatContext(child) {
-		minimum, _ := tableCellIntrinsicWidths(child, face, styles, ctx)
+		minimum, _ := intrinsicWidths(child, face, styles, ctx)
 		if style.IsLength(child.Style.Width) {
 			minimum = borderBoxDimension(child.Style.Width, width, computedHorizontalBoxExtras(child.Style, width), isBorderBox(child.Style))
 		}

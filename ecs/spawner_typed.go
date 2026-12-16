@@ -26,7 +26,7 @@ func (world *World) NewSpawner1[A any]() Spawner1[A] {
 
 func (s *Spawner1[A]) Spawn(a A) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
+	s.a.appendValue(&a, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -58,8 +58,8 @@ func (world *World) NewSpawner2[A, B any]() Spawner2[A, B] {
 
 func (s *Spawner2[A, B]) Spawn(a A, b B) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -94,9 +94,9 @@ func (world *World) NewSpawner3[A, B, C any]() Spawner3[A, B, C] {
 
 func (s *Spawner3[A, B, C]) Spawn(a A, b B, c C) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -134,10 +134,10 @@ func (world *World) NewSpawner4[A, B, C, D any]() Spawner4[A, B, C, D] {
 
 func (s *Spawner4[A, B, C, D]) Spawn(a A, b B, c C, d D) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -178,11 +178,11 @@ func (world *World) NewSpawner5[A, B, C, D, E any]() Spawner5[A, B, C, D, E] {
 
 func (s *Spawner5[A, B, C, D, E]) Spawn(a A, b B, c C, d D, e E) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -226,12 +226,12 @@ func (world *World) NewSpawner6[A, B, C, D, E, F any]() Spawner6[A, B, C, D, E, 
 
 func (s *Spawner6[A, B, C, D, E, F]) Spawn(a A, b B, c C, d D, e E, f F) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -278,13 +278,13 @@ func (world *World) NewSpawner7[A, B, C, D, E, F, G any]() Spawner7[A, B, C, D, 
 
 func (s *Spawner7[A, B, C, D, E, F, G]) Spawn(a A, b B, c C, d D, e E, f F, g G) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
-	s.g.append(g, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
+	s.g.appendValue(&g, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -334,14 +334,14 @@ func (world *World) NewSpawner8[A, B, C, D, E, F, G, H any]() Spawner8[A, B, C, 
 
 func (s *Spawner8[A, B, C, D, E, F, G, H]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
-	s.g.append(g, tick)
-	s.h.append(h, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
+	s.g.appendValue(&g, tick)
+	s.h.appendValue(&h, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -394,15 +394,15 @@ func (world *World) NewSpawner9[A, B, C, D, E, F, G, H, I any]() Spawner9[A, B, 
 
 func (s *Spawner9[A, B, C, D, E, F, G, H, I]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
-	s.g.append(g, tick)
-	s.h.append(h, tick)
-	s.i.append(i, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
+	s.g.appendValue(&g, tick)
+	s.h.appendValue(&h, tick)
+	s.i.appendValue(&i, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -458,16 +458,16 @@ func (world *World) NewSpawner10[A, B, C, D, E, F, G, H, I, J any]() Spawner10[A
 
 func (s *Spawner10[A, B, C, D, E, F, G, H, I, J]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I, j J) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
-	s.g.append(g, tick)
-	s.h.append(h, tick)
-	s.i.append(i, tick)
-	s.j.append(j, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
+	s.g.appendValue(&g, tick)
+	s.h.appendValue(&h, tick)
+	s.i.appendValue(&i, tick)
+	s.j.appendValue(&j, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -526,17 +526,17 @@ func (world *World) NewSpawner11[A, B, C, D, E, F, G, H, I, J, K any]() Spawner1
 
 func (s *Spawner11[A, B, C, D, E, F, G, H, I, J, K]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I, j J, k K) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
-	s.g.append(g, tick)
-	s.h.append(h, tick)
-	s.i.append(i, tick)
-	s.j.append(j, tick)
-	s.k.append(k, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
+	s.g.appendValue(&g, tick)
+	s.h.appendValue(&h, tick)
+	s.i.appendValue(&i, tick)
+	s.j.appendValue(&j, tick)
+	s.k.appendValue(&k, tick)
 	s.target.finish(entity, row)
 	return entity
 }
@@ -598,18 +598,18 @@ func (world *World) NewSpawner12[A, B, C, D, E, F, G, H, I, J, K, L any]() Spawn
 
 func (s *Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]) Spawn(a A, b B, c C, d D, e E, f F, g G, h H, i I, j J, k K, l L) Entity {
 	entity, row, tick := s.target.begin()
-	s.a.append(a, tick)
-	s.b.append(b, tick)
-	s.c.append(c, tick)
-	s.d.append(d, tick)
-	s.e.append(e, tick)
-	s.f.append(f, tick)
-	s.g.append(g, tick)
-	s.h.append(h, tick)
-	s.i.append(i, tick)
-	s.j.append(j, tick)
-	s.k.append(k, tick)
-	s.l.append(l, tick)
+	s.a.appendValue(&a, tick)
+	s.b.appendValue(&b, tick)
+	s.c.appendValue(&c, tick)
+	s.d.appendValue(&d, tick)
+	s.e.appendValue(&e, tick)
+	s.f.appendValue(&f, tick)
+	s.g.appendValue(&g, tick)
+	s.h.appendValue(&h, tick)
+	s.i.appendValue(&i, tick)
+	s.j.appendValue(&j, tick)
+	s.k.appendValue(&k, tick)
+	s.l.appendValue(&l, tick)
 	s.target.finish(entity, row)
 	return entity
 }

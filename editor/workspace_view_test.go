@@ -534,7 +534,7 @@ func TestWorkspaceEditorPointerSelectionAndPlacementDragSingleUndo(t *testing.T)
 		t.Fatal(err)
 	}
 	world := ecs.NewWorld()
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](world)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](world)
 	world.InsertResource(input.NewState())
 	context := &ecs.SystemContext{World: world}
 	if err := a.sync(context); err != nil {

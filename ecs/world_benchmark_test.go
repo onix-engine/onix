@@ -137,6 +137,43 @@ func BenchmarkSpawner2OneThousand(b *testing.B) {
 	}
 }
 
+// Compare register-sized components with large values containing pointers.
+// Reuse entity slots and both tables to isolate copying from storage growth.
+func BenchmarkComponentTransfer(b *testing.B) {
+	type large struct {
+		owner *int
+		data  [127]uint64
+	}
+	b.Run("Small", func(b *testing.B) { benchmarkComponentTransfer(b, benchmarkPosition{X: 1}) })
+	b.Run("Large", func(b *testing.B) { benchmarkComponentTransfer(b, large{owner: new(int)}) })
+}
+
+func benchmarkComponentTransfer[T any](b *testing.B, value T) {
+	world := NewWorld()
+	spawn := world.NewSpawner1[T]()
+	entity := spawn.Spawn(value)
+	b.Run("SpawnDespawn", func(b *testing.B) {
+		world.Despawn(spawn.Spawn(value))
+		b.ReportAllocs()
+		for b.Loop() {
+			world.Despawn(spawn.Spawn(value))
+		}
+	})
+	b.Run("Migrate", func(b *testing.B) {
+		move := func() {
+			if err := world.Insert(entity, true); err != nil {
+				b.Fatal(err)
+			}
+			world.Discard(entity, Type[bool]())
+		}
+		move()
+		b.ReportAllocs()
+		for b.Loop() {
+			move()
+		}
+	})
+}
+
 func BenchmarkMessageReaderReadIntoOneHundred(b *testing.B) {
 	world := NewWorld()
 	var reader MessageReader[int]

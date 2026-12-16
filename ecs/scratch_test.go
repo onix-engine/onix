@@ -5,6 +5,28 @@ import "testing"
 type scratchMapTestTag struct{}
 type scratchSliceTestTag struct{}
 
+type maintenanceCount int
+
+func (count *maintenanceCount) MaintainCache() { *count++ }
+
+func TestFrameAndScopeCacheMaintenance(t *testing.T) {
+	w := NewWorld()
+	frame := w.FrameValue[int, maintenanceCount]()
+	var scope QueryScope
+	w.SetQueryScope(&scope)
+	scoped := w.ScopeValue[int, maintenanceCount]()
+	w.SetQueryScope(nil)
+	w.Maintain()
+	if *frame != 1 || *scoped != 1 {
+		t.Fatal("each retained cache should be maintained once per frame")
+	}
+	scope.ReleaseCache()
+	w.Maintain()
+	if *frame != 2 || *scoped != 1 {
+		t.Fatal("releasing a scope should stop maintenance for that scope only")
+	}
+}
+
 func TestFrameScratchMapClearsAndReusesMap(t *testing.T) {
 	world := NewWorld()
 	first := world.FrameScratchMap[scratchMapTestTag, int, string]()

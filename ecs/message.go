@@ -12,32 +12,26 @@ type messageStore interface {
 }
 
 type messageBuffer[T any] struct {
-	older      []T
-	newer      []T
-	retention  [2]reuse.Retention
-	olderStart uint64
-	newerStart uint64
-	count      uint64
+	older     []T
+	newer     []T
+	retention [2]reuse.Retention
+	count     uint64
 }
 
 func (b *messageBuffer[T]) write(message T) {
-	if len(b.newer) == 0 {
-		b.newerStart = b.count
-	}
 	b.newer = append(b.newer, message)
 	b.count++
 }
 
-// oldestStart reports the sequence number of the oldest retained message.
-func (b *messageBuffer[T]) oldestStart() uint64 {
-	if len(b.older) > 0 {
-		return b.olderStart
-	}
-	return b.newerStart
+// The two frames contain consecutive sequence numbers ending at count.
+func (b *messageBuffer[T]) frameStarts() (older, newer uint64) {
+	newer = b.count - uint64(len(b.newer))
+	return newer - uint64(len(b.older)), newer
 }
 
 func (b *messageBuffer[T]) readInto(cursor *uint64, out []T) []T {
-	start := max(*cursor, b.oldestStart())
+	olderStart, newerStart := b.frameStarts()
+	start := max(*cursor, olderStart)
 	if start >= b.count {
 		*cursor = b.count
 		return out[:0]
@@ -48,13 +42,13 @@ func (b *messageBuffer[T]) readInto(cursor *uint64, out []T) []T {
 	} else {
 		out = out[:0]
 	}
-	if len(b.older) > 0 && start < b.newerStart {
-		offset := start - b.olderStart
+	if start < newerStart {
+		offset := start - olderStart
 		out = append(out, b.older[offset:]...)
-		start = b.newerStart
+		start = newerStart
 	}
 	if start < b.count {
-		offset := start - b.newerStart
+		offset := start - newerStart
 		out = append(out, b.newer[offset:]...)
 	}
 	*cursor = b.count
@@ -64,9 +58,7 @@ func (b *messageBuffer[T]) readInto(cursor *uint64, out []T) []T {
 func (b *messageBuffer[T]) advance() {
 	recycled := recycleMessages(b.older, &b.retention[0])
 	b.older = b.newer
-	b.olderStart = b.newerStart
 	b.newer = recycled
-	b.newerStart = b.count
 	b.retention[0], b.retention[1] = b.retention[1], b.retention[0]
 }
 
@@ -90,7 +82,11 @@ func (r *MessageReader[T]) ReadInto(world *World, dst []T) []T {
 		panic("ecs: message reader is nil")
 	}
 	requireWorld(world)
-	return world.messageBufferFor[T]().readInto(&r.cursor, dst)
+	if b := world.messageBufferFor[T](); b != nil {
+		return b.readInto(&r.cursor, dst)
+	}
+	r.cursor = 0
+	return dst[:0]
 }
 
 // All visits unread messages without copying them. The reader consumes each
@@ -105,22 +101,27 @@ func (r *MessageReader[T]) All(world *World) iter.Seq[*T] {
 		}
 		requireWorld(world)
 		b := world.messageBufferFor[T]()
+		if b == nil {
+			r.cursor = 0
+			return
+		}
 		cursor := &r.cursor
-		start := max(*cursor, b.oldestStart())
-		if len(b.older) > 0 && start < b.newerStart {
-			offset := start - b.olderStart
+		olderStart, newerStart := b.frameStarts()
+		start := max(*cursor, olderStart)
+		if start < newerStart {
+			offset := start - olderStart
 			for index := int(offset); index < len(b.older); index++ {
-				*cursor = b.olderStart + uint64(index) + 1
+				*cursor = olderStart + uint64(index) + 1
 				if !yield(&b.older[index]) {
 					return
 				}
 			}
-			start = b.newerStart
+			start = newerStart
 		}
 		if start < b.count {
-			offset := start - b.newerStart
+			offset := start - newerStart
 			for index := int(offset); index < len(b.newer); index++ {
-				*cursor = b.newerStart + uint64(index) + 1
+				*cursor = newerStart + uint64(index) + 1
 				if !yield(&b.newer[index]) {
 					return
 				}
@@ -137,13 +138,22 @@ func (r *MessageReader[T]) Discard(world *World) {
 		panic("ecs: message reader is nil")
 	}
 	requireWorld(world)
-	r.cursor = world.messageBufferFor[T]().count
+	if b := world.messageBufferFor[T](); b != nil {
+		r.cursor = b.count
+	} else {
+		r.cursor = 0
+	}
 }
 
 func (world *World) WriteMessage[T any](message T) {
 	requireWorld(world)
 	world.mutationVersion++
-	world.messageBufferFor[T]().write(message)
+	b := world.messageBufferFor[T]()
+	if b == nil {
+		b = new(messageBuffer[T])
+		storeTyped[messageStore](&world.messages, reflect.TypeFor[T](), b)
+	}
+	b.write(message)
 }
 
 func (world *World) AdvanceMessages() {
@@ -179,7 +189,7 @@ func (world *World) MessageScratch[Tag, T any]() *Scratch[T] {
 		return &value.(*messageScratch[T]).scratch
 	}
 	value := &messageScratch[T]{}
-	world.messages[key] = value
+	storeTyped[messageStore](&world.messages, key, value)
 	return &value.scratch
 }
 
@@ -188,7 +198,5 @@ func (world *World) messageBufferFor[T any]() *messageBuffer[T] {
 	if store, ok := world.messages[typ]; ok {
 		return store.(*messageBuffer[T])
 	}
-	store := &messageBuffer[T]{}
-	world.messages[typ] = store
-	return store
+	return nil
 }

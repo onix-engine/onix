@@ -134,21 +134,39 @@ var ErrWebViewUnavailable = errors.New("ecs: webview is unavailable on this plat
 // backend methods when component state has changed.
 type WebViewRuntime struct {
 	Backend WebViewBackend
-	entries map[ecs.Entity]webViewEntry
-	invokes map[ecs.Entity]webViewInvocation
-	pending []WebViewEvent
+	entries map[ecs.Entity]*webViewEntry
+	pending []queuedWebViewEvent
 	mu      sync.Mutex
 	closed  bool
 }
 
+// Each creation gets a distinct entry, even when it replaces a handle on the
+// same entity. Native callbacks only read the fields protected by runtime.mu.
 type webViewEntry struct {
-	handle  WebViewHandle
-	options WebViewOptions
-}
-
-type webViewInvocation struct {
+	handle   WebViewHandle
 	bindings map[string]WebViewHandler
 	onInvoke WebViewInvoke
+	options  WebViewOptions
+	retired  bool
+}
+
+type queuedWebViewEvent struct {
+	source *webViewEntry
+	event  WebViewEvent
+}
+
+func (r *WebViewRuntime) retire(entry *webViewEntry) {
+	r.mu.Lock()
+	entry.retired = true
+	entry.bindings, entry.onInvoke = nil, nil
+	r.mu.Unlock()
+}
+
+func (r *WebViewRuntime) bind(entry *webViewEntry, value WebView) {
+	r.mu.Lock()
+	entry.retired = false
+	entry.bindings, entry.onInvoke = value.Bindings, value.OnInvoke
+	r.mu.Unlock()
 }
 
 // NewWebViewRuntime creates a runtime using backend. A nil backend is valid
@@ -165,6 +183,7 @@ func (r *WebViewRuntime) Close() error {
 	r.closed = true
 	var first error
 	for entity, entry := range r.entries {
+		r.retire(entry)
 		if entry.handle != nil {
 			if err := entry.handle.Destroy(); err != nil && first == nil {
 				first = errutil.Wrap("destroy webview "+strconv.FormatUint(uint64(entity), 10)+": ", err)
@@ -172,9 +191,6 @@ func (r *WebViewRuntime) Close() error {
 		}
 		delete(r.entries, entity)
 	}
-	r.mu.Lock()
-	clear(r.invokes)
-	r.mu.Unlock()
 	if closer, ok := r.Backend.(interface{ Close() error }); ok {
 		if err := closer.Close(); err != nil && first == nil {
 			first = err
@@ -193,8 +209,11 @@ func (r *WebViewRuntime) Handle(entity ecs.Entity) (WebViewHandle, bool) {
 	if r == nil || r.closed {
 		return nil, false
 	}
-	entry, ok := r.entries[entity]
-	return entry.handle, ok && entry.handle != nil
+	entry := r.entries[entity]
+	if entry == nil {
+		return nil, false
+	}
+	return entry.handle, entry.handle != nil
 }
 
 // Eval evaluates script in an existing browser surface.
@@ -222,38 +241,46 @@ func (r *WebViewRuntime) Navigate(world *ecs.World, entity ecs.Entity, url strin
 		}
 		entry := r.entries[entity]
 		entry.options.URL, entry.options.HTML = url, ""
-		r.entries[entity] = entry
 	}
 	return nil
 }
 
-func (r *WebViewRuntime) enqueue(entity ecs.Entity, event WebViewEvent) {
-	if r == nil {
-		return
-	}
-	event.Entity = entity
+func (r *WebViewRuntime) enqueue(entry *webViewEntry, event WebViewEvent) {
 	r.mu.Lock()
-	r.pending = append(r.pending, event)
+	if !entry.retired {
+		r.pending = append(r.pending, queuedWebViewEvent{entry, event})
+	}
 	r.mu.Unlock()
 }
 
 func (r *WebViewRuntime) drain(world *ecs.World) {
 	r.mu.Lock()
 	pending := r.pending
+	if len(pending) == 0 {
+		r.mu.Unlock()
+		return
+	}
 	r.pending = nil
 	r.mu.Unlock()
-	for _, event := range pending {
+	for _, queued := range pending {
+		event := queued.event
+		if r.entries[event.Entity] != queued.source || queued.source.handle == nil {
+			continue
+		}
 		if event.Kind == WebViewEventClosed {
+			r.retire(queued.source)
 			delete(r.entries, event.Entity)
-			r.mu.Lock()
-			delete(r.invokes, event.Entity)
-			r.mu.Unlock()
 		}
 		if world.IsAlive(event.Entity) && world.Has[WebView](event.Entity) {
 			world.WriteMessage(event)
 		}
 	}
 	clear(pending)
+	r.mu.Lock()
+	if r.pending == nil {
+		r.pending = pending[:0]
+	}
+	r.mu.Unlock()
 }
 
 // WebViewSystem synchronizes WebView components into the runtime resource.
@@ -313,10 +340,7 @@ func syncWebViews(context *ecs.SystemContext) error {
 		return nil
 	}
 	if runtime.entries == nil {
-		runtime.entries = make(map[ecs.Entity]webViewEntry)
-	}
-	if runtime.invokes == nil {
-		runtime.invokes = make(map[ecs.Entity]webViewInvocation)
+		runtime.entries = make(map[ecs.Entity]*webViewEntry)
 	}
 	runtime.drain(context.World)
 	for entity, access := range context.World.Query[WebView](ecs.Unscoped()).All {
@@ -329,44 +353,49 @@ func syncWebViews(context *ecs.SystemContext) error {
 		if context.World.IsAlive(entity) && context.World.Has[WebView](entity) {
 			continue
 		}
+		runtime.retire(entry)
 		if entry.handle != nil {
 			_ = entry.handle.Destroy()
 		}
 		delete(runtime.entries, entity)
-		runtime.mu.Lock()
-		delete(runtime.invokes, entity)
-		runtime.mu.Unlock()
 	}
 	return nil
 }
 
 func (r *WebViewRuntime) syncEntity(world *ecs.World, entity ecs.Entity, value WebView) {
-	r.mu.Lock()
-	r.invokes[entity] = webViewInvocation{bindings: value.Bindings, onInvoke: value.OnInvoke}
-	r.mu.Unlock()
 	next := value.WebViewOptions.normalized()
-	entry, exists := r.entries[entity]
-	if exists && entry.options == next {
+	entry := r.entries[entity]
+	// Remember failed creations until an option changes.
+	if entry != nil && entry.handle == nil && entry.options == next {
 		return
 	}
 	report := func(err error) {
 		world.WriteMessage(WebViewEvent{Entity: entity, Kind: WebViewEventError, Error: err.Error()})
 	}
-	applied := &entry.options
-	if entry.handle == nil || applied.DevTools != next.DevTools || applied.Transparent != next.Transparent {
-		if entry.handle != nil {
+	if entry == nil || entry.handle == nil || entry.options.DevTools != next.DevTools || entry.options.Transparent != next.Transparent {
+		if entry != nil && entry.handle != nil {
+			// Destroy can call back synchronously before the replacement exists.
+			r.retire(entry)
 			if err := entry.handle.Destroy(); err != nil {
+				r.bind(entry, value)
 				report(err)
 				return
 			}
 		}
-		handle, err := r.create(entity, next)
+		entry = &webViewEntry{options: next, bindings: value.Bindings, onInvoke: value.OnInvoke}
+		handle, err := r.create(entity, entry)
 		if err != nil {
 			report(err)
-			handle = nil
+			r.retire(entry)
+		} else {
+			entry.handle = handle
 		}
-		// Remember failed creations until an option changes.
-		r.entries[entity] = webViewEntry{handle: handle, options: next}
+		r.entries[entity] = entry
+		return
+	}
+	r.bind(entry, value)
+	applied := &entry.options
+	if *applied == next {
 		return
 	}
 	if applied.URL != next.URL || applied.HTML != next.HTML {
@@ -396,18 +425,34 @@ func (r *WebViewRuntime) syncEntity(world *ecs.World, entity ecs.Entity, value W
 			applied.Visible = next.Visible
 		}
 	}
-	r.entries[entity] = entry
 }
 
-func (r *WebViewRuntime) create(entity ecs.Entity, options WebViewOptions) (WebViewHandle, error) {
+func (r *WebViewRuntime) create(entity ecs.Entity, entry *webViewEntry) (WebViewHandle, error) {
 	if r.Backend == nil {
 		return nil, ErrWebViewUnavailable
 	}
 	invoke := func(name, payload string) (string, error) {
-		r.enqueue(entity, WebViewEvent{Kind: WebViewEventMessage, Name: name, Payload: payload})
-		return r.invoke(entity, name, payload)
+		r.mu.Lock()
+		if entry.retired {
+			r.mu.Unlock()
+			return "", ErrWebViewUnavailable
+		}
+		handler, fallback := entry.bindings[name], entry.onInvoke
+		event := WebViewEvent{Entity: entity, Kind: WebViewEventMessage, Name: name, Payload: payload}
+		r.pending = append(r.pending, queuedWebViewEvent{entry, event})
+		r.mu.Unlock()
+		if handler != nil {
+			return handler(payload)
+		}
+		if fallback != nil {
+			return fallback(name, payload)
+		}
+		return "", errors.New("ecs: webview binding " + strconv.Quote(name) + " is not registered")
 	}
-	handle, err := r.Backend.Create(options, invoke, func(event WebViewEvent) { r.enqueue(entity, event) })
+	handle, err := r.Backend.Create(entry.options, invoke, func(event WebViewEvent) {
+		event.Entity = entity
+		r.enqueue(entry, event)
+	})
 	if err == nil && handle == nil {
 		return nil, errors.New("ecs: webview backend returned a nil handle")
 	}
@@ -429,23 +474,4 @@ func webViewCoordinate(value float32) float32 {
 		return 0
 	}
 	return value
-}
-
-func (r *WebViewRuntime) invoke(entity ecs.Entity, name, payload string) (string, error) {
-	if r == nil {
-		return "", ErrWebViewUnavailable
-	}
-	r.mu.Lock()
-	value, ok := r.invokes[entity]
-	r.mu.Unlock()
-	if !ok {
-		return "", errors.New("ecs: webview entity " + strconv.FormatUint(uint64(entity), 10) + " no longer exists")
-	}
-	if handler := value.bindings[name]; handler != nil {
-		return handler(payload)
-	}
-	if value.onInvoke != nil {
-		return value.onInvoke(name, payload)
-	}
-	return "", errors.New("ecs: webview binding " + strconv.Quote(name) + " is not registered")
 }

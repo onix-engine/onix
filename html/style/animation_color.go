@@ -107,7 +107,7 @@ func paintColorFields(computed *ComputedStyle) [AnimatedColorCount]*Value {
 }
 
 func resolvePaintColors(computed, parent *ComputedStyle, hasParent, disabled bool, specified *cascadedValues) {
-	_, declaredColor := specified.get(propertyColor)
+	declaredColor := specified.get(propertyColor) != nil
 	computed.ColorInherited = hasParent && inheritsFromParent(specified, propertyColor) && (!disabled || declaredColor)
 	if computed.Color.Keyword == "currentcolor" {
 		computed.Color = ColorValue(Color{A: 255})

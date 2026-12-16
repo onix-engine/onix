@@ -20,8 +20,12 @@ func ActiveTaskCount[Tag, T any](world *ecs.World, dependency uint64, ready func
 		return cache.count
 	}
 	count := 0
+	var hierarchy *Hierarchy
 	for entity, access := range world.Query[T]().All {
-		if IsActive(world, entity) && ready(world, entity, access.Ref()) {
+		if hierarchy == nil || hierarchy.mutationVersion != world.MutationVersion() {
+			hierarchy = HierarchyFor(world)
+		}
+		if hierarchy.IsActive(entity) && ready(world, entity, access.Ref()) {
 			count++
 		}
 	}

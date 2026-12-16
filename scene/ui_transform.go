@@ -90,11 +90,10 @@ type uiTransformNode struct {
 	localClip        ClipRect2D
 	baseSize         mgl32.Vec2
 	hasClip          bool
-	state            uint8
-	exemption        ClipExempt2D
-	clipExempt       bool
-	hasRoundedClip   bool
-	dirty            bool
+	transformVisit
+	exemption      ClipExempt2D
+	clipExempt     bool
+	hasRoundedClip bool
 }
 
 type uiTransformBindings struct {
@@ -127,43 +126,28 @@ func (b *uiTransformBindings) bind(world *ecs.World) {
 }
 
 type uiTransformWorkspace struct {
-	scope        *ecs.QueryScope
-	bindings     uiTransformBindings
-	changes      ecs.SystemContext
-	queue        []ecs.Entity
-	nodes        entitycache.Store[uiTransformNode]
-	structures   [9]uint64
-	versions     [9]uint64
-	retention    reuse.Retention
-	scopeVersion uint64
-	generation   uint64
-	recomputed   int
-	viewport     mgl32.Vec2
-	lastRun      ecs.Tick
-	scaleFactor  float32
-	initialized  bool
+	scope           *ecs.QueryScope
+	bindings        uiTransformBindings
+	changes         ecs.SystemContext
+	queue           []ecs.Entity
+	nodes           entitycache.Store[uiTransformNode]
+	versions        [uiTransformInputCount]uint64
+	membership      uint64
+	outputVersion   uint64
+	mutationVersion uint64
+	retention       reuse.Retention
+	scopeVersion    uint64
+	generation      uint64
+	recomputed      int
+	viewport        mgl32.Vec2
+	lastRun         ecs.Tick
+	scaleFactor     float32
+	initialized     bool
 }
 
-func uiTransformRevisions(world *ecs.World) (versions, structures [9]uint64) {
-	versions[0], structures[0] = world.ComponentValueRevision[UITransform]()
-	versions[1], structures[1] = world.ComponentValueRevision[Parent]()
-	versions[2], structures[2] = world.ComponentValueRevision[ClipRect2D]()
-	versions[3], structures[3] = world.ComponentValueRevision[RoundedClip2D]()
-	versions[4], structures[4] = world.ComponentValueRevision[ClipExempt2D]()
-	versions[5], structures[5] = world.ComponentValueRevision[Size2D]()
-	versions[6], structures[6] = world.ComponentValueRevision[Sprite2D]()
-	versions[7], structures[7] = world.ComponentValueRevision[Text2D]()
-	versions[8], structures[8] = world.ComponentValueRevision[UIGlobalTransform]()
-	return
-}
+const uiTransformInputCount = 8
 
 type uiTransformWorkspaceScratch struct{}
-
-const (
-	uiTransformUnvisited uint8 = iota
-	uiTransformVisiting
-	uiTransformResolved
-)
 
 func SyncUIGlobalTransformSystem(name string) ecs.SystemConfig {
 	if name == "" {
@@ -197,75 +181,67 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 			scaleFactor = size.ScaleFactor
 		}
 	}
-	versions, structures := uiTransformRevisions(world)
-	viewportChanged := workspace.viewport != viewport || workspace.scaleFactor != scaleFactor
-	if workspace.initialized && workspace.structures == structures && workspace.versions == versions && !viewportChanged {
+	force := !workspace.initialized || workspace.viewport != viewport || workspace.scaleFactor != scaleFactor
+	if !force && workspace.mutationVersion == world.MutationVersion() {
+		return nil
+	}
+	inputs := [...]ecs.ComponentType{
+		ecs.Type[UITransform](), ecs.Type[Parent](), ecs.Type[ClipRect2D](), ecs.Type[RoundedClip2D](),
+		ecs.Type[ClipExempt2D](), ecs.Type[Size2D](), ecs.Type[Sprite2D](), ecs.Type[Text2D](),
+	}
+	var versions [len(inputs)]uint64
+	var membership uint64
+	for i, input := range inputs {
+		version, members := input.ValueRevision(world)
+		versions[i] = version
+		membership += members
+	}
+	outputVersion, outputMembers := world.ComponentValueRevision[UIGlobalTransform]()
+	structural := !workspace.initialized || workspace.membership != membership+outputMembers
+	if !force && !structural && workspace.versions == versions && workspace.outputVersion == outputVersion {
+		workspace.mutationVersion = world.MutationVersion()
 		return nil
 	}
 	workspace.generation++
-	workspace.queue = workspace.queue[:0]
-	if !workspace.initialized {
-		for entity := range workspace.nodes.All {
-			node := workspace.node(entity)
-			node.dirty, node.state = false, uiTransformUnvisited
-		}
-	}
 	hierarchy := HierarchyFor(world)
-	if !workspace.initialized || workspace.structures != structures {
-		for entity := range workspace.nodes.All {
-			if parent := workspace.node(workspace.node(entity).parent); parent != nil && !world.Has[UITransform](workspace.node(entity).parent) {
-				workspace.mark(entity)
-			}
-		}
-		workspace.nodes.Prune(func(entity ecs.Entity, _ *uiTransformNode) bool { return world.Has[UITransform](entity) })
-		for entity := range world.QueryEntities(ecs.Type[UITransform]()).All {
-			workspace.refresh(world, entity, viewport, scaleFactor, !workspace.initialized || viewportChanged)
-		}
-	} else if viewportChanged {
-		for entity := range workspace.nodes.All {
-			workspace.refresh(world, entity, viewport, scaleFactor, true)
-		}
-	} else {
-		changes := &workspace.changes
+	changes := &workspace.changes
+	if !force {
 		since := workspace.lastRun
 		if since == world.ChangeTick() {
 			since--
 		}
 		*changes = world.ChangesSince(since)
-		refresh := func(entity ecs.Entity) {
-			workspace.refresh(world, entity, viewport, scaleFactor, false)
+	}
+	if structural {
+		workspace.nodes.Prune(func(entity ecs.Entity, node *uiTransformNode) bool {
+			if !world.Has[UITransform](entity) {
+				return false
+			}
+			if !workspace.initialized {
+				node.transformVisit = transformVisit{}
+			} else if node.parentRevision != 0 && !world.Has[UITransform](node.parent) {
+				// A previously resolved parent no longer supplies a matrix or clip.
+				node.mark(&workspace.queue, entity)
+			}
+			return true
+		})
+		for entity := range world.QueryEntities(ecs.Type[UITransform]()).All {
+			workspace.refresh(world, entity, viewport, scaleFactor, force)
 		}
-		if workspace.versions[0] != versions[0] {
-			collectUITransformChanges(world, changes.Changed[UITransform](), refresh)
+	} else if force {
+		for entity := range workspace.nodes.All {
+			workspace.refresh(world, entity, viewport, scaleFactor, true)
 		}
-		if workspace.versions[1] != versions[1] {
-			collectUITransformChanges(world, changes.Changed[Parent](), refresh)
-		}
-		if workspace.versions[2] != versions[2] {
-			collectUITransformChanges(world, changes.Changed[ClipRect2D](), refresh)
-		}
-		if workspace.versions[3] != versions[3] {
-			collectUITransformChanges(world, changes.Changed[RoundedClip2D](), refresh)
-		}
-		if workspace.versions[4] != versions[4] {
-			collectUITransformChanges(world, changes.Changed[ClipExempt2D](), refresh)
-		}
-		if workspace.versions[5] != versions[5] {
-			collectUITransformChanges(world, changes.Changed[Size2D](), refresh)
-		}
-		if workspace.versions[6] != versions[6] {
-			collectUITransformChanges(world, changes.Changed[Sprite2D](), refresh)
-		}
-		if workspace.versions[7] != versions[7] {
-			collectUITransformChanges(world, changes.Changed[Text2D](), refresh)
+	} else {
+		for i, input := range inputs {
+			if workspace.versions[i] != versions[i] {
+				for entity := range changes.ChangedEntitiesWith[UITransform](input).All {
+					workspace.refresh(world, entity, viewport, scaleFactor, false)
+				}
+			}
 		}
 	}
-	if workspace.initialized && workspace.versions[8] != versions[8] {
-		since := workspace.lastRun
-		if since == world.ChangeTick() {
-			since--
-		}
-		changes := world.ChangesSince(since)
+	if !force && workspace.outputVersion != outputVersion {
 		for entity, access := range world.Query[UIGlobalTransform](changes.Changed[UIGlobalTransform](), ecs.With[UITransform]()).All {
 			node := workspace.node(entity)
 			if node == nil || node.dirty {
@@ -274,52 +250,36 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 			expected := composeUITransform(node, workspace.current(node.parent))
 			value := access.Get()
 			if expected.matrix != value.Matrix || expected.clip != value.clip {
-				workspace.mark(entity)
+				node.mark(&workspace.queue, entity)
 			}
 		}
 	}
-	for index := 0; index < len(workspace.queue); index++ {
-		node := workspace.node(workspace.queue[index])
-		if node == nil {
-			continue
-		}
-		for child := hierarchy.FirstChild(workspace.queue[index]); child != 0; child = hierarchy.NextSibling(child) {
-			workspace.mark(child)
-		}
+	if !force {
+		hierarchy.propagateTransforms(&workspace.queue, func(child ecs.Entity) {
+			if node := workspace.node(child); node != nil {
+				node.mark(&workspace.queue, child)
+			}
+		})
 	}
-
 	for _, entity := range workspace.queue {
-		if workspace.node(entity) == nil {
-			continue
-		}
 		if _, err := resolveUITransform(workspace, entity); err != nil {
 			workspace.initialized = false
 			return err
 		}
 	}
 	workspace.initialized = true
-	workspace.versions, workspace.structures = uiTransformRevisions(world)
+	// Only the output can change during propagation.
+	workspace.outputVersion, outputMembers = world.ComponentValueRevision[UIGlobalTransform]()
+	workspace.versions, workspace.membership = versions, membership+outputMembers
+	workspace.mutationVersion = world.MutationVersion()
 	workspace.retention.Record(len(workspace.queue))
 	workspace.lastRun = world.ChangeTick()
 	workspace.viewport, workspace.scaleFactor = viewport, scaleFactor
 	return nil
 }
 
-func collectUITransformChanges(world *ecs.World, changed ecs.QueryOption, refresh func(ecs.Entity)) {
-	for entity := range world.QueryEntities(ecs.Type[UITransform](), changed).All {
-		refresh(entity)
-	}
-}
-
 func (workspace *uiTransformWorkspace) node(entity ecs.Entity) *uiTransformNode {
 	return workspace.nodes.Get(entity)
-}
-
-func (workspace *uiTransformWorkspace) mark(entity ecs.Entity) {
-	if node := workspace.node(entity); node != nil && !node.dirty {
-		node.dirty, node.state = true, uiTransformUnvisited
-		workspace.queue = append(workspace.queue, entity)
-	}
 }
 
 func (workspace *uiTransformWorkspace) refresh(world *ecs.World, entity ecs.Entity, viewport mgl32.Vec2, scaleFactor float32, force bool) {
@@ -345,7 +305,7 @@ func (workspace *uiTransformWorkspace) refresh(world *ecs.World, entity ecs.Enti
 	node.exemption = exemption
 	if dirty {
 		node.local = transform.LocalMatrix(UIResolveContext{ScaleFactor: scaleFactor, BaseSize: baseSize, Viewport: viewport})
-		workspace.mark(entity)
+		node.mark(&workspace.queue, entity)
 	}
 }
 
@@ -354,13 +314,13 @@ func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (res
 	if node == nil {
 		return resolvedUITransform{matrix: mgl32.Ident4()}, nil
 	}
-	if node.state == uiTransformResolved {
+	if node.state == transformResolved {
 		return workspace.current(entity), nil
 	}
-	if node.state == uiTransformVisiting {
+	if node.state == transformVisiting {
 		return resolvedUITransform{}, errors.New("ecs: cycle detected in UI Parent hierarchy at entity " + strconv.FormatUint(uint64(entity), 10))
 	}
-	node.state = uiTransformVisiting
+	node.state = transformVisiting
 	parentTransform := resolvedUITransform{matrix: mgl32.Ident4()}
 	if node.parent != 0 {
 		var err error
@@ -370,7 +330,7 @@ func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (res
 		}
 	}
 	if !node.dirty && node.parentRevision == parentTransform.revision {
-		node.state = uiTransformResolved
+		node.state = transformResolved
 		return workspace.current(entity), nil
 	}
 	resolved := composeUITransform(node, parentTransform)
@@ -386,7 +346,7 @@ func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (res
 	node.dirty = false
 	node.parentRevision = parentTransform.revision
 	workspace.recomputed++
-	node.state = uiTransformResolved
+	node.state = transformResolved
 	resolved.clip = node.childClip(value)
 	return resolved, nil
 }

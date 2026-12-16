@@ -61,12 +61,20 @@ func (commands *Commands) queueCommandValue[T commandValue](entity Entity, value
 	stream := commands.commandStreamFor[T]()
 	index := len(stream.values)
 	if !isMarker[T]() {
-		if index == 0 {
-			commands.activeStreams = append(commands.activeStreams, stream.id)
-		}
 		stream.values = append(stream.values, value)
 	}
-	commands.queue = append(commands.queue, queuedCommand{kind: commandApply, entity: entity, data: stream.id, valueIndex: index})
+	commands.queueApply(entity, stream.id, index, !isMarker[T]() && index == 0)
+}
+
+// Share both queue growth paths across command types. Only a stream's first
+// payload activates it for cleanup. Marker commands have no payload.
+//
+//go:noinline
+func (c *Commands) queueApply(entity Entity, id uint32, index int, activate bool) {
+	if activate {
+		c.activeStreams = append(c.activeStreams, id)
+	}
+	c.queue = append(c.queue, queuedCommand{kind: commandApply, entity: entity, data: id, valueIndex: index})
 }
 
 // truncate reports whether rollback removed the stream's first payload.
@@ -226,16 +234,25 @@ func (commands *Commands) commandStreamFor[T commandValue]() *valueCommandStream
 	if stream, ok := commands.streams[typ]; ok {
 		return stream.(*valueCommandStream[T])
 	}
-	if commands.streams == nil {
-		commands.streams = make(map[reflect.Type]commandStream)
+	stream := new(valueCommandStream[T])
+	stream.id = commands.registerStream(typ, stream)
+	return stream
+}
+
+// Keep registry growth and map insertion out of every typed lookup.
+//
+//go:noinline
+func (c *Commands) registerStream(typ reflect.Type, stream commandStream) uint32 {
+	if c.streams == nil {
+		c.streams = make(map[reflect.Type]commandStream)
 	}
-	if uint64(len(commands.streamList)) > uint64(^uint32(0)) {
+	if uint64(len(c.streamList)) > uint64(^uint32(0)) {
 		panic("ecs: command stream capacity exhausted")
 	}
-	stream := &valueCommandStream[T]{id: uint32(len(commands.streamList))}
-	commands.streamList = append(commands.streamList, stream)
-	commands.streams[typ] = stream
-	return stream
+	id := uint32(len(c.streamList))
+	c.streamList = append(c.streamList, stream)
+	c.streams[typ] = stream
+	return id
 }
 
 func (c queuedCommand) apply(world *World) error {

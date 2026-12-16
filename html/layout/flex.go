@@ -534,7 +534,7 @@ func flexIntrinsicWidths(box *Box, face *font.Face, styles style.Map, ctx *layou
 			childMin = contentDimension(child.Style.Width, 0, extras, isBorderBox(child.Style)) + extras
 			childPreferred = childMin
 		} else {
-			childMin, childPreferred = tableCellIntrinsicWidths(child, face, styles, ctx)
+			childMin, childPreferred = intrinsicWidths(child, face, styles, ctx)
 		}
 		childMin = clampContentDimension(childMin-extras, child.Style.MinWidth, child.Style.MaxWidth, 0, extras, isBorderBox(child.Style)) + extras
 		childPreferred = clampContentDimension(childPreferred-extras, child.Style.MinWidth, child.Style.MaxWidth, 0, extras, isBorderBox(child.Style)) + extras

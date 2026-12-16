@@ -285,3 +285,45 @@ func assertVisibility(t *testing.T, world *ecs.World, entity ecs.Entity, want bo
 		t.Fatalf("entity %d visibility = %#v, want %v", entity, visibility, want)
 	}
 }
+
+func TestPasswordPreeditCaretMatchesAuthoredSprite(t *testing.T) {
+	world := newUIWorld(t)
+	owner := SpawnInput(world, TextOptions{Width: 240, Height: 36, Value: "a中b", Password: true})
+	value, ok := FindPart[ValuePart, scene.Text2D](world, owner)
+	if !ok || !FocusControl(world, owner) {
+		t.Fatal("missing password field")
+	}
+	if err := BindRelation[Control](world, value, owner); err != nil {
+		t.Fatal(err)
+	}
+	caret := spawnAuthoredTextFieldSprite(world, owner, 0, 0, 1, 1)
+	if err := BindRelation[Control](world, caret, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := BindPart[CaretPart](world, caret); err != nil {
+		t.Fatal(err)
+	}
+	field := world.GetMut[TextField](owner)
+	field.Anchor, field.Caret, field.Composition = 1, 1, "拼音"
+	if err := Sync(world); err != nil {
+		t.Fatal(err)
+	}
+	native, ok := FindPart[CaretPart, SurfaceStyle](world, owner)
+	if !ok {
+		t.Fatal("native caret missing")
+	}
+	text := world.GetRef[scene.Text2D](value)
+	if got := text.Value.String(); got != "*****" {
+		t.Fatalf("masked preedit = %q", got)
+	}
+	x, y, w, h, ok := scene.TextCaretRect2D(text, text.Value, 3)
+	origin := world.GetRef[scene.UITransform](value).Translation
+	a := world.GetRef[scene.UITransform](native).Translation
+	b := world.GetRef[scene.UITransform](caret).Translation
+	sprite := world.GetRef[scene.Sprite2D](caret)
+	size := world.GetRef[scene.Size2D](native)
+	if !ok || a != b || a.X.Value != origin.X.Value+x || a.Y.Value != origin.Y.Value+y ||
+		size.Width != w || size.Height != h || sprite.Width != w || sprite.Height != h {
+		t.Fatalf("password caret mismatch: surface %v %v, sprite %v %vx%v", a, *size, b, sprite.Width, sprite.Height)
+	}
+}

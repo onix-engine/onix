@@ -169,6 +169,10 @@ func TestQueryEntrypointsShareCache(t *testing.T) {
 		if plain.view.cache != filtered.view.cache || plain.view.cache != world.Query[testPosition](Unscoped()).view.cache {
 			t.Fatal("equivalent queries retained duplicate caches")
 		}
+		component := Type[testPosition]()
+		if plain.view.cache != world.QueryEntities(component).cache || plain.view.cache != changes.ChangedEntities(component).cache {
+			t.Fatal("entity and typed queries retained duplicate caches")
+		}
 		// A different shape and nested query must not overwrite the shared masks.
 		moving := world.NewSpawner2[testPosition, testVelocity]()
 		moving.Spawn(testPosition{}, testVelocity{})

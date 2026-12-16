@@ -5,7 +5,7 @@ type bundleEntry interface {
 }
 
 type bundleValue interface {
-	appendTo(*columnState)
+	appendTo(*columnState, Tick)
 }
 
 type entityBundleEntry interface {
@@ -21,8 +21,8 @@ func (v componentValue[T]) componentID(world *World) componentID {
 	return world.registerComponent[T]()
 }
 
-func (v componentValue[T]) appendTo(target *columnState) {
-	target.typed[T]().appendValue(v.value)
+func (v componentValue[T]) appendTo(target *columnState, tick Tick) {
+	target.typed[T]().appendValue(&v.value, tick)
 }
 
 type entityComponentValue[T any] struct {

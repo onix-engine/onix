@@ -56,11 +56,11 @@ func BenchmarkTraversalValueSurfaces(b *testing.B) {
 		world.Spawn(bundle)
 	}
 	skin := &Skin{}
-	syncSurfaceElements(world, skin, syncMetrics{})
+	widgetsFor(world).syncSurfaceElements(world, skin, syncMetrics{})
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		syncSurfaceElements(world, skin, syncMetrics{})
+		widgetsFor(world).syncSurfaceElements(world, skin, syncMetrics{})
 	}
 }
 

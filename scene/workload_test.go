@@ -96,6 +96,23 @@ func TestEffectTaskCountsDrainAndRestart(t *testing.T) {
 	}
 }
 
+func TestTaskCountRefreshesHierarchyAfterActivityWrite(t *testing.T) {
+	type tag struct{}
+	w := ecs.NewWorld()
+	roots := w.NewSpawner1[Activity]()
+	parent := roots.Spawn(Activity{Active: true})
+	spawn := w.NewSpawner2[int, Parent]()
+	spawn.Spawn(1, Parent{parent})
+	spawn.Spawn(2, Parent{parent})
+	count := ActiveTaskCount[tag, int](w, 0, func(world *ecs.World, _ ecs.Entity, _ *int) bool {
+		world.GetMut[Activity](parent).Active = false
+		return true
+	})
+	if count != 1 {
+		t.Fatalf("counted %d tasks after the first task paused their parent", count)
+	}
+}
+
 func TestTaskCountReusesSemanticCache(t *testing.T) {
 	type tag struct{}
 	w := ecs.NewWorld()

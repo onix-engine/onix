@@ -28,20 +28,29 @@ func (a *Arena) New(kind NodeType, data string) *Node {
 
 // Clone copies a subtree into this arena, sharing immutable attributes.
 func (a *Arena) Clone(source *Node) *Node {
+	return a.clone(source, nil)
+}
+
+// A nil string table shares template attributes. Compact copies rebuild
+// attributes from the packed strings and omit empty child slots.
+func (a *Arena) clone(source *Node, packed map[string]string) *Node {
 	if source == nil {
 		return nil
 	}
 	n := a.New(source.Type, source.Data)
 	n.Namespace, n.States, n.Order = source.Namespace, source.States, source.Order
-	n.ShareAttributes(source)
-	if len(source.Children) > 0 {
-		n.Children = slices.Grow(n.Children, len(source.Children))[:len(source.Children)]
-		for i, child := range source.Children {
-			clone := a.Clone(child)
-			if clone != nil {
-				clone.Parent = n
-			}
-			n.Children[i] = clone
+	if packed == nil {
+		n.ShareAttributes(source)
+	} else {
+		n.Data = packed[source.Data]
+		n.copyCompactAttributes(source, packed)
+	}
+	n.Children = slices.Grow(n.Children, len(source.Children))
+	for _, child := range source.Children {
+		if child != nil {
+			n.AppendChild(a.clone(child, packed))
+		} else if packed == nil {
+			n.Children = append(n.Children, nil)
 		}
 	}
 	return n
@@ -80,7 +89,7 @@ func (a *Arena) CloneCompact(source *Node) *Node {
 		text.WriteString(value)
 		packed[value] = text.String()[start:]
 	}
-	return a.cloneCompact(source, packed)
+	return a.clone(source, packed)
 }
 
 func collectCompactStrings(node *Node, packed map[string]string) int {
@@ -106,32 +115,25 @@ func addCompactString(value string, packed map[string]string) int {
 	return 0
 }
 
-func (a *Arena) cloneCompact(source *Node, packed map[string]string) *Node {
-	n := a.New(source.Type, packed[source.Data])
-	n.Namespace, n.States, n.Order = source.Namespace, source.States, source.Order
-	if count := source.AttrCount(); count != 0 {
+func (n *Node) copyCompactAttributes(source *Node, packed map[string]string) {
+	count := source.AttrCount()
+	if count == 0 {
+		return
+	}
+	if count <= smallAttributeLimit {
 		var inline [smallAttributeLimit]Attribute
-		if count <= len(inline) {
-			attrs := inline[:0]
-			for name, value := range source.Attributes() {
-				attrs = append(attrs, Attribute{packed[name], packed[value]})
-			}
-			n.SetAttributes(attrs...)
-		} else {
-			storage := n.AttributeSet.writable(0)
-			if storage.large == nil {
-				storage.promote(count)
-			}
-			for name, value := range source.Attributes() {
-				storage.large[packed[name]] = packed[value]
-			}
+		attrs := inline[:0]
+		for name, value := range source.Attributes() {
+			attrs = append(attrs, Attribute{packed[name], packed[value]})
 		}
+		n.SetAttributes(attrs...)
+		return
 	}
-	n.Children = slices.Grow(n.Children[:0], len(source.Children))
-	for _, child := range source.Children {
-		if child != nil {
-			n.AppendChild(a.cloneCompact(child, packed))
-		}
+	storage := n.AttributeSet.writable(0)
+	if storage.large == nil {
+		storage.promote(count)
 	}
-	return n
+	for name, value := range source.Attributes() {
+		storage.large[packed[name]] = packed[value]
+	}
 }

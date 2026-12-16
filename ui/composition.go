@@ -88,10 +88,6 @@ type ControlOptions struct {
 	PassThrough   bool
 }
 
-type controlBinding interface {
-	bindControl(*ecs.World, ecs.Entity, ControlOptions) error
-}
-
 // Both native and authored fields use the same editing state. Password
 // masking belongs to single-line inputs only.
 func newTextMode[T TextControlMode](field *TextField, wrap bool, padding float32) T {
@@ -148,7 +144,24 @@ func (opts ControlOptions) components() (scene.Size2D, scene.InputTarget2D) {
 }
 
 func insertControlBinding[T any](world *ecs.World, entity ecs.Entity, opts ControlOptions, component T) error {
-	if binding, ok := any(component).(controlBinding); ok {
+	// Concrete calls let Go drop the other bindings, even when the runtime
+	// needs their component types for queries.
+	switch binding := any(component).(type) {
+	case ScrollArea:
+		return binding.bindControl(world, entity, opts)
+	case VirtualJoystick:
+		return binding.bindControl(world, entity, opts)
+	case TextControl[Input]:
+		return binding.bindControl(world, entity, opts)
+	case TextControl[Textarea]:
+		return binding.bindControl(world, entity, opts)
+	case *ScrollArea:
+		return binding.bindControl(world, entity, opts)
+	case *VirtualJoystick:
+		return binding.bindControl(world, entity, opts)
+	case *TextControl[Input]:
+		return binding.bindControl(world, entity, opts)
+	case *TextControl[Textarea]:
 		return binding.bindControl(world, entity, opts)
 	}
 	if err := world.Insert(entity, component); err != nil {

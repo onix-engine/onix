@@ -84,10 +84,11 @@ func syncFormSurfaces(world *ecs.World, skin *Skin, metrics map[ecs.Entity]selec
 				continue
 			}
 		}
-		if scroll != nil && world.Has[ScrollArea](owner) && isScrollPart(world, entity) {
-			scroll.part(world, entity, owner, row, skin)
+		part := scrollPartFor(world, entity)
+		if part != 0 && scroll != nil && world.Has[ScrollArea](owner) {
+			scroll.part(world, entity, owner, row, skin, part)
 		} else if htmlfeatures.TextEditing {
-			fields = fields.sync(world, entity, owner, row, skin)
+			fields = fields.sync(world, entity, owner, row, skin, part)
 		}
 	}
 }

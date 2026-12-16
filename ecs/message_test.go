@@ -170,3 +170,40 @@ func TestMessageReaderAllAndDiscardDoNotAllocateAfterWarmup(t *testing.T) {
 		t.Fatalf("stack-local message reader allocated %v times", allocations)
 	}
 }
+
+func TestMessageReadsBeforeFirstWrite(t *testing.T) {
+	w := NewWorld()
+	var reader MessageReader[int]
+	dst := make([]int, 1)
+	empty := reader.ReadInto(w, dst)
+	if len(empty) != 0 || cap(empty) != cap(dst) {
+		t.Fatal("empty read lost reusable storage")
+	}
+	reader.Discard(w)
+	for range reader.All(w) {
+		t.Fatal("unexpected message")
+	}
+	w.AdvanceMessages()
+	if w.messages != nil {
+		t.Fatal("empty reads created the message registry")
+	}
+	w.WriteMessage(42)
+	if got := reader.ReadInto(w, empty); !slices.Equal(got, []int{42}) || dst[0] != 42 {
+		t.Fatalf("first read = %v", got)
+	}
+}
+
+func TestMessageScratchBeforeFirstMessage(t *testing.T) {
+	w := NewWorld()
+	scratch := w.MessageScratch[testLocalTag, int]()
+	scratch.Values = append(scratch.Values, 7)
+	var reader MessageReader[int]
+	reader.Discard(w)
+	if len(w.messages) != 1 {
+		t.Fatal("discard added a buffer to the scratch registry")
+	}
+	w.WriteMessage(42)
+	if got := reader.ReadInto(w, nil); !slices.Equal(got, []int{42}) || scratch.Values[0] != 7 {
+		t.Fatal("message and scratch storage overlap")
+	}
+}

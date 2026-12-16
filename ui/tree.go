@@ -126,11 +126,24 @@ type treeRow struct {
 	indicator, label ecs.Entity
 }
 
+// Trees have their own typed sync system and can run without Widgets.
+func treeStyleFor(world *ecs.World, theme Theme) *TreeStyle {
+	if skin := world.GetResourceRef[Skin](); skin != nil {
+		return &skin.Tree
+	}
+	cache := cachedFormSkin(world, theme)
+	if !cache.tree {
+		cache.Skin.setTreeDefaults(cache.Theme)
+		cache.tree = true
+	}
+	return &cache.Skin.Tree
+}
+
 // SpawnTree creates typed nodes whose clicks are dispatched by the Widgets
 // UpdateSystem. SyncTreeSystem[T] handles their layout and visual state.
 func SpawnTree[T comparable](world *ecs.World, opts TreeOptions[T]) ecs.Entity {
 	theme := themeForWorld(world, opts.Theme)
-	style := skinFor(world, theme).Tree
+	style := *treeStyleFor(world, theme)
 	if opts.Style != nil {
 		style = *opts.Style
 	}
@@ -214,7 +227,7 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 	} else {
 		theme = DefaultTheme()
 	}
-	skin := skinFor(world, theme)
+	defaults := treeStyleFor(world, theme)
 	nodes := world.FrameScratchMap[treeNodesScratch[T], treeNodeKey[T], int]()
 	states := world.FrameScratch[treeStatesScratch[T], treeNodeState[T]]()
 	defer states.ReleaseUnused()
@@ -239,7 +252,7 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 		tree, exists := world.Get[Tree[T]](entity)
 		inset := treeRowInset(tree.RowHeight)
 		visibleCount := 0
-		style := styleFor(world, entity, &skin.Tree)
+		style := styleFor(world, entity, defaults)
 		rowHeight := treeRowVisualHeight(tree.RowHeight)
 		widths := treeIconWidths(world, entity, theme, style)
 		for ; i < len(states.Values) && states.Values[i].node.Tree == entity; i++ {
@@ -286,7 +299,7 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 		tree := access.Get()
 
 		height := tree.RowHeight * float32(visibleCountByTree[entity])
-		style := styleFor(world, entity, &skin.Tree)
+		style := styleFor(world, entity, defaults)
 		applySurface(world, entity, tree.Width, height, style.Background)
 	}
 	return nil

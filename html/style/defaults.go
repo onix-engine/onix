@@ -174,9 +174,9 @@ func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) (disab
 	}
 	computed.Display = Keyword("inline-block")
 	computed.Padding = Edges{Top: LengthPx(2), Right: LengthPx(6), Bottom: LengthPx(2), Left: LengthPx(6)}
-	computed.BorderWidth = uniformEdges(LengthPx(1))
-	computed.BorderStyle = uniformEdges(Keyword("solid"))
-	computed.BorderColor = uniformEdges(ColorValue(Color{R: 118, G: 118, B: 118, A: 255}))
+	computed.BorderWidth.setUniform(LengthPx(1))
+	computed.BorderStyle.setUniform(Keyword("solid"))
+	computed.BorderColor.setUniform(ColorValue(Color{R: 118, G: 118, B: 118, A: 255}))
 	computed.BackgroundColor = ColorValue(Color{R: 255, G: 255, B: 255, A: 255})
 
 	switch node.Data {
@@ -187,18 +187,18 @@ func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) (disab
 		switch {
 		case element.HasInputType(node, "hidden"):
 			computed.Display = Keyword("none")
-			computed.Padding = uniformEdges(LengthPx(0))
-			computed.BorderWidth = uniformEdges(LengthPx(0))
-			computed.BorderStyle = uniformEdges(Keyword("none"))
+			computed.Padding.setUniform(LengthPx(0))
+			computed.BorderWidth.setUniform(LengthPx(0))
+			computed.BorderStyle.setUniform(Keyword("none"))
 			computed.BackgroundColor = ColorValue(Color{A: 0})
 		case element.IsButtonInput(node):
 			applyButtonAppearance(computed)
 		case element.IsChoiceInput(node):
-			computed.Padding = uniformEdges(LengthPx(0))
+			computed.Padding.setUniform(LengthPx(0))
 			computed.Width = LengthPx(13)
 			computed.Height = LengthPx(13)
 			if element.HasInputType(node, "radio") {
-				computed.BorderRadius = uniformCorners(LengthPx(999))
+				computed.BorderRadius.setUniform(LengthPx(999))
 			}
 		default:
 			computed.Width = LengthPx(defaultTextInputWidthPx)
@@ -213,7 +213,7 @@ func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) (disab
 	disabled = element.IsDisabled(node)
 	if disabled {
 		computed.Color = ColorValue(Color{R: 106, G: 106, B: 106, A: 255})
-		computed.BorderColor = uniformEdges(ColorValue(Color{R: 180, G: 180, B: 180, A: 255}))
+		computed.BorderColor.setUniform(ColorValue(Color{R: 180, G: 180, B: 180, A: 255}))
 		computed.BackgroundColor = ColorValue(Color{R: 240, G: 240, B: 240, A: 255})
 	}
 	return disabled
@@ -221,6 +221,6 @@ func applyFormControlDefaults(node *uinode.Node, computed *ComputedStyle) (disab
 
 func applyButtonAppearance(computed *ComputedStyle) {
 	computed.TextAlign = Keyword("center")
-	computed.BorderRadius = uniformCorners(LengthPx(4))
+	computed.BorderRadius.setUniform(LengthPx(4))
 	computed.BackgroundColor = ColorValue(Color{R: 239, G: 239, B: 239, A: 255})
 }

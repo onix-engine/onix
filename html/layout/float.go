@@ -15,8 +15,13 @@ type floatArea struct {
 
 type floatContext struct{ areas []floatArea }
 
+// Keep the feature check small enough to inline at every layout call site.
 func isFloated(box *Box) bool {
-	return htmlfeatures.Float && box != nil && box.Style.Float.Kind == style.ValueKeyword && box.Style.Float.Keyword != "none" && !isAbsolutePositioned(box) && !isFlexContainer(box.Parent) && !isGridContainer(box.Parent)
+	return htmlfeatures.Float && hasFloatStyle(box)
+}
+
+func hasFloatStyle(box *Box) bool {
+	return box != nil && box.Style.Float.Kind == style.ValueKeyword && box.Style.Float.Keyword != "none" && !isAbsolutePositioned(box) && !isFlexContainer(box.Parent) && !isGridContainer(box.Parent)
 }
 
 func establishesFloatContext(box *Box) bool {
@@ -91,7 +96,7 @@ func layoutFloat(box *Box, originX, width, y, flowHeight, inlineWidth, inlineHei
 	if style.IsLength(box.Style.Width) {
 		outerWidth = contentDimension(box.Style.Width, width, extras-margin.Left-margin.Right, isBorderBox(box.Style)) + extras
 	} else {
-		minimum, preferred := tableCellIntrinsicWidths(box, face, styles, ctx)
+		minimum, preferred := intrinsicWidths(box, face, styles, ctx)
 		_, available, _ := floats.bounds(originX, y, width, inlineHeight)
 		outerWidth = min(max(minimum+margin.Left+margin.Right, available-inlineWidth), preferred+margin.Left+margin.Right)
 	}

@@ -214,7 +214,7 @@ func TestRetainedRender2DClipTextureAndDenseRecovery(t *testing.T) {
 
 func TestComposite2DConservativeOpaqueBounds(t *testing.T) {
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Alpha: 1}
-	item := newSpriteRenderItem2D(0, 1, &sprite, nil, AnchorTopLeft, mgl32.Ident4(), clipRect2D{}, 256, 256, true, 0)
+	item := appendSprite2D(nil, 1, &renderEntity2DInfo{}, &sprite, nil, AnchorTopLeft, mgl32.Ident4(), clipRect2D{}, 256, 256, true, 0)[0]
 	if got := preparePaintItem2D(&item, nil).opaqueRect(&item); got != image.Rect(0, 0, 256, 256) {
 		t.Fatal("opaque rectangle not recognized", got)
 	}

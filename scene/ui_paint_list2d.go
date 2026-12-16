@@ -202,10 +202,9 @@ func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *re
 			if box.Shape.Kind != 0 {
 				transform := matrix.Mul4(mgl32.Translate3D(box.X, box.Y, 0))
 				sprite := snapshots.addSprite(Sprite2D{Shape: box.Shape, Width: box.Width, Height: box.Height, Alpha: 1})
-				item := newSpriteRenderItem2D(uint32(len(items)), entity, sprite, nil, AnchorTopLeft, transform, clip, box.Width, box.Height, true, box.Stack)
-				item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
+				items = appendSprite2D(items, entity, &info, sprite, nil, AnchorTopLeft, transform, clip, box.Width, box.Height, true, box.Stack)
+				item := &items[len(items)-1]
 				item.localOrder, item.paintSlot = box.Order, uint32(i+1)
-				items = append(items, item)
 			}
 			if text := &box.Text; textRegistered && text.Font != nil && text.Color.A > 0 {
 				transform := matrix.Mul4(mgl32.Translate3D(text.X, text.Y, 0))
@@ -233,10 +232,10 @@ func (slot *uiBoxPaintSlot2D) appendText(items []renderItem2D, snapshots *render
 	}
 	draw := Text2D{cache: paint.cache, glyphs: paint.glyphs, Color: run.Color}
 	start := len(items)
-	items = draw.appendStyledTextRuns(items, renderOrder2D(entity), transform, clip, true, slot.box.Stack+2, paint)
+	items = draw.appendStyledTextRuns(items, entity, transform, clip, true, slot.box.Stack+2, paint)
 	for i := start; i < len(items); i++ {
 		item := &items[i]
-		item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
+		item.layers, item.target, item.scene, item.group = info.layers, info.target, info.scene, info.group
 		item.width, item.height = run.Layout.Width, run.Layout.Height
 		item.localOrder, item.paintSlot = slot.box.Order, slotID
 	}
@@ -279,6 +278,22 @@ func (r *retainedPaintList2D) record(item *renderItem2D, position int) {
 }
 
 type paintListTextRunsScratch struct{}
+
+// Registered with the paint list collector so text-only builds can drop
+// the patcher and its glyph and slot handling.
+func (cache *renderTree2D) patchPaintLists(c *graphics.Canvas2D, world *ecs.World) {
+	pending := cache.dirty[:0]
+	for _, entity := range cache.dirty {
+		node := cache.nodes[entity]
+		if node.dirty == renderNodeDirtyPaintList2D && cache.patchPaintList(c, world, entity, node) {
+			node.dirty = 0
+			cache.dirtyNodes--
+		} else {
+			pending = append(pending, entity)
+		}
+	}
+	cache.dirty = pending
+}
 
 // Patch content in the existing snapshots. A different number of outputs or
 // a different paint order goes through ordinary collection and sorting.

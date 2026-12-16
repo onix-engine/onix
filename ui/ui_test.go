@@ -3702,7 +3702,8 @@ func tabItems(labels ...string) []TabItemSpec {
 func newUIWorld(t *testing.T) *ecs.World {
 	t.Helper()
 	world := ecs.NewWorld()
-	RegisterRuntimeFeature[FullRuntime](world)
+	RegisterRuntimeFeature[HTMLRenderer](world)
+	RegisterRuntimeFeature[Widgets](world)
 	world.InsertResource(input.NewState())
 	camera := scene.SpawnCamera2D(world)
 	component := world.GetMut[scene.Camera](camera)

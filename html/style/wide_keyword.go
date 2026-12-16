@@ -8,51 +8,38 @@ import (
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
-// cssWideKeywords are the value keywords from CSS Cascade 4 section 7 that
-// stand in for a declaration's cascaded value instead of a property value.
-var cssWideKeywords = [...]string{"inherit", "initial", "unset", "revert", "revert-layer"}
+// Classify CSS-wide keywords once when a declaration is prepared.
+type wideKeyword uint8
 
-// inheritedProperties lists the properties whose unset value inherits from the
-// parent. The list mirrors the properties copied by inherit().
-var inheritedProperties = [propertyCount]bool{
-	propertyFont:               true,
-	propertyFontSize:           true,
-	propertyFontFamily:         true,
-	propertyFontWeight:         true,
-	propertyFontStyle:          true,
-	propertyVisibility:         true,
-	propertyPointerEvents:      true,
-	propertyCursor:             true,
-	propertyColor:              true,
-	propertyPlaceholderColor:   true,
-	propertyTextAlign:          true,
-	propertyTextBoxEdge:        true,
-	propertyTextDecorationLine: true,
-	propertyTextIndent:         true,
-	propertyLetterSpacing:      true,
-	propertyTabSize:            true,
-	propertyLineHeight:         true,
-	propertyWhiteSpace:         true,
-	propertyWordBreak:          true,
-	propertyOverflowWrap:       true,
-	propertyWordWrap:           true,
-	propertyTextOverflow:       true,
-	propertyListStyleType:      true,
-	propertyBorderSpacing:      true,
+const (
+	wideNone wideKeyword = iota
+	wideInherit
+	wideInitial
+	wideUnset
+	wideRevert
+	wideRevertLayer
+)
+
+var cssWideKeywords = [...]string{
+	wideInherit - 1:     "inherit",
+	wideInitial - 1:     "initial",
+	wideUnset - 1:       "unset",
+	wideRevert - 1:      "revert",
+	wideRevertLayer - 1: "revert-layer",
 }
 
-func isCSSWideKeyword(value string) bool {
+func classifyWideKeyword(value string) wideKeyword {
 	value = strings.TrimSpace(value)
-	for _, keyword := range cssWideKeywords {
+	for i, keyword := range cssWideKeywords {
 		if strings.EqualFold(value, keyword) {
-			return true
+			return wideKeyword(i + 1)
 		}
 	}
-	return false
+	return wideNone
 }
 
-func isWideKeywordOf(value, keyword string) bool {
-	return strings.EqualFold(strings.TrimSpace(value), keyword)
+func (k wideKeyword) inherits() bool {
+	return k == wideInherit || k == wideUnset
 }
 
 func isInheritedProperty(property propertyID) bool {
@@ -62,8 +49,8 @@ func isInheritedProperty(property propertyID) bool {
 // applyCSSWideKeyword resolves one winning CSS-wide declaration. Inherit is
 // valid for every property, not only inherited properties; unset inherits only
 // where the property is inherited and resets all other properties.
-func applyCSSWideKeyword(style, parent *ComputedStyle, node *uinode.Node, property propertyID, raw string) {
-	inherits := isWideKeywordOf(raw, "inherit") || isInheritedProperty(property) && (isWideKeywordOf(raw, "unset") || isWideKeywordOf(raw, "revert") || isWideKeywordOf(raw, "revert-layer"))
+func applyCSSWideKeyword(style, parent *ComputedStyle, node *uinode.Node, property propertyID, keyword wideKeyword) {
+	inherits := keyword == wideInherit || isInheritedProperty(property) && (keyword == wideUnset || keyword == wideRevert || keyword == wideRevertLayer)
 	if inherits && parent != nil {
 		copyCSSProperty(style, parent, property)
 		return
@@ -113,14 +100,8 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.GridColumnStart, style.GridColumnEnd = parent.GridColumnStart, parent.GridColumnEnd
 	case propertyGridRow:
 		style.GridRowStart, style.GridRowEnd = parent.GridRowStart, parent.GridRowEnd
-	case propertyGridColumnStart:
-		style.GridColumnStart = parent.GridColumnStart
-	case propertyGridColumnEnd:
-		style.GridColumnEnd = parent.GridColumnEnd
-	case propertyGridRowStart:
-		style.GridRowStart = parent.GridRowStart
-	case propertyGridRowEnd:
-		style.GridRowEnd = parent.GridRowEnd
+	case propertyGridColumnStart, propertyGridColumnEnd, propertyGridRowStart, propertyGridRowEnd:
+		*style.gridLine(property) = *parent.gridLine(property)
 	case propertyCursor:
 		style.Cursor = parent.Cursor
 	case propertyFlex:
@@ -148,12 +129,8 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.OverflowX, style.OverflowY = parent.OverflowX, parent.OverflowY
 	case propertyScrollbarColor:
 		style.ScrollbarTrackColor, style.ScrollbarThumbColor = parent.ScrollbarTrackColor, parent.ScrollbarThumbColor
-	case propertyScrollbarTrackColor:
-		style.ScrollbarTrackColor = parent.ScrollbarTrackColor
-	case propertyScrollbarThumbColor:
-		style.ScrollbarThumbColor = parent.ScrollbarThumbColor
-	case propertyScrollbarThumbHoverColor:
-		style.ScrollbarThumbHoverColor = parent.ScrollbarThumbHoverColor
+	case propertyScrollbarTrackColor, propertyScrollbarThumbColor, propertyScrollbarThumbHoverColor:
+		*style.scrollbarColor(property) = *parent.scrollbarColor(property)
 	case propertyMargin:
 		style.Margin = parent.Margin
 	case propertyPadding:
@@ -161,7 +138,9 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 	case propertyBorder:
 		style.BorderWidth, style.BorderStyle, style.BorderColor = parent.BorderWidth, parent.BorderStyle, parent.BorderColor
 	case propertyBorderTop, propertyBorderRight, propertyBorderBottom, propertyBorderLeft:
-		copyBorderSide(style, parent, property)
+		dw, ds, dc := style.borderSide(property)
+		sw, ss, sc := parent.borderSide(property)
+		*dw, *ds, *dc = *sw, *ss, *sc
 	case propertyBorderWidth:
 		style.BorderWidth = parent.BorderWidth
 	case propertyBorderStyle:
@@ -170,14 +149,8 @@ func copyCSSProperty(style, parent *ComputedStyle, property propertyID) {
 		style.BorderColor = parent.BorderColor
 	case propertyBorderRadius:
 		style.BorderRadius = parent.BorderRadius
-	case propertyBorderTopLeftRadius:
-		style.BorderRadius.TopLeft = parent.BorderRadius.TopLeft
-	case propertyBorderTopRightRadius:
-		style.BorderRadius.TopRight = parent.BorderRadius.TopRight
-	case propertyBorderBottomRightRadius:
-		style.BorderRadius.BottomRight = parent.BorderRadius.BottomRight
-	case propertyBorderBottomLeftRadius:
-		style.BorderRadius.BottomLeft = parent.BorderRadius.BottomLeft
+	case propertyBorderTopLeftRadius, propertyBorderTopRightRadius, propertyBorderBottomRightRadius, propertyBorderBottomLeftRadius:
+		*style.cornerRadius(property) = *parent.cornerRadius(property)
 	case propertyBoxShadow:
 		style.BoxShadow = slices.Clone(parent.BoxShadow)
 	case propertyFilter:
@@ -237,18 +210,5 @@ func copyBackgroundLayerField(style, parent *ComputedStyle, property propertyID)
 		case propertyBackgroundAttachment:
 			target.Attachment = source.Attachment
 		}
-	}
-}
-
-func copyBorderSide(style, parent *ComputedStyle, property propertyID) {
-	switch property {
-	case propertyBorderTop:
-		style.BorderWidth.Top, style.BorderStyle.Top, style.BorderColor.Top = parent.BorderWidth.Top, parent.BorderStyle.Top, parent.BorderColor.Top
-	case propertyBorderRight:
-		style.BorderWidth.Right, style.BorderStyle.Right, style.BorderColor.Right = parent.BorderWidth.Right, parent.BorderStyle.Right, parent.BorderColor.Right
-	case propertyBorderBottom:
-		style.BorderWidth.Bottom, style.BorderStyle.Bottom, style.BorderColor.Bottom = parent.BorderWidth.Bottom, parent.BorderStyle.Bottom, parent.BorderColor.Bottom
-	case propertyBorderLeft:
-		style.BorderWidth.Left, style.BorderStyle.Left, style.BorderColor.Left = parent.BorderWidth.Left, parent.BorderStyle.Left, parent.BorderColor.Left
 	}
 }

@@ -32,7 +32,7 @@ func (selector Selector) Analyze() SelectorAnalysis {
 					result.InputDependent = result.InputDependent || child.InputDependent
 					result.SiblingMutation = result.SiblingMutation || child.SiblingMutation
 					result.DocumentMutation = result.DocumentMutation || child.DocumentMutation
-					if compareSpecificity(child.Specificity, highest) > 0 {
+					if child.Specificity.Compare(highest) > 0 {
 						highest = child.Specificity
 					}
 				}
@@ -53,7 +53,8 @@ func (selector Selector) Analyze() SelectorAnalysis {
 	return result
 }
 
-func compareSpecificity(left, right Specificity) int {
+// Compare orders selector specificity by ID, class and tag counts.
+func (left Specificity) Compare(right Specificity) int {
 	switch {
 	case left.ID != right.ID:
 		return left.ID - right.ID

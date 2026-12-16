@@ -91,9 +91,7 @@ func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[L uiShapeLayer](world *
 				continue
 			}
 			sprite := Sprite2D{Shape: shape, Width: rect.Width, Height: rect.Height, Alpha: alpha}
-			item := newSpriteRenderItem2D(uint32(len(items)), entity, snapshots.addSprite(sprite), nil, anchor, local, clip, rect.Width, rect.Height, true, info.sortIndex)
-			item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-			items = append(items, item)
+			items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), nil, anchor, local, clip, rect.Width, rect.Height, true, info.sortIndex)
 		}
 	}
 	return items
@@ -141,9 +139,7 @@ func appendUIImageLayer2D(c *graphics.Canvas2D, world *ecs.World, snapshots *ren
 			sprite.Tint = image.Tint
 			sprite.Alpha = image.Alpha
 
-			item := newSpriteRenderItem2D(uint32(len(items)), entity, snapshots.addSprite(sprite), snapshots.addMaterial(material2DForEntity(world, entity)), anchor, matrix, clip, width, height, true, info.sortIndex)
-			item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-			items = append(items, item)
+			items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), snapshots.addMaterial(material2DForEntity(world, entity)), anchor, matrix, clip, width, height, true, info.sortIndex)
 		}
 	}
 	return items

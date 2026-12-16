@@ -17,7 +17,7 @@ func (world *World) InsertResource[T any](resource T) {
 	tick := world.mutationTick()
 	if slot == nil {
 		slot = &resourceSlot[T]{added: tick}
-		world.resources[reflect.TypeFor[T]()] = slot
+		storeTyped[any](&world.resources, reflect.TypeFor[T](), slot)
 	}
 	slot.value = resource
 	slot.changed = tick

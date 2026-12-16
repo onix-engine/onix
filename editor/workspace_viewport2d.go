@@ -221,7 +221,7 @@ func (a *ModuleEditor) initViewport2D() {
 	scene.RegisterTilemapRenderer2D(v.world)
 	scene.RegisterSpineRenderer2D(v.world)
 	scene.RenderWorldFor(v.world).RegisterMaterial2D[project.ModMaterial2D]()
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](v.world)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](v.world)
 	v.world.InsertResource(editorUITheme(a.font))
 	v.world.InsertResource(scene.NewTime())
 	v.world.InsertResource(scene.NewRenderRequest(a.requestRender))

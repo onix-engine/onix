@@ -110,12 +110,12 @@ func (row patchRow) writePatchColumn[T any](index int, value T) {
 		return
 	}
 	if entry.source == nil {
-		target.append(value, row.tick)
+		target.appendValue(&value, row.tick)
 		return
 	}
 	added := entry.source.added[row.sourceRow]
 	entry.source.removeRow(row.sourceRow)
-	target.appendValue(value)
+	target.appendValue(&value, 0)
 	entry.target.appendTicks(added, row.tick)
 	entry.target.recordRows(2).values++
 }

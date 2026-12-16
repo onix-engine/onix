@@ -36,7 +36,7 @@ type renderSortKey2D struct {
 	scene      uint64
 	group      uint64
 	sortIndex  int
-	order      uint64
+	entity     ecs.Entity
 	depth      float32
 	sequence   uint32
 	localOrder uint32
@@ -69,7 +69,7 @@ func compareRenderPhaseItem2D(a, b renderItem2D) int {
 	if a.depth > b.depth {
 		return 1
 	}
-	if order := cmp.Compare(a.order, b.order); order != 0 {
+	if order := cmp.Compare(a.entity, b.entity); order != 0 {
 		return order
 	}
 	if order := cmp.Compare(a.localOrder, b.localOrder); order != 0 {

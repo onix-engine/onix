@@ -360,3 +360,264 @@ var cascadePropertyBuckets = [256]cascadePropertyOrder{
 	73:  {propertyObjectPosition, 24},
 	211: {propertyLineHeight, 25},
 }
+
+var inheritedProperties = [propertyCount]bool{
+	propertyFont:               true,
+	propertyFontSize:           true,
+	propertyFontFamily:         true,
+	propertyFontWeight:         true,
+	propertyFontStyle:          true,
+	propertyPointerEvents:      true,
+	propertyCursor:             true,
+	propertyVisibility:         true,
+	propertyBorderSpacing:      true,
+	propertyColor:              true,
+	propertyPlaceholderColor:   true,
+	propertyTextAlign:          true,
+	propertyTextBoxEdge:        true,
+	propertyTextDecorationLine: true,
+	propertyTextIndent:         true,
+	propertyLetterSpacing:      true,
+	propertyTabSize:            true,
+	propertyWhiteSpace:         true,
+	propertyWordBreak:          true,
+	propertyOverflowWrap:       true,
+	propertyWordWrap:           true,
+	propertyTextOverflow:       true,
+	propertyListStyleType:      true,
+	propertyLineHeight:         true,
+}
+
+var keywordValues = [...]string{
+	"none", "contents", "block", "inline", "inline-block", "flow-root", "flex", "inline-flex", "grid", "inline-grid", "list-item", "table", "inline-table", "table-caption", "table-column", "table-column-group", "table-row", "table-row-group", "table-header-group", "table-footer-group", "table-cell",
+	"auto", "none",
+	"visible", "hidden", "collapse",
+	"auto", "fixed",
+	"baseline", "top", "middle", "bottom",
+	"row", "row-reverse", "column", "column-reverse",
+	"nowrap", "wrap", "wrap-reverse",
+	"flex-start", "flex-end", "start", "end", "center", "space-between", "space-around", "space-evenly",
+	"stretch", "start", "end", "center",
+	"auto", "stretch", "start", "end", "center",
+	"stretch", "flex-start", "flex-end", "start", "end", "center", "baseline",
+	"auto", "stretch", "flex-start", "flex-end", "start", "end", "center", "baseline",
+	"stretch", "flex-start", "flex-end", "start", "end", "center", "space-between", "space-around", "space-evenly",
+	"normal", "inline-size", "size",
+	"none", "left", "right",
+	"none", "left", "right", "both",
+	"visible", "hidden", "clip", "auto", "scroll",
+	"content-box", "border-box",
+	"none", "solid",
+	"left", "right", "center",
+	"none", "trim-start", "trim-end", "trim-both",
+	"none", "line-through",
+	"normal", "nowrap", "pre", "pre-wrap", "pre-line",
+	"normal", "break-all", "keep-all",
+	"normal", "break-word", "anywhere",
+	"clip", "ellipsis",
+	"disc", "circle", "square", "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha", "lower-latin", "upper-latin", "lower-roman", "upper-roman", "none",
+	"fill", "contain", "cover", "none", "scale-down",
+}
+
+var propertyKeywords = [propertyCount]struct{ start, end uint8 }{
+	propertyDisplay:            {0, 21},
+	propertyAppearance:         {21, 23},
+	propertyVisibility:         {23, 26},
+	propertyTableLayout:        {26, 28},
+	propertyVerticalAlign:      {28, 32},
+	propertyFlexDirection:      {32, 36},
+	propertyFlexWrap:           {36, 39},
+	propertyJustifyContent:     {39, 47},
+	propertyJustifyItems:       {47, 51},
+	propertyJustifySelf:        {51, 56},
+	propertyAlignItems:         {56, 63},
+	propertyAlignSelf:          {63, 71},
+	propertyAlignContent:       {71, 80},
+	propertyContainerType:      {80, 83},
+	propertyFloat:              {83, 86},
+	propertyClear:              {86, 90},
+	propertyOverflowX:          {90, 95},
+	propertyOverflowY:          {90, 95},
+	propertyBoxSizing:          {95, 97},
+	propertyBorderTopStyle:     {97, 99},
+	propertyBorderRightStyle:   {97, 99},
+	propertyBorderBottomStyle:  {97, 99},
+	propertyBorderLeftStyle:    {97, 99},
+	propertyTextAlign:          {99, 102},
+	propertyTextBoxTrim:        {102, 106},
+	propertyTextDecorationLine: {106, 108},
+	propertyWhiteSpace:         {108, 113},
+	propertyWordBreak:          {113, 116},
+	propertyOverflowWrap:       {116, 119},
+	propertyWordWrap:           {116, 119},
+	propertyTextOverflow:       {119, 121},
+	propertyListStyleType:      {121, 133},
+	propertyObjectFit:          {133, 138},
+}
+
+func compiledValueField(computed *ComputedStyle, property propertyID) *Value {
+	switch property {
+	case propertyFontSize:
+		return &computed.FontSize
+	case propertyFontFamily:
+		return &computed.FontFamily
+	case propertyFontWeight:
+		return &computed.FontWeight
+	case propertyDisplay:
+		return &computed.Display
+	case propertyAppearance:
+		return &computed.Appearance
+	case propertyPointerEvents:
+		return &computed.PointerEvents
+	case propertyVisibility:
+		return &computed.Visibility
+	case propertyTableLayout:
+		return &computed.TableLayout
+	case propertyVerticalAlign:
+		return &computed.VerticalAlign
+	case propertyFlexDirection:
+		return &computed.FlexDirection
+	case propertyFlexWrap:
+		return &computed.FlexWrap
+	case propertyFlexGrow:
+		return &computed.FlexGrow
+	case propertyFlexShrink:
+		return &computed.FlexShrink
+	case propertyFlexBasis:
+		return &computed.FlexBasis
+	case propertyJustifyContent:
+		return &computed.JustifyContent
+	case propertyJustifyItems:
+		return &computed.JustifyItems
+	case propertyJustifySelf:
+		return &computed.JustifySelf
+	case propertyAlignItems:
+		return &computed.AlignItems
+	case propertyAlignSelf:
+		return &computed.AlignSelf
+	case propertyAlignContent:
+		return &computed.AlignContent
+	case propertyOrder:
+		return &computed.Order
+	case propertyRowGap:
+		return &computed.RowGap
+	case propertyColumnGap:
+		return &computed.ColumnGap
+	case propertyContainerType:
+		return &computed.ContainerType
+	case propertyPosition:
+		return &computed.Position
+	case propertyFloat:
+		return &computed.Float
+	case propertyClear:
+		return &computed.Clear
+	case propertyZIndex:
+		return &computed.ZIndex
+	case propertyOpacity:
+		return &computed.Opacity
+	case propertyOverflowX:
+		return &computed.OverflowX
+	case propertyOverflowY:
+		return &computed.OverflowY
+	case propertyScrollbarWidth:
+		return &computed.ScrollbarWidth
+	case propertyBoxSizing:
+		return &computed.BoxSizing
+	case propertyWidth:
+		return &computed.Width
+	case propertyHeight:
+		return &computed.Height
+	case propertyMinWidth:
+		return &computed.MinWidth
+	case propertyMinHeight:
+		return &computed.MinHeight
+	case propertyMaxWidth:
+		return &computed.MaxWidth
+	case propertyMaxHeight:
+		return &computed.MaxHeight
+	case propertyMarginTop:
+		return &computed.Margin.Top
+	case propertyMarginRight:
+		return &computed.Margin.Right
+	case propertyMarginBottom:
+		return &computed.Margin.Bottom
+	case propertyMarginLeft:
+		return &computed.Margin.Left
+	case propertyPaddingTop:
+		return &computed.Padding.Top
+	case propertyPaddingRight:
+		return &computed.Padding.Right
+	case propertyPaddingBottom:
+		return &computed.Padding.Bottom
+	case propertyPaddingLeft:
+		return &computed.Padding.Left
+	case propertyBorderTopStyle:
+		return &computed.BorderStyle.Top
+	case propertyBorderRightStyle:
+		return &computed.BorderStyle.Right
+	case propertyBorderBottomStyle:
+		return &computed.BorderStyle.Bottom
+	case propertyBorderLeftStyle:
+		return &computed.BorderStyle.Left
+	case propertyBorderTopWidth:
+		return &computed.BorderWidth.Top
+	case propertyBorderRightWidth:
+		return &computed.BorderWidth.Right
+	case propertyBorderBottomWidth:
+		return &computed.BorderWidth.Bottom
+	case propertyBorderLeftWidth:
+		return &computed.BorderWidth.Left
+	case propertyBorderTopColor:
+		return &computed.BorderColor.Top
+	case propertyBorderRightColor:
+		return &computed.BorderColor.Right
+	case propertyBorderBottomColor:
+		return &computed.BorderColor.Bottom
+	case propertyBorderLeftColor:
+		return &computed.BorderColor.Left
+	case propertyBackgroundColor:
+		return &computed.BackgroundColor
+	case propertyColor:
+		return &computed.Color
+	case propertyPlaceholderColor:
+		return &computed.PlaceholderColor
+	case propertyTextAlign:
+		return &computed.TextAlign
+	case propertyTextBoxTrim:
+		return &computed.TextBoxTrim
+	case propertyTextBoxEdge:
+		return &computed.TextBoxEdge
+	case propertyTextDecorationLine:
+		return &computed.TextDecorationLine
+	case propertyTextIndent:
+		return &computed.TextIndent
+	case propertyLetterSpacing:
+		return &computed.LetterSpacing
+	case propertyTabSize:
+		return &computed.TabSize
+	case propertyWhiteSpace:
+		return &computed.WhiteSpace
+	case propertyWordBreak:
+		return &computed.WordBreak
+	case propertyOverflowWrap:
+		return &computed.OverflowWrap
+	case propertyWordWrap:
+		return &computed.OverflowWrap
+	case propertyTextOverflow:
+		return &computed.TextOverflow
+	case propertyListStyleType:
+		return &computed.ListStyleType
+	case propertyTop:
+		return &computed.Top
+	case propertyRight:
+		return &computed.Right
+	case propertyBottom:
+		return &computed.Bottom
+	case propertyLeft:
+		return &computed.Left
+	case propertyObjectFit:
+		return &computed.ObjectFit
+
+	}
+	return nil
+}

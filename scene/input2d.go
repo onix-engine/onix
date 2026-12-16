@@ -651,8 +651,12 @@ func (target *inputPickTarget2D) prepare(matrix mgl32.Mat4) {
 	target.inverse = [9]float32{inverse[0], inverse[1], inverse[3], inverse[4], inverse[5], inverse[7], inverse[12], inverse[13], inverse[15]}
 }
 
+func (c clipRect2D) containsPoint(x, y float32) bool {
+	return !c.valid || !c.empty() && x >= c.minX && x <= c.maxX && y >= c.minY && y <= c.maxY
+}
+
 func inputTargetContains2D(target *inputPickTarget2D, x, y float32) bool {
-	if target.clip.valid && (x < target.clip.minX || x > target.clip.maxX || y < target.clip.minY || y > target.clip.maxY) {
+	if !target.clip.containsPoint(x, y) {
 		return false
 	}
 	inverse := target.inverse

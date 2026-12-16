@@ -46,8 +46,18 @@ func TestSnapshotFieldIMESelectionAndGeometry(t *testing.T) {
 	if visual.Len() != before.Len()-(end-start)+len("拼音") || visual.Slice(start, start+len("拼音")) != "拼音" {
 		t.Fatal("composition did not replace the selected range visually")
 	}
-	if _, _, _, _, ok := scene.TextCaretRect2D(text, visual, middle+2); !ok {
+	x, y, _, _, ok := scene.TextCaretRect2D(text, visual, middle+2)
+	if !ok {
 		t.Fatal("segmented composition has no caret geometry")
+	}
+	caret, ok := FindPart[CaretPart, SurfaceStyle](world, owner)
+	if !ok {
+		t.Fatal("missing IME caret")
+	}
+	origin := world.GetRef[scene.UITransform](entity).Translation
+	got := world.GetRef[scene.UITransform](caret).Translation
+	if got.X.Value != origin.X.Value+x || got.Y.Value != origin.Y.Value+y {
+		t.Fatalf("caret did not follow the end of preedit replacing the selection: %v", got)
 	}
 	if visual.Materialized() || before.Materialized() {
 		t.Fatal("composition or caret materialized a document")

@@ -60,19 +60,19 @@ type RenderWorld struct {
 	cameraRenderers       [cameraPipelineCount]CameraRenderer
 	whiteTexture2D        *graphics.Texture
 	camera2DLayer         registeredCameraRenderer
+	activeCamera2D        *ExtractedCamera
+	patchPaintLists2D     func(*renderTree2D, *graphics.Canvas2D, *ecs.World)
 	registeredMaterials2D map[reflect.Type]struct{}
 	compositors2D         map[compositeViewKey2D]*compositor2D
 	inputs2D              []renderInput2D
 	materials2D           []material2DReader
 	Cameras               []ExtractedCamera
 	Items2D               []renderItem2D
-	activeCamera2D        ExtractedCamera
 	Composite2D           CompositeStatistics2D
 	Preparation2D         RenderPreparation2D
 	registry2D            uint64
 	cameraRegistry        uint64
 	compositeFrame2D      uint64
-	activeCamera2DSet     bool
 	compositeAllowed2D    bool
 }
 
@@ -209,16 +209,15 @@ func collectCameras(world *ecs.World, cameras []ExtractedCamera, state *RenderWo
 	previous := len(cameras)
 	cameras = cameras[:0]
 	var output mgl32.Vec2
-	visible := IsInteractive
 	if canvas != nil {
-		visible = sceneCameraVisible
 		output[0], output[1] = canvas.Size()
 	}
 	var fallback ExtractedCamera
 	defaults := world.FrameScratchMap[sceneCameraScratch, uint64, int]()
 	for entity, row := range world.Query3[Camera, Projection, GlobalTransform]().All {
 		camera := row.A.Get()
-		if !camera.Active || !visible(world, entity) {
+		var layer SceneLayer
+		if !camera.Active || !cameraVisible(world, entity, canvas != nil, &layer) {
 			continue
 		}
 		pipeline, options, found := cameraSettingsForEntity(state, world, entity)
@@ -234,7 +233,7 @@ func collectCameras(world *ecs.World, cameras []ExtractedCamera, state *RenderWo
 		}
 		candidate := ExtractedCamera{
 			Entity: entity, Camera: camera, Projection: row.B.Get(), Transform: row.C.Get(),
-			Scene: LayerForEntity(world, entity), RenderLayers: LayersForEntity(world, entity),
+			Scene: layer, RenderLayers: LayersForEntity(world, entity),
 			Pipeline: pipeline, Target: options.Target, ViewMode: options.ViewMode, DepthClear: options.DepthClear, OutputSize: output,
 		}
 		if camera.Fallback {
@@ -257,7 +256,7 @@ func collectCameras(world *ecs.World, cameras []ExtractedCamera, state *RenderWo
 	if fallback.Entity != 0 {
 		for entity, access := range world.Query[SceneLayer]().All {
 			layer := access.Get()
-			if _, ok := defaults[layer.ID]; ok || !visible(world, entity) {
+			if _, ok := defaults[layer.ID]; ok || !cameraVisible(world, entity, canvas != nil, nil) {
 				continue
 			}
 			candidate := fallback
@@ -308,7 +307,7 @@ func compareExtractedCamera(a, b ExtractedCamera) int {
 }
 
 func activeCamera2DComponents(world *ecs.World) (Camera, Projection, GlobalTransform, bool) {
-	if state, ok := world.GetResource[*RenderWorld](); ok && state != nil && state.activeCamera2DSet {
+	if state, ok := world.GetResource[*RenderWorld](); ok && state != nil && state.activeCamera2D != nil {
 		return state.activeCamera2D.Camera, state.activeCamera2D.Projection, state.activeCamera2D.Transform, true
 	}
 	return PrimaryCamera2DView(world)

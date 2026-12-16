@@ -534,8 +534,9 @@ func collectSpriteTrails2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *re
 }
 
 func collectSprites2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
-	items = snapshots.appendSpriteRenderItems2D[GlobalTransform](world, hierarchy, items, false)
-	return snapshots.appendSpriteRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
+	device := graphics.DeviceFor(world)
+	items = snapshots.appendSpriteRenderItems2D[GlobalTransform](world, device, hierarchy, items, false)
+	return snapshots.appendSpriteRenderItems2D[UIGlobalTransform](world, device, hierarchy, items, true)
 }
 
 func collectSpriteLayers2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
@@ -588,17 +589,15 @@ func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGloba
 			if !spriteDrawable2D(&sprite, graphics.DeviceFor(world)) {
 				continue
 			}
-			item := newSpriteRenderItem2D(uint32(len(items)), entity, snapshots.addSprite(sprite), snapshots.addMaterial(material), sample.anchor, sample.transform, sample.clip, sample.width, sample.height, ui, info.sortIndex)
-			item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-			items = append(items, item)
+			items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), snapshots.addMaterial(material), sample.anchor, sample.transform, sample.clip, sample.width, sample.height, ui, info.sortIndex)
 		}
 	}
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendSpriteRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
+func (snapshots *renderSnapshots2D) appendSpriteRenderItems2D[T renderGlobalTransform2D](world *ecs.World, device *render.Device, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
 	for entity, access := range world.Query3[Sprite2D, T, Visibility]().All {
-		if !access.C.Ref().Visible || !spriteDrawable2D(access.A.Ref(), graphics.DeviceFor(world)) {
+		if !access.C.Ref().Visible || !spriteDrawable2D(access.A.Ref(), device) {
 			continue
 		}
 		transform := access.B.Ref()
@@ -617,9 +616,7 @@ func (snapshots *renderSnapshots2D) appendSpriteItem2D(world *ecs.World, hierarc
 		return items
 	}
 	info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-	item := newSpriteRenderItem2D(uint32(len(items)), entity, snapshots.capture(sprite, snapshots.addSprite), snapshots.addMaterial(material2DForEntity(world, entity)), anchor, matrix, clip, width, height, ui, info.sortIndex)
-	item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-	return append(items, item)
+	return appendSprite2D(items, entity, &info, snapshots.capture(sprite, snapshots.addSprite), snapshots.addMaterial(material2DForEntity(world, entity)), anchor, matrix, clip, width, height, ui, info.sortIndex)
 }
 
 func (snapshots *renderSnapshots2D) appendSpriteLayerRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
@@ -658,9 +655,7 @@ func (snapshots *renderSnapshots2D) appendSpriteLayers2D(world *ecs.World, hiera
 		if sprite.Alpha <= 0 {
 			continue
 		}
-		item := newSpriteRenderItem2D(uint32(len(items)), entity, snapshots.addSprite(sprite), snapshots.addMaterial(material), layer.Anchor, matrix, clip, width, height, ui, info.sortIndex+layer.Order)
-		item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
-		items = append(items, item)
+		items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), snapshots.addMaterial(material), layer.Anchor, matrix, clip, width, height, ui, info.sortIndex+layer.Order)
 	}
 	return items
 }
@@ -687,7 +682,7 @@ func (snapshots *renderSnapshots2D) appendParticleRenderItems2D[T renderGlobalTr
 			fallbackTexture = particleFallbackTexture2D(world)
 		}
 		item := newParticleRenderItem2D(uint32(len(items)), entity, snapshots.capture(emitter, snapshots.addEmitter), matrix, clip, ui, info.sortIndex, fallbackTexture)
-		item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
+		item.layers, item.target, item.scene, item.group = info.layers, info.target, info.scene, info.group
 		items = append(items, item)
 	}
 	return items
@@ -709,7 +704,7 @@ func (snapshots *renderSnapshots2D) appendTilemapRenderItems2D[T renderGlobalTra
 		}
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
 		item := newTilemapRenderItem2D(uint32(len(items)), entity, snapshots.capture(tilemap, snapshots.addTilemap), anchor, matrix, clip, ui, info.sortIndex)
-		item.entity, item.layers, item.target, item.scene, item.group = entity, info.layers, info.target, info.scene, info.group
+		item.layers, item.target, item.scene, item.group = info.layers, info.target, info.scene, info.group
 		items = append(items, item)
 	}
 	return items
@@ -727,7 +722,7 @@ func (snapshots *renderSnapshots2D) appendSpineRenderItems2D[T renderGlobalTrans
 		matrix, clip := (*transform).renderMatrix2D(), (*transform).renderClip2D()
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
 		item := renderItem2D{
-			entity: entity, layers: info.layers, scene: info.scene, group: info.group, order: renderOrder2D(entity), sequence: uint32(len(items)),
+			entity: entity, layers: info.layers, scene: info.scene, group: info.group, sequence: uint32(len(items)),
 			depth: matrix[14], ui: ui, sortIndex: info.sortIndex, material: renderMaterialKey{pipeline: render.PipelineMesh, textureID: component.Player.Resource.Texture.BatchKey()},
 			kind: renderItemSpine2D, content: snapshots.capture(component, snapshots.addSpine), texture: component.Player.Resource.Texture, transform: matrix, clip: clip, target: info.target,
 		}
@@ -790,7 +785,7 @@ func (pass *textRenderPass2D) appendTextLayers(items []renderItem2D, entity ecs.
 	items = text.appendRenderItems(items, entity, base, clip, pass.ui, info.sortIndex, snapshot)
 	for i := start; i < len(items); i++ {
 		item := &items[i]
-		item.entity, item.target, item.ui = entity, info.target, pass.ui
+		item.target = info.target
 		item.layers, item.scene, item.group = info.layers, info.scene, info.group
 		item.width, item.height = width, height
 	}
@@ -1096,7 +1091,6 @@ type renderItem2D struct {
 	scene      SceneLayer
 	material   renderMaterialKey
 	glyphStart int
-	order      uint64
 	sortIndex  int
 	group      uint64
 	entity     ecs.Entity
@@ -2394,22 +2388,21 @@ func roundedClipMaterial2D(custom [4][4]float32, clip roundedClip2D) [4][4]float
 	return custom
 }
 
-func newSpriteRenderItem2D(sequence uint32, entity ecs.Entity, sprite *Sprite2D, material2D *graphics.Material2DData, anchor Anchor, transform mgl32.Mat4, clip clipRect2D, width, height float32, ui bool, sortIndex int) renderItem2D {
-	kind := renderItemSprite2D
-	var shader *graphics.Material2DShader
-	if material2D != nil {
-		shader = material2D.Shader
+func appendSprite2D(items []renderItem2D, entity ecs.Entity, info *renderEntity2DInfo, sprite *Sprite2D, material2D *graphics.Material2DData, anchor Anchor, transform mgl32.Mat4, clip clipRect2D, width, height float32, ui bool, sortIndex int) []renderItem2D {
+	kind, material := renderItemShape2D, shapeMaterialKey()
+	var texture *graphics.Texture
+	if sprite.Shape.Kind == 0 {
+		var shader *graphics.Material2DShader
+		if material2D != nil {
+			shader = material2D.Shader
+		}
+		kind, texture = renderItemSprite2D, sprite.Texture
+		material = textureMaterialKey(texture, shader)
 	}
-	material := textureMaterialKey(sprite.Texture, shader)
-	texture := sprite.Texture
-	if sprite.Shape.Kind != 0 {
-		kind = renderItemShape2D
-		material = shapeMaterialKey()
-		texture = nil
-	}
-	return renderItem2D{
-		order:      renderOrder2D(entity),
-		sequence:   sequence,
+	return append(items, renderItem2D{
+		entity:   entity,
+		sequence: uint32(len(items)),
+		layers:   info.layers, target: info.target, scene: info.scene, group: info.group,
 		depth:      transform[14],
 		ui:         ui,
 		sortIndex:  sortIndex,
@@ -2423,12 +2416,12 @@ func newSpriteRenderItem2D(sequence uint32, entity ecs.Entity, sprite *Sprite2D,
 		clip:       clip,
 		width:      width,
 		height:     height,
-	}
+	})
 }
 
 func newParticleRenderItem2D(sequence uint32, entity ecs.Entity, emitter *ParticleEmitter2D, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, texture *graphics.Texture) renderItem2D {
 	return renderItem2D{
-		order:     renderOrder2D(entity),
+		entity:    entity,
 		sequence:  sequence,
 		depth:     transform[14],
 		ui:        ui,
@@ -2444,7 +2437,7 @@ func newParticleRenderItem2D(sequence uint32, entity ecs.Entity, emitter *Partic
 
 func newTilemapRenderItem2D(sequence uint32, entity ecs.Entity, tilemap *Tilemap2D, anchor Anchor, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int) renderItem2D {
 	return renderItem2D{
-		order: renderOrder2D(entity), sequence: sequence, depth: transform[14], ui: ui, sortIndex: sortIndex,
+		entity: entity, sequence: sequence, depth: transform[14], ui: ui, sortIndex: sortIndex,
 		material: textureMaterialKey(tilemap.Texture, nil), kind: renderItemTilemap2D, content: tilemap,
 		texture: tilemap.Texture, transform: transform, anchor: anchor, clip: clip,
 	}
@@ -2744,7 +2737,7 @@ func (item *renderItem2D) renderSortKey() renderSortKey2D {
 		ui:         item.ui,
 		sortIndex:  item.sortIndex,
 		depth:      item.depth,
-		order:      item.order,
+		entity:     item.entity,
 		localOrder: item.localOrder,
 		sequence:   item.sequence,
 	}
@@ -2777,10 +2770,6 @@ func quadBaseTransform(transform mgl32.Mat4, anchor Anchor, width, height float3
 		base = base.Mul4(mgl32.Scale3D(1, -1, 1))
 	}
 	return base
-}
-
-func renderOrder2D(entity ecs.Entity) uint64 {
-	return uint64(entity)
 }
 
 func (t *Text2D) lineWidth() float32 {

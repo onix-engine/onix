@@ -56,8 +56,8 @@ func TestSceneLayersOrderWorldAndUIAndIsolateCameras(t *testing.T) {
 func TestRenderBatchesDoNotCombineSeparateScenes(t *testing.T) {
 	w := ecs.NewWorld()
 	items := []renderItem2D{
-		{scene: SceneLayer{ID: 2, Order: 2}, order: 1},
-		{scene: SceneLayer{ID: 1, Order: 1}, order: 10},
+		{scene: SceneLayer{ID: 2, Order: 2}, entity: 1},
+		{scene: SceneLayer{ID: 1, Order: 1}, entity: 10},
 	}
 	smallsort.SortFunc(items, compareRenderPhaseItem2D)
 	batches := 0
@@ -122,4 +122,40 @@ func TestSceneLayerChangesInvalidateInputPicking(t *testing.T) {
 	if w.GetRef[InputState2D](item).Hovered {
 		t.Fatal("idle camera did not update")
 	}
+}
+
+func TestCameraLayerResolvesNearestRootAndChecksAllAncestors(t *testing.T) {
+	w := ecs.NewWorld()
+	canvas := graphics.NewCanvas2D(nil, 320, 180)
+	roots := w.NewSpawner3[SceneLayer, Visibility, Activity]()
+	root := roots.Spawn(SceneLayer{ID: 10}, Visibility{Visible: true}, Activity{})
+	parents := w.NewSpawner2[Parent, Activity]()
+	module := parents.Spawn(Parent{root}, Activity{Active: true})
+	layers := w.NewSpawner2[SceneLayer, Parent]()
+	nearest := SceneLayer{ID: 0, Order: 2, Overlay: true}
+	layer := layers.Spawn(nearest, Parent{module})
+	camera := SpawnCamera2D(w)
+	if err := w.Insert(camera, Parent{layer}); err != nil {
+		t.Fatal(err)
+	}
+	var cameras []ExtractedCamera
+	check := func(rendered, interactive bool) {
+		t.Helper()
+		cameras = collectCameras(w, cameras, nil, canvas)
+		if (len(cameras) == 1) != rendered || rendered && cameras[0].Scene != nearest {
+			t.Fatalf("render cameras = %+v, want visible=%t layer=%v", cameras, rendered, nearest)
+		}
+		cameras = collectCameras(w, cameras, nil, nil)
+		if (len(cameras) == 1) != interactive || interactive && cameras[0].Scene != nearest {
+			t.Fatalf("input cameras = %+v, want interactive=%t layer=%v", cameras, interactive, nearest)
+		}
+	}
+	check(true, false)
+	w.GetMut[Activity](root).Active = true
+	check(true, true)
+	w.GetMut[Activity](module).Active = false
+	check(false, false)
+	w.GetMut[Activity](module).Active = true
+	w.GetMut[Visibility](root).Visible = false
+	check(false, false)
 }

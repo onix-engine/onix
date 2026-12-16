@@ -1,8 +1,6 @@
 package scene
 
 import (
-	"math"
-
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
@@ -65,11 +63,53 @@ func GetUIScrollOffset(world *ecs.World, entity ecs.Entity) (mgl32.Vec2, bool) {
 	return scroll.Position, true
 }
 
+type uiScrollGeometry struct {
+	size, viewport, limit mgl32.Vec2
+}
+
+func (s *UIScroll) geometry(size Size2D) uiScrollGeometry {
+	g := uiScrollGeometry{size: mgl32.Vec2{size.Width, size.Height}, viewport: s.ViewportSize}
+	if g.viewport == (mgl32.Vec2{}) {
+		g.viewport = g.size
+	}
+	for axis, enabled := range [2]bool{s.Horizontal, s.Vertical} {
+		if g.size[axis] <= 0 {
+			g.size[axis] = g.viewport[axis]
+		}
+		if enabled {
+			g.limit[axis] = max(s.ContentSize[axis]-g.viewport[axis], 0)
+		}
+	}
+	return g
+}
+
+func (g uiScrollGeometry) clamp(axis int, position float32) float32 {
+	return min(max(position, -g.limit[axis]), 0)
+}
+
 type uiScrollCandidate struct {
 	entity   ecs.Entity
 	depth    int
 	stack    UIStackIndex
+	geometry uiScrollGeometry
+	axis     uint8
 	captured bool
+}
+
+func (c uiScrollCandidate) above(other uiScrollCandidate) bool {
+	if other.entity == 0 {
+		return true
+	}
+	if c.captured != other.captured {
+		return c.captured
+	}
+	if c.stack != other.stack {
+		return c.stack > other.stack
+	}
+	if c.depth != other.depth {
+		return c.depth > other.depth
+	}
+	return c.entity > other.entity
 }
 
 func updateUIScroll(context *ecs.SystemContext) error {
@@ -82,170 +122,60 @@ func updateUIScroll(context *ecs.SystemContext) error {
 		return nil
 	}
 	pointer := inputState.Pointer()
-	deltaTime := frameDeltaSeconds(world)
-	scale := uiScrollScaleFactor(world)
-	request, _ := world.GetResource[*RenderRequest]()
 	wheel := pointer.WheelX != 0 || pointer.WheelY != 0
 	panHeld := inputState.MouseHeld(input.MouseMiddle)
-	selected := uiScrollCandidate{}
+	hierarchy := HierarchyFor(world)
+	request, _ := world.GetResource[*RenderRequest]()
+	var selected uiScrollCandidate
 
-	for entity, access := range world.Query2[UIScroll, Visibility]().All {
-		scroll := access.A.Ref()
-		visibility := access.B.Ref()
-
-		if scroll == nil || visibility == nil || !visibility.Visible {
+	for entity, access := range world.Query[UIScroll](ecs.With[Visibility]()).All {
+		if hierarchy.flags(entity) != hierarchyEnabled {
 			continue
 		}
+		scroll := access.Get()
+		size, _ := world.Get[Size2D](entity)
+		geometry := scroll.geometry(size)
 		previous := scroll.Position
-		var size Size2D
-		if authoredSize, exists := world.Get[Size2D](entity); exists {
-			size = authoredSize
-		}
-		viewport := scroll.ViewportSize
-		if viewport == (mgl32.Vec2{}) {
-			viewport = mgl32.Vec2{size.Width, size.Height}
-		}
-		content := scroll.ContentSize
-		if scroll.DisableInput || (scroll.DisableDrag && scroll.dragAxis != uiScrollDragPan) {
-			scroll.Momentum = mgl32.Vec2{}
-			scroll.dragging, scroll.dragAxis = false, uiScrollDragContent
-		}
-		held := pointer.Down
-		if scroll.dragAxis == uiScrollDragPan {
-			held = panHeld
-		}
-		if (!held || scroll.DisableInput) && scroll.dragging {
-			if scroll.dragAxis == uiScrollDragContent {
-				diff := scroll.Position.Sub(scroll.scrollOrigin)
-				if scroll.momentumTime > 0 {
-					if absUIFloat(diff.X()) > 10 {
-						scroll.Momentum[0] = diff.X() / (scroll.momentumTime * 25)
-					}
-					if absUIFloat(diff.Y()) > 10 {
-						scroll.Momentum[1] = diff.Y() / (scroll.momentumTime * 25)
-					}
-				}
-			}
-			scroll.pointerOrigin, scroll.scrollOrigin = mgl32.Vec2{}, mgl32.Vec2{}
-			scroll.momentumTime, scroll.dragging, scroll.dragAxis = 0, false, uiScrollDragContent
-		}
-		scroll.Position = scroll.Position.Add(scroll.Momentum)
-		scroll.Momentum = scroll.Momentum.Mul(.95)
-		for axis := range 2 {
-			if absUIFloat(scroll.Momentum[axis]) < .1 || wheel {
-				scroll.Momentum[axis] = 0
-			}
-		}
-		clampUIScroll(scroll, viewport, content)
+		scroll.advance(geometry, pointer.Down, panHeld, wheel)
+		ecs.CommitComponent(access, scroll)
 		if scroll.Position != previous {
 			request.Request()
 		}
-		canX := scroll.Horizontal && content.X() > viewport.X()
-		canY := scroll.Vertical && content.Y() > viewport.Y()
-		acceptsInput := canX || canY || scroll.ConsumeWheel && wheel
-		captured := scroll.dragging && (pointer.Down || scroll.dragAxis == uiScrollDragPan)
-		width, height := size.Width, size.Height
-		if width <= 0 {
-			width = viewport.X()
+		if scroll.DisableInput || !(wheel || pointer.Down || panHeld) ||
+			geometry.limit == (mgl32.Vec2{}) && !(scroll.ConsumeWheel && wheel) {
+			continue
 		}
-		if height <= 0 {
-			height = viewport.Y()
-		}
-		if !scroll.DisableInput && acceptsInput && (captured || pointInUIScrollContainer(world, entity, width, height, scale, pointer.X, pointer.Y)) {
-			stack, _ := world.Get[UIStackIndex](entity)
-			candidate := uiScrollCandidate{entity: entity, depth: uiScrollDepth(world, entity), stack: stack, captured: captured}
-			if selected.entity == 0 || candidate.captured && !selected.captured || candidate.captured == selected.captured &&
-				(candidate.stack > selected.stack || candidate.stack == selected.stack &&
-					(candidate.depth > selected.depth || candidate.depth == selected.depth && candidate.entity > selected.entity)) {
-				selected = candidate
+		candidate := uiScrollCandidate{entity: entity, geometry: geometry, captured: scroll.dragging}
+		if !candidate.captured {
+			axis, hit := scroll.hitTest(world, entity, geometry, pointer.X, pointer.Y)
+			if !hit {
+				continue
 			}
+			candidate.axis = axis
+		}
+		candidate.stack, _ = world.Get[UIStackIndex](entity)
+		candidate.depth = hierarchy.Depth(entity)
+		if candidate.above(selected) {
+			selected = candidate
 		}
 	}
 
 	if selected.entity == 0 {
 		return nil
 	}
-	scroll := world.GetMut[UIScroll](selected.entity)
+	scroll, _ := world.Get[UIScroll](selected.entity)
 	previous := scroll.Position
-	size, _ := world.Get[Size2D](selected.entity)
-	viewport := scroll.ViewportSize
-	if viewport == (mgl32.Vec2{}) {
-		viewport = mgl32.Vec2{size.Width, size.Height}
-	}
-	content := scroll.ContentSize
-	canX := scroll.Horizontal && content.X() > viewport.X()
-	canY := scroll.Vertical && content.Y() > viewport.Y()
-	step := scroll.WheelStep
-	if step <= 0 {
-		step = defaultUIScrollStep
-	}
 	wheelMoved := false
 	if wheel {
-		// Chromium chains an axis its target cannot absorb to the nearest
-		// scrollable ancestor, so nested overflow containers keep both axes live
-		// instead of letting the innermost one swallow the axis it cannot move.
-		for axis, delta := range [2]float32{pointer.WheelX, pointer.WheelY} {
-			target := selected.entity
-			if !selected.captured {
-				target = uiScrollWheelTarget(world, selected.entity, axis)
-			}
-			wheelMoved = moveUIScrollAxis(world, target, axis, delta, step) || wheelMoved
-		}
+		wheelMoved = selected.applyWheel(world, hierarchy, &scroll, mgl32.Vec2{pointer.WheelX, pointer.WheelY})
 		if wheelMoved || scroll.ConsumeWheel {
 			inputState.ConsumePointerWheel()
 		}
 	}
-	pan := panHeld && !scroll.DisableInput
-	if (pointer.Down && !scroll.DisableDrag) || pan {
-		position := mgl32.Vec2{pointer.X, pointer.Y}
-		if pointer.Pressed && !pan && scroll.ScrollbarSize > 0 {
-			if localX, localY, ok := uiScrollPointerLocal(world, selected.entity, size.Width, size.Height, scale, pointer.X, pointer.Y); ok {
-				scroll.dragAxis = uiScrollScrollbarAxis(scroll, viewport, content, size.Width, size.Height, localX, localY)
-				if scroll.dragAxis != uiScrollDragContent {
-					scroll.pointerOrigin, scroll.scrollOrigin, scroll.dragging = position, scroll.Position, true
-					scroll.Momentum = mgl32.Vec2{}
-				}
-			}
-		}
-		if !scroll.dragging && (pan || pointer.Device == input.PointerDeviceTouch || !scroll.DisableContentDrag) {
-			axis := uiScrollDragContent
-			if pan {
-				axis = uiScrollDragPan
-			}
-			scroll.pointerOrigin, scroll.scrollOrigin, scroll.dragging, scroll.dragAxis = position, scroll.Position, true, axis
-		} else if scroll.dragging {
-			old := scroll.Position
-			drag := position.Sub(scroll.pointerOrigin).Mul(1 / scale)
-			switch scroll.dragAxis {
-			case uiScrollDragHorizontal:
-				track := UIScrollTrackSize(scroll, viewport).X()
-				thumb := ScrollThumbSize(track, viewport.X(), content.X(), scroll.ScrollbarMinThumbSize)
-				scroll.Position[0] = scroll.scrollOrigin.X() - drag.X()*scrollMaxThumbRatio(track, thumb, content.X()-viewport.X())
-			case uiScrollDragVertical:
-				track := UIScrollTrackSize(scroll, viewport).Y()
-				thumb := ScrollThumbSize(track, viewport.Y(), content.Y(), scroll.ScrollbarMinThumbSize)
-				scroll.Position[1] = scroll.scrollOrigin.Y() - drag.Y()*scrollMaxThumbRatio(track, thumb, content.Y()-viewport.Y())
-			default:
-				if canX {
-					scroll.Position[0] = scroll.scrollOrigin.X() + drag.X()
-				}
-				if canY {
-					scroll.Position[1] = scroll.scrollOrigin.Y() + drag.Y()
-				}
-			}
-			clampUIScroll(scroll, viewport, content)
-			moved := scroll.Position.Sub(old)
-			if scroll.dragAxis != uiScrollDragContent {
-				scroll.momentumTime = 0
-			} else if absUIFloat(moved.X()) < .1 && absUIFloat(moved.Y()) < .1 && scroll.momentumTime > .15 {
-				scroll.pointerOrigin, scroll.scrollOrigin = position, scroll.Position
-				scroll.momentumTime = 0
-			} else {
-				scroll.momentumTime += deltaTime
-			}
-		}
+	if pointer.Down && !scroll.DisableDrag || panHeld {
+		scroll.drag(selected.geometry, selected.axis, pointer, panHeld, uiScrollScaleFactor(world), frameDeltaSeconds(world))
 	}
-	clampUIScroll(scroll, viewport, content)
+	world.SetIfChanged(selected.entity, scroll)
 	if scroll.Position != previous || wheelMoved {
 		request.Request()
 		if scroll.dragging && scroll.dragAxis == uiScrollDragContent && pointer.Device == input.PointerDeviceTouch {
@@ -259,97 +189,121 @@ func updateUIScroll(context *ecs.SystemContext) error {
 	return nil
 }
 
+func (s *UIScroll) advance(g uiScrollGeometry, down, panHeld, wheel bool) {
+	disabled := s.DisableInput || s.DisableDrag && s.dragAxis != uiScrollDragPan
+	held := down
+	if s.dragAxis == uiScrollDragPan {
+		held = panHeld
+	}
+	if disabled {
+		s.Momentum = mgl32.Vec2{}
+	}
+	if s.dragging && (disabled || !held) {
+		if !disabled && s.dragAxis == uiScrollDragContent && s.momentumTime > 0 {
+			for axis, delta := range s.Position.Sub(s.scrollOrigin) {
+				if absFloat32(delta) > 10 {
+					s.Momentum[axis] = delta / (s.momentumTime * 25)
+				}
+			}
+		}
+		s.pointerOrigin, s.scrollOrigin = mgl32.Vec2{}, mgl32.Vec2{}
+		s.momentumTime, s.dragging, s.dragAxis = 0, false, uiScrollDragContent
+	}
+	s.Position = s.Position.Add(s.Momentum)
+	s.Momentum = s.Momentum.Mul(.95)
+	for axis, enabled := range [2]bool{s.Horizontal, s.Vertical} {
+		if !enabled || absFloat32(s.Momentum[axis]) < .1 || wheel {
+			s.Momentum[axis] = 0
+		}
+		s.Position[axis] = g.clamp(axis, s.Position[axis])
+	}
+}
+
+// Each axis belongs to the nearest ancestor with overflow on that axis, even
+// at the end of its range. A captured drag never chains to another container.
+func (c uiScrollCandidate) applyWheel(world *ecs.World, hierarchy *Hierarchy, scroll *UIScroll, delta mgl32.Vec2) bool {
+	moved := scroll.wheel(c.geometry, &delta)
+	if c.captured {
+		return moved
+	}
+	// The selected entity has already passed the inherited activity and visibility check.
+	for entity := hierarchy.Parent(c.entity); entity != 0 && delta != (mgl32.Vec2{}); entity = hierarchy.Parent(entity) {
+		parent, ok := world.Get[UIScroll](entity)
+		if !ok || parent.DisableInput {
+			continue
+		}
+		size, _ := world.Get[Size2D](entity)
+		if parent.wheel(parent.geometry(size), &delta) {
+			world.SetIfChanged(entity, parent)
+			moved = true
+		}
+	}
+	return moved
+}
+
+func (s *UIScroll) wheel(g uiScrollGeometry, delta *mgl32.Vec2) bool {
+	step := s.WheelStep
+	if step <= 0 {
+		step = defaultUIScrollStep
+	}
+	before := s.Position
+	for axis, limit := range g.limit {
+		if limit > 0 && delta[axis] != 0 {
+			s.Position[axis] = g.clamp(axis, s.Position[axis]+delta[axis]*step)
+			delta[axis] = 0
+		}
+	}
+	return before != s.Position
+}
+
+func (s *UIScroll) drag(g uiScrollGeometry, axis uint8, pointer input.Pointer, pan bool, scale, deltaTime float32) {
+	position := mgl32.Vec2{pointer.X, pointer.Y}
+	if !s.dragging {
+		if pan {
+			axis = uiScrollDragPan
+		} else if !pointer.Pressed {
+			axis = uiScrollDragContent
+		}
+		if axis == uiScrollDragContent && pointer.Device != input.PointerDeviceTouch && s.DisableContentDrag {
+			return
+		}
+		s.pointerOrigin, s.scrollOrigin = position, s.Position
+		s.dragging, s.dragAxis = true, axis
+		if axis == uiScrollDragHorizontal || axis == uiScrollDragVertical {
+			s.Momentum = mgl32.Vec2{}
+		}
+		return
+	}
+	old := s.Position
+	drag := position.Sub(s.pointerOrigin).Mul(1 / scale)
+	switch s.dragAxis {
+	case uiScrollDragHorizontal, uiScrollDragVertical:
+		i := s.dragAxis - uiScrollDragHorizontal
+		track := UIScrollTrackSize(s, g.viewport)[i]
+		thumb := ScrollThumbSize(track, g.viewport[i], s.ContentSize[i], s.ScrollbarMinThumbSize)
+		s.Position[i] = s.scrollOrigin[i] - drag[i]*scrollMaxThumbRatio(track, thumb, g.limit[i])
+	default:
+		s.Position = s.scrollOrigin.Add(drag)
+	}
+	for i := range g.limit {
+		s.Position[i] = g.clamp(i, s.Position[i])
+	}
+	moved := s.Position.Sub(old)
+	if s.dragAxis != uiScrollDragContent {
+		s.momentumTime = 0
+	} else if absFloat32(moved.X()) < .1 && absFloat32(moved.Y()) < .1 && s.momentumTime > .15 {
+		s.pointerOrigin, s.scrollOrigin = position, s.Position
+		s.momentumTime = 0
+	} else {
+		s.momentumTime += deltaTime
+	}
+}
+
 func uiScrollScaleFactor(world *ecs.World) float32 {
 	if viewport, ok := world.GetResource[ViewportSize](); ok && viewport.ScaleFactor > 0 {
 		return viewport.ScaleFactor
 	}
 	return 1
-}
-
-func clampUIScroll(scroll *UIScroll, viewport, content mgl32.Vec2) {
-	maximum := content.Sub(viewport)
-	for axis, enabled := range []bool{scroll.Horizontal, scroll.Vertical} {
-		if !enabled {
-			scroll.Position[axis], scroll.Momentum[axis] = 0, 0
-			continue
-		}
-		scroll.Position[axis] = min(max(scroll.Position[axis], -max(maximum[axis], 0)), 0)
-	}
-}
-
-// Wheel axes chain only through the selected container's ancestors. Overlapping
-// containers behind a popup must never receive its wheel input.
-func uiScrollWheelTarget(world *ecs.World, entity ecs.Entity, axis int) ecs.Entity {
-	for remaining := world.EntityCount(); entity != 0 && remaining > 0; remaining-- {
-		if scroll := world.GetRef[UIScroll](entity); scroll != nil && !scroll.DisableInput {
-			viewport := scroll.ViewportSize
-			if viewport == (mgl32.Vec2{}) {
-				if size, ok := world.Get[Size2D](entity); ok {
-					viewport = mgl32.Vec2{size.Width, size.Height}
-				}
-			}
-			enabled := scroll.Horizontal
-			if axis == 1 {
-				enabled = scroll.Vertical
-			}
-			if enabled && scroll.ContentSize[axis] > viewport[axis] {
-				return entity
-			}
-		}
-		parent, ok := world.Get[Parent](entity)
-		if !ok {
-			break
-		}
-		entity = parent.Entity
-	}
-	return 0
-}
-
-// moveUIScrollAxis applies one wheel axis to a container and reports whether the
-// offset moved.
-func moveUIScrollAxis(world *ecs.World, entity ecs.Entity, axis int, delta, step float32) bool {
-	if entity == 0 || delta == 0 {
-		return false
-	}
-	scroll := world.GetMut[UIScroll](entity)
-	if scroll == nil {
-		return false
-	}
-	viewport := scroll.ViewportSize
-	if viewport == (mgl32.Vec2{}) {
-		if size, exists := world.Get[Size2D](entity); exists {
-			viewport = mgl32.Vec2{size.Width, size.Height}
-		}
-	}
-	before := scroll.Position
-	scroll.Position[axis] += delta * step
-	clampUIScroll(scroll, viewport, scroll.ContentSize)
-	return scroll.Position != before
-}
-
-func uiScrollPointerLocal(world *ecs.World, entity ecs.Entity, width, height, scale, x, y float32) (float32, float32, bool) {
-	if transform, ok := world.Get[UIGlobalTransform](entity); ok && transform.Matrix != (mgl32.Mat4{}) {
-		base := quadBaseTransform(transform.Matrix, anchorForEntity2D(world, entity), width, height, true)
-		if absUIFloat(base.Det()) <= 1e-8 {
-			return 0, 0, false
-		}
-		local := base.Inv().Mul4x1(mgl32.Vec4{x, y, 0, 1})
-		if local.W() == 0 {
-			return 0, 0, false
-		}
-		local = local.Mul(1 / local.W())
-		return local.X(), local.Y(), true
-	}
-	if transform, ok := world.Get[UITransform](entity); ok {
-		if scale <= 0 {
-			scale = 1
-		}
-		return (x - transform.Translation.X.Value) / scale, (y - transform.Translation.Y.Value) / scale, true
-	}
-	if scale <= 0 {
-		scale = 1
-	}
-	return x / scale, y / scale, true
 }
 
 // UIScrollTrackSize excludes the shared corner when both overlay bars are visible.
@@ -365,44 +319,86 @@ func UIScrollTrackSize(scroll *UIScroll, viewport mgl32.Vec2) mgl32.Vec2 {
 	return viewport
 }
 
-func uiScrollScrollbarAxis(scroll *UIScroll, viewport, content mgl32.Vec2, width, height, x, y float32) uint8 {
-	if scroll == nil || scroll.ScrollbarSize <= 0 {
+func (s *UIScroll) hitTest(world *ecs.World, entity ecs.Entity, g uiScrollGeometry, x, y float32) (uint8, bool) {
+	if g.size.X() <= 0 || g.size.Y() <= 0 {
+		return 0, false
+	}
+	transform, _ := world.Get[UIGlobalTransform](entity)
+	if transform.Matrix == (mgl32.Mat4{}) {
+		authored := world.GetRef[UITransform](entity)
+		if authored == nil {
+			return 0, false
+		}
+		viewport, _ := world.GetResource[ViewportSize]()
+		transform.Matrix = authored.LocalMatrix(UIResolveContext{
+			ScaleFactor: viewport.ScaleFactor, BaseSize: g.size, Viewport: mgl32.Vec2{viewport.Width, viewport.Height},
+		})
+	}
+	base := quadBaseTransform(transform.Matrix, anchorForEntity2D(world, entity), g.size.X(), g.size.Y(), true)
+	local := base.Inv().Mul4x1(mgl32.Vec4{x, y, 0, 1})
+	if local.W() == 0 {
+		return 0, false
+	}
+	local = local.Mul(1 / local.W())
+	if !(local.X() >= 0 && local.X() <= g.size.X() && local.Y() >= 0 && local.Y() <= g.size.Y()) {
+		return 0, false
+	}
+	axis := s.scrollbarAxis(g, local.X(), local.Y())
+	if transform.clip.containsPoint(x, y) {
+		return axis, true
+	}
+	// Classic bars sit outside their own content clip, but still inherit
+	// the enclosing container's clip, just like their visuals.
+	if s.ScrollbarOverlay || axis == uiScrollDragContent {
+		return 0, false
+	}
+	parent, _ := world.Get[Parent](entity)
+	ancestor, _ := world.Get[UIGlobalTransform](parent.Entity)
+	return axis, ancestor.clip.containsPoint(x, y)
+}
+
+func (s *UIScroll) scrollbarAxis(g uiScrollGeometry, x, y float32) uint8 {
+	bar := s.ScrollbarSize
+	if bar <= 0 {
 		return uiScrollDragContent
 	}
-	bar := scroll.ScrollbarSize
-	track := UIScrollTrackSize(scroll, viewport)
-	width, height = max(width, viewport.X()), max(height, viewport.Y())
-	if scroll.Vertical && content.Y() > viewport.Y() && x >= width-bar && x <= width && y >= 0 && y <= track.Y() {
+	track := UIScrollTrackSize(s, g.viewport)
+	if g.limit.Y() > 0 && x >= max(g.size.X(), g.viewport.X())-bar && y <= track.Y() {
 		return uiScrollDragVertical
 	}
-	if scroll.Horizontal && content.X() > viewport.X() && y >= height-bar && y <= height && x >= 0 && x <= track.X() {
+	if g.limit.X() > 0 && y >= max(g.size.Y(), g.viewport.Y())-bar && x <= track.X() {
 		return uiScrollDragHorizontal
 	}
 	return uiScrollDragContent
+}
+
+// ActiveScrollbars reports hover or capture for both axes in one hit test.
+// The caller supplies the area's current Size2D alongside its scroll state.
+func (s *UIScroll) ActiveScrollbars(world *ecs.World, entity ecs.Entity, size Size2D) (active [2]bool) {
+	if s.ScrollbarSize <= 0 || s.DisableInput || !IsInteractive(world, entity) {
+		return active
+	}
+	if s.dragging && (s.dragAxis == uiScrollDragHorizontal || s.dragAxis == uiScrollDragVertical) {
+		active[s.dragAxis-uiScrollDragHorizontal] = true
+	}
+	if state, _ := world.GetResource[*input.State](); state != nil {
+		pointer := state.Pointer()
+		if axis, hit := s.hitTest(world, entity, s.geometry(size), pointer.X, pointer.Y); hit && axis != uiScrollDragContent {
+			active[axis-uiScrollDragHorizontal] = true
+		}
+	}
+	return active
 }
 
 // UIScrollScrollbarActive keeps a thumb expanded while hovered or captured.
 // axis is 0 for horizontal and 1 for vertical.
 func UIScrollScrollbarActive(world *ecs.World, entity ecs.Entity, axis uint8) bool {
 	scroll := world.GetRef[UIScroll](entity)
-	if scroll == nil {
-		return false
-	}
-	want := uiScrollDragHorizontal + axis
-	if scroll.dragging && scroll.dragAxis == want {
-		return true
-	}
-	state, ok := world.GetResource[*input.State]()
-	if !ok || state == nil {
+	if scroll == nil || axis >= 2 {
 		return false
 	}
 	size, _ := world.Get[Size2D](entity)
-	pointer := state.Pointer()
-	if !pointInUIScrollContainer(world, entity, size.Width, size.Height, uiScrollScaleFactor(world), pointer.X, pointer.Y) {
-		return false
-	}
-	x, y, ok := uiScrollPointerLocal(world, entity, size.Width, size.Height, uiScrollScaleFactor(world), pointer.X, pointer.Y)
-	return ok && uiScrollScrollbarAxis(scroll, scroll.ViewportSize, scroll.ContentSize, size.Width, size.Height, x, y) == want
+	return scroll.ActiveScrollbars(world, entity, size)[axis]
 }
 
 // ScrollThumbSize resolves the proportional scrollbar thumb within its track.
@@ -424,66 +420,4 @@ func scrollMaxThumbRatio(trackSize, thumbSize, maxScroll float32) float32 {
 		return 0
 	}
 	return maxScroll / (trackSize - thumbSize)
-}
-
-func pointInUIScrollContainer(world *ecs.World, entity ecs.Entity, width, height, scale, x, y float32) bool {
-	transform, ok := world.Get[UIGlobalTransform](entity)
-	var minX, minY, maxX, maxY float32
-	valid := false
-	if ok && transform.Matrix != (mgl32.Mat4{}) {
-		minX, minY, maxX, maxY, valid = boundsFromBase2D(transform.Matrix, width, height)
-	} else if authored, exists := world.Get[UITransform](entity); exists {
-		minX, minY, maxX, maxY = authored.Translation.X.Value, authored.Translation.Y.Value,
-			authored.Translation.X.Value+width, authored.Translation.Y.Value+height
-		valid = true
-	}
-	if !valid || float32Invalid(x) || float32Invalid(y) || x < minX || x > maxX || y < minY || y > maxY {
-		return false
-	}
-	if ok {
-		// Resolved clipping already accounts for ClipExempt2D popup surfaces.
-		clip := transform.renderClip2D()
-		if clip.valid && (x < clip.minX || x > clip.maxX || y < clip.minY || y > clip.maxY) {
-			// Classic bars sit outside their own content clip. They still
-			// inherit the enclosing container's clip, just like their visuals.
-			scroll := world.GetRef[UIScroll](entity)
-			if scroll == nil || scroll.ScrollbarOverlay {
-				return false
-			}
-			localX, localY, local := uiScrollPointerLocal(world, entity, width, height, scale, x, y)
-			if !local || uiScrollScrollbarAxis(scroll, scroll.ViewportSize, scroll.ContentSize, width, height, localX, localY) == uiScrollDragContent {
-				return false
-			}
-			parent, _ := world.Get[Parent](entity)
-			if ancestor, exists := world.Get[UIGlobalTransform](parent.Entity); exists {
-				clip = ancestor.renderClip2D()
-				return !clip.valid || x >= clip.minX && x <= clip.maxX && y >= clip.minY && y <= clip.maxY
-			}
-		}
-	}
-	return true
-}
-
-func float32Invalid(value float32) bool {
-	return math.IsNaN(float64(value)) || math.IsInf(float64(value), 0)
-}
-
-func absUIFloat(value float32) float32 {
-	if value < 0 {
-		return -value
-	}
-	return value
-}
-
-func uiScrollDepth(world *ecs.World, entity ecs.Entity) int {
-	depth := 0
-	for remaining := world.EntityCount(); remaining > 0; remaining-- {
-		parent, ok := world.Get[Parent](entity)
-		if !ok || parent.Entity == 0 {
-			break
-		}
-		depth++
-		entity = parent.Entity
-	}
-	return depth
 }

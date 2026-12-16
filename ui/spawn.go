@@ -650,6 +650,7 @@ func spawnInputValue(world *ecs.World, owner ecs.Entity, height float32, value, 
 }
 
 func SpawnNumberInput(world *ecs.World, opts NumberInputOptions) ecs.Entity {
+	enableWidget[NumberInput](world)
 	theme := themeForWorld(world, opts.Theme)
 	stepButtonWidth := numberInputStepButtonWidth(opts.StepButtonWidth)
 	upIcon := iconWithFallback(opts.UpIcon, "^")
@@ -723,9 +724,10 @@ func SpawnMenu(world *ecs.World, opts MenuOptions) ecs.Entity {
 	putStyleOverride(world, entity, opts.Style)
 	enableWidget[Menu](world)
 	_ = world.Insert(entity, Menu{Label: opts.Label, Selected: -1, Width: opts.Width, ItemHeight: height, Padding: padding, StackIndex: theme.StackIndex})
-	panel := spawnSurfacePart[MenuPanelPart](world, entity, 0, height, width, padding*2+height*float32(len(opts.Items)), theme.Surface, theme.StackIndex+1)
+	panelHeight := itemPanelHeight(len(opts.Items), height, padding)
+	panel := spawnSurfacePart[MenuPanelPart](world, entity, 0, height, width, panelHeight, theme.Surface, theme.StackIndex+1)
 	setCornerRadius(world, panel, opts.Radius)
-	_ = world.Insert(panel, scene.InputBlocker2D{Width: width, Height: padding*2 + height*float32(len(opts.Items)), Receiver: entity, PassThrough: opts.PassThrough})
+	_ = world.Insert(panel, scene.InputBlocker2D{Width: width, Height: panelHeight, Receiver: entity, PassThrough: opts.PassThrough})
 	setVisible(world, panel, false)
 	row := ControlOptions{X: padding, Y: height + padding, Width: width - 2*padding, Height: height, StackIndex: theme.StackIndex + 2, PassThrough: opts.PassThrough}
 	spawnMenuItems[Menu](world, entity, row, opts.Items, opts.Radius, theme, false)
@@ -741,7 +743,8 @@ func SpawnContextMenu(world *ecs.World, opts ContextMenuOptions) ecs.Entity {
 	padding := menuPadding(opts.Padding)
 	width := measuredMenuWidth(theme, opts.Width, padding, "", opts.Items)
 	entity := spawnAnchor(world, opts.X, opts.Y)
-	_ = world.Insert(entity, scene.InputBlocker2D{Width: width, Height: padding*2 + itemHeight*float32(len(opts.Items)), PassThrough: opts.PassThrough})
+	panelHeight := itemPanelHeight(len(opts.Items), itemHeight, padding)
+	_ = world.Insert(entity, scene.InputBlocker2D{Width: width, Height: panelHeight, PassThrough: opts.PassThrough})
 	setUIStackIndex(world, entity, theme.StackIndex+1)
 	enableWidget[ContextMenu](world)
 	_ = world.Insert(entity, ContextMenu{
@@ -753,7 +756,7 @@ func SpawnContextMenu(world *ecs.World, opts ContextMenuOptions) ecs.Entity {
 		StackIndex: theme.StackIndex,
 	})
 	putStyleOverride(world, entity, opts.Style)
-	panel := spawnSurfacePart[ContextMenuPanelPart](world, entity, 0, 0, width, padding*2+itemHeight*float32(len(opts.Items)), theme.Surface, theme.StackIndex+1)
+	panel := spawnSurfacePart[ContextMenuPanelPart](world, entity, 0, 0, width, panelHeight, theme.Surface, theme.StackIndex+1)
 	setCornerRadius(world, panel, opts.Radius)
 	row := ControlOptions{X: padding, Y: padding, Width: width - 2*padding, Height: itemHeight, StackIndex: theme.StackIndex + 2, PassThrough: opts.PassThrough}
 	spawnMenuItems[ContextMenu](world, entity, row, opts.Items, opts.Radius, theme, opts.Open)
@@ -774,6 +777,7 @@ func spawnMenuItems[T interface{ Menu | ContextMenu }](world *ecs.World, owner e
 }
 
 func SpawnCheckbox(world *ecs.World, opts CheckboxOptions) ecs.Entity {
+	enableWidget[Toggle[bool]](world)
 	theme := themeForWorld(world, opts.Theme)
 	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
 	bundle := newInteractiveBundle(root, 2)
@@ -970,6 +974,7 @@ func SpawnTabPanel(world *ecs.World, tabs ecs.Entity, opts TabPanelOptions) ecs.
 }
 
 func SpawnProgress(world *ecs.World, opts ProgressOptions) ecs.Entity {
+	enableWidget[Progress](world)
 	theme := themeForWorld(world, opts.Theme)
 	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, PassThrough: opts.PassThrough}
 	entity := world.Spawn(newColorControlBundle(root, opts.Radius, theme.Surface, 0))
@@ -1028,12 +1033,12 @@ func spawnScrollParts(world *ecs.World, owner ecs.Entity, stack int, clip scene.
 func spawnScrollPart[P interface {
 	ScrollTrackHorizontalPart | ScrollTrackVerticalPart | ScrollThumbHorizontalPart | ScrollThumbVerticalPart
 }](world *ecs.World, owner ecs.Entity, stack int, clip scene.ClipExempt2D, radius *CornerRadius) {
-	bundle := newSurfacePartBundle[P](owner, 0, 0, 0, 0, scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0), stack, 1)
+	bundle := newSurfacePartBundle[P](owner, 0, 0, 0, 0, scene.RoundedRectShape2D(graphics.ColorRGBA{}, 0), stack, 2)
 	if radius != nil {
 		bundle.Put(*radius)
 	}
-	part := world.Spawn(bundle)
-	_ = world.Insert(part, clip)
+	bundle.Put(clip)
+	world.Spawn(bundle)
 }
 
 func SpawnScrollContent(world *ecs.World, area ecs.Entity, x, y float32) ecs.Entity {

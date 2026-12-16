@@ -12,11 +12,7 @@ import (
 func (w *World) Maintain() {
 	w.assertStructuralMutationAllowed()
 	w.maintenance++
-	for _, value := range w.frameScratch {
-		if cache, ok := value.(interface{ MaintainCache() }); ok {
-			cache.MaintainCache()
-		}
-	}
+	maintainCaches(w.frameScratch)
 	for link := &w.scopes; *link != nil; {
 		s := *link
 		if w.maintenance-s.used >= reuse.RetentionFrames {
@@ -58,6 +54,14 @@ func (w *World) Maintain() {
 	}
 	clear(w.storageCandidates[len(kept):])
 	w.storageCandidates = kept
+}
+
+func maintainCaches(values map[reflect.Type]any) {
+	for _, value := range values {
+		if cache, ok := value.(interface{ MaintainCache() }); ok {
+			cache.MaintainCache()
+		}
+	}
 }
 
 func (c *columnState) compact(capacity int) {

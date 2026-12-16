@@ -44,17 +44,16 @@ func (t *Text2D) appendRenderItems(dst []renderItem2D, entity ecs.Entity, base m
 	if t.InkOffsetY != 0 {
 		base = base.Mul4(mgl32.Translate3D(0, t.InkOffsetY, 0))
 	}
-	order := renderOrder2D(entity)
 	if t.shadowEnabled() {
-		dst = t.appendTextRuns(dst, order, base.Mul4(mgl32.Translate3D(t.ShadowX, t.ShadowY, 0)), t.ShadowColor, clip, ui, sortIndex, false, paint)
+		dst = t.appendTextRuns(dst, entity, base.Mul4(mgl32.Translate3D(t.ShadowX, t.ShadowY, 0)), t.ShadowColor, clip, ui, sortIndex, false, paint)
 	}
 	if t.outlineEnabled() {
-		dst = t.appendTextRuns(dst, order, base, t.OutlineColor, clip, ui, sortIndex, true, paint)
+		dst = t.appendTextRuns(dst, entity, base, t.OutlineColor, clip, ui, sortIndex, true, paint)
 	}
-	return t.appendStyledTextRuns(dst, order, base, clip, ui, sortIndex, paint)
+	return t.appendStyledTextRuns(dst, entity, base, clip, ui, sortIndex, paint)
 }
 
-func (t *Text2D) appendStyledTextRuns(dst []renderItem2D, order uint64, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, paint *textPaint2D) []renderItem2D {
+func (t *Text2D) appendStyledTextRuns(dst []renderItem2D, entity ecs.Entity, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, paint *textPaint2D) []renderItem2D {
 	spanIndex := 0
 	colorAt := func(index int) graphics.ColorRGBA {
 		byteIndex := int(t.glyphs[index].byteIndex)
@@ -76,7 +75,7 @@ func (t *Text2D) appendStyledTextRuns(dst []renderItem2D, order uint64, transfor
 		if color.A > 0 {
 			texture, ok := t.cache.Atlas(atlas)
 			if ok && texture != nil {
-				item := t.newTextRenderItem(order, start, end, transform, color, texture, clip, ui, sortIndex, false, paint)
+				item := t.newTextRenderItem(entity, start, end, transform, color, texture, clip, ui, sortIndex, false, paint)
 				item.lcdText = !t.glyphs[start].raster.Glyph().RGBA()
 				item.sequence = uint32(len(dst))
 				dst = append(dst, item)
@@ -87,7 +86,7 @@ func (t *Text2D) appendStyledTextRuns(dst []renderItem2D, order uint64, transfor
 	return dst
 }
 
-func (t *Text2D) appendTextRuns(dst []renderItem2D, order uint64, transform mgl32.Mat4, clr graphics.ColorRGBA, clip clipRect2D, ui bool, sortIndex int, outlined bool, paint *textPaint2D) []renderItem2D {
+func (t *Text2D) appendTextRuns(dst []renderItem2D, entity ecs.Entity, transform mgl32.Mat4, clr graphics.ColorRGBA, clip clipRect2D, ui bool, sortIndex int, outlined bool, paint *textPaint2D) []renderItem2D {
 	if clr.A <= 0 {
 		return dst
 	}
@@ -105,7 +104,7 @@ func (t *Text2D) appendTextRuns(dst []renderItem2D, order uint64, transform mgl3
 		}
 		texture, ok := t.cache.Atlas(atlas)
 		if ok && texture != nil {
-			item := t.newTextRenderItem(order, start, end, transform, clr, texture, clip, ui, sortIndex, outlined, paint)
+			item := t.newTextRenderItem(entity, start, end, transform, clr, texture, clip, ui, sortIndex, outlined, paint)
 			item.sequence = uint32(len(dst))
 			dst = append(dst, item)
 		}
@@ -114,9 +113,9 @@ func (t *Text2D) appendTextRuns(dst []renderItem2D, order uint64, transform mgl3
 	return dst
 }
 
-func (t *Text2D) newTextRenderItem(order uint64, start, end int, transform mgl32.Mat4, clr graphics.ColorRGBA, texture *graphics.Texture, clip clipRect2D, ui bool, sortIndex int, outlined bool, paint *textPaint2D) renderItem2D {
+func (t *Text2D) newTextRenderItem(entity ecs.Entity, start, end int, transform mgl32.Mat4, clr graphics.ColorRGBA, texture *graphics.Texture, clip clipRect2D, ui bool, sortIndex int, outlined bool, paint *textPaint2D) renderItem2D {
 	return renderItem2D{
-		order:      order,
+		entity:     entity,
 		depth:      transform[14],
 		ui:         ui,
 		sortIndex:  sortIndex,

@@ -163,17 +163,16 @@ func (c *columnState) reserve(additional int) {
 	c.changedRanges = growTickRanges(c.changedRanges, len(c.changed), len(c.changed)+additional)
 }
 
-func (c *typedColumn[T]) append(value T, tick Tick) {
-	c.appendValue(value)
-	c.state.appendNewTicks(tick)
-}
-
-// Share the typed growth and write barrier across inserts and migrations.
+// Borrow the source until append copies it. A nonzero tick records a new
+// component. Callers that manage ticks separately pass zero.
 //
 //go:noinline
-func (c *typedColumn[T]) appendValue(value T) {
+func (c *typedColumn[T]) appendValue(value *T, tick Tick) {
 	if !isMarker[T]() {
-		c.values = append(c.values, value)
+		c.values = append(c.values, *value)
+	}
+	if tick != 0 {
+		c.state.appendNewTicks(tick)
 	}
 }
 
@@ -229,7 +228,7 @@ func (c *typedColumn[T]) removeValue(row int, destination *columnState) {
 	}
 	if destination != nil {
 		dst := destination.typed[T]()
-		dst.appendValue(c.values[row])
+		dst.appendValue(&c.values[row], 0)
 	}
 	last := len(c.values) - 1
 	if row != last {

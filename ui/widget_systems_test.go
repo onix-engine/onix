@@ -42,7 +42,8 @@ func TestWidgetsEnableBehaviorsPerWorld(t *testing.T) {
 		t.Fatal("late registration lost a behavior or enabled unrelated text editing")
 	}
 	buttons := widgetsFor(other)
-	if buttons.scroll != nil || buttons.menus != nil || buttons.selectors != nil || buttons.fields != nil || buttons.joystick != nil {
+	if buttons.scroll != nil || buttons.menus != nil || buttons.selectors != nil || buttons.fields != nil || buttons.joystick != nil ||
+		buttons.checkbox != nil || buttons.progress != nil || buttons.number != nil || buttons.tabs != nil {
 		t.Fatal("button world inherited optional behaviors")
 	}
 }
@@ -83,5 +84,61 @@ func TestWidgetsCanStartEditingAfterInstallation(t *testing.T) {
 				t.Fatalf("edited value = %q, want A!", got)
 			}
 		})
+	}
+}
+
+func TestOptionalWidgetsJoinRunningWorld(t *testing.T) {
+	world := ecs.NewWorld()
+	world.InsertResource(input.NewState())
+	progress := SpawnProgress(world, ProgressOptions{Width: 100, Height: 8, Max: 10, Value: 4})
+	RegisterRuntimeFeature[Widgets](world)
+	if err := Sync(world); err != nil {
+		t.Fatal(err)
+	}
+	fill := world.GetRef[Progress](progress).Fill
+	if width := world.GetRef[scene.Size2D](fill).Width; width != 40 {
+		t.Fatalf("progress before registration has fill width %v", width)
+	}
+	skin := skinFor(world, DefaultTheme())
+	if skin.Checkbox.Mark.Hovered != nil || skin.Tab.Item.Off.Hovered != nil {
+		t.Fatal("progress initialized unrelated widget styles")
+	}
+
+	check := SpawnCheckbox(world, CheckboxOptions{Width: 100, Height: 24})
+	tabs := SpawnTab(world, TabOptions{Width: 120, Height: 80, Items: []TabItemSpec{{Label: "A"}, {Label: "B"}}})
+	panel := SpawnTabPanel(world, tabs, TabPanelOptions{Index: 1})
+	number := SpawnNumberInput(world, NumberInputOptions{Width: 100, Height: 24, Value: "4", Step: 2})
+	RegisterRuntimeFeature[Widgets](world)
+	world.GetMut[Tab](tabs).Selected = 1
+	world.GetMut[Progress](progress).Changed = true
+	if !FocusControl(world, number) {
+		t.Fatal("number input could not receive focus")
+	}
+	world.WriteMessage(scene.InputEvent{Kind: scene.InputEventWheel, Entity: number, WheelY: 1})
+	world.WriteMessage(scene.InputEvent{Kind: scene.InputEventTap, Entity: check})
+	if err := UpdateSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sync(world); err != nil {
+		t.Fatal(err)
+	}
+	if skin.Checkbox.Mark.Hovered == nil || skin.Tab.Item.Off.Hovered == nil {
+		t.Fatal("late controls did not complete the cached style")
+	}
+	assertVisibility(t, world, panel, true)
+	if !world.GetRef[Toggle[bool]](check).Value || !world.GetRef[Toggle[bool]](check).Changed {
+		t.Fatal("checkbox did not respond to tap")
+	}
+	if got := world.GetRef[TextField](number).Value; got != "6" || !world.GetRef[NumberInput](number).Changed {
+		t.Fatalf("number input after wheel = %q, want 6", got)
+	}
+	if world.GetRef[Progress](progress).Changed {
+		t.Fatal("progress change flag was not reset")
+	}
+	if err := UpdateSystem("").Run(world); err != nil {
+		t.Fatal(err)
+	}
+	if world.GetRef[Toggle[bool]](check).Changed || world.GetRef[NumberInput](number).Changed {
+		t.Fatal("change flags survived the next frame")
 	}
 }

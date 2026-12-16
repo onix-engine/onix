@@ -92,7 +92,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		} else if isAbsolutePositioned(box) && style.IsLength(box.Style.Right) {
 			available -= style.ResolveLength(box.Style.Right, layoutContaining.Width)
 		}
-		minimum, preferred := tableCellIntrinsicWidths(box, face, styles, ctx)
+		minimum, preferred := intrinsicWidths(box, face, styles, ctx)
 		contentWidth = maxFloat(0, min(max(minimum-extras, available), preferred-extras))
 	}
 
@@ -628,40 +628,40 @@ func translateLayoutBox(box *Box, dx, dy float64, flow bool, ctx *layoutContext)
 	}
 	box.Content.X += dx
 	box.Content.Y += dy
-	for i := range box.TextFragments {
-		box.TextFragments[i].Rect.X += dx
-		box.TextFragments[i].Rect.Y += dy
-		for j := range box.TextFragments[i].Glyphs {
-			box.TextFragments[i].Glyphs[j].X += dx
-			box.TextFragments[i].Glyphs[j].PenX += float32(dx)
-			box.TextFragments[i].Glyphs[j].Y += dy
-		}
-	}
-	for i := range box.ImageFragments {
-		box.ImageFragments[i].Rect.X += dx
-		box.ImageFragments[i].Rect.Y += dy
-	}
+	translateTextFragments(box.TextFragments, dx, dy)
+	translateImageFragments(box.ImageFragments, dx, dy)
 	for i := range box.ControlFragments {
-		box.ControlFragments[i].Rect.X += dx
-		box.ControlFragments[i].Rect.Y += dy
-		box.ControlFragments[i].Content.X += dx
-		box.ControlFragments[i].Content.Y += dy
-		for j := range box.ControlFragments[i].TextFragments {
-			box.ControlFragments[i].TextFragments[j].Rect.X += dx
-			box.ControlFragments[i].TextFragments[j].Rect.Y += dy
-			for k := range box.ControlFragments[i].TextFragments[j].Glyphs {
-				box.ControlFragments[i].TextFragments[j].Glyphs[k].X += dx
-				box.ControlFragments[i].TextFragments[j].Glyphs[k].PenX += float32(dx)
-				box.ControlFragments[i].TextFragments[j].Glyphs[k].Y += dy
-			}
-		}
-		for j := range box.ControlFragments[i].ImageFragments {
-			box.ControlFragments[i].ImageFragments[j].Rect.X += dx
-			box.ControlFragments[i].ImageFragments[j].Rect.Y += dy
-		}
+		c := &box.ControlFragments[i]
+		c.Rect.X += dx
+		c.Rect.Y += dy
+		c.Content.X += dx
+		c.Content.Y += dy
+		translateTextFragments(c.TextFragments, dx, dy)
+		translateImageFragments(c.ImageFragments, dx, dy)
 	}
 	for _, child := range box.Children {
 		translateLayoutBox(child, dx, dy, flow, ctx)
+	}
+}
+
+func translateTextFragments(fragments []TextFragment, dx, dy float64) {
+	for i := range fragments {
+		frag := &fragments[i]
+		frag.Rect.X += dx
+		frag.Rect.Y += dy
+		for j := range frag.Glyphs {
+			g := &frag.Glyphs[j]
+			g.X += dx
+			g.PenX += float32(dx)
+			g.Y += dy
+		}
+	}
+}
+
+func translateImageFragments(fragments []ImageFragment, dx, dy float64) {
+	for i := range fragments {
+		fragments[i].Rect.X += dx
+		fragments[i].Rect.Y += dy
 	}
 }
 
@@ -967,16 +967,7 @@ func scrollCaretIntoView(content Rect, fragments []TextFragment, caret int) []Te
 	} else if caretX < visibleLeft {
 		shift = caretX - (visibleLeft + padding)
 	}
-	if shift == 0 {
-		return fragments
-	}
-	for i := range fragments {
-		fragments[i].Rect.X -= shift
-		for j := range fragments[i].Glyphs {
-			fragments[i].Glyphs[j].X -= shift
-			fragments[i].Glyphs[j].PenX -= float32(shift)
-		}
-	}
+	shiftTextFragments(fragments, -shift)
 	return fragments
 }
 

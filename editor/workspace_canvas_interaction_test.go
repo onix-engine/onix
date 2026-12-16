@@ -198,7 +198,7 @@ func TestWorkspaceCanvasModuleDefinitionDragAndClick(t *testing.T) {
 func TestWorkspaceCanvasMouseCaptureAndElementPicking(t *testing.T) {
 	a, context := workspaceElementDragFixture(t, nil)
 	world := context.World
-	engineui.RegisterRuntimeFeature[engineui.FullRuntime](world)
+	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](world)
 	scene.RegisterCameraRenderer2D(world)
 	camera := scene.SpawnCamera2D(world)
 	world.GetMut[scene.Camera](camera).UpdateViewport(int(a.width), int(a.height))

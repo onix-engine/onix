@@ -32,9 +32,10 @@ func TestRuntimeSystemsRequireExplicitFeatures(t *testing.T) {
 	}
 }
 
-func TestFullRuntimeSyncDoesNotAllocateAfterWarmup(t *testing.T) {
+func TestHTMLAndAllWidgetsSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 	world := ecs.NewWorld()
-	RegisterRuntimeFeature[FullRuntime](world)
+	RegisterRuntimeFeature[HTMLRenderer](world)
+	RegisterRuntimeFeature[AllWidgets](world)
 	if err := Sync(world); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func TestFullRuntimeSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}); allocations != 0 {
-		t.Fatalf("full runtime sync allocated %.0f objects, want 0", allocations)
+		t.Fatalf("combined sync allocated %.0f objects, want 0", allocations)
 	}
 }
 
@@ -77,7 +78,7 @@ func TestExplicitHTMLSyncEnablesWidgetBridge(t *testing.T) {
 }
 
 func TestHTMLAndWidgetsShareOneControlPass(t *testing.T) {
-	for _, order := range []string{"html first", "widgets first", "full runtime"} {
+	for _, order := range []string{"html first", "widgets first", "all widgets first", "upgrade widgets"} {
 		t.Run(order, func(t *testing.T) {
 			world := ecs.NewWorld()
 			world.InsertResource(input.NewState())
@@ -100,8 +101,13 @@ func TestHTMLAndWidgetsShareOneControlPass(t *testing.T) {
 			case "widgets first":
 				RegisterRuntimeFeature[Widgets](world)
 				RegisterRuntimeFeature[HTMLRenderer](world)
-			case "full runtime":
-				RegisterRuntimeFeature[FullRuntime](world)
+			case "all widgets first":
+				RegisterRuntimeFeature[AllWidgets](world)
+				RegisterRuntimeFeature[HTMLRenderer](world)
+			case "upgrade widgets":
+				RegisterRuntimeFeature[HTMLRenderer](world)
+				RegisterRuntimeFeature[Widgets](world)
+				RegisterRuntimeFeature[AllWidgets](world)
 			}
 			RegisterRuntimeFeature[HTMLRenderer](world)
 			RegisterRuntimeFeature[Widgets](world)
@@ -167,7 +173,7 @@ func TestHTMLRendererSynchronizesHTMLComponents(t *testing.T) {
 }
 
 func BenchmarkRuntimeFrame(b *testing.B) {
-	for _, profile := range []string{"Widgets", "HTML", "Full"} {
+	for _, profile := range []string{"Widgets", "HTML", "Mixed"} {
 		b.Run(profile, func(b *testing.B) {
 			world := ecs.NewWorld()
 			world.InsertResource(input.NewState())
