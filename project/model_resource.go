@@ -355,7 +355,6 @@ func (r *Resources) loadModelAsset(value string) (compiledModelResource, *graphi
 type modelBufferSource struct {
 	source iofs.FS
 	path   string
-	data   []byte
 }
 
 func (source modelBufferSource) readRelative(uri string) ([]byte, error) {
@@ -364,8 +363,4 @@ func (source modelBufferSource) readRelative(uri string) ([]byte, error) {
 		return nil, err
 	}
 	return readProjectFile(source.source, resolved)
-}
-
-func modelPathExtension(path string) string {
-	return strings.ToLower(pathpkg.Ext(path))
 }

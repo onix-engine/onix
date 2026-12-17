@@ -186,14 +186,14 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 				}
 			} else {
 				for entity := range changes.ChangedEntitiesWith[Transform](ecs.Type[Parent]()).All {
-					refreshParent(entity, workspace.node(entity))
+					refreshParent(entity, workspace.nodes.Get(entity))
 				}
 			}
 		}
 		if workspace.versions[0] != versions[0] {
 			for entity, access := range world.Query[Transform](changes.Changed[Transform]()).All {
 				transform := access.Get()
-				if node := workspace.node(entity); node == nil {
+				if node := workspace.nodes.Get(entity); node == nil {
 					workspace.add(entity, transform, hierarchy.Parent(entity))
 				} else if node.transform != transform {
 					node.transform, node.local = transform, transform.LocalMatrix()
@@ -203,13 +203,13 @@ func syncGlobalTransforms(context *ecs.SystemContext) error {
 		}
 		if workspace.versions[2] != versions[2] {
 			for entity, access := range world.Query[GlobalTransform](changes.Changed[GlobalTransform]()).All {
-				if node := workspace.node(entity); node != nil && !node.dirty && workspace.expectedMatrix(world, node) != access.Ref().Matrix {
+				if node := workspace.nodes.Get(entity); node != nil && !node.dirty && workspace.expectedMatrix(world, node) != access.Ref().Matrix {
 					node.mark(&workspace.queue, entity)
 				}
 			}
 		}
 		hierarchy.propagateTransforms(&workspace.queue, func(child ecs.Entity) {
-			if node := workspace.node(child); node != nil {
+			if node := workspace.nodes.Get(child); node != nil {
 				node.mark(&workspace.queue, child)
 			}
 		})
@@ -244,7 +244,7 @@ func (workspace *transformWorkspace) retireEntities(world *ecs.World, hierarchy 
 		return false
 	}
 	for _, entity := range changes {
-		if !world.IsAlive(entity) && workspace.node(entity) != nil {
+		if !world.IsAlive(entity) && workspace.nodes.Get(entity) != nil {
 			// Surviving children of a despawned parent have lost their inherited matrix.
 			if hierarchy.missingParents[entity] != 0 {
 				return false
@@ -255,12 +255,8 @@ func (workspace *transformWorkspace) retireEntities(world *ecs.World, hierarchy 
 	return true
 }
 
-func (workspace *transformWorkspace) node(entity ecs.Entity) *transformNode {
-	return workspace.nodes.Get(entity)
-}
-
 func (workspace *transformWorkspace) resolve(world *ecs.World, entity ecs.Entity) (mgl32.Mat4, error) {
-	node := workspace.node(entity)
+	node := workspace.nodes.Get(entity)
 	if node == nil {
 		return mgl32.Ident4(), nil
 	}
@@ -293,7 +289,7 @@ func (workspace *transformWorkspace) resolve(world *ecs.World, entity ecs.Entity
 }
 
 func (workspace *transformWorkspace) expectedMatrix(world *ecs.World, node *transformNode) mgl32.Mat4 {
-	if workspace.node(node.parent) != nil {
+	if workspace.nodes.Get(node.parent) != nil {
 		if global := workspace.global.Access(world.Row(node.parent)).Ref(); global != nil {
 			return global.Matrix.Mul4(node.local)
 		}

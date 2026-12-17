@@ -26,8 +26,8 @@ import (
 // resource lifecycle boundary. Narrow profiles leave these fields nil, so the
 // concrete video/HTML cache instantiations are not reachable from their build.
 type optionalResourceStore interface {
-	resourceDisposer
-	resourceStatisticsProvider
+	disposeResources() error
+	statistics() cacheStatistics
 }
 
 type modelResource struct {
@@ -206,7 +206,7 @@ type TextShadow struct {
 
 type Resources struct {
 	videos        optionalResourceStore
-	modModels     resourceDisposer
+	modModels     optionalResourceStore
 	fontDecoder   FontDecoder
 	imageDecoder  graphics.ImageDecoder
 	spines        optionalResourceStore
@@ -217,7 +217,7 @@ type Resources struct {
 	modCollisions map[string]enginephysics.CookedCollision
 	modRigs       map[string]*ModelRig
 	modClips      map[*AnimationComponentSpec]*scene.AnimationClip
-	named         map[string]any
+	named         map[string]optionalResourceStore
 	modHTMLPaths  map[string]string
 	environments  resourceCache[resource.ContentID, environmentResource]
 	atlasMetadata resourceCache[resource.ContentID, *graphics.AtlasMetadata]
@@ -478,7 +478,11 @@ func (r *Resources) loadFont(path, displayPath string) (fontResource, error) {
 		_ = blob.Close()
 		return fontResource{}, errutil.Wrap("read "+displayPath+": ", err)
 	}
-	font, err := r.decodeFont(data, path)
+	if r.fontDecoder == nil {
+		_ = blob.Close()
+		return fontResource{}, errors.New("font decoder is not configured")
+	}
+	font, err := r.fontDecoder.DecodeFont(data, path)
 	if err != nil {
 		_ = blob.Close()
 		return fontResource{}, err
@@ -503,9 +507,7 @@ func (r *Resources) Statistics() ResourceStatistics {
 	addResourceStatistics(&statistics, &r.modShaders)
 	r.namedMu.RLock()
 	for _, table := range r.named {
-		if provider, ok := table.(resourceStatisticsProvider); ok {
-			addResourceStatistics(&statistics, provider)
-		}
+		addResourceStatistics(&statistics, table)
 	}
 	r.namedMu.RUnlock()
 	return statistics
@@ -517,20 +519,14 @@ func (r *Resources) Dispose() error {
 	}
 	errList := make([]error, 0)
 	disposeResource("element shader", &r.modShaders, &errList)
-	if r.modModels != nil {
-		disposeResource("module model", r.modModels, &errList)
-	}
+	disposeResource("module model", r.modModels, &errList)
 	clear(r.modClips)
 	clear(r.modRigs)
 	r.modCollisions = nil
 	clear(r.modHTMLPaths)
 	r.namedMu.Lock()
 	for kind, table := range r.named {
-		if disposer, ok := table.(namedResourceDisposer); ok {
-			if err := disposer.disposeResources(); err != nil {
-				errList = append(errList, errutil.Wrap("dispose "+kind+" resources: ", err))
-			}
-		}
+		disposeResource(kind, table, &errList)
 		delete(r.named, kind)
 	}
 	r.namedMu.Unlock()

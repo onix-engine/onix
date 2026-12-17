@@ -202,7 +202,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 		}
 	} else {
 		for _, fragment := range inlineBoxFragments {
-			translateBox(fragment.Box, fragment.Rect.X-fragment.Box.FlowMarginBox.X, fragment.Rect.Y-fragment.Box.FlowMarginBox.Y, ctx)
+			translateLayoutBox(fragment.Box, fragment.Rect.X-fragment.Box.FlowMarginBox.X, fragment.Rect.Y-fragment.Box.FlowMarginBox.Y, translatePlacement, ctx)
 		}
 		textFragments = appendListMarker(textFragments, box, face, ctx)
 		if ctx != nil && establishesFloatContext(box) {
@@ -273,7 +273,7 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 
 	box.FlowMarginBox = box.MarginBox()
 	if isRelativePositioned(box) {
-		translateBox(box, resolveRelativeOffsetX(box.Style, layoutContaining.Width), resolveRelativeOffsetY(box.Style, layoutContaining.Height), ctx)
+		translateLayoutBox(box, resolveRelativeOffsetX(box.Style, layoutContaining.Width), resolveRelativeOffsetY(box.Style, layoutContaining.Height), translatePlacement, ctx)
 	}
 }
 
@@ -512,7 +512,7 @@ func alignBottomPositionedChildren(box *Box, absoluteContaining Rect, ctx *layou
 			continue
 		}
 		targetY := resolveAbsoluteY(child, containing, child.Style.Height)
-		translateBox(child, 0, targetY-child.Content.Y, ctx)
+		translateLayoutBox(child, 0, targetY-child.Content.Y, translatePlacement, ctx)
 	}
 }
 
@@ -598,9 +598,10 @@ func resolveAbsoluteY(box *Box, containing Rect, usedHeight style.Value) float64
 	return baseTop
 }
 
-func translateBox(box *Box, dx, dy float64, ctx *layoutContext) {
-	translateLayoutBox(box, dx, dy, false, ctx)
-}
+const (
+	translatePlacement = false
+	translateFlow      = true
+)
 
 func translateLayoutBox(box *Box, dx, dy float64, flow bool, ctx *layoutContext) {
 	if dx == 0 && dy == 0 || box == nil {
@@ -791,8 +792,8 @@ func intrinsicControlSize(box *Box, face *font.Face, ctx *layoutContext, styles 
 	borderWidth := box.Border.Left + box.Border.Right
 	borderHeight := box.Border.Top + box.Border.Bottom
 
-	switch box.Node.Data {
-	case "button":
+	switch {
+	case box.Node.Data == "button":
 		var textWidth float64
 		if needWidth && face != nil {
 			textWidth = buttonLabelWidth(box, face, fontSize, ctx)
@@ -808,7 +809,7 @@ func intrinsicControlSize(box *Box, face *font.Face, ctx *layoutContext, styles 
 			lineHeight = imageHeight
 		}
 		return textWidth + paddingWidth + borderWidth, lineHeight + paddingHeight + borderHeight
-	case "input":
+	case htmlfeatures.Forms && box.Node.Data == "input":
 		if element.HasInputType(box.Node, "hidden") {
 			return 0, 0
 		}
@@ -821,10 +822,10 @@ func intrinsicControlSize(box *Box, face *font.Face, ctx *layoutContext, styles 
 			return textWidth + paddingWidth + borderWidth, lineHeight + paddingHeight + borderHeight
 		}
 		return 0, lineHeight + paddingHeight + borderHeight
-	case "select":
+	case htmlfeatures.Select && box.Node.Data == "select":
 		textWidth := intrinsicSelectTextWidth(box.Node, face, fontSize, box.Style.LetterSpacing.LengthPx, ctx)
 		return textWidth + paddingWidth + borderWidth + 12, lineHeight + paddingHeight + borderHeight
-	case "textarea":
+	case htmlfeatures.TextEditing && box.Node.Data == "textarea":
 		cols := controlIntAttr(box.Node, "cols", 20)
 		rows := controlIntAttr(box.Node, "rows", 2)
 		chWidth := measureTextWidth(face, "0", fontSize, box.Style.LetterSpacing.LengthPx, ctx)
@@ -880,7 +881,7 @@ func intrinsicSelectTextWidth(node *uinode.Node, face *font.Face, fontSize, lett
 }
 
 func intrinsicControlImageMetrics(node *uinode.Node, styles style.Map, ctx *layoutContext) (width, height float64, count int) {
-	if node == nil {
+	if !htmlfeatures.Images || node == nil {
 		return 0, 0, 0
 	}
 	for _, child := range node.Children {
@@ -943,7 +944,7 @@ func scrollTextInputFragmentsIntoView(box *Box) {
 }
 
 func scrollTextInputTextFragmentsIntoView(node *uinode.Node, content Rect, fragments []TextFragment) []TextFragment {
-	if node == nil || node.Data != "input" || !element.IsTextControl(node.Data, node.AttrValue("type")) || len(fragments) == 0 || content.Width <= 0 || node.AttrValue("value") == "" {
+	if !htmlfeatures.TextEditing || node == nil || node.Data != "input" || !element.IsTextControl(node.Data, node.AttrValue("type")) || len(fragments) == 0 || content.Width <= 0 || node.AttrValue("value") == "" {
 		return fragments
 	}
 	// Static layout has no selection. The editable UI owns the live caret.

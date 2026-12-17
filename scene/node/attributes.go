@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"iter"
 	"maps"
-	"slices"
 	"sync/atomic"
 
 	"github.com/onix-engine/onix/internal/smallsort"
@@ -97,14 +96,13 @@ func (a *AttributeSet) SortedAttributes() iter.Seq2[string, string] {
 		if a.data.large != nil {
 			var local [16]string
 			names := local[:0]
-			if len(a.data.large) <= len(local) {
-				for name := range a.data.large {
-					names = append(names, name)
-				}
-				smallsort.InsertionSortFunc(names, cmp.Compare[string])
-			} else {
-				names = slices.Sorted(maps.Keys(a.data.large))
+			if count := len(a.data.large); count > len(local) {
+				names = make([]string, 0, count)
 			}
+			for name := range a.data.large {
+				names = append(names, name)
+			}
+			smallsort.SortFunc(names, cmp.Compare[string])
 			for _, name := range names {
 				if !yield(name, a.data.large[name]) {
 					return
@@ -258,31 +256,36 @@ func (a *AttributeSet) reset() {
 	}
 }
 
-func (a *AttributeSet) copyFrom(source *AttributeSet) {
+// CopyAttributes copies into independently writable storage.
+func (n *Node) CopyAttributes(source *Node) {
+	if n == source {
+		return
+	}
 	if source.data == nil || source.data.large == nil {
 		var values []Attribute
 		if source.data != nil {
 			values = source.data.values
 		}
-		a.SetAttributes(values...)
+		n.SetAttributes(values...)
 		return
 	}
-	a.reset()
-	data := a.writable(0)
+	n.AttributeSet.reset()
+	data := n.writable(0)
 	if data.large == nil {
 		data.promote(source.AttrCount())
 	}
 	maps.Copy(data.large, source.data.large)
 }
 
-func (a *AttributeSet) equal(other *AttributeSet) bool {
-	if a.data == other.data {
+// EqualAttributes compares authored attributes without exposing their storage.
+func (n *Node) EqualAttributes(other *Node) bool {
+	if n.data == other.data {
 		return true
 	}
-	if a.AttrCount() != other.AttrCount() {
+	if n.AttrCount() != other.AttrCount() {
 		return false
 	}
-	for name, value := range a.Attributes() {
+	for name, value := range n.Attributes() {
 		if expected, found := other.Attr(name); !found || value != expected {
 			return false
 		}

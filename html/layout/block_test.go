@@ -1692,7 +1692,7 @@ func TestTranslateLayoutBoxMovesControlAndOrdinaryFragments(t *testing.T) {
 			Rect: rect, Content: rect, TextFragments: text(), ImageFragments: []ImageFragment{{Rect: rect}},
 		}},
 	}
-	translateBox(box, 1.5, -2, nil)
+	translateLayoutBox(box, 1.5, -2, translatePlacement, nil)
 	control := &box.ControlFragments[0]
 	want := Rect{X: 11.5, Y: 18, Width: 3, Height: 4}
 	for _, got := range []Rect{box.TextFragments[0].Rect, box.ImageFragments[0].Rect, control.Rect, control.Content, control.TextFragments[0].Rect, control.ImageFragments[0].Rect} {

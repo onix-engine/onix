@@ -9,6 +9,7 @@ import (
 	"syscall/js"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 )
 
 const textInputSentinel = "\u200B"
@@ -53,7 +54,6 @@ func NewContext(width, height int, title string, options Options) *Context {
 		viewport:           newViewportState(width, height),
 		options:            options.normalized(),
 	}
-	c.textInputSupport.applyConfig = c.applyTextInputConfig
 	c.document.Set("title", title)
 	// viewport
 	meta := c.document.Call("createElement", "meta")
@@ -68,8 +68,10 @@ func NewContext(width, height int, title string, options Options) *Context {
 	c.document.Get("body").Call("appendChild", c.canvas)
 	c.applyCursor = func(cursor input.Cursor) { c.canvas.Get("style").Set("cursor", cursor.String()) }
 	c.initMouseCapture()
-	c.textInput = c.document.Call("createElement", "textarea")
-	c.initTextInputElement()
+	// Static HTML builds retain text editing for native text controls too.
+	if htmlfeatures.TextEditing {
+		c.initTextInputElement()
+	}
 	// Initialize the selected renderer after sizing the canvas drawing buffer.
 	c.Init()
 	driver, err := newBrowserRenderDriver(c.canvas, c.options.Transparent, c.options.Antialias)
@@ -83,23 +85,14 @@ func NewContext(width, height int, title string, options Options) *Context {
 		c.Init()
 		return nil
 	}))
-	c.document.Call("addEventListener", "mouseup", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
-		c.syncTextInputFocus()
-		return nil
-	}))
-	c.document.Call("addEventListener", "touchend", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
-		c.syncTextInputFocus()
-		return nil
-	}))
 	// Request first animation frame.
 	c.animationFrameChan <- struct{}{}
 	return c
 }
 
 func (c *Context) initTextInputElement() {
-	if !c.textInput.Truthy() {
-		return
-	}
+	c.textInputSupport.applyConfig = c.applyTextInputConfig
+	c.textInput = c.document.Call("createElement", "textarea")
 	c.textInput.Set("autocapitalize", "off")
 	c.textInput.Set("spellcheck", false)
 	c.textInput.Set("translate", "no")
@@ -115,6 +108,12 @@ func (c *Context) initTextInputElement() {
 	style.Set("width", "1px")
 	style.Set("height", "1px")
 	c.document.Get("body").Call("appendChild", c.textInput)
+	syncFocus := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		c.syncTextInputFocus()
+		return nil
+	})
+	c.document.Call("addEventListener", "mouseup", syncFocus)
+	c.document.Call("addEventListener", "touchend", syncFocus)
 
 	c.textInput.Call("addEventListener", "compositionstart", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 		c.composing = true

@@ -26,17 +26,17 @@ func InitializeDocument(root *uinode.Node, visit func(*uinode.Node), keep func(*
 	var order uint32
 	var radios *radioDefaults
 	var parentForm *uinode.Node
-	if root != nil {
+	if htmlfeatures.Forms && root != nil {
 		parentForm = ancestorTag(root, "form")
 	}
 	initializeElementStates(root, &order, visit, keep, parentForm, &radios)
-	if radios != nil {
+	if htmlfeatures.Forms && radios != nil {
 		radios.finish(root)
 	}
 }
 
 func HasInputType(node *uinode.Node, inputType string) bool {
-	if node == nil || node.Type != uinode.ElementNode || node.Data != "input" {
+	if !htmlfeatures.Forms || node == nil || node.Type != uinode.ElementNode || node.Data != "input" {
 		return false
 	}
 	typeValue, ok := node.Attr("type")
@@ -312,14 +312,14 @@ func initializeElementStates(node *uinode.Node, order *uint32, visit func(*uinod
 		visit(node)
 	}
 	if node.Type == uinode.ElementNode {
-		switch node.Data {
-		case "form":
+		switch {
+		case htmlfeatures.Forms && node.Data == "form":
 			form = node
-		case "input":
+		case htmlfeatures.Forms && node.Data == "input":
 			restoreChecked(node, form, radios, false)
 			value, _ := node.Attr("value")
 			SetLiveValue(node, value, false)
-		case "option":
+		case htmlfeatures.Select && node.Data == "option":
 			_, selected := node.Attr("selected")
 			node.States.Set(StateChecked, selected)
 		}
@@ -338,10 +338,10 @@ func initializeElementStates(node *uinode.Node, order *uint32, visit func(*uinod
 		})
 	}
 	if node.Type == uinode.ElementNode {
-		switch node.Data {
-		case "select":
+		switch {
+		case htmlfeatures.Select && node.Data == "select":
 			resetSelectStates(node)
-		case "textarea":
+		case htmlfeatures.TextEditing && node.Data == "textarea":
 			setLiveValueEmpty(node, !hasTextContent(node), false)
 		}
 	}
@@ -771,7 +771,7 @@ func setLiveValueEmpty(node *uinode.Node, empty, dirty bool) {
 	if dirty {
 		node.States.Set(StateDirtyValue, true)
 	}
-	synchronizePlaceholderShown(node)
+	SynchronizePlaceholderAttribute(node)
 }
 
 // SynchronizeValueAttribute updates live value state from an input value
@@ -801,11 +801,9 @@ func SynchronizeTextContent(node *uinode.Node) {
 	setLiveValueEmpty(node, !hasTextContent(node), false)
 }
 
+// SynchronizePlaceholderAttribute refreshes :placeholder-shown using the live
+// value when available and the authored value otherwise.
 func SynchronizePlaceholderAttribute(node *uinode.Node) {
-	synchronizePlaceholderShown(node)
-}
-
-func synchronizePlaceholderShown(node *uinode.Node) {
 	if !SupportsPlaceholder(node) {
 		node.States.Set(StatePlaceholderShown, false)
 		return

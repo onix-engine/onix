@@ -96,18 +96,27 @@ func RegisterSpriteLayersRenderer2D(world *ecs.World) {
 }
 
 func RegisterParticleRenderer2D(world *ecs.World) {
+	if !effectSnapshots2D {
+		panic("scene: Particle renderer requires effect snapshots")
+	}
 	state := RenderWorldFor(world)
 	state.registerDynamicCollector(renderCollectorParticle2D, collectParticles2D, func(e *ParticleEmitter2D, device *render.Device) bool { return len(e.particles) != 0 })
 	state.drawers2D[renderItemParticle2D] = drawParticleRenderItem2D
 }
 
 func RegisterTilemapRenderer2D(world *ecs.World) {
+	if !effectSnapshots2D {
+		panic("scene: Tilemap renderer requires effect snapshots")
+	}
 	state := RenderWorldFor(world)
 	state.registerDynamicCollector(renderCollectorTilemap2D, collectTilemaps2D, func(t *Tilemap2D, device *render.Device) bool { return t.Alpha > 0 && t.ValidFor(device) })
 	state.drawers2D[renderItemTilemap2D] = drawTilemapRenderItem2D
 }
 
 func RegisterSpineRenderer2D(world *ecs.World) {
+	if !effectSnapshots2D {
+		panic("scene: Spine renderer requires effect snapshots")
+	}
 	state := RenderWorldFor(world)
 	state.registerDynamicCollector(renderCollectorSpine2D, collectSpines2D, func(s *Spine2D, device *render.Device) bool {
 		return s.Player != nil && s.Player.Resource != nil && s.Player.Alpha > 0
@@ -166,10 +175,6 @@ func extractRender2D(context *ecs.SystemContext) error {
 	state.Items2D = cache.extract(c, context.World, state)
 	state.Preparation2D = cache.stats
 	return nil
-}
-
-func collectRenderItems2D(c *graphics.Canvas2D, world *ecs.World) []renderItem2D {
-	return collectRenderSnapshots2D(c, world, false, 0)
 }
 
 func collectRenderSnapshots2D(c *graphics.Canvas2D, world *ecs.World, borrow bool, reserve int) []renderItem2D {
@@ -312,7 +317,7 @@ func Draw2D(c *graphics.Canvas2D, world *ecs.World, views DrawViews2D) {
 	if c == nil || world == nil {
 		return
 	}
-	items := collectRenderItems2D(c, world)
+	items := collectRenderSnapshots2D(c, world, false, 0)
 	drawRenderItemList2D(c, world, renderItemList2D{items: items, count: len(items)}, views, false)
 }
 

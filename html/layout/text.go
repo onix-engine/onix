@@ -946,10 +946,10 @@ func syntheticControlText(node *uinode.Node) (controlText, bool) {
 		return controlText{}, false
 	}
 
-	switch node.Data {
-	case "button":
+	switch {
+	case node.Data == "button":
 		return controlText{Text: strings.TrimSpace(node.TextContent())}, true
-	case "input":
+	case htmlfeatures.Forms && node.Data == "input":
 		if element.HasInputType(node, "checkbox") {
 			if element.IsChecked(node) {
 				return controlText{Text: "✓"}, true
@@ -990,9 +990,9 @@ func syntheticControlText(node *uinode.Node) (controlText, bool) {
 			return controlText{Text: placeholder, IsPlaceholder: true}, true
 		}
 		return controlText{}, true
-	case "select":
+	case htmlfeatures.Select && node.Data == "select":
 		return controlText{Text: selectedOptionText(node)}, true
-	case "textarea":
+	case htmlfeatures.TextEditing && node.Data == "textarea":
 		text := node.TextContent()
 		if text != "" {
 			return controlText{Text: text, PreserveWhitespace: true}, true
@@ -1010,7 +1010,10 @@ func layoutControlImageFragments(node *uinode.Node, content Rect, line int, styl
 	if node == nil || content.Width <= 0 || content.Height <= 0 {
 		return nil
 	}
-	images := appendControlImageFragments(nil, node, styles, content.Width, ctx)
+	var images []ImageFragment
+	if htmlfeatures.Images {
+		images = appendControlImageFragments(images, node, styles, content.Width, ctx)
+	}
 	computed, _ := styles.Get(node)
 	isFlex := computed.Display.Kind == style.ValueKeyword && isFlexDisplay(computed.Display.Keyword)
 	if len(images) == 0 && !isFlex {
@@ -1063,7 +1066,6 @@ func layoutControlImageFragments(node *uinode.Node, content Rect, line int, styl
 		}
 	}
 	startY := content.Y + maxFloat(content.Height-maxHeight, 0)*.5
-	textX := startX
 	for index := range images {
 		images[index].Rect.X = startX
 		images[index].Rect.Y = startY + (maxHeight-images[index].Rect.Height)*.5
@@ -1071,11 +1073,7 @@ func layoutControlImageFragments(node *uinode.Node, content Rect, line int, styl
 		startX += images[index].Rect.Width + gap
 	}
 	if isFlex && len(textFragments) > 0 {
-		textX = startX
-		if len(images) == 0 {
-			textX = startX
-		}
-		shiftTextFragments(textFragments, textX-textFragments[0].Rect.X)
+		shiftTextFragments(textFragments, startX-textFragments[0].Rect.X)
 	}
 	return images
 }

@@ -252,21 +252,23 @@ func decodeModelResource(source iofs.FS, path string, data []byte) (compiledMode
 	if typedbin.IsEncoded(data) {
 		return typedbin.Unmarshal[compiledModelResource](data)
 	}
-	switch modelPathExtension(path) {
-	case ".gltf", ".glb":
-		return importGLTF(modelBufferSource{source: source, path: path, data: data})
+	switch ext := strings.ToLower(pathpkg.Ext(path)); ext {
+	case ".gltf":
+		return importGLTF(modelBufferSource{source: source, path: path}, data, nil)
+	case ".glb":
+		jsonData, binaryChunk, err := splitGLB(data)
+		if err != nil {
+			return compiledModelResource{}, err
+		}
+		return importGLTF(modelBufferSource{source: source, path: path}, jsonData, binaryChunk)
 	case ".fbx":
 		return importFBX(data)
 	default:
-		return compiledModelResource{}, fmt.Errorf("unsupported model format %q", modelPathExtension(path))
+		return compiledModelResource{}, fmt.Errorf("unsupported model format %q", ext)
 	}
 }
 
-func importGLTF(source modelBufferSource) (compiledModelResource, error) {
-	jsonData, binaryChunk, err := splitGLTF(source.path, source.data)
-	if err != nil {
-		return compiledModelResource{}, err
-	}
+func importGLTF(source modelBufferSource, jsonData, binaryChunk []byte) (compiledModelResource, error) {
 	var document gltfDocument
 	if err := json.Unmarshal(jsonData, &document); err != nil {
 		return compiledModelResource{}, fmt.Errorf("decode glTF JSON: %w", err)
@@ -436,10 +438,7 @@ func (importer *gltfImporter) textureReference(index int) (string, []byte, strin
 	return "", append([]byte(nil), importer.buffers[view.Buffer][start:end]...), image.MimeType, nil
 }
 
-func splitGLTF(path string, data []byte) ([]byte, []byte, error) {
-	if modelPathExtension(path) == ".gltf" {
-		return data, nil, nil
-	}
+func splitGLB(data []byte) ([]byte, []byte, error) {
 	if len(data) < 12 || string(data[:4]) != "glTF" {
 		return nil, nil, fmt.Errorf("invalid GLB header")
 	}

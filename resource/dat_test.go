@@ -66,6 +66,14 @@ func TestPackageRoundTrip(t *testing.T) {
 	gotNames := make([]string, len(entries))
 	for i, entry := range entries {
 		gotNames[i] = entry.Name()
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry.IsDir() != (entry.Name() == "images") || info.Name() != entry.Name() ||
+			info.IsDir() != entry.IsDir() || info.Mode().Type() != entry.Type() {
+			t.Fatalf("inconsistent directory entry %q, info = %+v", entry.Name(), info)
+		}
 	}
 	if want := []string{"empty.bin", "images", "project.bin"}; !slices.Equal(gotNames, want) {
 		t.Fatalf("resource entries = %v, want %v", gotNames, want)

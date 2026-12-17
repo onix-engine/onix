@@ -1704,7 +1704,7 @@ func syncHTMLComponentVNodeNode(world *ecs.World, owner ecs.Entity, node *uinode
 		if name == "" {
 			continue
 		}
-		setHTMLComponentVNodeAttribute(world, owner, node, name, attribute.Value, scopeClass)
+		setHTMLComponentAttributeWithScope(world, owner, node, name, attribute.Value, scopeClass)
 	}
 	if htmlComponentVoidTag(node.Data) {
 		if len(node.Children) != 0 {
@@ -1854,10 +1854,6 @@ func setHTMLComponentAttribute(world *ecs.World, instance *htmlComponentInstance
 		scopeClass = instance.Definition.scopeClass
 	}
 	setHTMLComponentAttributeWithScope(world, instance.Page, node, name, value, scopeClass)
-}
-
-func setHTMLComponentVNodeAttribute(world *ecs.World, owner ecs.Entity, node *uinode.Node, name, value, scopeClass string) {
-	setHTMLComponentAttributeWithScope(world, owner, node, name, value, scopeClass)
 }
 
 func setHTMLComponentAttributeWithScope(world *ecs.World, owner ecs.Entity, node *uinode.Node, name, value, scopeClass string) {

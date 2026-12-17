@@ -241,9 +241,8 @@ func TestReadReferencesDoNotMarkComponentsChanged(t *testing.T) {
 	world := NewWorld()
 	spawner := world.NewSpawner1[testPosition]()
 	entity := spawner.Spawn(testPosition{X: 9})
-	_, meta, _ := world.entityMeta(entity)
-	column := world.archetypes[meta.archetypeID].componentColumn[testPosition](world.registerComponent[testPosition]())
-	before := column.state.changed[int(meta.row)]
+	column, row := world.componentRow[testPosition](entity)
+	before := column.state.changed[row]
 
 	for _, access := range world.Query[testPosition]().All {
 		position := access.Ref()
@@ -255,7 +254,7 @@ func TestReadReferencesDoNotMarkComponentsChanged(t *testing.T) {
 	if ok := world.GetRef[testPosition](entity); ok == nil {
 		t.Fatal("expected entity read reference")
 	}
-	if after := column.state.changed[int(meta.row)]; after != before {
+	if after := column.state.changed[row]; after != before {
 		t.Fatalf("read reference changed tick: before=%d after=%d", before, after)
 	}
 }
@@ -797,13 +796,9 @@ func TestQueryAccessMarksOnlyRequestedMutableComponents(t *testing.T) {
 	world := NewWorld()
 	spawner := world.NewSpawner2[testPosition, testVelocity]()
 	entity := spawner.Spawn(testPosition{X: 1}, testVelocity{X: 2})
-	_, meta, _ := world.entityMeta(entity)
-	archetype := world.archetypes[meta.archetypeID]
-	positionID := world.componentTypes[reflect.TypeFor[testPosition]()]
-	velocityID := world.componentTypes[reflect.TypeFor[testVelocity]()]
-	positionColumn := archetype.componentColumn[testPosition](positionID)
-	velocityColumn := archetype.componentColumn[testVelocity](velocityID)
-	positionTick, velocityTick := positionColumn.state.changed[int(meta.row)], velocityColumn.state.changed[int(meta.row)]
+	positionColumn, row := world.componentRow[testPosition](entity)
+	velocityColumn, _ := world.componentRow[testVelocity](entity)
+	positionTick, velocityTick := positionColumn.state.changed[row], velocityColumn.state.changed[row]
 
 	for _, access := range world.Query2[testPosition, testVelocity]().All {
 		position := access.A
@@ -811,10 +806,10 @@ func TestQueryAccessMarksOnlyRequestedMutableComponents(t *testing.T) {
 
 		position.Mut().X += velocity.Ref().X
 	}
-	if positionColumn.state.changed[int(meta.row)] == positionTick {
+	if positionColumn.state.changed[row] == positionTick {
 		t.Fatal("mutable access did not mark position changed")
 	}
-	if velocityColumn.state.changed[int(meta.row)] != velocityTick {
+	if velocityColumn.state.changed[row] != velocityTick {
 		t.Fatal("read access marked velocity changed")
 	}
 }
@@ -1041,16 +1036,55 @@ func TestSystemErrorClearsActiveChangeTick(t *testing.T) {
 	}
 }
 
-func TestTickInRangeHandlesWraparound(t *testing.T) {
+func TestTickWindowHandlesWraparound(t *testing.T) {
 	lastRun := Tick(^uint32(0) - 1)
 	thisRun := Tick(1)
-	if tickInRange(lastRun, lastRun, thisRun) {
+	window := newTickWindow(lastRun, thisRun)
+	if window.contains(lastRun) {
 		t.Fatal("last run tick must not be reported as new")
 	}
-	if !tickInRange(Tick(^uint32(0)), lastRun, thisRun) {
+	if !window.contains(Tick(^uint32(0))) {
 		t.Fatal("pre-wrap change should be reported as new")
 	}
-	if !tickInRange(thisRun, lastRun, thisRun) {
+	if !window.contains(thisRun) {
 		t.Fatal("post-wrap change should be reported as new")
 	}
+}
+
+func TestComponentLookupAcrossTableSizes(t *testing.T) {
+	world := NewWorld()
+	e := world.Spawn(Bundle{})
+	check := func(columns int) {
+		t.Helper()
+		count := len(world.componentTypes)
+		if world.GetMut[testAccessD](e) != nil || len(world.componentTypes) != count {
+			t.Fatal("lookup registered a missing component")
+		}
+		p, v := world.GetRef[testPosition](e), world.GetMut[testVelocity](e)
+		if (p != nil) != (columns >= 1) || (v != nil) != (columns >= 2) ||
+			p != nil && p.X != 11 || v != nil && v.X != 22 {
+			t.Fatalf("lookup in %d columns returned %v, %v", columns, p, v)
+		}
+	}
+	check(0)
+	if err := world.Insert(e, testPosition{X: 11}); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := world.Insert(e, testVelocity{X: 22}); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	if err := world.Insert(e, testAccessC{Value: 33}); err != nil {
+		t.Fatal(err)
+	}
+	check(3)
+	if c, ok := world.Remove[testAccessC](e); !ok || c.Value != 33 {
+		t.Fatal("lost third component")
+	}
+	check(2)
+	world.Remove[testVelocity](e)
+	check(1)
+	world.Despawn(e)
+	check(0)
 }

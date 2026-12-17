@@ -24,26 +24,19 @@ func (w tickWindow) contains(value Tick) bool {
 	return value != 0 && uint32(w.thisRun-value) < w.age
 }
 
-func tickInRange(value, lastRun, thisRun Tick) bool {
-	return newTickWindow(lastRun, thisRun).contains(value)
-}
-
 type componentID uint32
 
 type componentInfo struct {
-	typ       reflect.Type
-	newColumn func() (*columnState, columnValues)
-	onRemove  func(*World, Entity, *columnState, int)
-	version   uint64
-	structure uint64
-	values    uint64
-	members   uint64
-	detached  uint64
-}
-
-// columnValues moves or removes a row using its concrete component type.
-type columnValues interface {
-	removeValue(row int, destination *columnState)
+	typ reflect.Type
+	// Bind storage operations once per type so every column shares them.
+	newColumn   func() *columnState
+	removeValue func(*columnState, int, *columnState)
+	onRemove    func(*World, Entity, *columnState, int)
+	version     uint64
+	structure   uint64
+	values      uint64
+	members     uint64
+	detached    uint64
 }
 
 // Keep state named so its methods do not enter every component type's method set.
@@ -55,7 +48,7 @@ type typedColumn[T any] struct {
 // columnState keeps change tracking independent of the component value type.
 // Query access can hold this metadata and an already resolved value pointer.
 type columnState struct {
-	storage         columnValues
+	storage         any // *typedColumn[T], checked by typed[T].
 	valuesForResize any // *[]T for reserve and compact, nil for zero-sized markers.
 	world           *World
 	added           []Tick
@@ -202,7 +195,7 @@ func (c *columnState) appendTicks(added, changed Tick) {
 // moveTo transfers one row into target and drops it from the source. Change
 // ticks are preserved; both tables record the migration.
 func (c *columnState) moveTo(target *columnState, row int) {
-	c.storage.removeValue(row, target)
+	c.world.componentInfos[c.id].removeValue(c, row, target)
 	target.appendTicks(c.added[row], c.changed[row])
 	c.removeTicks(row)
 	c.recordRows(2)
@@ -216,18 +209,21 @@ func (c *columnState) swapRemove(row int) {
 }
 
 func (c *columnState) removeRow(row int) {
-	c.storage.removeValue(row, nil)
+	c.world.componentInfos[c.id].removeValue(c, row, nil)
 	c.removeTicks(row)
 }
 
 // Migrations keep the removed value in a destination column. Despawns and
 // component removals pass nil. Both paths swap out and clear the source row.
-func (c *typedColumn[T]) removeValue(row int, destination *columnState) {
+func removeValue[T any](source *columnState, row int, destination *columnState) {
 	if isMarker[T]() {
 		return
 	}
+	// Both columns are bound to this component ID before migration. Neither
+	// lookup needs the missing-column path used by optional query access.
+	c := source.storage.(*typedColumn[T])
 	if destination != nil {
-		dst := destination.typed[T]()
+		dst := destination.storage.(*typedColumn[T])
 		dst.appendValue(&c.values[row], 0)
 	}
 	last := len(c.values) - 1
@@ -282,11 +278,12 @@ func (world *World) registerComponent[T any]() componentID {
 	id := world.identifyComponent(reflect.TypeFor[T]())
 	if info := &world.componentInfos[id]; info.newColumn == nil {
 		info.newColumn = newTypedColumn[T]
+		info.removeValue = removeValue[T]
 	}
 	return id
 }
 
-func newTypedColumn[T any]() (*columnState, columnValues) {
+func newTypedColumn[T any]() *columnState {
 	c := new(typedColumn[T])
 	if isMarker[T]() {
 		// Every row can address a T in this zero-byte slice. The table and
@@ -296,7 +293,8 @@ func newTypedColumn[T any]() (*columnState, columnValues) {
 		c.state.valuesForResize = &c.values
 	}
 	// A table keeps the header, while typed queries borrow the same allocation.
-	return &c.state, c
+	c.state.storage = c
+	return &c.state
 }
 
 // Queries can obtain an ID before a writer installs the column factory.
@@ -359,10 +357,6 @@ func (world *World) ComponentDetachRevision[T any]() uint64 {
 	return 0
 }
 
-func (archetype *archetype) componentColumn[T any](id componentID) *typedColumn[T] {
-	return archetype.column(id).typed[T]()
-}
-
 // Keep the checked conversion in one place per type across queries, inserts
 // and direct accesses. A missing column is a normal lookup result.
 //
@@ -386,7 +380,7 @@ func (world *World) OnComponentRemove[T any](cleanup func(*World, Entity, *T)) {
 		cleanup(world, entity, &storage.typed[T]().values[row])
 	}
 	for _, archetype := range world.archetypes {
-		if archetype.has(id) {
+		if archetype.mask.has(id) {
 			archetype.hasCleanup = true
 		}
 	}

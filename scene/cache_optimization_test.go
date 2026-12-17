@@ -214,7 +214,7 @@ func TestRetainedRenderSkipsIntermediateComponentCopies(t *testing.T) {
 		}
 	}
 	retained := RenderWorldFor(world).Items2D[0].snapshot[Sprite2D]()
-	direct := collectRenderItems2D(canvas, world)[0].snapshot[Sprite2D]()
+	direct := collectRenderSnapshots2D(canvas, world, false, 0)[0].snapshot[Sprite2D]()
 	source := world.GetMut[Sprite2D](entities[0])
 	source.Alpha = .25
 	if retained == source || direct == source || retained.Alpha != 1 || direct.Alpha != 1 {

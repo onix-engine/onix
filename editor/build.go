@@ -391,6 +391,7 @@ type buildOmissions struct {
 	renderOutputs            bool
 	paintLists               bool
 	defaultSpriteLayers      bool
+	omitEffectSnapshots      bool
 	omitHTMLSource           bool
 	omitMarkdownHighlighting bool
 	omitUltraHDR             bool
@@ -423,6 +424,9 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 	}
 	if omitted.html&htmlSourceParser != 0 {
 		tags = append(tags, "onix_compiled_html")
+		if omitted.html&htmlRuntimeCSS != 0 {
+			tags = append(tags, "onix_static_css")
+		}
 	}
 	if omitted.omitMarkdownHighlighting {
 		tags = append(tags, "onix_no_markdown_highlighting")
@@ -444,6 +448,9 @@ func (omitted buildOmissions) buildTags(backend render.Backend) []string {
 	}
 	if omitted.renderOutputs {
 		tags = append(tags, "onix_no_render_outputs")
+	}
+	if omitted.omitEffectSnapshots {
+		tags = append(tags, "onix_no_effect_snapshots")
 	}
 	if omitted.defaultSpriteLayers {
 		tags = append(tags, "onix_no_default_sprite_layers")

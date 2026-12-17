@@ -16,13 +16,14 @@ const packageConfigFile = "packages.json"
 
 // Scene capabilities used directly from Go in a statically packaged project.
 type sceneBuildFeatures struct {
-	OmitUnusedSpriteLayers bool `json:"omitUnusedSpriteLayers,omitempty"`
-	OmitUnusedTextLayout   bool `json:"omitUnusedTextLayout,omitempty"`
-	OmitUnusedCFFGlyphs    bool `json:"omitUnusedCFFGlyphs,omitempty"`
-	OmitPNGGlyphs          bool `json:"omitPNGGlyphs,omitempty"`
-	RenderOutputs          bool `json:"renderOutputs,omitempty"`
-	PaintLists             bool `json:"paintLists,omitempty"`
-	UltraHDR               bool `json:"ultraHDR,omitempty"`
+	OmitUnusedEffectSnapshots bool `json:"omitUnusedEffectSnapshots,omitempty"`
+	OmitUnusedSpriteLayers    bool `json:"omitUnusedSpriteLayers,omitempty"`
+	OmitUnusedTextLayout      bool `json:"omitUnusedTextLayout,omitempty"`
+	OmitUnusedCFFGlyphs       bool `json:"omitUnusedCFFGlyphs,omitempty"`
+	OmitPNGGlyphs             bool `json:"omitPNGGlyphs,omitempty"`
+	RenderOutputs             bool `json:"renderOutputs,omitempty"`
+	PaintLists                bool `json:"paintLists,omitempty"`
+	UltraHDR                  bool `json:"ultraHDR,omitempty"`
 }
 
 type resourcePackageConfig struct {
@@ -31,6 +32,8 @@ type resourcePackageConfig struct {
 	Packages    []resourcePackageRule `json:"packages"`
 	// StaticHTML limits release HTML capabilities to the packaged documents and styles.
 	StaticHTML bool `json:"staticHTML,omitempty"`
+	// OmitUnusedCSSParser permits dropping runtime declarations for fully compiled pages.
+	OmitUnusedCSSParser bool `json:"omitUnusedCSSParser,omitempty"`
 	// PrecompileHTML publishes DOM trees and parsed styles for source-free rendering.
 	PrecompileHTML bool `json:"precompileHTML,omitempty"`
 	// OmitHTMLSource publishes only the compiled companion of declared pages.

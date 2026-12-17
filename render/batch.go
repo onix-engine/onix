@@ -6,15 +6,10 @@ func validDrawRange(first, count uint32, length int) bool {
 	return count != 0 && uint64(first)+uint64(count) <= uint64(length)
 }
 
-func (draw *SpriteDraw) validInstances(n int) bool {
-	return validDrawRange(draw.FirstInstance, draw.InstanceCount, n)
-}
-func (draw *MeshDraw3D) validInstances(n int) bool {
-	return validDrawRange(draw.FirstInstance, draw.InstanceCount, n)
-}
 func (draw *MeshDraw3D) validMaterial() bool {
 	return draw.AlphaMode <= 2 && draw.BlendMode <= MeshBlendScreen
 }
+
 func (batch *MeshBatch3D) validDeformation(draw *MeshDraw3D) bool {
 	index := draw.DeformationIndex
 	return index == 0 || index <= uint32(len(batch.Deformations)) && draw.Mesh.Valid() && draw.Mesh == batch.Deformations[index-1].Mesh
@@ -25,7 +20,7 @@ func packSpriteBatch[T, S any](scratch *pooledBuffer[byte], batch *SpriteBatch, 
 	scratch.data = scratch.data[:0]
 	var sprites uint64
 	for _, draw := range batch.Draws {
-		if !draw.validInstances(len(batch.Instances)) {
+		if !validDrawRange(draw.FirstInstance, draw.InstanceCount, len(batch.Instances)) {
 			return 0, errors.New("render: invalid sprite draw range")
 		}
 		if textures.getRef(draw.Texture) == nil {
@@ -72,7 +67,9 @@ func validateMeshBatch[M interface{ indexLimit() int }, T, S any](batch *MeshBat
 		} else if !dynamic {
 			return counts, errors.New("render: mesh draw has no geometry")
 		}
-		if !validDrawRange(draw.FirstIndex, draw.IndexCount, indexCount) || !draw.validInstances(len(batch.Instances)) || CompiledBackend != BackendWebGPU && draw.BaseVertex != 0 {
+		if !validDrawRange(draw.FirstIndex, draw.IndexCount, indexCount) ||
+			!validDrawRange(draw.FirstInstance, draw.InstanceCount, len(batch.Instances)) ||
+			CompiledBackend != BackendWebGPU && draw.BaseVertex != 0 {
 			return counts, errors.New("render: invalid mesh draw range")
 		}
 		if picking {

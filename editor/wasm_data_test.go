@@ -4,9 +4,41 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"os/exec"
 	"slices"
+	"strconv"
 	"testing"
 )
+
+func TestPackWASMDataPaddingBudget(t *testing.T) {
+	// The second initializer has a two-byte offset and a six-byte header.
+	// Joining a ten-byte gap costs four extra bytes.
+	for _, tc := range []struct {
+		size, gap int
+		join      bool
+	}{
+		{512, 10, true},
+		{512, 11, false}, // exceeds four bytes per saved initializer
+		{256, 10, false}, // exceeds one percent of the data section
+	} {
+		run := func(offset int, data []byte) []byte {
+			b := binary.AppendUvarint([]byte{0, 0x41}, uint64(offset))
+			b = binary.AppendUvarint(append(b, 0x0b), uint64(len(data)))
+			return append(b, data...)
+		}
+		first := bytes.Repeat([]byte{'x'}, tc.size)
+		second := []byte{'y'}
+		data := slices.Concat([]byte{2}, run(0, first), run(tc.size+tc.gap, second))
+		var want []byte
+		if tc.join {
+			want = append([]byte{1}, run(0, slices.Concat(first, make([]byte, tc.gap), second))...)
+		}
+		runs, count := wasmDataRuns(data, 65536)
+		if got := packActiveWASMData(data, runs, count); !bytes.Equal(got, want) {
+			t.Errorf("size %d gap %d got %d bytes, want %d", tc.size, tc.gap, len(got), len(want))
+		}
+	}
+}
 
 func TestPackedWebWASM(t *testing.T) {
 	section := func(id byte, payload []byte) []byte {
@@ -53,5 +85,67 @@ func TestPackedWebWASM(t *testing.T) {
 		"already packed":  slices.Concat(prefix, section(11, packed)),
 	} {
 		t.Run(name, func(t *testing.T) { check(t, module, module) })
+	}
+}
+
+func TestPackedWebWASMStartMemory(t *testing.T) {
+	section := func(id byte, payload []byte) []byte {
+		return append(binary.AppendUvarint([]byte{id}, uint64(len(payload))), payload...)
+	}
+	// A function import makes the start index differ from the code count.
+	prefix := slices.Concat([]byte("\x00asm\x01\x00\x00\x00"),
+		section(1, []byte{1, 0x60, 0, 0}),
+		section(2, []byte{1, 1, 'm', 1, 'f', 0, 0}),
+		section(3, []byte{1, 0}), section(5, []byte{1, 0, 8}),
+		section(7, []byte{1, 3, 'm', 'e', 'm', 2, 0}))
+	code := slices.Concat(section(9, []byte{0}), section(10, []byte{1, 2, 0, 0x0b}))
+	run := func(offset int, values []byte) []byte {
+		header := append(wasmI32Const([]byte{0}, offset), 0x0b)
+		return append(binary.AppendUvarint(header, uint64(len(values))), values...)
+	}
+	values := slices.Concat(bytes.Repeat([]byte{'x'}, 513), make([]byte, 300<<10), []byte("end"))
+	data := section(11, slices.Concat([]byte{2}, run(1001, values), run(480, bytes.Repeat([]byte{'a'}, 512))))
+	original := slices.Concat(prefix, code, data, section(0, []byte{1, 'x', 42}))
+	pack := func(module []byte) []byte {
+		t.Helper()
+		reader, err := packedWebWASM(bytes.NewReader(module), int64(len(module)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	packed := pack(original)
+	if len(packed) >= len(original)/10 || !bytes.Equal(pack(packed), packed) {
+		t.Fatal("large initializer was not packed exactly once")
+	}
+	withStart := slices.Concat(prefix, section(8, []byte{1}), code, data)
+	if !bytes.Equal(pack(withStart), withStart) {
+		t.Fatal("rewrote a module with a start function")
+	}
+	full := slices.Concat(prefix, code, section(11, append([]byte{1}, run(8<<16-len(values), values)...)))
+	if !bytes.Equal(pack(full), full) {
+		t.Fatal("used scratch space past the memory limit")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node is required to compare instantiated WebAssembly memories")
+	}
+	cmd := exec.Command(node, "-e", `
+        const bytes = require("fs").readFileSync(0)
+        function memory(bytes) {
+            const module = new WebAssembly.Module(bytes)
+            const instance = new WebAssembly.Instance(module, {m:{f(){throw Error("wrong start index")}}})
+            return Buffer.from(instance.exports.mem.buffer)
+        }
+        const n = Number(process.argv[1])
+        if (!memory(bytes.subarray(0,n)).equals(memory(bytes.subarray(n)))) throw Error("initial memory changed")
+    `, strconv.Itoa(len(original)))
+	cmd.Stdin = io.MultiReader(bytes.NewReader(original), bytes.NewReader(packed))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("instantiate packed module: %v\n%s", err, out)
 	}
 }

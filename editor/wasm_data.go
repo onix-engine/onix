@@ -9,7 +9,7 @@ import (
 	"slices"
 )
 
-// packedWebWASM streams the Go executable with a smaller data section. The
+// packedWebWASM streams the Go executable with repacked data initializers. The
 // linker can exhaust its segment budget early and emit large zero-filled runs
 // at the end. Only the data section needs to be resident during compression.
 func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
@@ -19,6 +19,7 @@ func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
 		return original, nil
 	}
 	var memoryBytes uint64
+	var layout wasmInitLayout
 	for pos := int64(len(header)); pos < size; {
 		n, err := source.ReadAt(header[:6], pos)
 		if err != nil && err != io.EOF {
@@ -34,7 +35,18 @@ func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
 		}
 		end := body + int64(length)
 		switch header[0] {
-		case 12: // Data indices are observable through memory.init or data.drop.
+		case 1:
+			layout.types = readWASMVector(source, pos, body, end)
+		case 3:
+			layout.functions = readWASMVector(source, pos, body, end)
+		case 9:
+			layout.startAt = pos
+		case 10:
+			if layout.startAt == 0 {
+				layout.startAt = pos
+			}
+			layout.code = readWASMVector(source, pos, body, end)
+		case 8, 12: // Preserve existing start functions and observable data indices.
 			return original, nil
 		case 2, 5, 11: // Imports, memory, data.
 			payload := make([]byte, length)
@@ -43,7 +55,9 @@ func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
 			}
 			switch header[0] {
 			case 2:
-				if !wasmFunctionImports(payload) {
+				var ok bool
+				layout.imports, ok = wasmFunctionImports(payload)
+				if !ok {
 					return original, nil
 				}
 			case 5:
@@ -57,7 +71,14 @@ func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
 				}
 				memoryBytes = pages << 16
 			case 11:
-				packed := packWASMData(payload, memoryBytes)
+				runs, count := wasmDataRuns(payload, memoryBytes)
+				if runs == nil {
+					return original, nil
+				}
+				if packed := layout.pack(source, size, pos, end, memoryBytes, runs); packed != nil {
+					return packed, nil
+				}
+				packed := packActiveWASMData(payload, runs, count)
 				if packed == nil {
 					return original, nil
 				}
@@ -110,23 +131,23 @@ func (p *wasmBytes) dataOffset() (uint32, bool) {
 	return uint32(value), true
 }
 
-func wasmFunctionImports(p wasmBytes) bool {
+func wasmFunctionImports(p wasmBytes) (uint32, bool) {
 	count, ok := p.u32()
 	if !ok {
-		return false
+		return 0, false
 	}
 	for range count {
 		_, moduleOK := p.blob()
 		_, nameOK := p.blob()
 		if !moduleOK || !nameOK || len(p) == 0 || p[0] != 0 {
-			return false
+			return 0, false
 		}
 		p = p[1:]
 		if _, ok := p.u32(); !ok {
-			return false
+			return 0, false
 		}
 	}
-	return len(p) == 0
+	return count, len(p) == 0
 }
 
 type wasmDataRun struct {
@@ -134,35 +155,45 @@ type wasmDataRun struct {
 	offset uint32
 }
 
-func packWASMData(payload []byte, memoryBytes uint64) []byte {
+func wasmDataRuns(payload []byte, memoryBytes uint64) ([]wasmDataRun, uint32) {
 	p := wasmBytes(payload)
 	count, ok := p.u32()
 	// Each supported segment requires at least five bytes.
 	if !ok || uint64(count) > uint64(len(p)/5) || memoryBytes == 0 {
-		return nil
+		return nil, 0
 	}
 	runs := make([]wasmDataRun, 0, count)
 	for range count {
 		offset, ok := p.dataOffset()
 		if !ok {
-			return nil
+			return nil, 0
 		}
 		data, ok := p.blob()
 		if !ok || uint64(offset)+uint64(len(data)) > memoryBytes {
-			return nil
+			return nil, 0
 		}
 		if len(data) != 0 {
 			runs = append(runs, wasmDataRun{data, offset})
 		}
 	}
 	if len(p) != 0 {
-		return nil
+		return nil, 0
 	}
 	slices.SortFunc(runs, func(a, b wasmDataRun) int { return cmp.Compare(a.offset, b.offset) })
 
+	var previousEnd uint64
+	for _, run := range runs {
+		if uint64(run.offset) < previousEnd {
+			return nil, 0
+		}
+		previousEnd = uint64(run.offset) + uint64(len(run.data))
+	}
+	return runs, count
+}
+
+func packActiveWASMData(payload []byte, runs []wasmDataRun, count uint32) []byte {
 	// Short gaps compress well with Brotli. Omit longer zero runs, which a
-	// freshly allocated memory already contains. Keep the original segment
-	// count and encoded length as upper bounds.
+	// freshly allocated memory already contains.
 	const joinGap = 16
 	var zeros [32]byte
 	var pending wasmDataRun
@@ -173,25 +204,15 @@ func packWASMData(payload []byte, memoryBytes uint64) []byte {
 			return
 		}
 		segments++
-		encoded = append(encoded, 0, 0x41)
-		encoded = binary.AppendUvarint(encoded, uint64(pending.offset))
-		if last := len(encoded) - 1; encoded[last]&0x40 != 0 {
-			encoded[last] |= 0x80
-			encoded = append(encoded, 0)
-		}
+		encoded = wasmI32Const(append(encoded, 0), int(pending.offset))
 		encoded = append(encoded, 0x0b)
 		encoded = binary.AppendUvarint(encoded, uint64(len(pending.data)))
 		encoded = append(encoded, pending.data...)
 		pending.data = pending.data[:0]
 	}
 
-	var previousEnd uint64
 	for _, run := range runs {
 		address := uint64(run.offset)
-		if address < previousEnd {
-			return nil // Overlapping initializers depend on their original order.
-		}
-		previousEnd = address + uint64(len(run.data))
 		for data := run.data; len(data) != 0; {
 			n := bytes.Index(data, zeros[:])
 			if n < 0 {
@@ -225,7 +246,11 @@ func packWASMData(payload []byte, memoryBytes uint64) []byte {
 	}
 	n := binary.PutUvarint(prefix[:], segments)
 	result := encoded[len(prefix)-n:]
-	if len(result) >= len(payload) {
+	// Brotli compresses zero padding better than repeated offset expressions.
+	// Allow up to one wasm32 offset per eliminated initializer, capped at
+	// 1% of the data section. Never expand a section with no fewer segments.
+	saved := int(count) - int(segments)
+	if growth := len(result) - len(payload); growth > min(len(payload)/100, 4*saved) || growth == 0 && saved == 0 {
 		return nil
 	}
 	copy(result, prefix[:n])

@@ -1,8 +1,9 @@
 package project
 
 import (
-	"github.com/onix-engine/onix/internal/errutil"
 	"strconv"
+
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 type TilemapSpec struct {
@@ -15,7 +16,7 @@ type TilemapSpec struct {
 	TileHeight int    `json:"tileHeight"`
 }
 
-func (s TilemapSpec) validate() error {
+func (s TilemapSpec) Validate() error {
 	if s.Tileset == "" {
 		return nil
 	}
@@ -23,10 +24,6 @@ func (s TilemapSpec) validate() error {
 		return errutil.Wrap("tilemap "+strconv.Quote(s.ID)+" tileset: ", err)
 	}
 	return nil
-}
-
-func (s TilemapSpec) Validate() error {
-	return s.validate()
 }
 
 func (s *TilemapSpec) Normalize() {

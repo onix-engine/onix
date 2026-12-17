@@ -416,10 +416,6 @@ func drawParticleRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport
 	c.BindTexture(item.texture)
 }
 
-func drawTilemapRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport renderViewport2D) {
-	item.drawTilemap(c, viewport)
-}
-
 func drawTextRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport renderViewport2D) {
 	if !textRenderItemVisible2D(viewport, item) {
 		return
@@ -2443,7 +2439,7 @@ func newTilemapRenderItem2D(sequence uint32, entity ecs.Entity, tilemap *Tilemap
 	}
 }
 
-func (item renderItem2D) drawTilemap(c *graphics.Canvas2D, viewport renderViewport2D) {
+func drawTilemapRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport renderViewport2D) {
 	tilemap := item.snapshot[Tilemap2D]()
 	base := quadBaseTransform(item.transform, item.anchor, tilemap.PixelWidth(), tilemap.PixelHeight(), item.ui)
 	rows := tilemap.Texture.Height / tilemap.TileHeight

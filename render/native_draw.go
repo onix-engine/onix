@@ -89,7 +89,7 @@ func (d *nativeDrawState) packSpriteDraws(batch *SpriteBatch) (uint64, error) {
 	d.spriteBytes = 0
 	var sprites uint64
 	for _, draw := range batch.Draws {
-		if !draw.validInstances(len(batch.Instances)) {
+		if !validDrawRange(draw.FirstInstance, draw.InstanceCount, len(batch.Instances)) {
 			return 0, errors.New("render: invalid sprite draw range")
 		}
 		sprites += uint64(draw.InstanceCount)
@@ -148,7 +148,7 @@ func (d *nativeDrawState) packMeshDraws(batch *MeshBatch3D, picking bool) (meshD
 	}
 	for i := range batch.Draws {
 		draw := &batch.Draws[i]
-		if !draw.validInstances(len(batch.Instances)) || draw.IndexCount == 0 {
+		if !validDrawRange(draw.FirstInstance, draw.InstanceCount, len(batch.Instances)) || draw.IndexCount == 0 {
 			return counts, errors.New("render: invalid mesh draw range")
 		}
 		mesh := uint32(0)

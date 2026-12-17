@@ -73,8 +73,8 @@ func TestTransformLeafReplacementAndComponentChanges(t *testing.T) {
 	}
 	checkGlobalX(t, w, leaf, 12)
 	cache := w.ScopeValue[transformWorkspaceTag, transformWorkspace]()
-	if cache.recomputed != 1 || cache.node(retired) != nil {
-		t.Fatalf("leaf replacement recomputed %d matrices, retired handle cached=%t", cache.recomputed, cache.node(retired) != nil)
+	if cache.recomputed != 1 || cache.nodes.Get(retired) != nil {
+		t.Fatalf("leaf replacement recomputed %d matrices, retired handle cached=%t", cache.recomputed, cache.nodes.Get(retired) != nil)
 	}
 	w.Remove[Parent](leaf)
 	checkGlobalX(t, w, leaf, 2)
@@ -98,7 +98,7 @@ func TestTransformLeafReplacementAndComponentChanges(t *testing.T) {
 		unrelated.Spawn(0)
 	}
 	checkGlobalX(t, w, leaf, 2)
-	if cache.node(parent) != nil {
+	if cache.nodes.Get(parent) != nil {
 		t.Fatal("expired journal left a retired transform in the cache")
 	}
 }

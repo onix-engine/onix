@@ -464,6 +464,9 @@ func collectSpecifiedValuesInto(node *uinode.Node, stylesheet *css.Stylesheet, i
 		}
 	}
 
+	if htmlfeatures.StaticCSS {
+		return values
+	}
 	inlineStyle, ok := node.Attr("style")
 	if !ok || strings.TrimSpace(inlineStyle) == "" {
 		return values
@@ -524,16 +527,12 @@ func splitContainerQueryPrelude(prelude string) (string, string) {
 	return strings.ToLower(prelude), ""
 }
 
-func supportsContainerQueries(computed *ComputedStyle) bool {
-	return containerTypeSupportsQuery(computed.ContainerType.Keyword, containerRequirementInline)
-}
-
 func containerNameMatches(names string, target string) bool {
 	target = strings.ToLower(strings.TrimSpace(target))
 	if target == "" {
 		return true
 	}
-	for _, candidate := range splitCSSFields(strings.ToLower(names)) {
+	for _, candidate := range splitCSSValues(strings.ToLower(names), css.Whitespace) {
 		if candidate == target {
 			return true
 		}
@@ -750,7 +749,7 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 		}
 		// The winning line-height depends on the final font-size, including any
 		// longhand override that follows this shorthand.
-		if id == propertyFont {
+		if !htmlfeatures.StaticCSS && id == propertyFont {
 			line, err := applyFontShorthand(computed, entry.value, ctx)
 			if err != nil {
 				return err
@@ -772,6 +771,10 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 					computed.Padding.setUniform(parsed.value)
 				case propertyBorderRadius:
 					computed.BorderRadius.setUniform(parsed.value)
+				case propertyBorder:
+					computed.BorderWidth.setUniform(parsed.value)
+					computed.BorderStyle.setUniform(Keyword("solid"))
+					computed.BorderColor.setUniform(currentColor)
 				case propertyGap:
 					computed.RowGap, computed.ColumnGap = parsed.value, parsed.value
 				default:
@@ -781,6 +784,13 @@ func applySpecifiedValues(node *uinode.Node, computed, parent *ComputedStyle, sp
 					}
 					*field = parsed.value
 				}
+			}
+			markAnimationImportance(computed, entry)
+			continue
+		}
+		if htmlfeatures.StaticCSS {
+			if err := applyDeferredProperty(computed, id, entry.value, ctx); err != nil {
+				return err
 			}
 			markAnimationImportance(computed, entry)
 			continue
@@ -825,7 +835,38 @@ func applyCascadedLineHeight(node *uinode.Node, computed, parent *ComputedStyle,
 	return applyLineHeight(computed, lineHeight.value, ctx)
 }
 
+func applyDeferredProperty(style *ComputedStyle, property propertyID, raw string, ctx parseContext) error {
+	switch property {
+	case propertyMargin, propertyPadding:
+		edges, err := parseBoxValues(raw, property == propertyMargin, ctx)
+		if err != nil {
+			return err
+		}
+		if property == propertyMargin {
+			style.Margin = edges
+		} else {
+			style.Padding = edges
+		}
+		return nil
+	case propertyCursor:
+		cursor, ok := parseCursor(raw)
+		if !ok {
+			return errutil.Quoted("invalid cursor ", raw)
+		}
+		style.Cursor = cursor
+		return nil
+	}
+	value, err := parseLengthOrAuto(raw, true, ctx)
+	if err == nil {
+		*compiledValueField(style, property) = value
+	}
+	return err
+}
+
 func applyProperty(style *ComputedStyle, property propertyID, raw string, definitions filterDefinitions, ctx parseContext) error {
+	if property != propertyLineHeight && deferredProperty(property) {
+		return applyDeferredProperty(style, property, raw, ctx)
+	}
 	if allowed := property.keywords(); len(allowed) != 0 {
 		value, err := parseKeyword(raw, allowed...)
 		if err == nil {
@@ -883,12 +924,6 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 			*style.gridLine(property) = value
 		}
 		return err
-	case propertyCursor:
-		cursor, ok := parseCursor(raw)
-		if !ok {
-			return errutil.Quoted("invalid cursor ", raw)
-		}
-		style.Cursor = cursor
 	case propertyPointerEvents:
 		value, err := parseKeyword(raw, "auto", "none", "inherit", "initial", "unset")
 		if err != nil {
@@ -918,14 +953,6 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		style.FlexWrap = wrap
 	case propertyFlexGrow, propertyFlexShrink, propertyOrder:
 		value, err := parseNumber(raw)
-		if err == nil {
-			*compiledValueField(style, property) = value
-		}
-		return err
-	case propertyMarginTop, propertyMarginRight, propertyMarginBottom, propertyMarginLeft,
-		propertyFlexBasis, propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth,
-		propertyMaxHeight, propertyTop, propertyRight, propertyBottom, propertyLeft:
-		value, err := parseLengthOrAuto(raw, true, ctx)
 		if err == nil {
 			*compiledValueField(style, property) = value
 		}
@@ -1021,23 +1048,11 @@ func applyProperty(style *ComputedStyle, property propertyID, raw string, defini
 		}
 		style.ScrollbarThumbColor, style.ScrollbarTrackColor = thumb, track
 	case propertyScrollbarTrackColor, propertyScrollbarThumbColor, propertyScrollbarThumbHoverColor:
-		value, err := parseColor(raw)
+		value, err := ParseColor(raw)
 		if err == nil {
 			*style.scrollbarColor(property) = ColorValue(value)
 		}
 		return err
-	case propertyMargin:
-		edges, err := parseBoxValues(raw, true, ctx)
-		if err != nil {
-			return err
-		}
-		style.Margin = edges
-	case propertyPadding:
-		edges, err := parseBoxValues(raw, false, ctx)
-		if err != nil {
-			return err
-		}
-		style.Padding = edges
 	case propertyBorder, propertyBorderTop, propertyBorderRight, propertyBorderBottom, propertyBorderLeft:
 		width, line, color, err := parseBorder(raw, ctx)
 		if err != nil {
@@ -1369,11 +1384,11 @@ func parseScrollbarColors(input string) (Value, Value, error) {
 	if count, ok := cssValuesInto(trimmed, css.Whitespace, parts[:]); !ok || count != 2 {
 		return Value{}, Value{}, errutil.Quoted("invalid scrollbar-color ", input)
 	}
-	thumb, err := parseColor(parts[0])
+	thumb, err := ParseColor(parts[0])
 	if err != nil {
 		return Value{}, Value{}, err
 	}
-	track, err := parseColor(parts[1])
+	track, err := ParseColor(parts[1])
 	if err != nil {
 		return Value{}, Value{}, err
 	}
@@ -1406,10 +1421,7 @@ func parseContainerShorthand(input string) (string, Value, error) {
 }
 
 func normalizeContainerName(input string) string {
-	names := splitCSSFields(strings.ToLower(strings.TrimSpace(input)))
-	if len(names) == 0 {
-		return ""
-	}
+	names := splitCSSValues(strings.ToLower(strings.TrimSpace(input)), css.Whitespace)
 	return strings.Join(names, " ")
 }
 
@@ -1658,7 +1670,7 @@ func parseBoxShadow(input string, ctx parseContext) ([]Shadow, error) {
 		return nil, nil
 	}
 
-	parts := splitCSSList(trimmed)
+	parts := splitCSSValues(trimmed, css.Commas)
 	shadows := make([]Shadow, 0, len(parts))
 	for _, part := range parts {
 		if strings.TrimSpace(part) == "none" {
@@ -1693,7 +1705,7 @@ func parseShadow(input string, ctx parseContext, drop bool) (Shadow, error) {
 			continue
 		}
 		if !startsLength(part) {
-			if color, err := parseColor(part); err == nil {
+			if color, err := ParseColor(part); err == nil {
 				shadow.Color = color
 				continue
 			}
@@ -1744,7 +1756,7 @@ func parseFilter(input string, definitions filterDefinitions, ctx parseContext) 
 		return nil, nil
 	}
 
-	parts := splitCSSFields(trimmed)
+	parts := splitCSSValues(trimmed, css.Whitespace)
 	filters := make([]Filter, 0, len(parts))
 	for _, part := range parts {
 		resolved, err := parseFilterToken(part, definitions, ctx)
@@ -2481,7 +2493,7 @@ func parseColorOrDefault(input string, fallback Color) (Color, error) {
 	if strings.TrimSpace(input) == "" {
 		return fallback, nil
 	}
-	return parseColor(input)
+	return ParseColor(input)
 }
 
 func firstAttr(node *uinode.Node, names ...string) string {
@@ -2529,9 +2541,6 @@ func cssValuesInto(input string, separator css.ValueSeparator, fields []string) 
 	return count, true
 }
 
-func splitCSSList(input string) []string   { return splitCSSValues(input, css.Commas) }
-func splitCSSFields(input string) []string { return splitCSSValues(input, css.Whitespace) }
-
 func splitCSSValues(input string, separator css.ValueSeparator) []string {
 	if strings.TrimSpace(input) == "" {
 		return nil
@@ -2543,7 +2552,9 @@ func splitCSSValues(input string, separator css.ValueSeparator) []string {
 	return parts
 }
 
-func parseColor(input string) (Color, error) {
+// ParseColor parses an absolute CSS color. color-mix() supports the sRGB
+// interpolation space. currentcolor requires an element's paint context.
+func ParseColor(input string) (Color, error) {
 	input = strings.TrimSpace(input)
 	hex, ok := strings.CutPrefix(input, "#")
 	if !ok {

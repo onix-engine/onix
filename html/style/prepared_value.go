@@ -57,6 +57,13 @@ func prepareDeclaration(name, raw string, important bool) (preparedDeclaration, 
 		}
 		entry.parsed = &preparedValue{value: value}
 		return entry, true
+	case propertyBorder:
+		// A width alone resets the other border fields to parseBorder's defaults.
+		if computed.BorderStyle.Top == Keyword("solid") && computed.BorderColor.Top == currentColor &&
+			!strings.ContainsAny(raw, " \t\r\n\f(") && !relativeLength(raw) {
+			entry.parsed = &preparedValue{value: computed.BorderWidth.Top}
+		}
+		return entry, true
 	case propertyBackground:
 		// A single color resets the other background layers.
 		if computed.Background == initialStyle.Background && len(computed.ExtraBackgroundLayers) == 0 {
@@ -89,41 +96,62 @@ func relativeLength(raw string) bool {
 	return strings.HasSuffix(value, "em") || strings.HasSuffix(value, "vw") || strings.HasSuffix(value, "vh")
 }
 
-// PrecompileConstants prepares scalar declarations for serialization. Keep the
-// source for CSSOM and for values that require an element or viewport.
-func PrecompileConstants(sheet *css.Stylesheet) {
+// PrecompileConstants packs context-independent values. It reports whether
+// the stylesheet can run with only the small set of deferred properties.
+func PrecompileConstants(sheet *css.Stylesheet) bool {
+	complete := len(sheet.Keyframes) == 0
 	for _, rule := range sheet.Rules {
 		for i := range rule.Declarations {
 			d := &rule.Declarations[i]
 			d.Constant = nil
 			entry, ok := prepareDeclaration(d.Property, d.Value, d.Important)
-			if !ok || entry.parsed == nil || entry.parsed.motion != nil {
+			id := entry.order.id
+			if id == propertyInvalid {
 				continue
 			}
-			v := entry.parsed.value
-			c := css.Constant{Kind: uint8(v.Kind)}
-			switch v.Kind {
-			case ValueKeyword:
-				c.Keyword = v.Keyword
-			case ValueLengthPx:
-				c.Magnitude = v.LengthPx
-			case ValueLengthPercent:
-				c.Magnitude = v.Percent
-			case ValueNumber:
-				c.Magnitude = v.Number
-			case ValueColor:
-				// color-mix() can still reference the element's currentColor.
-				if v.Keyword != "" {
-					continue
-				}
-				c.Color = [4]byte{v.Color.R, v.Color.G, v.Color.B, v.Color.A}
-			case ValueAuto:
-			default:
-				continue
+			if ok && entry.parsed != nil && entry.parsed.motion == nil {
+				d.Constant = packConstant(entry.parsed.value)
 			}
-			d.Constant = &c
+			if d.Constant == nil && (!ok || entry.wide != wideNone || !deferredProperty(id)) {
+				complete = false
+			}
 		}
 	}
+	return complete
+}
+
+func packConstant(v Value) *css.Constant {
+	c := css.Constant{Kind: uint8(v.Kind)}
+	switch v.Kind {
+	case ValueKeyword:
+		c.Keyword = v.Keyword
+	case ValueLengthPx:
+		c.Magnitude = v.LengthPx
+	case ValueLengthPercent:
+		c.Magnitude = v.Percent
+	case ValueNumber:
+		c.Magnitude = v.Number
+	case ValueColor:
+		if v.Keyword != "" {
+			return nil
+		}
+		c.Color = [4]byte{v.Color.R, v.Color.G, v.Color.B, v.Color.A}
+	case ValueAuto:
+	default:
+		return nil
+	}
+	return &c
+}
+
+func deferredProperty(id propertyID) bool {
+	switch id {
+	case propertyLineHeight, propertyCursor, propertyMargin, propertyPadding,
+		propertyMarginTop, propertyMarginRight, propertyMarginBottom, propertyMarginLeft,
+		propertyFlexBasis, propertyWidth, propertyHeight, propertyMinWidth, propertyMinHeight, propertyMaxWidth,
+		propertyMaxHeight, propertyTop, propertyRight, propertyBottom, propertyLeft:
+		return true
+	}
+	return false
 }
 
 func unpackConstant(c *css.Constant) (Value, bool) {

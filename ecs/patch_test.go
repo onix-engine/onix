@@ -152,7 +152,7 @@ func TestPatchCommandsKeepValuesAndBindingsAndClearReferences(t *testing.T) {
 	}
 	stream := w.Commands().commandStreamFor[patchCommand1[*int]]()
 	for _, value := range stream.values[:cap(stream.values)] {
-		if value.a != nil || value.patch.binding != nil {
+		if value.a != nil || value.patch.patchBinding != nil {
 			t.Fatal("flushed command storage retained references")
 		}
 	}

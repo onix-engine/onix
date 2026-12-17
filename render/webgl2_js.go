@@ -254,7 +254,7 @@ func NewWebGL2Driver(context js.Value) (Driver, error) {
 	driver.blendEnabled = true
 	context.Call("depthFunc", webGLGreater)
 	driver.SetBlend(PremultipliedAlphaBlend)
-	driver.useProgram(PipelineSprite)
+	driver.useProgram(&driver.programs[PipelineSprite])
 	driver.gl.Call("activeTexture", webGLTexture0)
 	driver.uniformInt(&driver.programs[PipelineSprite], "tex", 0)
 	driver.uniformInt(&driver.programs[PipelineSprite], "tex1", 1)
@@ -314,7 +314,7 @@ func (d *webGL2Driver) copySurfaceColor(color TextureHandle, framebuffer js.Valu
 		d.gl.Call("disable", webGLScissorTest)
 	}
 	d.gl.Call("viewport", 0, 0, d.width, d.height)
-	d.useRawProgram(&d.surfaceProgram)
+	d.useProgram(&d.surfaceProgram)
 	d.bindVertexArray(js.Null())
 	texture, _ := d.textures.Get(color)
 	d.bindTexture(texture.value)
@@ -353,7 +353,7 @@ void main() { color=texelFetch(tex,ivec2(gl_FragCoord.xy),0); }`)
 			return err
 		}
 		d.surfaceProgram = program
-		d.useRawProgram(&d.surfaceProgram)
+		d.useProgram(&d.surfaceProgram)
 		d.uniformInt(&d.surfaceProgram, "tex", 0)
 	}
 	target, err := d.createRenderTarget(RenderTargetDescriptor{Width: d.width, Height: d.height, Depth: d.surfaceSamples == 0})
@@ -952,7 +952,7 @@ func (d *webGL2Driver) DrawSprites(batch SpriteBatch) error {
 		}
 		if program != currentProgram {
 			currentProgram = program
-			d.useRawProgram(program)
+			d.useProgram(program)
 			d.setProjection(program, batch.Projection)
 		}
 		texture, _ := d.textures.Get(draw.Texture)
@@ -1007,7 +1007,7 @@ func (d *webGL2Driver) DrawShapes(batch ShapeBatch) error {
 	d.setDepthEnabled(false)
 	d.setBlendEnabled(true)
 	program := &d.programs[PipelineShape]
-	d.useProgram(PipelineShape)
+	d.useProgram(&d.programs[PipelineShape])
 	d.setProjection(program, batch.Projection)
 	geometry := &d.shapeGeometry[d.frameIndex]
 	d.bindVertexArray(geometry.vao)
@@ -1123,7 +1123,7 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 		}
 		if program != currentProgram {
 			currentProgram = program
-			d.useRawProgram(program)
+			d.useProgram(program)
 			d.setMeshSamplers(program)
 			d.setProjection(program, batch.ViewProjection)
 			d.uniformVec4(program, "cameraPosition", batch.CameraPosition)
@@ -1218,7 +1218,7 @@ func (d *webGL2Driver) DrawMeshPicking(batch MeshBatch3D) error {
 	d.gl.Call("depthMask", true)
 	d.bindVertexArray(d.meshGeometry.vao)
 	d.uploadMeshBatch(&batch)
-	d.useRawProgram(&d.pickingProgram)
+	d.useProgram(&d.pickingProgram)
 	d.setProjection(&d.pickingProgram, batch.ViewProjection)
 	boundGeometry := false
 	boundMesh := MeshHandle{}
@@ -1293,7 +1293,7 @@ func (d *webGL2Driver) createWebGLShader[R ShaderResource](descriptor ShaderDesc
 	if err != nil {
 		return Handle[R]{}, err
 	}
-	d.useRawProgram(&program)
+	d.useProgram(&program)
 	d.uniformInt(&program, "tex", 0)
 	return pool.Insert(&program), nil
 }
@@ -1619,11 +1619,7 @@ func (d *webGL2Driver) configureShapeAttributes() {
 	d.gl.Call("vertexAttribDivisor", 9, 1)
 }
 
-func (d *webGL2Driver) useProgram(pipeline Pipeline) {
-	d.useRawProgram(&d.programs[pipeline])
-}
-
-func (d *webGL2Driver) useRawProgram(program *webGLProgram) {
+func (d *webGL2Driver) useProgram(program *webGLProgram) {
 	if d.currentProgram.Truthy() && d.currentProgram.Equal(program.value) {
 		return
 	}

@@ -22,13 +22,15 @@ func (node *retainedEntity2D) storage() (used, capacity int) {
 	add(sliceStorage2D(node.extra))
 	if s := node.snapshots; s != nil {
 		add(sliceStorage2D(s.materials))
-		add(sliceStorage2D(s.emitters))
-		add(sliceStorage2D(s.tilemaps))
-		add(sliceStorage2D(s.spines))
-		add(sliceStorage2D(s.particles))
-		add(sliceStorage2D(s.particleAppearances))
-		for _, tilemap := range s.tilemaps {
-			add(sliceStorage2D(tilemap.value.Tiles))
+		if effectSnapshots2D {
+			add(sliceStorage2D(s.emitters))
+			add(sliceStorage2D(s.tilemaps))
+			add(sliceStorage2D(s.spines))
+			add(sliceStorage2D(s.particles))
+			add(sliceStorage2D(s.particleAppearances))
+			for _, tilemap := range s.tilemaps {
+				add(sliceStorage2D(tilemap.value.Tiles))
+			}
 		}
 	}
 	return
@@ -62,21 +64,23 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 	}
 	if s := node.snapshots; s != nil {
 		s.materials = reuse.Compact(s.materials, 1)
-		s.emitters = reuse.Compact(s.emitters, 1)
-		s.tilemaps = reuse.Compact(s.tilemaps, 1)
-		s.spines = reuse.Compact(s.spines, 1)
-		s.particles = reuse.Compact(s.particles, 4)
-		s.particleAppearances = reuse.Compact(s.particleAppearances, 4)
-		particle, appearance := 0, 0
-		for i := range s.emitters {
-			e := &s.emitters[i]
-			e.particles = s.particles[particle : particle+len(e.particles)]
-			e.Appearances = s.particleAppearances[appearance : appearance+len(e.Appearances)]
-			particle += len(e.particles)
-			appearance += len(e.Appearances)
-		}
-		for i := range s.tilemaps {
-			s.tilemaps[i].value.Tiles = reuse.Compact(s.tilemaps[i].value.Tiles, 4)
+		if effectSnapshots2D {
+			s.emitters = reuse.Compact(s.emitters, 1)
+			s.tilemaps = reuse.Compact(s.tilemaps, 1)
+			s.spines = reuse.Compact(s.spines, 1)
+			s.particles = reuse.Compact(s.particles, 4)
+			s.particleAppearances = reuse.Compact(s.particleAppearances, 4)
+			particle, appearance := 0, 0
+			for i := range s.emitters {
+				e := &s.emitters[i]
+				e.particles = s.particles[particle : particle+len(e.particles)]
+				e.Appearances = s.particleAppearances[appearance : appearance+len(e.Appearances)]
+				particle += len(e.particles)
+				appearance += len(e.Appearances)
+			}
+			for i := range s.tilemaps {
+				s.tilemaps[i].value.Tiles = reuse.Compact(s.tilemaps[i].value.Tiles, 4)
+			}
 		}
 	}
 	// Extraction may have grown an owner's arrays between parts. Rebind by
@@ -106,15 +110,17 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 			item.content = &node.texts[text]
 			node.text = item.snapshot[textPaint2D]()
 		}
-		if item.snapshot[ParticleEmitter2D]() != nil {
+		if !effectSnapshots2D {
+			continue
+		}
+		switch item.content.(type) {
+		case *ParticleEmitter2D:
 			item.content = &node.snapshots.emitters[emitter]
 			emitter++
-		}
-		if item.snapshot[Tilemap2D]() != nil {
+		case *Tilemap2D:
 			item.content = &node.snapshots.tilemaps[tilemap].value
 			tilemap++
-		}
-		if item.snapshot[Spine2D]() != nil {
+		case *Spine2D:
 			item.content = &node.snapshots.spines[spine]
 			spine++
 		}

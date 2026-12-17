@@ -92,13 +92,10 @@ func (spec RigidBody2DSpec) bodyType() enginephysics.BodyType {
 	}
 }
 
-func (spec Collider2DSettingsSpec) filter() enginephysics.Filter {
-	return enginephysics.NewFilter(spec.Group, spec.Categories, spec.Mask)
-}
-
 func (spec Collider2DSettingsSpec) applyColliderSettings[S enginephysics.Shape2D](collider *enginephysics.Collider2D[S]) {
 	collider.Friction, collider.Restitution, collider.Sensor = spec.Friction, spec.Restitution, spec.Sensor
-	collider.Filter, collider.CollisionType = spec.filter(), spec.CollisionType
+	collider.Filter = enginephysics.NewFilter(spec.Group, spec.Categories, spec.Mask)
+	collider.CollisionType = spec.CollisionType
 }
 
 func (spec SegmentCollider2DSpec) component() enginephysics.SegmentCollider2D {
@@ -232,13 +229,10 @@ func (spec RigidBody3DSpec) bodyType() enginephysics.BodyType {
 	}
 }
 
-func (spec Collider3DSettingsSpec) filter() enginephysics.Filter {
-	return enginephysics.NewFilter(spec.Group, spec.Categories, spec.Mask)
-}
-
 func (spec Collider3DSettingsSpec) applyColliderSettings3D[S enginephysics.Shape3D](collider *enginephysics.Collider3D[S]) {
 	collider.Friction, collider.Restitution, collider.Sensor = spec.Friction, spec.Restitution, spec.Sensor
-	collider.Filter, collider.CollisionType = spec.filter(), spec.CollisionType
+	collider.Filter = enginephysics.NewFilter(spec.Group, spec.Categories, spec.Mask)
+	collider.CollisionType = spec.CollisionType
 }
 
 func validatePhysics3DComponents(name, id string, components ModComponents) error {

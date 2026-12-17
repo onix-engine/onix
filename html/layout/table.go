@@ -214,7 +214,7 @@ func layoutTableContainer(box *Box, usedWidth, usedHeight style.Value, containin
 			height += row.height
 		}
 		child := cell.box
-		translateBox(child, 0, scratch.rows[cell.row].y-child.BorderBox().Y, ctx)
+		translateLayoutBox(child, 0, scratch.rows[cell.row].y-child.BorderBox().Y, translatePlacement, ctx)
 		extra := maxFloat(height-child.BorderBox().Height, 0)
 		offset := 0.0
 		switch child.Style.VerticalAlign.Keyword {
@@ -243,7 +243,7 @@ func layoutTableContainer(box *Box, usedWidth, usedHeight style.Value, containin
 	clear(box.ControlFragments)
 	box.ControlFragments = box.ControlFragments[:0]
 	if isRelativePositioned(box) {
-		translateBox(box, resolveRelativeOffsetX(box.Style, containing.Width), resolveRelativeOffsetY(box.Style, containing.Height), ctx)
+		translateLayoutBox(box, resolveRelativeOffsetX(box.Style, containing.Width), resolveRelativeOffsetY(box.Style, containing.Height), translatePlacement, ctx)
 	}
 }
 
@@ -314,7 +314,7 @@ func setTableRect(box *Box, rect Rect, ctx *layoutContext) {
 
 func translateTableCellContent(box *Box, dy float64, ctx *layoutContext) {
 	box.Content.Y -= dy
-	translateBox(box, 0, dy, ctx)
+	translateLayoutBox(box, 0, dy, translatePlacement, ctx)
 }
 
 func isTableRowGroup(box *Box) bool {

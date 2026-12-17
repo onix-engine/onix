@@ -733,7 +733,7 @@ func TestCollectRenderItems2DSkipsZeroAlphaVisuals(t *testing.T) {
 		world.Spawn(bundle)
 	}
 
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 100, 80), world, false, 0)
 	if len(items) != 0 {
 		t.Fatalf("zero-alpha render items = %d, want 0", len(items))
 	}
@@ -801,7 +801,7 @@ func TestUIVisualLayersExtractBackgroundImageAndBorder(t *testing.T) {
 	bundle.Put(NewUIShape2D[UIBorder](OutlinedRoundedRectShape2D(graphics.ColorRGBA{}, graphics.White, 4, 2)))
 	entity := world.Spawn(bundle)
 
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 100, 80), world, false, 0)
 	buildRenderPhase2DBatches(items)
 	if len(items) != 3 {
 		t.Fatalf("UI visual render items = %d, want 3", len(items))
@@ -819,7 +819,7 @@ func TestUIVisualLayersExtractBackgroundImageAndBorder(t *testing.T) {
 	if err := world.Insert(entity, rects); err != nil {
 		t.Fatal(err)
 	}
-	items = collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
+	items = collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 100, 80), world, false, 0)
 	if len(items) != 6 {
 		t.Fatalf("repeated surface emitted %d items", len(items))
 	}
@@ -848,7 +848,7 @@ func TestUIImageAutoFitsInsideNode(t *testing.T) {
 	bundle.Put(NewUIImage2D(texture))
 	world.Spawn(bundle)
 
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 100, 80), world, false, 0)
 	if len(items) != 1 || items[0].width != 30 || items[0].height != 15 || items[0].transform[13] != 7.5 {
 		t.Fatalf("auto-fitted UI image = %+v", items)
 	}
@@ -879,7 +879,7 @@ func TestRegisteredMaterial2DIsExtractedWithSprite(t *testing.T) {
 	bundle.Put(Visibility{Visible: true})
 	world.Spawn(bundle)
 
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 100, 80), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 100, 80), world, false, 0)
 	if len(items) != 1 || items[0].materialData().Shader != shader || items[0].materialData().Custom[0][0] != material.value {
 		t.Fatalf("unexpected extracted Material2D: %+v", items)
 	}
@@ -908,7 +908,7 @@ func TestRender2DCoordinateSpaceComesFromTransformType(t *testing.T) {
 		bundle.Put(Visibility{Visible: true})
 		world.Spawn(bundle)
 	}
-	items := collectRenderItems2D(ctx, world)
+	items := collectRenderSnapshots2D(ctx, world, false, 0)
 	if len(items) != 2 || items[0].ui || !items[1].ui {
 		t.Fatalf("coordinate spaces were inferred from layer values: %+v", items)
 	}
@@ -929,7 +929,7 @@ func TestCollectRenderItemsExpandsSpriteLayers(t *testing.T) {
 	}}
 	spawner := world.NewSpawner5[Sprite2D, SpriteLayers2D, GlobalTransform, Visibility, RenderOrder2D]()
 	spawner.Spawn(NewSprite2D(), layers, GlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, 10)
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 64, 64), world, false, 0)
 	if len(items) != 2 || items[0].sortIndex != 11 || items[1].sortIndex != 12 || items[0].texture != first || items[1].texture != second {
 		t.Fatalf("layer render items = %+v", items)
 	}
@@ -945,7 +945,7 @@ func TestCollectRenderItemsExpandsUISpriteLayers(t *testing.T) {
 	}}}
 	spawner := world.NewSpawner5[Sprite2D, SpriteLayers2D, UIGlobalTransform, Visibility, UIStackIndex]()
 	spawner.Spawn(NewSprite2D(), layers, UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, 8)
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 64, 64), world, false, 0)
 	if len(items) != 1 || !items[0].ui || items[0].sortIndex != 11 || items[0].texture != texture {
 		t.Fatalf("UI layer render items = %+v", items)
 	}
@@ -965,7 +965,7 @@ func TestCollectRenderItemsExpandsShapeLayers(t *testing.T) {
 	}}
 	spawner := world.NewSpawner4[SpriteLayers2D, UIGlobalTransform, Visibility, UIStackIndex]()
 	spawner.Spawn(layers, UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, 10)
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 64, 64), world, false, 0)
 	if len(items) != 2 || items[0].kind != renderItemShape2D || items[1].kind != renderItemShape2D || items[0].sortIndex != 10 || items[1].transform[13] != 8 {
 		t.Fatalf("shape paint list = %+v", items)
 	}
@@ -1038,7 +1038,7 @@ func BenchmarkCollectRenderItems2D10000(b *testing.B) {
 		world.Spawn(bundle)
 	}
 	context := graphics.NewCanvas2D(nil, 1280, 720)
-	items := collectRenderItems2D(context, world)
+	items := collectRenderSnapshots2D(context, world, false, 0)
 	if len(items) != 10000 {
 		b.Fatalf("collected %d render items, want 10000", len(items))
 	}
@@ -1046,7 +1046,7 @@ func BenchmarkCollectRenderItems2D10000(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		items = collectRenderItems2D(context, world)
+		items = collectRenderSnapshots2D(context, world, false, 0)
 		drawRenderPhase2D(context, world, items, DrawViews2D{}, false, nil, func(renderBatch2D, renderViewport2D, bool) {})
 	}
 }
@@ -1104,7 +1104,7 @@ func TestCollectRenderItemsIncludesMountedTilemap(t *testing.T) {
 		t.Fatalf("sync transforms: %v", err)
 	}
 
-	items := collectRenderItems2D(graphics.NewCanvas2D(nil, 64, 64), world)
+	items := collectRenderSnapshots2D(graphics.NewCanvas2D(nil, 64, 64), world, false, 0)
 	if len(items) != 1 || items[0].kind != renderItemTilemap2D || items[0].entity != entity {
 		t.Fatalf("unexpected tilemap render items: %+v", items)
 	}

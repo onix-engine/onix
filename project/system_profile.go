@@ -101,21 +101,12 @@ func (config EngineConfig) Validate() error {
 	}
 	for _, id := range config.Features {
 		for _, dependency := range id.Dependencies() {
-			if !containsRuntimeFeature(config.Features, dependency) {
+			if !config.HasFeature(dependency) {
 				return errors.New("runtime feature " + strconv.Quote(string(id)) + " requires " + strconv.Quote(string(dependency)))
 			}
 		}
 	}
 	return nil
-}
-
-func containsRuntimeFeature(values []RuntimeFeatureID, id RuntimeFeatureID) bool {
-	for _, value := range values {
-		if value == id {
-			return true
-		}
-	}
-	return false
 }
 
 // Dependencies lists the runtime features required in a project's engine configuration.

@@ -18,6 +18,10 @@ func TestStaticHTMLFeatureDetection(t *testing.T) {
 		page string
 		used htmlFeatures
 	}{
+		{`<button type="button" disabled>Undo</button>`, 0},
+		{`<input type="button" value="Undo">`, htmlForms},
+		{`<input type="password">`, htmlForms | htmlTextEditing},
+		{`<textarea></textarea>`, htmlTextEditing},
 		{`<button style="display:flex">Move</button><input type="checkbox">`, htmlForms},
 		{`<form><button type="reset">Reset</button></form>`, htmlForms},
 		{`<style>.clip {overflow-x:hidden}</style>`, htmlOverflow},
@@ -143,5 +147,49 @@ func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {
 		if err := manager.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestStaticHTMLCSSParserFollowsCompiledPages(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	out := t.TempDir()
+	moduleBuildFile(t, dir, "asset/mod.json", `{"resources":{"page":{"kind":"html","path":"page.ui"},"other":{"kind":"html","path":"other.html"}}}`)
+	moduleBuildFile(t, dir, "asset/page.ui", `<style>button:hover{padding:1px 2px;color:red;cursor:pointer}</style><button>Go</button>`)
+	moduleBuildFile(t, dir, "asset/other.html", `<p>hello</p>`)
+	check := func(mode BuildMode, want bool) {
+		t.Helper()
+		var omitted buildOmissions
+		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_static_css") != want {
+			t.Fatalf("%s: tags %v, want static CSS %t", mode, tags, want)
+		}
+	}
+	const base = `"staticHTML":true,"precompileHTML":true`
+	const config = base + `,"omitUnusedCSSParser":true`
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+base+`}`)
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+config+`,"dynamicPackages":true}`)
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "asset/theme.css", `p{color:red}`)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+config+`,"keep":["asset/theme.css"]}`)
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+config+`}`)
+	check(BuildModeDebug, false)
+	check(BuildModeRelease, true)
+	check(BuildModeRelease, true)
+	for _, page := range []string{
+		`<style>p{font-size:2em}</style>`,
+		`<style>p{color:color-mix(in srgb,currentcolor,red)}</style>`,
+		`<style>p{width:invalid}</style>`,
+		`<style>@keyframes slide{to{opacity:0}}</style>`,
+		`<p style="color:red">Hello</p>`, `<script></script>`,
+	} {
+		moduleBuildFile(t, dir, "asset/other.html", page)
+		check(BuildModeRelease, false)
+		check(BuildModeRelease, false) // Cache hits must preserve a fallback from any page.
 	}
 }

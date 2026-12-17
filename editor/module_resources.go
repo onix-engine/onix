@@ -74,6 +74,8 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 			omissions.renderOutputs = !scene.RenderOutputs && !inputs.RenderOutputs
 			omissions.paintLists = !scene.PaintLists && !inputs.PaintLists
 			omissions.defaultSpriteLayers = scene.OmitUnusedSpriteLayers
+			const effects = project.ModContentParticles | project.ModContentTilemaps | project.ModContentSpine
+			omissions.omitEffectSnapshots = scene.OmitUnusedEffectSnapshots && !config.DynamicPackages && inputs.Content&effects == 0
 		}
 	}
 	for i, m := range inputs.Mods {
@@ -242,6 +244,9 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 	}
 	if omitted != nil && config.StaticHTML && !config.DynamicPackages {
 		*omitted = allHTMLFeatures
+		if config.OmitUnusedCSSParser && config.PrecompileHTML && inputs.UsesHTML {
+			*omitted |= htmlRuntimeCSS
+		}
 		if inputs.NativeControls {
 			*omitted &^= htmlTextEditing
 		}
@@ -267,8 +272,12 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 		}
 		if inspect {
 			if document {
+				if !c.files[name].compileHTML {
+					*omitted &^= htmlRuntimeCSS
+				}
 				omitted.inspectDocument(string(data))
 			} else {
+				*omitted &^= htmlRuntimeCSS
 				omitted.inspectCSS(string(data))
 			}
 		}
@@ -556,7 +565,9 @@ func (build *moduleBuild) writePackages(root, output string, options resourcePac
 	defer debug.FreeOSMemory()
 	directory, inputs, files, config := build.directory, build.inputs.PackageInputs(), build.files, build.config
 	build.files = nil
-	if options.omitted != nil {
+	if options.omitted == nil {
+		options.omitted = &build.omitted
+	} else {
 		*options.omitted = build.omitted
 	}
 	data, err := project.MarshalCompiledProject(inputs.CompiledProject)
@@ -687,7 +698,7 @@ func (build *moduleBuild) writePackages(root, output string, options resourcePac
 	}
 	report.sortPackages()
 	reportBuildActivity(options.Progress, "Saving resource build cache...", .98)
-	storeCachedResourceBuild(directory, output, catalog, bytes, report)
+	storeCachedResourceBuild(directory, output, catalog, bytes, report, options.omitted.html&htmlRuntimeCSS != 0)
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Resource packages ready", Value: 1})
 	}

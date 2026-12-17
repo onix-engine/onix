@@ -131,11 +131,11 @@ func (d *openGLESDriver) swapContextBuffers() error {
 	}
 	return nil
 }
-func (d *openGLESDriver) setContextVSync(enabled bool) {
+func (d *openGLESDriver) SetVSync(enabled bool) {
 	C.eglSwapInterval(d.display, C.EGLint(boolInt(enabled)))
 }
 func (d *openGLESDriver) resizeContext(width, height int) {}
-func (d *openGLESDriver) makeContextCurrent() {
+func (d *openGLESDriver) Activate() {
 	var zero C.EGLContext
 	if d.context != zero {
 		C.eglMakeCurrent(d.display, d.surface, d.surface, d.context)

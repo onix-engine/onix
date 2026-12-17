@@ -243,7 +243,7 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 	}
 	if !force && workspace.outputVersion != outputVersion {
 		for entity, access := range world.Query[UIGlobalTransform](changes.Changed[UIGlobalTransform](), ecs.With[UITransform]()).All {
-			node := workspace.node(entity)
+			node := workspace.nodes.Get(entity)
 			if node == nil || node.dirty {
 				continue
 			}
@@ -256,7 +256,7 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 	}
 	if !force {
 		hierarchy.propagateTransforms(&workspace.queue, func(child ecs.Entity) {
-			if node := workspace.node(child); node != nil {
+			if node := workspace.nodes.Get(child); node != nil {
 				node.mark(&workspace.queue, child)
 			}
 		})
@@ -276,10 +276,6 @@ func syncUIGlobalTransforms(context *ecs.SystemContext) error {
 	workspace.lastRun = world.ChangeTick()
 	workspace.viewport, workspace.scaleFactor = viewport, scaleFactor
 	return nil
-}
-
-func (workspace *uiTransformWorkspace) node(entity ecs.Entity) *uiTransformNode {
-	return workspace.nodes.Get(entity)
 }
 
 func (workspace *uiTransformWorkspace) refresh(world *ecs.World, entity ecs.Entity, viewport mgl32.Vec2, scaleFactor float32, force bool) {
@@ -310,7 +306,7 @@ func (workspace *uiTransformWorkspace) refresh(world *ecs.World, entity ecs.Enti
 }
 
 func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (resolvedUITransform, error) {
-	node := workspace.node(entity)
+	node := workspace.nodes.Get(entity)
 	if node == nil {
 		return resolvedUITransform{matrix: mgl32.Ident4()}, nil
 	}
@@ -352,7 +348,7 @@ func resolveUITransform(workspace *uiTransformWorkspace, entity ecs.Entity) (res
 }
 
 func (workspace *uiTransformWorkspace) current(entity ecs.Entity) resolvedUITransform {
-	node := workspace.node(entity)
+	node := workspace.nodes.Get(entity)
 	if node == nil {
 		return resolvedUITransform{matrix: mgl32.Ident4()}
 	}

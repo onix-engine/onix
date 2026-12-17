@@ -28,8 +28,6 @@ type filteredPanorama[S LinearPanorama] struct {
 	diffuse       [9]mgl32.Vec3
 }
 
-func (p *filteredPanorama[S]) Radiance(n mgl32.Vec3) mgl32.Vec3 { return SamplePanorama(p.source, n) }
-
 // BakePanoramaEnvironment builds solid-angle-weighted radiance mips before
 // convolution. A sample's PDF determines its footprint, preventing small HDR
 // lights from becoming isolated bright pixels in rough reflection levels.
@@ -131,7 +129,7 @@ func (filteredEnvironmentSampler[S]) sample(p *filteredPanorama[S], n mgl32.Vec3
 	upper := min(len(p.levels), lower+1)
 	sample := func(level int) mgl32.Vec3 {
 		if level == 0 {
-			return p.Radiance(n)
+			return SamplePanorama(p.source, n)
 		}
 		return SamplePanorama(p.levels[level-1], n)
 	}

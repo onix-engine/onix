@@ -3739,7 +3739,7 @@ func runUIFrame(world *ecs.World) error {
 
 func TestThemeForWorldKeepsConfiguredFontForPartialOverrides(t *testing.T) {
 	world := newUIWorld(t)
-	theme := themeForWorld(world, Theme{StackIndex: 7})
+	theme := ThemeForWorld(world, Theme{StackIndex: 7})
 	if theme.Font != notosanssc.NotoSansSCRegular || theme.StackIndex != 7 {
 		t.Fatalf("resolved theme = %+v", theme)
 	}

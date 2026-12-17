@@ -390,10 +390,15 @@ func (r *Runtime) Dispatch() error {
 			continue
 		}
 		if e.kind == slotEvent {
-			if e.target.running() {
-				slot := Slot{context: e.target, index: e.slotIndex}
-				result = joinError(result, slot.set(e.slotBuffer.values[e.buffer][e.value], true))
+			if !e.target.running() {
+				continue
 			}
+			err := ErrReadOnly
+			if e.target.definition.Slots[e.slotIndex].Writable {
+				slot := Slot{context: e.target, index: e.slotIndex}
+				err = slot.Set(e.slotBuffer.values[e.buffer][e.value])
+			}
+			result = joinError(result, err)
 			continue
 		}
 		if e.kind == replyEvent {
@@ -429,7 +434,7 @@ func (r *Runtime) Dispatch() error {
 	for index := r.pendingFirst; index >= 0; {
 		p := &r.pending[index]
 		next := p.next
-		if !p.source.usable() {
+		if !p.source.Alive() {
 			r.releasePending(index)
 		} else {
 			if p.failure == nil && !p.replied && r.tick >= p.deadline {
@@ -460,7 +465,7 @@ func (r *Runtime) Update(delta float32) error {
 	r.busy = true
 	var result error
 	for _, c := range r.runningUpdates {
-		if c.scene.state == SceneActive && c.usable() && c.enabled {
+		if c.Active() {
 			result = joinError(result, c.update(Tick{r.tick, delta}))
 		}
 	}
@@ -480,7 +485,7 @@ func (r *Runtime) UpdateFrame(delta float32) error {
 	r.busy = true
 	var result error
 	for _, c := range r.runningFrameUpdates {
-		if c.scene.state == SceneActive && c.usable() && c.enabled {
+		if c.Active() {
 			result = joinError(result, c.frameUpdate(Tick{r.tick, delta}))
 		}
 	}
@@ -552,7 +557,7 @@ func (r *Runtime) NeedsTick() bool {
 }
 func (s *Scene) ID() project.SceneID { return s.compiled.ID }
 func (s *Scene) Generation() uint64  { return s.context.identity }
-func (s *Scene) Alive() bool         { return s != nil && s.context.usable() }
+func (s *Scene) Alive() bool         { return s != nil && s.context.Alive() }
 
 // Emitter sends messages to a scene from the application orchestrator.
 // A module never receives this Scene object through Context.
@@ -718,7 +723,7 @@ func (r *Runtime) despawnPrivate(c *Context, root ecs.Entity) {
 }
 
 func (r *Runtime) reparentPrivate(command structuralCommand) error {
-	if !command.context.usable() || !r.world.IsAlive(command.entity) || !r.world.IsAlive(command.parent) {
+	if !command.context.Alive() || !r.world.IsAlive(command.entity) || !r.world.IsAlive(command.parent) {
 		return nil
 	}
 	if err := r.world.Insert(command.entity, scene.Parent{Entity: command.parent}); err != nil {
@@ -911,7 +916,7 @@ func (r *Runtime) Close() error {
 }
 
 func (c *Context) Switch(request SceneSwitchRequest) error {
-	if !c.usable() {
+	if !c.Alive() {
 		return ErrDisposed
 	}
 	if c.definition != nil {

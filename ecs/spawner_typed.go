@@ -20,7 +20,7 @@ func (world *World) NewSpawner1[A any]() Spawner1[A] {
 	ids := [1]componentID{aID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner1[A]{target: target,
-		a: target.archetype.componentColumn[A](aID),
+		a: target.archetype.column(aID).typed[A](),
 	}
 }
 
@@ -51,8 +51,8 @@ func (world *World) NewSpawner2[A, B any]() Spawner2[A, B] {
 	ids := [2]componentID{aID, bID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner2[A, B]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
 	}
 }
 
@@ -86,9 +86,9 @@ func (world *World) NewSpawner3[A, B, C any]() Spawner3[A, B, C] {
 	ids := [3]componentID{aID, bID, cID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner3[A, B, C]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
 	}
 }
 
@@ -125,10 +125,10 @@ func (world *World) NewSpawner4[A, B, C, D any]() Spawner4[A, B, C, D] {
 	ids := [4]componentID{aID, bID, cID, dID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner4[A, B, C, D]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
 	}
 }
 
@@ -168,11 +168,11 @@ func (world *World) NewSpawner5[A, B, C, D, E any]() Spawner5[A, B, C, D, E] {
 	ids := [5]componentID{aID, bID, cID, dID, eID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner5[A, B, C, D, E]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
 	}
 }
 
@@ -215,12 +215,12 @@ func (world *World) NewSpawner6[A, B, C, D, E, F any]() Spawner6[A, B, C, D, E, 
 	ids := [6]componentID{aID, bID, cID, dID, eID, fID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner6[A, B, C, D, E, F]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
 	}
 }
 
@@ -266,13 +266,13 @@ func (world *World) NewSpawner7[A, B, C, D, E, F, G any]() Spawner7[A, B, C, D, 
 	ids := [7]componentID{aID, bID, cID, dID, eID, fID, gID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner7[A, B, C, D, E, F, G]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
-		g: target.archetype.componentColumn[G](gID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
+		g: target.archetype.column(gID).typed[G](),
 	}
 }
 
@@ -321,14 +321,14 @@ func (world *World) NewSpawner8[A, B, C, D, E, F, G, H any]() Spawner8[A, B, C, 
 	ids := [8]componentID{aID, bID, cID, dID, eID, fID, gID, hID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner8[A, B, C, D, E, F, G, H]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
-		g: target.archetype.componentColumn[G](gID),
-		h: target.archetype.componentColumn[H](hID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
+		g: target.archetype.column(gID).typed[G](),
+		h: target.archetype.column(hID).typed[H](),
 	}
 }
 
@@ -380,15 +380,15 @@ func (world *World) NewSpawner9[A, B, C, D, E, F, G, H, I any]() Spawner9[A, B, 
 	ids := [9]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner9[A, B, C, D, E, F, G, H, I]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
-		g: target.archetype.componentColumn[G](gID),
-		h: target.archetype.componentColumn[H](hID),
-		i: target.archetype.componentColumn[I](iID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
+		g: target.archetype.column(gID).typed[G](),
+		h: target.archetype.column(hID).typed[H](),
+		i: target.archetype.column(iID).typed[I](),
 	}
 }
 
@@ -443,16 +443,16 @@ func (world *World) NewSpawner10[A, B, C, D, E, F, G, H, I, J any]() Spawner10[A
 	ids := [10]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID, jID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner10[A, B, C, D, E, F, G, H, I, J]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
-		g: target.archetype.componentColumn[G](gID),
-		h: target.archetype.componentColumn[H](hID),
-		i: target.archetype.componentColumn[I](iID),
-		j: target.archetype.componentColumn[J](jID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
+		g: target.archetype.column(gID).typed[G](),
+		h: target.archetype.column(hID).typed[H](),
+		i: target.archetype.column(iID).typed[I](),
+		j: target.archetype.column(jID).typed[J](),
 	}
 }
 
@@ -510,17 +510,17 @@ func (world *World) NewSpawner11[A, B, C, D, E, F, G, H, I, J, K any]() Spawner1
 	ids := [11]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID, jID, kID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner11[A, B, C, D, E, F, G, H, I, J, K]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
-		g: target.archetype.componentColumn[G](gID),
-		h: target.archetype.componentColumn[H](hID),
-		i: target.archetype.componentColumn[I](iID),
-		j: target.archetype.componentColumn[J](jID),
-		k: target.archetype.componentColumn[K](kID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
+		g: target.archetype.column(gID).typed[G](),
+		h: target.archetype.column(hID).typed[H](),
+		i: target.archetype.column(iID).typed[I](),
+		j: target.archetype.column(jID).typed[J](),
+		k: target.archetype.column(kID).typed[K](),
 	}
 }
 
@@ -581,18 +581,18 @@ func (world *World) NewSpawner12[A, B, C, D, E, F, G, H, I, J, K, L any]() Spawn
 	ids := [12]componentID{aID, bID, cID, dID, eID, fID, gID, hID, iID, jID, kID, lID}
 	target := newSpawnTarget(world, ids[:])
 	return Spawner12[A, B, C, D, E, F, G, H, I, J, K, L]{target: target,
-		a: target.archetype.componentColumn[A](aID),
-		b: target.archetype.componentColumn[B](bID),
-		c: target.archetype.componentColumn[C](cID),
-		d: target.archetype.componentColumn[D](dID),
-		e: target.archetype.componentColumn[E](eID),
-		f: target.archetype.componentColumn[F](fID),
-		g: target.archetype.componentColumn[G](gID),
-		h: target.archetype.componentColumn[H](hID),
-		i: target.archetype.componentColumn[I](iID),
-		j: target.archetype.componentColumn[J](jID),
-		k: target.archetype.componentColumn[K](kID),
-		l: target.archetype.componentColumn[L](lID),
+		a: target.archetype.column(aID).typed[A](),
+		b: target.archetype.column(bID).typed[B](),
+		c: target.archetype.column(cID).typed[C](),
+		d: target.archetype.column(dID).typed[D](),
+		e: target.archetype.column(eID).typed[E](),
+		f: target.archetype.column(fID).typed[F](),
+		g: target.archetype.column(gID).typed[G](),
+		h: target.archetype.column(hID).typed[H](),
+		i: target.archetype.column(iID).typed[I](),
+		j: target.archetype.column(jID).typed[J](),
+		k: target.archetype.column(kID).typed[K](),
+		l: target.archetype.column(lID).typed[L](),
 	}
 }
 

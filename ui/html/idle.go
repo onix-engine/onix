@@ -15,7 +15,7 @@ func NeedsFrame(world *ecs.World) bool {
 			return true
 		}
 	}
-	imageProviderChanged := htmlImageProviderChanged(world)
+	imageProviderChanged := world.ResourceChangeTick[ImageProvider]()
 	if owners, ok := world.GetResource[*htmlSurfaceOwners](); ok {
 		for entity := range owners.Children {
 			surface := world.GetRef[Surface](entity)

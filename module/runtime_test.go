@@ -460,6 +460,19 @@ func TestSlotsCopyQueuedStructuresAndRejectInvalidWrites(t *testing.T) {
 	if _, err := s.SlotWriter("a", "locked"); !errors.Is(err, ErrReadOnly) {
 		t.Fatal("read-only slot was writable")
 	}
+	locked, err := s.modules[0].Slot("locked")
+	must(t, err)
+	internal := project.SlotValue{Type: project.IntValue, Integer: 7}
+	must(t, locked.Set(internal))
+	// Bypass writer creation to exercise the permission check at dispatch.
+	queued := SlotWriter{slot: locked, buffer: r.slotBuffer(internal)}
+	must(t, queued.Write(project.SlotValue{Type: project.IntValue, Integer: 9}))
+	if err := r.Dispatch(); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("queued write to read-only slot returned %v", err)
+	}
+	if got, ok := locked.Value(); !ok || got.Integer != internal.Integer {
+		t.Fatal("queued write replaced the internal value of a read-only slot")
+	}
 	if err := w.Write(project.SlotValue{Type: project.IntValue}); !errors.Is(err, ErrType) {
 		t.Fatal("wrong slot type accepted")
 	}

@@ -142,7 +142,10 @@ func (c *Canvas2D) ProjectionMatrix() mgl32.Mat4 {
 	if c == nil {
 		return mgl32.Ident4()
 	}
-	return c.projectionMatrix()
+	if c.projected {
+		return c.projection
+	}
+	return mgl32.Ortho2D(0, c.width, c.height, 0)
 }
 
 func (c *Canvas2D) Size() (float32, float32) {
@@ -158,10 +161,7 @@ func (c *Canvas2D) ClearColor(clr ColorRGBA) {
 	}
 	c.DrawFrame()
 	c.clearColor = clr
-	if c.frameActive {
-		return
-	}
-	c.beginFrame()
+	c.ensureFrame()
 }
 
 // BlendState returns the active component blending factors.
@@ -246,22 +246,8 @@ func (c *Canvas2D) DrawTintedAffine(model, texture [6]float32, tint ColorRGBA, a
 }
 
 func (c *Canvas2D) DrawShapeMatrices(
-	model mgl32.Mat4,
-	local mgl32.Mat3,
-	width, height float32,
-	kind render.ShapeKind,
-	fill, border ColorRGBA,
-	radius, borderWidth, alpha float32,
-) {
-	c.drawShapeAffine(
-		affineFromMat4(model),
-		affineFromMat3(local),
-		width, height, kind, fill, border, radius, borderWidth, alpha,
-	)
-}
-
-func (c *Canvas2D) drawShapeAffine(
-	model, local [6]float32,
+	modelMatrix mgl32.Mat4,
+	localMatrix mgl32.Mat3,
 	width, height float32,
 	kind render.ShapeKind,
 	fill, border ColorRGBA,
@@ -273,7 +259,8 @@ func (c *Canvas2D) drawShapeAffine(
 	if len(c.instances) > 0 {
 		c.DrawFrame()
 	}
-	model = multiplyAffine(affineFromMat4(c.viewMatrix), model)
+	model := multiplyAffine(affineFromMat4(c.viewMatrix), affineFromMat4(modelMatrix))
+	local := affineFromMat3(localMatrix)
 	if kind == render.ShapeRoundedRect {
 		model, local = c.shapeCoverageQuad(model, local)
 	}
@@ -333,7 +320,7 @@ func (c *Canvas2D) DrawFrame() {
 		c.resetDrawBatch()
 		return
 	}
-	projection := c.projectionMatrix()
+	projection := c.ProjectionMatrix()
 	if len(c.draws) > 0 {
 		applyViewAffineBatch(c.instances, affineFromMat4(c.viewMatrix))
 		c.RecordError(driver.DrawSprites(render.SpriteBatch{
@@ -539,13 +526,6 @@ func (c *Canvas2D) finishSpriteDraw() {
 	c.drawStart = len(c.instances)
 }
 
-func (c *Canvas2D) projectionMatrix() mgl32.Mat4 {
-	if c.projected {
-		return c.projection
-	}
-	return mgl32.Ortho2D(0, c.width, c.height, 0)
-}
-
 func (c *Canvas2D) FinishFrame() error {
 	if c == nil {
 		return nil
@@ -563,12 +543,9 @@ func (c *Canvas2D) FinishFrame() error {
 }
 
 func (c *Canvas2D) ensureFrame() {
-	if !c.frameActive {
-		c.beginFrame()
+	if c.frameActive {
+		return
 	}
-}
-
-func (c *Canvas2D) beginFrame() {
 	driver := c.device.Driver()
 	if driver == nil {
 		return

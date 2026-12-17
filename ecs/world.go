@@ -130,7 +130,7 @@ func NewWorld() *World {
 		simpleQueryCaches: map[simpleQueryKey]*queryCache{},
 		frameScratch:      map[reflect.Type]any{},
 	}
-	world.archetypeFor(nil)
+	world.archetypeFor(nil, copyIDs)
 	world.commands.world = world
 	return world
 }
@@ -478,7 +478,7 @@ func (world *World) hasComponent(entity Entity, typ reflect.Type) bool {
 		return false
 	}
 	id, registered := world.componentTypes[typ]
-	return registered && world.archetypes[meta.archetypeID].has(id)
+	return registered && world.archetypes[meta.archetypeID].mask.has(id)
 }
 
 func (world *World) Get[T any](entity Entity) (value T, ok bool) {
@@ -511,11 +511,22 @@ func (world *World) lookupComponent(entity Entity, typ reflect.Type) (*columnSta
 	if !ok {
 		return nil, 0
 	}
+	table := world.archetypes[meta.archetypeID]
+	// Small tables can resolve the type directly, without hashing it and
+	// then looking up the same column again by ID.
+	if len(table.columns) <= 2 {
+		for _, column := range table.columns {
+			if world.componentInfos[column.id].typ == typ {
+				return column, int(meta.row)
+			}
+		}
+		return nil, 0
+	}
 	id, registered := world.componentTypes[typ]
 	if !registered {
 		return nil, 0
 	}
-	return world.archetypes[meta.archetypeID].column(id), int(meta.row)
+	return table.column(id), int(meta.row)
 }
 
 func (world *World) GetMut[T any](entity Entity) *T {
@@ -598,20 +609,12 @@ func (w *World) entityMeta(entity Entity) (uint32, *entityMeta, bool) {
 	return index, meta, true
 }
 
-func (w *World) archetypeFor(ids []componentID) *archetype {
-	return w.archetypeForIDs(ids, false)
-}
-
-func (w *World) archetypeForOwned(ids []componentID) *archetype {
-	return w.archetypeForIDs(ids, true)
-}
-
 // An edge toggles one component. Both directions share the same lookup.
 func (w *World) adjacentArchetype(source *archetype, id componentID) *archetype {
 	if targetID, ok := source.edge(id); ok {
 		return w.archetypes[targetID]
 	}
-	target := w.archetypeForOwned(toggleComponentID(source.ids, id))
+	target := w.archetypeFor(toggleComponentID(source.ids, id), takeIDs)
 	source.edges = setArchetypeEdge(source.edges, id, target.id)
 	target.edges = setArchetypeEdge(target.edges, id, source.id)
 	return target
@@ -638,7 +641,13 @@ func setArchetypeEdge(edges *archetypeEdges, id componentID, target uint32) *arc
 	return edges
 }
 
-func (w *World) archetypeForIDs(ids []componentID, takeOwnership bool) *archetype {
+// Only newly created archetypes retain the ID slice.
+const (
+	copyIDs = false
+	takeIDs = true
+)
+
+func (w *World) archetypeFor(ids []componentID, takeOwnership bool) *archetype {
 	hash := hashComponentIDs(ids)
 	for candidate := w.archetypesByHash[hash]; candidate != nil; candidate = candidate.nextHash {
 		if slices.Equal(candidate.ids, ids) {
@@ -687,8 +696,8 @@ func (w *World) createArchetype(hash uint64, ids []componentID) *archetype {
 	for index, id := range ids {
 		info := &w.componentInfos[id]
 		archetype.mask[int(id)/64] |= uint64(1) << (uint(id) % 64)
-		column, storage := info.newColumn()
-		column.storage, column.world, column.id = storage, w, id
+		column := info.newColumn()
+		column.world, column.id = w, id
 		archetype.columns[index] = column
 		archetype.hasCleanup = archetype.hasCleanup || info.onRemove != nil
 	}

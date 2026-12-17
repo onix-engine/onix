@@ -47,7 +47,7 @@ func newPlatformBackend(root string) (backend, error) {
 }
 
 func (b *wechatBackend) Open(name string) (iofs.File, error) {
-	info, err := b.Stat(name)
+	info, err := b.statInfo(name)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (b *wechatBackend) MkdirAll(name string) error {
 		return js.Undefined()
 	})
 	if errors.Is(err, ErrExist) {
-		info, statErr := b.Stat(name)
+		info, statErr := b.statInfo(name)
 		if statErr == nil && info.IsDir() {
 			return nil
 		}
@@ -110,11 +110,11 @@ func (b *wechatBackend) ReadDir(name string) ([]iofs.DirEntry, error) {
 	entries := make([]iofs.DirEntry, 0, value.Length())
 	for i := 0; i < value.Length(); i++ {
 		child := path.Join(name, value.Index(i).String())
-		info, err := b.Stat(child)
+		info, err := b.statInfo(child)
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, dirEntry{info: info})
+		entries = append(entries, info)
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Name() < entries[j].Name()
@@ -123,6 +123,14 @@ func (b *wechatBackend) ReadDir(name string) ([]iofs.DirEntry, error) {
 }
 
 func (b *wechatBackend) Stat(name string) (iofs.FileInfo, error) {
+	info, err := b.statInfo(name)
+	if err != nil {
+		return nil, err
+	}
+	return info, nil
+}
+
+func (b *wechatBackend) statInfo(name string) (*fileInfo, error) {
 	value, err := callJS(func() js.Value {
 		return b.manager.Call("statSync", b.resolve(name))
 	})
@@ -141,7 +149,7 @@ func (b *wechatBackend) Stat(name string) (iofs.FileInfo, error) {
 	if field := value.Get("lastModifiedTime"); field.Type() == js.TypeNumber {
 		modified = time.UnixMilli(int64(field.Float()))
 	}
-	return fileInfo{
+	return &fileInfo{
 		name:    path.Base(name),
 		size:    size,
 		mode:    mode,
@@ -150,7 +158,7 @@ func (b *wechatBackend) Stat(name string) (iofs.FileInfo, error) {
 }
 
 func (b *wechatBackend) Remove(name string) error {
-	info, err := b.Stat(name)
+	info, err := b.statInfo(name)
 	if err != nil {
 		return err
 	}
@@ -188,7 +196,7 @@ func (b *wechatBackend) RemoveAll(name string) error {
 		}
 		return nil
 	}
-	info, err := b.Stat(name)
+	info, err := b.statInfo(name)
 	if errors.Is(err, ErrNotExist) {
 		return nil
 	}
@@ -209,10 +217,10 @@ func (b *wechatBackend) RemoveAll(name string) error {
 }
 
 func (b *wechatBackend) Rename(oldName, newName string) error {
-	if _, err := b.Stat(oldName); err != nil {
+	if _, err := b.statInfo(oldName); err != nil {
 		return err
 	}
-	if _, err := b.Stat(newName); err == nil {
+	if _, err := b.statInfo(newName); err == nil {
 		return ErrExist
 	} else if !errors.Is(err, ErrNotExist) {
 		return err

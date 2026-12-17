@@ -231,8 +231,7 @@ func TestPreparedRemovalCommandFailureDropsRemainingWork(t *testing.T) {
 	removal.Queue(world.Commands(), second)
 	reserved := world.Commands().Spawn(NewBundle(0))
 	assertRemovalPanic(t, func() { world.FlushCommands() })
-	_, meta, ok := world.entityMeta(second)
-	if !ok || !world.archetypes[meta.archetypeID].has(world.registerComponent[testVelocity]()) || world.IsAlive(reserved) || len(world.commands.queue) != 0 {
+	if !world.Has[testVelocity](second) || world.IsAlive(reserved) || len(world.commands.queue) != 0 {
 		t.Fatal("cleanup panic left moved storage or pending spawn reservations")
 	}
 	if reused := world.Spawn(Bundle{}); reused == reserved || reused.PickingID() != reserved.PickingID() {

@@ -50,15 +50,7 @@ type ResourceStatistics struct {
 	ResidentResources uint64
 }
 
-type resourceStatisticsProvider interface {
-	statistics() cacheStatistics
-}
-
-type resourceDisposer interface {
-	disposeResources() error
-}
-
-func addResourceStatistics(target *ResourceStatistics, provider resourceStatisticsProvider) {
+func addResourceStatistics(target *ResourceStatistics, provider optionalResourceStore) {
 	if target == nil || provider == nil {
 		return
 	}
@@ -68,7 +60,7 @@ func addResourceStatistics(target *ResourceStatistics, provider resourceStatisti
 	target.ResidentResources += statistics.Resident
 }
 
-func disposeResource(kind string, disposer resourceDisposer, errList *[]error) {
+func disposeResource(kind string, disposer optionalResourceStore, errList *[]error) {
 	if disposer == nil {
 		return
 	}

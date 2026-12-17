@@ -350,7 +350,7 @@ type defaultSkinCache struct {
 }
 
 func DefaultSkin(theme Theme) Skin {
-	theme = themeWithDefaults(theme)
+	theme = ThemeWithDefaults(theme)
 	var skin Skin
 	skin.setFormDefaults(theme)
 	skin.setWidgetDefaults(theme)
@@ -528,7 +528,7 @@ func formSkinFor(world *ecs.World, theme Theme) *Skin {
 }
 
 func cachedFormSkin(world *ecs.World, theme Theme) *defaultSkinCache {
-	theme = themeWithDefaults(theme)
+	theme = ThemeWithDefaults(theme)
 	// Only colors affect the skin. CSS font changes on a select reuse the same defaults.
 	theme.Font, theme.FontSize, theme.DPI, theme.StackIndex = nil, 0, 0, 0
 	cache, _ := world.GetResource[*defaultSkinCache]()

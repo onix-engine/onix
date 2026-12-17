@@ -160,8 +160,10 @@ func (m *SceneManager) flush() error {
 }
 
 func (m *SceneManager) apply(command switchCommand) error {
+	const resultTopic = "scene.switch.result"
 	r := m.runtime
 	old := command.source
+	request := command.request
 	var from project.SceneID
 	if old != nil {
 		from = old.ID()
@@ -170,16 +172,16 @@ func (m *SceneManager) apply(command switchCommand) error {
 		if old == nil {
 			return err
 		}
-		return m.result(old, SceneSwitchResult{From: from, To: command.request.Scene, Err: err})
+		return r.engineSend(old, resultTopic, SceneSwitchResult{From: from, To: request.Scene, Err: err})
 	}
-	request := command.request
 	retain := request.Overlay || old != nil && old.compiled.ExitPolicy == project.SceneExitRetain
 	target, created, err := m.prepareActivation(command.target, request.Scene, SceneStartup{From: from, Value: request.Startup})
 	if err != nil {
 		return fail(err)
 	}
+	result := SceneSwitchResult{From: from, To: target.ID()}
 	if target == old {
-		return m.result(old, SceneSwitchResult{From: from, To: target.ID()})
+		return r.engineSend(old, resultTopic, result)
 	}
 	// Exit is an explicit foreground lifetime edge; Suspend additionally marks
 	// a retained instance. Hooks run before changing the committed foreground.
@@ -233,9 +235,9 @@ func (m *SceneManager) apply(command switchCommand) error {
 		err = joinError(err, r.syncDrawOrder())
 		r.orderDirty = false
 	}
-	err = joinError(err, m.result(target, SceneSwitchResult{From: from, To: target.ID()}))
+	err = joinError(err, r.engineSend(target, resultTopic, result))
 	if old != nil && retain {
-		err = joinError(err, m.result(old, SceneSwitchResult{From: from, To: target.ID()}))
+		err = joinError(err, r.engineSend(old, resultTopic, result))
 	}
 	return err
 }
@@ -306,17 +308,8 @@ func (m *SceneManager) visibility(s *Scene, active bool) {
 	}
 }
 
-func (r *Runtime) engineSend[T any](s *Scene, topic string, value T) error {
+func (r *Runtime) engineSend[T SceneStartup | SceneSwitchResult](s *Scene, topic string, value T) error {
 	return r.enqueue(r.typedStore[T](), value, envelope{kind: engineEvent, source: &s.context, target: &s.context, topic: topic})
-}
-func (m *SceneManager) startup(s *Scene, value SceneStartup) error {
-	if s.context.message == nil {
-		return nil
-	}
-	return m.runtime.engineSend(s, "scene.startup", value)
-}
-func (m *SceneManager) result(s *Scene, value SceneSwitchResult) error {
-	return m.runtime.engineSend(s, "scene.switch.result", value)
 }
 
 // Preparation parks the active queues and pending table. Separate payload banks
@@ -464,8 +457,10 @@ func (m *SceneManager) prepareScene(target *Scene, compiled *project.CompiledSce
 	r.SyncScopes()
 	if !retained {
 		target.startup = startup
-		if err = m.startup(target, startup); err != nil {
-			return target, err
+		if target.context.message != nil {
+			if err = r.engineSend(target, "scene.startup", startup); err != nil {
+				return target, err
+			}
 		}
 		if err = r.settlePreparation(target); err != nil {
 			return target, err
@@ -478,7 +473,7 @@ func (m *SceneManager) prepareScene(target *Scene, compiled *project.CompiledSce
 			if i >= 0 {
 				c = &target.modules[i]
 			}
-			if !c.usable() || !c.enabled {
+			if !c.Alive() || !c.enabled {
 				continue
 			}
 			hook := c.enter

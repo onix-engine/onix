@@ -131,7 +131,7 @@ func (p *calcParser) parseUnary() (calcValue, error) {
 		if err != nil {
 			return calcValue{}, err
 		}
-		return negateCalcValue(value), nil
+		return scaleCalcValue(value, -1), nil
 	}
 	return p.parsePrimary()
 }
@@ -261,7 +261,7 @@ func (p *calcParser) consume(value byte) bool {
 func addCalcValues(left, right calcValue, subtract bool) (calcValue, error) {
 	if left.kind == calcNumber && left.number == 0 {
 		if subtract {
-			return negateCalcValue(right), nil
+			return scaleCalcValue(right, -1), nil
 		}
 		return right, nil
 	}
@@ -272,7 +272,7 @@ func addCalcValues(left, right calcValue, subtract bool) (calcValue, error) {
 		return calcValue{}, errors.New("cannot add a number and a length")
 	}
 	if subtract {
-		right = negateCalcValue(right)
+		right = scaleCalcValue(right, -1)
 	}
 	if left.kind == calcNumber {
 		left.number += right.number
@@ -311,8 +311,4 @@ func scaleCalcValue(value calcValue, factor float64) calcValue {
 	value.pixels *= factor
 	value.percent *= factor
 	return value
-}
-
-func negateCalcValue(value calcValue) calcValue {
-	return scaleCalcValue(value, -1)
 }

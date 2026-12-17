@@ -119,9 +119,8 @@ func TestTraversalMigrationMovesMiddleRowsAndPreservesTicks(t *testing.T) {
 	}
 	ticks := make(map[Entity][2]Tick)
 	for _, entity := range entities {
-		_, meta, _ := world.entityMeta(entity)
-		col := world.archetypes[meta.archetypeID].componentColumn[testPosition](world.registerComponent[testPosition]())
-		ticks[entity] = [2]Tick{col.state.added[meta.row], col.state.changed[meta.row]}
+		col, row := world.componentRow[testPosition](entity)
+		ticks[entity] = [2]Tick{col.state.added[row], col.state.changed[row]}
 	}
 	for _, entity := range entities[:2] {
 		if err := world.Insert(entity, testLocalTag{}); err != nil {
@@ -135,9 +134,8 @@ func TestTraversalMigrationMovesMiddleRowsAndPreservesTicks(t *testing.T) {
 		if !ok || pos.X != float32(i+1) {
 			t.Fatalf("entity %d lost its row: %v", entity, pos)
 		}
-		_, meta, _ := world.entityMeta(entity)
-		col := world.archetypes[meta.archetypeID].componentColumn[testPosition](world.registerComponent[testPosition]())
-		if got := [2]Tick{col.state.added[meta.row], col.state.changed[meta.row]}; got != ticks[entity] {
+		col, row := world.componentRow[testPosition](entity)
+		if got := [2]Tick{col.state.added[row], col.state.changed[row]}; got != ticks[entity] {
 			t.Fatalf("ticks changed: %v != %v", got, ticks[entity])
 		}
 		velocity, exists := world.Get[testVelocity](entity)

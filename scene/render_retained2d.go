@@ -49,6 +49,7 @@ const (
 	renderNodeDirtyVisibility2D
 	renderNodeDirtyOrder2D
 	renderNodeDirtyPaintList2D
+	renderNodeDirtyInherited2D = renderNodeDirtyGeometry2D | renderNodeDirtyVisibility2D | renderNodeDirtyOrder2D
 )
 
 func (tree *renderTree2D) allocateNode() *retainedEntity2D {
@@ -240,6 +241,13 @@ func (node *retainedEntity2D) reset() {
 	node.dirty = 0
 }
 
+func (node *retainedEntity2D) snapshotStorage() *renderSnapshots2D {
+	if node.snapshots == nil {
+		node.snapshots = &renderSnapshots2D{}
+	}
+	return node.snapshots
+}
+
 func (node *retainedEntity2D) snapshot(item renderItem2D) renderItem2D {
 	if item.snapshot[Sprite2D]() != nil {
 		sprite := *item.snapshot[Sprite2D]()
@@ -250,9 +258,6 @@ func (node *retainedEntity2D) snapshot(item renderItem2D) renderItem2D {
 		node.sprites = append(node.sprites, sprite)
 		item.content = &node.sprites[len(node.sprites)-1]
 	}
-	if node.snapshots == nil && (item.material2D != nil || item.snapshot[ParticleEmitter2D]() != nil || item.snapshot[Tilemap2D]() != nil || item.snapshot[Spine2D]() != nil) {
-		node.snapshots = &renderSnapshots2D{}
-	}
 	if item.snapshot[textPaint2D]() != nil {
 		if node.sourceText != item.snapshot[textPaint2D]() {
 			node.sourceText = item.snapshot[textPaint2D]()
@@ -261,17 +266,18 @@ func (node *retainedEntity2D) snapshot(item renderItem2D) renderItem2D {
 		}
 		item.content = node.text
 	}
-	if item.snapshot[ParticleEmitter2D]() != nil {
-		item.content = node.snapshots.addEmitter(*item.snapshot[ParticleEmitter2D]())
-	}
-	if item.snapshot[Tilemap2D]() != nil {
-		item.content = node.snapshots.addTilemap(*item.snapshot[Tilemap2D]())
-	}
-	if item.snapshot[Spine2D]() != nil {
-		item.content = node.snapshots.addSpine(*item.snapshot[Spine2D]())
+	if effectSnapshots2D {
+		switch value := item.content.(type) {
+		case *ParticleEmitter2D:
+			item.content = node.snapshotStorage().addEmitter(*value)
+		case *Tilemap2D:
+			item.content = node.snapshotStorage().addTilemap(*value)
+		case *Spine2D:
+			item.content = node.snapshotStorage().addSpine(*value)
+		}
 	}
 	if item.material2D != nil {
-		item.material2D = node.snapshots.addMaterial(*item.material2D)
+		item.material2D = node.snapshotStorage().addMaterial(*item.material2D)
 	}
 	return item
 }
@@ -328,10 +334,6 @@ func retainedInput2D[T any](flags renderNodeDirty2D) renderInput2D {
 	return renderInput2D{component: ecs.Type[T](), dirty: flags}
 }
 
-func inheritedRetainedInput2D[T any]() renderInput2D {
-	return retainedInput2D[T](renderNodeDirtyGeometry2D | renderNodeDirtyVisibility2D | renderNodeDirtyOrder2D)
-}
-
 func (cache *renderTree2D) beginHierarchyChanges(world *ecs.World) {
 	cache.hierarchyQueue = cache.hierarchyQueue[:0]
 	cache.hierarchyMarks = reuse.Resize(cache.hierarchyMarks, world.EntitySlots())
@@ -352,7 +354,7 @@ func (cache *renderTree2D) markHierarchyChanges(world *ecs.World) {
 		entity := cache.hierarchyQueue[i]
 		node := cache.nodes[entity]
 		if node != nil {
-			cache.mark(entity, renderNodeDirtyGeometry2D|renderNodeDirtyVisibility2D|renderNodeDirtyOrder2D)
+			cache.mark(entity, renderNodeDirtyInherited2D)
 		}
 		if node != nil && node.first >= 0 {
 			cache.reparent(entity, hierarchy)
@@ -437,9 +439,10 @@ const (
 )
 
 var baseRetainedInputs2D = [baseRenderInputCount2D]renderInput2D{
-	inheritedRetainedInput2D[PainterGroup2D](), inheritedRetainedInput2D[Parent](), inheritedRetainedInput2D[SceneLayer](),
-	inheritedRetainedInput2D[RenderLayers](), inheritedRetainedInput2D[UITargetCamera](),
-	inheritedRetainedInput2D[UIStackIndex](), retainedInput2D[RenderOrder2D](renderNodeDirtyOrder2D),
+	retainedInput2D[PainterGroup2D](renderNodeDirtyInherited2D), retainedInput2D[Parent](renderNodeDirtyInherited2D),
+	retainedInput2D[SceneLayer](renderNodeDirtyInherited2D), retainedInput2D[RenderLayers](renderNodeDirtyInherited2D),
+	retainedInput2D[UITargetCamera](renderNodeDirtyInherited2D), retainedInput2D[UIStackIndex](renderNodeDirtyInherited2D),
+	retainedInput2D[RenderOrder2D](renderNodeDirtyOrder2D),
 	retainedInput2D[Sprite2D](renderNodeDirtyContent2D), retainedInput2D[Text2D](renderNodeDirtyContent2D),
 	retainedInput2D[GlobalTransform](renderNodeDirtyGeometry2D), retainedInput2D[UIGlobalTransform](renderNodeDirtyGeometry2D),
 	retainedInput2D[Visibility](renderNodeDirtyVisibility2D), retainedInput2D[Anchor](renderNodeDirtyContent2D),
@@ -966,7 +969,7 @@ func (cache *renderTree2D) trim(world *ecs.World, state *RenderWorld) {
 		// the next extraction replaces them.
 		*snapshots = renderSnapshots2D{}
 	}
-	if state.batchDrawers2D[renderItemSpine2D] != nil {
+	if effectSnapshots2D && state.batchDrawers2D[renderItemSpine2D] != nil {
 		world.FrameValue[spineRenderBatch2DScratch, spineRenderScratch2D]().trim()
 	}
 	cache.trimNested()

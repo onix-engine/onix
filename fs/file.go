@@ -13,29 +13,23 @@ type fileInfo struct {
 	mode    iofs.FileMode
 }
 
-func (i fileInfo) Name() string        { return i.name }
-func (i fileInfo) Size() int64         { return i.size }
-func (i fileInfo) Mode() iofs.FileMode { return i.mode }
-func (i fileInfo) ModTime() time.Time  { return i.modTime }
-func (i fileInfo) IsDir() bool         { return i.mode.IsDir() }
-func (i fileInfo) Sys() any            { return nil }
+func (i *fileInfo) Name() string        { return i.name }
+func (i *fileInfo) Size() int64         { return i.size }
+func (i *fileInfo) Mode() iofs.FileMode { return i.mode }
+func (i *fileInfo) ModTime() time.Time  { return i.modTime }
+func (i *fileInfo) IsDir() bool         { return i.mode.IsDir() }
+func (i *fileInfo) Sys() any            { return nil }
 
-type dirEntry struct {
-	info iofs.FileInfo
-}
-
-func (e dirEntry) Name() string                 { return e.info.Name() }
-func (e dirEntry) IsDir() bool                  { return e.info.IsDir() }
-func (e dirEntry) Type() iofs.FileMode          { return e.info.Mode().Type() }
-func (e dirEntry) Info() (iofs.FileInfo, error) { return e.info, nil }
+func (i *fileInfo) Type() iofs.FileMode          { return i.mode.Type() }
+func (i *fileInfo) Info() (iofs.FileInfo, error) { return i, nil }
 
 type memoryFile struct {
 	reader *bytes.Reader
-	info   iofs.FileInfo
+	info   *fileInfo
 	closed bool
 }
 
-func newMemoryFile(data []byte, info iofs.FileInfo) *memoryFile {
+func newMemoryFile(data []byte, info *fileInfo) *memoryFile {
 	return &memoryFile{reader: bytes.NewReader(data), info: info}
 }
 

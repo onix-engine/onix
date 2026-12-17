@@ -46,7 +46,7 @@ func TestGLTFSubmeshesAndNodeBindingsSurviveResourceCompilation(t *testing.T) {
 		"resources/model.gltf": {Data: encoded},
 		"resources/mesh.bin":   {Data: data},
 	}
-	asset, err := importGLTF(modelBufferSource{source: source, path: "resources/model.gltf", data: encoded})
+	asset, err := decodeModelResource(source, "resources/model.gltf", encoded)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -202,7 +202,7 @@ func layoutFlexContainer(box *Box, height style.Value, layoutContaining Rect, ab
 
 	box.FlowMarginBox = box.MarginBox()
 	if isRelativePositioned(box) {
-		translateBox(box, resolveRelativeOffsetX(box.Style, layoutContaining.Width), resolveRelativeOffsetY(box.Style, layoutContaining.Height), ctx)
+		translateLayoutBox(box, resolveRelativeOffsetX(box.Style, layoutContaining.Width), resolveRelativeOffsetY(box.Style, layoutContaining.Height), translatePlacement, ctx)
 	}
 }
 
@@ -766,9 +766,9 @@ func layoutFlexLine(line flexLine, lineCrossStart float64, container *Box, confi
 		}
 		outerCrossStart := crossOrigin + lineCrossStart + crossOffset
 		if config.isRow {
-			translateBox(item.box, outerMainStart-item.box.FlowMarginBox.X, outerCrossStart-item.box.FlowMarginBox.Y, ctx)
+			translateLayoutBox(item.box, outerMainStart-item.box.FlowMarginBox.X, outerCrossStart-item.box.FlowMarginBox.Y, translatePlacement, ctx)
 		} else {
-			translateBox(item.box, outerCrossStart-item.box.FlowMarginBox.X, outerMainStart-item.box.FlowMarginBox.Y, ctx)
+			translateLayoutBox(item.box, outerCrossStart-item.box.FlowMarginBox.X, outerMainStart-item.box.FlowMarginBox.Y, translatePlacement, ctx)
 		}
 		// Export the first line's alignment baseline while placing its items.
 		// Keep the offset relative to the content box so translations reuse it.

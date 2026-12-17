@@ -12,6 +12,46 @@ import (
 	"github.com/onix-engine/onix/resource"
 )
 
+func TestNamedResourceCacheLifecycle(t *testing.T) {
+	var resources Resources
+	ctx := ResourceLoadContext{resources: &resources}
+	var loads, disposals int
+	registration := ResourceRegistration[int]{
+		Load: func() (int, error) {
+			loads++
+			return 42, nil
+		},
+		Dispose: func(int) error {
+			disposals++
+			return iofs.ErrClosed
+		},
+	}
+	if err := ctx.RegisterNamedResource("custom", "item", registration); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.RegisterNamedResource("custom", "item", registration); err == nil {
+		t.Fatal("duplicate registration succeeded")
+	}
+	if _, err := resources.LoadNamedResource[string]("custom", "item"); err == nil || loads != 0 {
+		t.Fatal("a mismatched type must fail before loading")
+	}
+	for range 2 {
+		if v, err := resources.LoadNamedResource[int]("custom", " item "); err != nil || v != 42 {
+			t.Fatalf("named resource = %d, %v", v, err)
+		}
+	}
+	want := ResourceStatistics{CacheHits: 1, CacheMisses: 1, ResidentResources: 1}
+	if got := resources.Statistics(); got != want || loads != 1 {
+		t.Fatalf("statistics = %+v, loads = %d", got, loads)
+	}
+	if err := resources.Dispose(); !errors.Is(err, iofs.ErrClosed) {
+		t.Fatalf("dispose error = %v", err)
+	}
+	if err := resources.Dispose(); err != nil || disposals != 1 || resources.Statistics() != (ResourceStatistics{}) {
+		t.Fatalf("repeated dispose = %v, disposals = %d", err, disposals)
+	}
+}
+
 func TestResourceCacheDeduplicatesConcurrentLoad(t *testing.T) {
 	cache := newResourceCache[string, int](1)
 	started := make(chan struct{})

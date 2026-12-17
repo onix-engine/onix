@@ -30,6 +30,7 @@ const (
 	htmlCalc
 	htmlWideKeywords
 	htmlSourceParser
+	htmlRuntimeCSS
 	htmlCSSFeatures = htmlGrid | htmlTable | htmlMotion | htmlGradient | htmlBoxShadow | htmlFilter | htmlFloat | htmlComposite | htmlOverflow | htmlTransform | htmlBackgroundLayers | htmlCalc | htmlWideKeywords
 	allHTMLFeatures = htmlTextEditing | htmlSelect | htmlImageSize | htmlForms | htmlCSSFeatures
 )
@@ -68,6 +69,7 @@ func (omitted *htmlFeatures) inspectNode(n *node.Node) {
 			*omitted &^= htmlTextEditing
 		}
 		if inline, ok := n.Attr("style"); ok {
+			*omitted &^= htmlRuntimeCSS
 			omitted.inspectCSS(inline)
 		}
 	} else if n.Type == node.TextNode && n.Parent.Data == "style" {
@@ -88,7 +90,7 @@ func (omitted *htmlFeatures) inspectCSS(source string) {
 	css := strings.ToLower(source)
 	for _, token := range [...]string{"\\", "/*", "@import", "var(", "attr(", "env("} {
 		if strings.Contains(css, token) {
-			*omitted &^= htmlCSSFeatures
+			*omitted &^= htmlCSSFeatures | htmlRuntimeCSS
 			return
 		}
 	}

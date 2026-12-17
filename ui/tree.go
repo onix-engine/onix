@@ -142,7 +142,7 @@ func treeStyleFor(world *ecs.World, theme Theme) *TreeStyle {
 // SpawnTree creates typed nodes whose clicks are dispatched by the Widgets
 // UpdateSystem. SyncTreeSystem[T] handles their layout and visual state.
 func SpawnTree[T comparable](world *ecs.World, opts TreeOptions[T]) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	style := *treeStyleFor(world, theme)
 	if opts.Style != nil {
 		style = *opts.Style
@@ -223,7 +223,7 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 	}
 	theme, ok := world.GetResource[Theme]()
 	if ok {
-		theme = themeWithDefaults(theme)
+		theme = ThemeWithDefaults(theme)
 	} else {
 		theme = DefaultTheme()
 	}

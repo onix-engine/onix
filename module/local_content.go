@@ -191,7 +191,7 @@ func (c *Content) adopt(e ecs.Entity) ecs.Entity {
 	return e
 }
 func (c *Content) Spawn(bundle ecs.Bundle) ecs.Entity {
-	if !c.context.usable() {
+	if !c.context.Alive() {
 		panic(ErrDisposed)
 	}
 	if _, grouped := bundle.Value[scene.PainterGroup2D](); grouped {

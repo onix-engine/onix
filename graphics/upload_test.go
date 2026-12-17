@@ -122,6 +122,10 @@ func TestCPUPreparationDoesNotInvokeActiveDriver(t *testing.T) {
 	queue.AddMaterial2DShader(shader)
 	queue.AddMeshShader(meshShader)
 	queue.AddMesh(mesh)
+	// The 2x2 R8 texture fills the budget. Both shaders still fit, but the mesh must wait.
+	if ready, err := queue.Advance(device, UploadBudget{Time: time.Second, Bytes: 4}); err != nil || ready || queue.Remaining() != 1 || driver.meshes != 0 {
+		t.Fatalf("mixed upload budget: ready=%v pending=%d meshes=%d err=%v", ready, queue.Remaining(), driver.meshes, err)
+	}
 	if ready, err := queue.Advance(device, UploadBudget{Time: time.Second}); !ready || err != nil {
 		t.Fatal("prepared resource upload failed", err)
 	}

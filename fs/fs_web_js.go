@@ -47,7 +47,7 @@ func newPlatformBackend(root string) (backend, error) {
 
 func (b *webBackend) Open(name string) (iofs.File, error) {
 	if name == "." {
-		return newMemoryFile(nil, fileInfo{name: ".", mode: iofs.ModeDir | 0o755}), nil
+		return newMemoryFile(nil, &fileInfo{name: ".", mode: iofs.ModeDir | 0o755}), nil
 	}
 	record, found, err := b.record(name, true)
 	if err != nil {
@@ -128,7 +128,7 @@ func (b *webBackend) ReadDir(name string) ([]iofs.DirEntry, error) {
 		if record.path == "." || path.Dir(record.path) != name {
 			continue
 		}
-		entries = append(entries, dirEntry{info: record.info()})
+		entries = append(entries, record.info())
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].Name() < entries[j].Name()
@@ -138,7 +138,7 @@ func (b *webBackend) ReadDir(name string) ([]iofs.DirEntry, error) {
 
 func (b *webBackend) Stat(name string) (iofs.FileInfo, error) {
 	if name == "." {
-		return fileInfo{name: ".", mode: iofs.ModeDir | 0o755}, nil
+		return &fileInfo{name: ".", mode: iofs.ModeDir | 0o755}, nil
 	}
 	record, found, err := b.record(name, false)
 	if err != nil {
@@ -374,12 +374,12 @@ func (b *webBackend) localPath(key string) (string, bool) {
 	return strings.TrimPrefix(key, prefix), true
 }
 
-func (r webRecord) info() iofs.FileInfo {
+func (r webRecord) info() *fileInfo {
 	mode := iofs.FileMode(0o644)
 	if r.directory {
 		mode = iofs.ModeDir | 0o755
 	}
-	return fileInfo{
+	return &fileInfo{
 		name:    path.Base(r.path),
 		size:    r.size,
 		mode:    mode,

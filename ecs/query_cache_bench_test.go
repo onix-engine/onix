@@ -35,7 +35,7 @@ func BenchmarkScopeStructuralRefresh(b *testing.B) {
 								ids = append(ids, id)
 							}
 						}
-						world.archetypeForOwned(ids)
+						world.archetypeFor(ids, takeIDs)
 					}
 				}
 				var scope QueryScope
@@ -98,7 +98,7 @@ func BenchmarkQueryTableDistribution(b *testing.B) {
 						ids = append(ids, id)
 					}
 				}
-				table := world.archetypeForOwned(ids)
+				table := world.archetypeFor(ids, takeIDs)
 				if mode == "dense-live" || mode == "sparse-matches" && matches || mode == "sparse-live" && shape%1024 == 0 {
 					spawnQueryDistributionEntity(world, table)
 				}

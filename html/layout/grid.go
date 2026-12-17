@@ -157,7 +157,7 @@ func layoutGridContainer(box *Box, height style.Value, layoutContaining Rect, ab
 	alignBottomPositionedChildren(box, absoluteContaining, ctx)
 	box.FlowMarginBox = box.MarginBox()
 	if isRelativePositioned(box) {
-		translateBox(box, resolveRelativeOffsetX(box.Style, layoutContaining.Width), resolveRelativeOffsetY(box.Style, layoutContaining.Height), ctx)
+		translateLayoutBox(box, resolveRelativeOffsetX(box.Style, layoutContaining.Width), resolveRelativeOffsetY(box.Style, layoutContaining.Height), translatePlacement, ctx)
 	}
 }
 
@@ -456,7 +456,7 @@ func layoutGridItem(child, container *Box, cell, absoluteContaining Rect, face *
 	outer := child.FlowMarginBox
 	dx := gridAlignedOffset(justify, maxFloat(cell.Width-outer.Width, 0))
 	dy := gridAlignedOffset(align, maxFloat(cell.Height-outer.Height, 0))
-	translateBox(child, cell.X+dx-outer.X, cell.Y+dy-outer.Y, ctx)
+	translateLayoutBox(child, cell.X+dx-outer.X, cell.Y+dy-outer.Y, translatePlacement, ctx)
 }
 
 func gridItemAlignment(self, inherited style.Value) string {

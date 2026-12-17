@@ -2,7 +2,6 @@ package project
 
 import (
 	"errors"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,10 +97,10 @@ func animationKeyName(b scene.AnimationBinding, index int) string {
 
 // Validate validates an inline animation clip.
 func (s AnimationClipSpec) Validate() error {
-	if s.Duration <= 0 || !finiteAnimationSpecValue(s.Duration) {
+	if s.Duration <= 0 || !finiteFloat32(s.Duration) {
 		return errors.New(inlineAnimation + " duration must be positive")
 	}
-	if !finiteAnimationSpecValue(s.SampleRate) || s.SampleRate < 0 {
+	if !finiteFloat32(s.SampleRate) || s.SampleRate < 0 {
 		return errors.New(inlineAnimation + " sampleRate must be non-negative")
 	}
 	if len(s.FloatTracks)+len(s.TextureTracks)+len(s.BoolTracks) == 0 {
@@ -115,10 +114,10 @@ func (s AnimationClipSpec) Validate() error {
 		return nil
 	}, func(_ int, track AnimationTrackSpec[float32]) error {
 		for keyIndex, key := range track.Keyframes {
-			if !finiteAnimationSpecValue(key.Value) {
+			if !finiteFloat32(key.Value) {
 				return errors.New(animationKeyName(track.Binding, keyIndex) + " value must be finite")
 			}
-			if !finiteAnimationSpecValue(key.InTangent) || !finiteAnimationSpecValue(key.OutTangent) {
+			if !finiteFloat32(key.InTangent) || !finiteFloat32(key.OutTangent) {
 				return errors.New(animationKeyName(track.Binding, keyIndex) + " tangents must be finite")
 			}
 		}
@@ -154,7 +153,7 @@ func (s AnimationClipSpec) Validate() error {
 		if strings.TrimSpace(event.Name) == "" {
 			return errors.New(inlineAnimation + " event " + strconv.Itoa(index) + " name is required")
 		}
-		if !finiteAnimationSpecValue(event.Time) || event.Time < 0 || event.Time > s.Duration {
+		if !finiteFloat32(event.Time) || event.Time < 0 || event.Time > s.Duration {
 			return errors.New(inlineAnimation + " event " + strconv.Itoa(index) + " time must be between 0 and duration")
 		}
 		if event.Time < previousEventTime {
@@ -181,10 +180,6 @@ func isFloatAnimationTarget(target scene.AnimationTarget) bool {
 	default:
 		return false
 	}
-}
-
-func finiteAnimationSpecValue(value float32) bool {
-	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
 func claimAnimationBinding(binding scene.AnimationBinding, seen map[scene.AnimationBinding]struct{}) error {
@@ -232,7 +227,7 @@ func validateAnimationTrack[T AnimationSpecValue](binding scene.AnimationBinding
 	previous := float32(-1)
 	for index := range keys {
 		key := &keys[index]
-		if !finiteAnimationSpecValue(key.Time) || key.Time < 0 || key.Time > duration {
+		if !finiteFloat32(key.Time) || key.Time < 0 || key.Time > duration {
 			return errors.New(animationKeyName(binding, index) + " time must be between 0 and duration")
 		}
 		if index > 0 && key.Time <= previous {

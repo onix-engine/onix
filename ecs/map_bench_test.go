@@ -50,7 +50,7 @@ func BenchmarkArchetypeEdgeDistribution(b *testing.B) {
 			b.Run(fmt.Sprintf("%d/cold=%t", count, cold), func(b *testing.B) {
 				world := NewWorld()
 				ids := auditRegisterColumns(world, count)
-				source := world.archetypeFor(nil)
+				source := world.archetypeFor(nil, copyIDs)
 				for _, id := range ids {
 					world.adjacentArchetype(source, id)
 				}

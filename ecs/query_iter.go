@@ -37,7 +37,7 @@ func (v QueryView1[A]) All(yield func(Entity, ComponentAccess[A]) bool) {
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
+		a := table.column(v.ids[0]).typed[A]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
@@ -98,8 +98,8 @@ func (v QueryView2[A, B]) All(yield func(Entity, Components2[A, B]) bool) {
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
-		b := table.componentColumn[B](v.ids[1])
+		a := table.column(v.ids[0]).typed[A]()
+		b := table.column(v.ids[1]).typed[B]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
@@ -165,9 +165,9 @@ func (v QueryView3[A, B, C]) All(yield func(Entity, Components3[A, B, C]) bool) 
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
-		b := table.componentColumn[B](v.ids[1])
-		c := table.componentColumn[C](v.ids[2])
+		a := table.column(v.ids[0]).typed[A]()
+		b := table.column(v.ids[1]).typed[B]()
+		c := table.column(v.ids[2]).typed[C]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
@@ -236,10 +236,10 @@ func (v QueryView4[A, B, C, D]) All(yield func(Entity, Components4[A, B, C, D]) 
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
-		b := table.componentColumn[B](v.ids[1])
-		c := table.componentColumn[C](v.ids[2])
-		d := table.componentColumn[D](v.ids[3])
+		a := table.column(v.ids[0]).typed[A]()
+		b := table.column(v.ids[1]).typed[B]()
+		c := table.column(v.ids[2]).typed[C]()
+		d := table.column(v.ids[3]).typed[D]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
@@ -311,11 +311,11 @@ func (v QueryView5[A, B, C, D, E]) All(yield func(Entity, Components5[A, B, C, D
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
-		b := table.componentColumn[B](v.ids[1])
-		c := table.componentColumn[C](v.ids[2])
-		d := table.componentColumn[D](v.ids[3])
-		e := table.componentColumn[E](v.ids[4])
+		a := table.column(v.ids[0]).typed[A]()
+		b := table.column(v.ids[1]).typed[B]()
+		c := table.column(v.ids[2]).typed[C]()
+		d := table.column(v.ids[3]).typed[D]()
+		e := table.column(v.ids[4]).typed[E]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
@@ -390,12 +390,12 @@ func (v QueryView6[A, B, C, D, E, F]) All(yield func(Entity, Components6[A, B, C
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
-		b := table.componentColumn[B](v.ids[1])
-		c := table.componentColumn[C](v.ids[2])
-		d := table.componentColumn[D](v.ids[3])
-		e := table.componentColumn[E](v.ids[4])
-		f := table.componentColumn[F](v.ids[5])
+		a := table.column(v.ids[0]).typed[A]()
+		b := table.column(v.ids[1]).typed[B]()
+		c := table.column(v.ids[2]).typed[C]()
+		d := table.column(v.ids[3]).typed[D]()
+		e := table.column(v.ids[4]).typed[E]()
+		f := table.column(v.ids[5]).typed[F]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]
@@ -473,13 +473,13 @@ func (v QueryView7[A, B, C, D, E, F, G]) All(yield func(Entity, Components7[A, B
 	filters := v.view.filters.count
 	for start, end := cursor.nextRows(0); start < end; {
 		table := cursor.archetype
-		a := table.componentColumn[A](v.ids[0])
-		b := table.componentColumn[B](v.ids[1])
-		c := table.componentColumn[C](v.ids[2])
-		d := table.componentColumn[D](v.ids[3])
-		e := table.componentColumn[E](v.ids[4])
-		f := table.componentColumn[F](v.ids[5])
-		g := table.componentColumn[G](v.ids[6])
+		a := table.column(v.ids[0]).typed[A]()
+		b := table.column(v.ids[1]).typed[B]()
+		c := table.column(v.ids[2]).typed[C]()
+		d := table.column(v.ids[3]).typed[D]()
+		e := table.column(v.ids[4]).typed[E]()
+		f := table.column(v.ids[5]).typed[F]()
+		g := table.column(v.ids[6]).typed[G]()
 		first := &cursor.inline[0]
 		for {
 			entities := table.entities[:end]

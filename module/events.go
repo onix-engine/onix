@@ -198,7 +198,7 @@ func (r *Runtime) registerStore(key reflect.Type, s valueStore) {
 	reserveUsedBuffers(&r.usedStores, min(len(r.typedStores), r.options.EventCapacity))
 }
 func (c *Context) BindEmitter[T any](topic string) (Emitter[T], error) {
-	if !c.usable() {
+	if !c.Alive() {
 		return Emitter[T]{}, ErrDisposed
 	}
 	if topic == "" {
@@ -226,10 +226,10 @@ func (c *Context) Send[T any](target, topic string, value T) error {
 }
 
 func (c *Context) destination(target string) (*Context, error) {
-	if !c.usable() {
+	if !c.Alive() {
 		return nil, ErrDisposed
 	}
-	if !c.running() {
+	if !c.scene.running() {
 		return nil, ErrUnavailable
 	}
 	receiver := &c.scene.context
@@ -252,7 +252,7 @@ func (c *Context) destination(target string) (*Context, error) {
 func (c *Context) Forward(target string, m Message) error { return c.ForwardAs(target, m.Topic, m) }
 
 func (c *Context) ForwardAs(target, topic string, m Message) error {
-	if !c.usable() {
+	if !c.Alive() {
 		return ErrDisposed
 	}
 	if c.delivery == 0 || c.delivery != m.delivery || m.IsReply() || topic == "" {
@@ -300,7 +300,7 @@ type Requester[Q, R any] struct {
 }
 
 func (c *Context) BindRequester[Q, R any](topic string) (Requester[Q, R], error) {
-	if !c.usable() {
+	if !c.Alive() {
 		return Requester[Q, R]{}, ErrDisposed
 	}
 	if topic == "" {
@@ -322,10 +322,10 @@ func (p Requester[Q, R]) SendTo(target string, value Q, options RequestOptions) 
 }
 
 func (c *Context) reserveRequest(target, topic string, response valueStore, options RequestOptions) (envelope, error) {
-	if !c.usable() {
+	if !c.Alive() {
 		return envelope{}, ErrDisposed
 	}
-	if !c.running() {
+	if !c.scene.running() {
 		return envelope{}, ErrUnavailable
 	}
 	r := c.runtime
@@ -376,7 +376,7 @@ func (c *Context) reserveRequest(target, topic string, response valueStore, opti
 }
 
 func (p Requester[Q, R]) Cancel(id RequestID) error {
-	if !p.context.usable() {
+	if !p.context.Alive() {
 		return ErrDisposed
 	}
 	return p.context.runtime.cancel(id, p.context)
@@ -420,11 +420,11 @@ func (q Request[Q, R]) Fail(c *Context, err error) error {
 }
 
 func (r *Runtime) pendingReply(c *Context, index int, id RequestID) (*pendingRequest, error) {
-	if !c.usable() || c.runtime != r {
+	if !c.Alive() || c.runtime != r {
 		return nil, ErrCanceled
 	}
 	p := r.lookupPending(index, id)
-	if p == nil || p.failure != nil || !p.source.usable() {
+	if p == nil || p.failure != nil || !p.source.Alive() {
 		return nil, ErrCanceled
 	}
 	if p.target != c {

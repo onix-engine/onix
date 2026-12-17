@@ -188,7 +188,7 @@ func assertCommandStorageRecycled(t *testing.T, commands *Commands) {
 				t.Fatal("prepared removal payloads were not recycled")
 			}
 			for _, removal := range removals.values[:cap(removals.values)] {
-				if removal.binding != nil {
+				if removal.patchBinding != nil {
 					t.Fatal("prepared removal storage retained a binding")
 				}
 			}
@@ -339,7 +339,7 @@ func TestCommandValueStreamsRecoverAfterFailedFlush(t *testing.T) {
 		}
 		patchStream := commands.commandStreamFor[patchCommand1[*int]]()
 		for _, command := range patchStream.values[:cap(patchStream.values)] {
-			if command.a != nil || command.patch.binding != nil {
+			if command.a != nil || command.patch.patchBinding != nil {
 				t.Fatal("failed flush retained a patch payload")
 			}
 		}

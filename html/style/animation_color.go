@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/bits"
 	"strings"
+
+	"github.com/onix-engine/onix/internal/htmlfeatures"
 )
 
 const (
@@ -98,7 +100,7 @@ func parseColorValue(raw string) (Value, error) {
 		}
 		return value, err
 	}
-	color, err := parseColor(raw)
+	color, err := ParseColor(raw)
 	return ColorValue(color), err
 }
 
@@ -116,7 +118,7 @@ func resolvePaintColors(computed, parent *ComputedStyle, hasParent, disabled boo
 			computed.Color = parent.Color
 		}
 	}
-	if isColorMix(computed.Color.Keyword) {
+	if !htmlfeatures.StaticCSS && isColorMix(computed.Color.Keyword) {
 		reference := AnimationColor{A: 1}
 		if hasParent {
 			reference = ColorForAnimation(parent.Color)
@@ -127,13 +129,13 @@ func resolvePaintColors(computed, parent *ComputedStyle, hasParent, disabled boo
 	for _, value := range fields[1:] {
 		if value.Keyword == "currentcolor" {
 			value.Color = computed.Color.Color
-		} else if isColorMix(value.Keyword) {
+		} else if !htmlfeatures.StaticCSS && isColorMix(value.Keyword) {
 			value.Color = ColorForAnimation(*value).Resolve(ColorForAnimation(computed.Color)).Color()
 		}
 	}
 	if computed.PlaceholderColor.Keyword == "currentcolor" {
 		computed.PlaceholderColor.Color = computed.Color.Color
-	} else if isColorMix(computed.PlaceholderColor.Keyword) {
+	} else if !htmlfeatures.StaticCSS && isColorMix(computed.PlaceholderColor.Keyword) {
 		computed.PlaceholderColor.Color = ColorForAnimation(computed.PlaceholderColor).Resolve(ColorForAnimation(computed.Color)).Color()
 	}
 }

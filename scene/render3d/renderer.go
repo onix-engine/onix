@@ -1006,11 +1006,13 @@ func (view *renderView3D) appendPhase(items []extractedMesh3D, picking bool) {
 			custom[2] = [4]float32{s.SheenColor.R, s.SheenColor.G, s.SheenColor.B, s.SheenRoughness}
 			custom[3] = [4]float32{s.AnisotropyStrength, float32(cosRotation), float32(sinRotation), s.ClearcoatNormalScale}
 		}
+		metallic := min(max(material.Metallic, 0), 1)
+		roughness := min(max(material.PerceptualRoughness, 0.045), 1)
 		instance := render.Instance3D{
 			Model:            [16]float32(item.transform),
 			BaseColor:        [4]float32{material.BaseColor.R, material.BaseColor.G, material.BaseColor.B, material.BaseColor.A},
-			EmissiveMetallic: [4]float32{material.Emissive.R * material.EmissiveStrength, material.Emissive.G * material.EmissiveStrength, material.Emissive.B * material.EmissiveStrength, clamp01(material.Metallic)},
-			Material:         [4]float32{clamp(material.PerceptualRoughness, 0.045, 1), material.IOR, material.AlphaCutoff, materialMode},
+			EmissiveMetallic: [4]float32{material.Emissive.R * material.EmissiveStrength, material.Emissive.G * material.EmissiveStrength, material.Emissive.B * material.EmissiveStrength, metallic},
+			Material:         [4]float32{roughness, material.IOR, material.AlphaCutoff, materialMode},
 			UVTransform:      uv,
 			Custom:           custom,
 		}
@@ -1126,14 +1128,6 @@ func (frustum *frustum3D) containsSphere(center mgl32.Vec3, radius float32) bool
 		}
 	}
 	return true
-}
-
-func clamp01(value float32) float32 {
-	return clamp(value, 0, 1)
-}
-
-func clamp(value, low, high float32) float32 {
-	return min(max(value, low), high)
 }
 
 func (state *World) snapshotAt(index int) *meshSnapshot3D {

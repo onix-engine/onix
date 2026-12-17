@@ -196,6 +196,36 @@ func TestManagerBlobPinsPackageUntilClosed(t *testing.T) {
 	}
 }
 
+type packageCloseCount int
+
+func (n *packageCloseCount) Close() error {
+	*n++
+	return nil
+}
+
+func TestManagerClosedDuringLoadReleasesSource(t *testing.T) {
+	base, data := testPackage(t, BasePackage, true, nil, map[string][]byte{"base.txt": []byte("base")})
+	catalog := Catalog{Version: CatalogVersion, Packages: []PackageInfo{base}}
+	var closes packageCloseCount
+	var manager *Manager
+	manager, err := NewManager(catalog, func(context.Context, PackageInfo) (PackageSource, error) {
+		// Close after loading starts but before the package can be mounted.
+		if err := manager.Close(); err != nil {
+			return PackageSource{}, err
+		}
+		return PackageSource{ReaderAt: bytes.NewReader(data), Size: int64(len(data)), Closer: &closes}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.LoadRequired(); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("load returned %v, want fs.ErrClosed", err)
+	}
+	if closes != 1 || manager.Loaded(BasePackage) {
+		t.Fatalf("close count = %d, loaded = %v", closes, manager.Loaded(BasePackage))
+	}
+}
+
 func TestManagerLoadsWithoutBlockingReads(t *testing.T) {
 	base, baseData := testPackage(t, BasePackage, true, nil, map[string][]byte{"base.txt": []byte("base")})
 	extra, extraData := testPackage(t, "extra", false, []string{BasePackage}, map[string][]byte{"extra.txt": []byte("extra")})

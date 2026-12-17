@@ -53,16 +53,19 @@ func (s *renderSnapshots2D) capture[T renderSnapshot2D](value *T, snapshot func(
 func (s *renderSnapshots2D) reset() {
 	s.previousMaterials = len(s.materials)
 	s.materials = s.materials[:0]
-	s.previousSprites, s.previousEmitters = len(s.sprites), len(s.emitters)
-	s.previousTilemaps, s.previousTexts = len(s.tilemaps), len(s.texts)
+	s.previousSprites, s.previousTexts = len(s.sprites), len(s.texts)
+	s.sprites = s.sprites[:0]
+	s.texts = s.texts[:0]
+	s.nineSlices = s.nineSlices[:0]
+	if !effectSnapshots2D {
+		return
+	}
+	s.previousEmitters, s.previousTilemaps = len(s.emitters), len(s.tilemaps)
 	s.previousSpines = len(s.spines)
 	s.previousAppearances, s.previousParticles = len(s.particleAppearances), len(s.particles)
-	s.sprites = s.sprites[:0]
 	s.emitters = s.emitters[:0]
 	s.tilemaps = s.tilemaps[:0]
-	s.texts = s.texts[:0]
 	s.spines = s.spines[:0]
-	s.nineSlices = s.nineSlices[:0]
 	s.particleAppearances = resetLayoutBuffer(s.particleAppearances, len(s.particleAppearances))
 	s.particles = resetLayoutBuffer(s.particles, len(s.particles))
 }
@@ -70,9 +73,12 @@ func (s *renderSnapshots2D) reset() {
 func (s *renderSnapshots2D) releaseUnused() {
 	clearSnapshotTail(s.materials, s.previousMaterials)
 	clearSnapshotTail(s.sprites, s.previousSprites)
+	clearSnapshotTail(s.texts, s.previousTexts)
+	if !effectSnapshots2D {
+		return
+	}
 	clearSnapshotTail(s.emitters, s.previousEmitters)
 	clearSnapshotTail(s.tilemaps, s.previousTilemaps)
-	clearSnapshotTail(s.texts, s.previousTexts)
 	clearSnapshotTail(s.spines, s.previousSpines)
 	clearSnapshotTail(s.particleAppearances, s.previousAppearances)
 	clearSnapshotTail(s.particles, s.previousParticles)

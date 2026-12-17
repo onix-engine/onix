@@ -142,12 +142,12 @@ func (t *Tokenizer) scan() (Token, error) {
 			continue
 		}
 
-		if r, size := utf8.DecodeRuneInString(t.input[t.pos:]); isWhitespace(r) {
+		if r, size := utf8.DecodeRuneInString(t.input[t.pos:]); unicode.IsSpace(r) {
 			start := t.pos
 			t.pos += size
 			for t.pos < len(t.input) {
 				r, size = utf8.DecodeRuneInString(t.input[t.pos:])
-				if !isWhitespace(r) {
+				if !unicode.IsSpace(r) {
 					break
 				}
 				t.pos += size
@@ -283,10 +283,6 @@ func (t *Tokenizer) skipComment() error {
 	}
 	t.pos += 2 + end + 2
 	return nil
-}
-
-func isWhitespace(r rune) bool {
-	return unicode.IsSpace(r)
 }
 
 func isIdentStart(input string) bool {

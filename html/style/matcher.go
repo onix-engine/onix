@@ -59,6 +59,13 @@ func prepareDeclarations(declarations []css.Declaration) []preparedDeclaration {
 				continue
 			}
 		}
+		if htmlfeatures.StaticCSS {
+			order := lookupCascadeProperty(property)
+			if deferredProperty(order.id) {
+				prepared = append(prepared, preparedDeclaration{order: order, value: value, important: declaration.Important})
+			}
+			continue
+		}
 		if entry, ok := prepareDeclaration(property, value, declaration.Important); ok {
 			prepared = append(prepared, entry)
 		}

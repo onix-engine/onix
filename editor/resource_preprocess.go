@@ -108,7 +108,10 @@ func preprocessPackageAssets(context resourcePreprocessContext, groups map[strin
 			}
 			if compile {
 				path := name + htmlui.CompiledDocumentSuffix
-				packed, err := htmlui.CompileDocument(string(data))
+				packed, staticCSS, err := htmlui.CompileDocumentWithCSS(string(data))
+				if omitted := context.Options.omitted; omitted != nil && !staticCSS {
+					omitted.html &^= htmlRuntimeCSS
+				}
 				if err != nil {
 					return fmt.Errorf("compile HTML %s: %w", name, err)
 				}

@@ -91,7 +91,7 @@ func ImageGridHeight(width float32, itemCount, columns int, gap float32) float32
 // SpawnImageGrid creates a thumbnail grid. The grid emits ImageGridEvent and
 // EventImageGridRemove when a removable card's close control is activated.
 func SpawnImageGrid(world *ecs.World, opts ImageGridOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	deleteIcon := iconWithFallback(opts.DeleteIcon, "x")
 	columns := imageGridColumns(opts.Columns)
 	gap := imageGridGap(opts.Gap)

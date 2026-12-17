@@ -1015,7 +1015,7 @@ func (d *webGPUDriver) CreateMesh(vertices []Vertex3D, indices []uint32) (MeshHa
 	if len(vertices) == 0 || len(indices) == 0 {
 		return MeshHandle{}, errors.New("render: WebGPU mesh data is empty")
 	}
-	vertexBuffer := d.device.Call("createBuffer", webGPUObject("size", roundup4(len(sliceBytes(vertices))), "usage", webGPUBufferVertex|webGPUBufferCopyDst))
+	vertexBuffer := d.device.Call("createBuffer", webGPUObject("size", align(len(sliceBytes(vertices)), 4), "usage", webGPUBufferVertex|webGPUBufferCopyDst))
 	indexPixels, format := sliceBytes(indices), "uint32"
 	if compact := compactMeshIndices(indices, 65535, true); compact != nil {
 		defer meshIndexBuffers.put(compact)
@@ -2003,7 +2003,6 @@ func webGPUAttributes(values ...js.Value) js.Value {
 }
 
 func align(value, alignment int) int { return (value + alignment - 1) / alignment * alignment }
-func roundup4(value int) int         { return align(value, 4) }
 
 func (d *webGPUDriver) textureForDraw(handle TextureHandle) *webGPUTexture {
 	value, _ := d.textures.Get(handle)

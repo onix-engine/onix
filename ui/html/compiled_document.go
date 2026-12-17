@@ -33,28 +33,39 @@ type packedNode struct {
 // CompileDocument uses the same HTML tree builder and CSS cascade inputs as a
 // source surface. Selectors stay live so DOM mutations still trigger restyling.
 func CompileDocument(source string) ([]byte, error) {
+	data, _, err := CompileDocumentWithCSS(source)
+	return data, err
+}
+
+// CompileDocumentWithCSS also reports whether the compiled document can
+// render without the general CSS declaration parser.
+func CompileDocumentWithCSS(source string) (data []byte, staticCSS bool, err error) {
 	root, err := parse.ParseTree(source)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	root, sheets := initializeHTMLDocument(root, false, nil)
 	sheet, err := htmlStylesheet("", sheets, 16)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	style.PrecompileConstants(sheet)
+	staticCSS = style.PrecompileConstants(sheet)
 	doc := packedDocument{Styles: *sheet}
 	queue := []*node.Node{root}
 	for i := 0; i < len(queue); i++ {
 		n := queue[i]
 		record := packedNode{Data: n.Data, Type: n.Type, Namespace: n.Namespace, Children: len(n.Children)}
 		for name, value := range n.SortedAttributes() {
+			if name == "style" {
+				staticCSS = false
+			}
 			record.Attributes = append(record.Attributes, node.Attribute{Name: name, Value: value})
 		}
 		doc.Nodes = append(doc.Nodes, record)
 		queue = append(queue, n.Children...)
 	}
-	return typedbin.Marshal(doc)
+	data, err = typedbin.Marshal(doc)
+	return data, staticCSS, err
 }
 
 // OpenCompiledDocument gives each surface its own mutable DOM. Child slices
@@ -116,7 +127,7 @@ func (prepared *compiledDocumentStyle) resolve(cssText string, fontSize float64)
 		// Only the renderer's root font default depends on the surface size.
 		root := &adjusted.Rules[0]
 		root.Declarations = slices.Clone(root.Declarations)
-		root.Declarations[0].Constant = nil
+		root.Declarations[0].Constant = &css.Constant{Kind: uint8(style.ValueLengthPx), Magnitude: fontSize}
 		root.Declarations[0].Value = strconv.FormatFloat(fontSize, 'f', -1, 64) + "px"
 	}
 	return &adjusted, nil

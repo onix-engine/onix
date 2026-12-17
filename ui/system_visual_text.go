@@ -371,8 +371,8 @@ func ensureTextFieldCaches(world *ecs.World) {
 }
 
 func textFieldMask(world *ecs.World, owner ecs.Entity, field TextField) textFieldMaskCache {
-	valueRunes := runeCount(field.Value)
-	compositionRunes := runeCount(field.Composition)
+	valueRunes := utf8.RuneCountInString(field.Value)
+	compositionRunes := utf8.RuneCountInString(field.Composition)
 	cache, ok := world.Get[textFieldMaskCache](owner)
 	if ok && cache.valid && cache.valueRunes == valueRunes && cache.compositionRunes == compositionRunes {
 		return cache
@@ -448,10 +448,6 @@ func textFieldDisplayCacheMut(world *ecs.World, owner ecs.Entity, field TextFiel
 		}
 	}
 	return cache
-}
-
-func runeCount(value string) int {
-	return utf8.RuneCountInString(value)
 }
 
 func runeByteIndex(value string, target int) int {

@@ -11,10 +11,6 @@ import (
 
 var errCSSColor = errors.New("invalid or unsupported CSS color")
 
-// ParseColor parses an absolute CSS color. color-mix() currently supports the
-// sRGB interpolation space; currentcolor requires an element's paint context.
-func ParseColor(input string) (Color, error) { return parseColor(input) }
-
 func isColorMix(input string) bool {
 	return len(input) >= 10 && strings.EqualFold(input[:10], "color-mix(")
 }
@@ -34,7 +30,7 @@ func parseMixedColor(input string, depth int) (AnimationColor, error) {
 			r, g, b, a, err := parseRGBComponents(input)
 			return AnimationColor{R: r * a, G: g * a, B: b * a, A: a}, err
 		}
-		color, err := parseColor(input)
+		color, err := ParseColor(input)
 		return ColorForAnimation(ColorValue(color)), err
 	}
 	if !strings.HasSuffix(input, ")") {

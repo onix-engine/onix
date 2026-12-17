@@ -55,7 +55,7 @@ func TestCommandDiscardPreservesRemovalBindingsAndSpawnRanges(t *testing.T) {
 		t.Fatal("discard lost the preceding removal binding")
 	}
 	for _, removal := range removals.values[1:cap(removals.values)] {
-		if removal.binding != nil {
+		if removal.patchBinding != nil {
 			t.Fatal("discard retained an abandoned removal binding")
 		}
 	}
@@ -75,7 +75,7 @@ func TestCommandDiscardPreservesRemovalBindingsAndSpawnRanges(t *testing.T) {
 		t.Fatal("spawn component ranges were corrupted")
 	}
 	for _, removal := range removals.values[:cap(removals.values)] {
-		if removal.binding != nil {
+		if removal.patchBinding != nil {
 			t.Fatal("flush retained a removal binding")
 		}
 	}
@@ -159,6 +159,7 @@ func TestChangeSummaryBoundariesMatchRowTicks(t *testing.T) {
 
 func assertChangedRowsMatchTicks(t *testing.T, world *World, window *SystemContext) {
 	t.Helper()
+	ticks := newTickWindow(window.LastRun(), window.ThisRun())
 	for _, added := range []bool{false, true} {
 		options := []QueryOption{window.Changed[testPosition](), window.Changed[testVelocity]()}
 		kind := filterChanged
@@ -174,7 +175,7 @@ func assertChangedRowsMatchTicks(t *testing.T, world *World, window *SystemConte
 				continue
 			}
 			for row, entity := range archetype.entities {
-				if tickInRange(position.state.ticks(kind)[row], window.LastRun(), window.ThisRun()) && tickInRange(velocity.state.ticks(kind)[row], window.LastRun(), window.ThisRun()) {
+				if ticks.contains(position.state.ticks(kind)[row]) && ticks.contains(velocity.state.ticks(kind)[row]) {
 					expected[entity] = true
 				}
 			}

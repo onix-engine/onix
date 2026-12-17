@@ -86,6 +86,13 @@ func TestIndexedDBFileSystemSupportsWalkDir(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if entry.Name() != info.Name() || entry.IsDir() != info.IsDir() || entry.Type() != info.Mode().Type() {
+			t.Fatalf("directory entry for %q disagrees with its file info: %v, %v", name, entry, info)
+		}
 		paths = append(paths, name)
 		return nil
 	}); err != nil {

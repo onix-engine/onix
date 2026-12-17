@@ -50,7 +50,6 @@ type uploadHandle interface{ Valid() bool }
 type uploadSource[H uploadHandle] interface {
 	comparable
 	RenderHandleFor(*render.Device) (H, error)
-	uploadBytes() int64
 }
 
 // Keep the concrete pointer as the only field, so an interface value in the
@@ -82,27 +81,36 @@ type UploadQueue struct {
 	index  int
 }
 
-func (q *UploadQueue) add[H uploadHandle, S uploadSource[H]](value S) {
-	task := queuedUpload[H, S]{source: value}
+// add returns the new task for byte accounting, or nil for a duplicate.
+func (q *UploadQueue) add[H uploadHandle, S uploadSource[H]](value S) *uploadTask {
+	resource := queuedUpload[H, S]{source: value}
 	if q.seen == nil {
 		q.seen = make(map[uploadResource]struct{})
 	}
-	if _, ok := q.seen[task]; ok {
-		return
+	if _, ok := q.seen[resource]; ok {
+		return nil
 	}
-	q.seen[task] = struct{}{}
-	q.tasks = append(q.tasks, uploadTask{task, value.uploadBytes()})
+	q.seen[resource] = struct{}{}
+	q.tasks = append(q.tasks, uploadTask{resource: resource})
+	return &q.tasks[len(q.tasks)-1]
 }
 
 func (q *UploadQueue) AddTexture(texture *Texture) {
-	if base := texture.baseTexture(); base != nil && base.usage.Has(ResourceUsageGPU) {
-		q.add(base)
+	base := texture.baseTexture()
+	if base == nil || !base.usage.Has(ResourceUsageGPU) {
+		return
+	}
+	if task := q.add(base); task != nil {
+		task.bytes = int64(base.payloadBytes())
 	}
 }
 
 func (q *UploadQueue) AddMesh(mesh *Mesh) {
-	if mesh != nil {
-		q.add(mesh)
+	if mesh == nil {
+		return
+	}
+	if task := q.add(mesh); task != nil {
+		task.bytes = mesh.uploadBytes()
 	}
 }
 
@@ -171,12 +179,8 @@ func (q *UploadQueue) Reset() {
 	clear(q.seen)
 }
 
-func (t *Texture) uploadBytes() int64 { return int64(t.payloadBytes()) }
-
 func (m *Mesh) uploadBytes() int64 {
 	return int64(len(m.Vertices))*int64(unsafe.Sizeof(render.Vertex3D{})) + int64(len(m.Indices))*4 +
 		int64(len(m.Skin))*int64(unsafe.Sizeof(render.MeshSkinVertex{})) +
 		int64(len(m.Vertices))*int64(len(m.MorphTargets))*int64(unsafe.Sizeof(render.MeshMorphVertex{}))
 }
-
-func (s *shaderResource[R, D]) uploadBytes() int64 { return 0 }

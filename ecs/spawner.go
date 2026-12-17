@@ -22,7 +22,7 @@ func newSpawnTarget(world *World, ids []componentID) spawnTarget {
 	if duplicate, ok := sortUniqueIDs(ids); !ok {
 		panic("ecs: duplicate component " + world.componentInfos[duplicate].typ.String() + " in spawner")
 	}
-	return spawnTarget{world: world, archetype: world.archetypeFor(ids)}
+	return spawnTarget{world: world, archetype: world.archetypeFor(ids, copyIDs)}
 }
 
 func (p *spawnTarget) begin() (Entity, int, Tick) {

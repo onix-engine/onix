@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/reuse"
@@ -101,7 +102,7 @@ func newTextMode[T TextControlMode](field *TextField, wrap bool, padding float32
 
 func (opts ControlOptions) textField(value, placeholder string, password bool, maxRunes int, fontSize, dpi float64) (TextField, scene.ClipRect2D) {
 	field := TextField{
-		Value: value, Placeholder: placeholder, Password: password, Caret: runeCount(value),
+		Value: value, Placeholder: placeholder, Password: password, Caret: utf8.RuneCountInString(value),
 		MaxRunes: maxRunes, FontSize: fontSize, DPI: dpi,
 	}
 	return field, scene.ClipRect2D{Width: opts.Width, Height: opts.Height}

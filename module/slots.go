@@ -86,7 +86,7 @@ func (v SlotRevision) With(other SlotRevision) SlotRevision {
 }
 
 func (c *Context) Slot(name string) (Slot, error) {
-	if !c.usable() || c.definition == nil {
+	if !c.Alive() || c.definition == nil {
 		return Slot{}, ErrDisposed
 	}
 	index, ok := slices.BinarySearchFunc(c.definition.Slots, name, func(p project.CompiledSlot, name string) int { return cmp.Compare(p.Name, name) })
@@ -99,7 +99,7 @@ func (c *Context) Slot(name string) (Slot, error) {
 // Value is a borrowed read-only view until the next write. Fields storage belongs
 // to the instance; use Read[T] for a concrete scalar/contract value.
 func (s Slot) Value() (project.SlotValue, bool) {
-	if !s.context.usable() {
+	if !s.context.Alive() {
 		return project.SlotValue{}, false
 	}
 	return s.context.slots[s.index].value, true
@@ -120,14 +120,14 @@ func (s Slot) Read[T any]() (T, error) {
 }
 
 func (s Slot) Root() Entity {
-	if !s.context.usable() {
+	if !s.context.Alive() {
 		return Entity{}
 	}
 	return Entity{s.context, s.context.slots[s.index].entity}
 }
 
 func (s Slot) Revision() SlotRevision {
-	if !s.context.usable() {
+	if !s.context.Alive() {
 		return SlotRevision{}
 	}
 	return SlotRevision{context: s.context, indices: [4]uint32{s.index}, revisions: [4]uint64{s.context.slots[s.index].revision}}
@@ -137,7 +137,7 @@ func (v SlotRevision) stale() bool {
 	if v.context == nil {
 		return false
 	}
-	if !v.context.usable() {
+	if !v.context.Alive() {
 		return true
 	}
 	for i, revision := range v.revisions {
@@ -149,16 +149,12 @@ func (v SlotRevision) stale() bool {
 }
 
 // Set is an internal write. External writes must enter the buffered event channel.
-func (s Slot) Set(value project.SlotValue) error { return s.set(value, false) }
-func (s Slot) set(value project.SlotValue, external bool) error {
-	if !s.context.usable() {
+func (s Slot) Set(value project.SlotValue) error {
+	if !s.context.Alive() {
 		return ErrDisposed
 	}
 	c := s.context
 	state := &c.slots[s.index]
-	if external && !c.definition.Slots[s.index].Writable {
-		return ErrReadOnly
-	}
 	valid, changed := compareValue(value, state.value)
 	if !valid {
 		return ErrType
@@ -251,14 +247,14 @@ func (s *Scene) SlotWriter(instance, name string) (SlotWriter, error) {
 }
 
 func (w SlotWriter) Write(value project.SlotValue) error {
-	if !w.slot.context.usable() {
+	if !w.slot.context.Alive() {
 		return ErrDisposed
 	}
-	if !w.slot.context.running() {
+	if !w.slot.context.scene.running() {
 		return ErrUnavailable
 	}
 	r := w.slot.context.runtime
-	if !validValue(value, w.slot.context.slots[w.slot.index].value) {
+	if valid, _ := compareValue(value, w.slot.context.slots[w.slot.index].value); !valid {
 		return ErrType
 	}
 	if !r.hasQueueSpace() {
@@ -276,11 +272,6 @@ func (w SlotWriter) Write(value project.SlotValue) error {
 	w.buffer.lengths[buffer]++
 	r.queueEvent(envelope{kind: slotEvent, target: w.slot.context, slotIndex: w.slot.index, buffer: buffer, value: index, slotBuffer: w.buffer})
 	return nil
-}
-
-func validValue(value, shape project.SlotValue) bool {
-	valid, _ := compareValue(value, shape)
-	return valid
 }
 
 // Validate shape/finite numbers and detect unchanged writes in one traversal.

@@ -155,6 +155,23 @@ func TestAttributesPromotionAndRemovalDuringIteration(t *testing.T) {
 	}
 }
 
+func TestCopyAttributesKeepsSourceIntact(t *testing.T) {
+	source, target := NewElement("div"), NewElement("div")
+	for i := range smallAttributeLimit + 1 {
+		name := fmt.Sprintf("data-%d", i)
+		source.SetAttr(name, "original")
+		target.CopyAttributes(source)
+		target.CopyAttributes(target)
+		if !target.EqualAttributes(source) {
+			t.Fatalf("copy lost attributes at count %d", i+1)
+		}
+		target.SetAttr(name, "changed")
+		if source.AttrValue(name) != "original" || target.EqualAttributes(source) {
+			t.Fatal("changing the copy affected the source")
+		}
+	}
+}
+
 func TestSharedLargeAttributesDetachOnMutation(t *testing.T) {
 	attributes := make([]Attribute, 32)
 	for index := range attributes {

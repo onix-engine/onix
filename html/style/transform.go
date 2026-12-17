@@ -82,8 +82,8 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 				}
 			}
 			// Compose in authored order: an earlier rotation/scale also acts on a later translation.
-			result.TranslateX = addTransformLengths(result.TranslateX, x, a, stylePixelLength(y), c)
-			result.TranslateY = addTransformLengths(result.TranslateY, y, d, stylePixelLength(x), b)
+			result.TranslateX = addTransformLengths(result.TranslateX, x, a, LengthPx(y.LengthPx), c)
+			result.TranslateY = addTransformLengths(result.TranslateY, y, d, LengthPx(x.LengthPx), b)
 			result.TranslateCrossX += y.Percent * c
 			result.TranslateCrossY += x.Percent * b
 		case strings.EqualFold(name, "scale"), strings.EqualFold(name, "scalex"), strings.EqualFold(name, "scaley"):
@@ -130,8 +130,6 @@ func parseTransform(input string, ctx parseContext) (transformValue, error) {
 	}
 	return result, nil
 }
-
-func stylePixelLength(value Value) Value { return LengthPx(value.LengthPx) }
 
 func transformFunctionEnd(input string, open int) int {
 	depth := 0

@@ -316,7 +316,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 			}
 			dependencies = append(dependencies, dependency)
 		}
-		var mounted *mountedPackage
+		var reader *Reader
 		if loadErr == nil {
 			var source PackageSource
 			if supplied != nil {
@@ -328,7 +328,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 				}
 			}
 			if loadErr == nil {
-				mounted, loadErr = openMountedPackage(m, info, source)
+				reader, loadErr = openPackageReader(info, source)
 			}
 		}
 		m.loadNanos.Add(uint64(max(time.Since(started), 0)))
@@ -340,7 +340,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		}
 		if loadErr == nil {
 			state.status = packageLoaded
-			state.mounted = mounted
+			state.mounted = &mountedPackage{manager: m, reader: reader}
 			state.explicit = state.explicit || explicit
 			m.loadedPackages++
 			m.residentBytes += info.Size
@@ -353,22 +353,14 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		m.mu.Unlock()
 
 		if loadErr != nil {
-			if mounted != nil {
-				_ = closeMountedPackage(mounted)
+			if reader != nil {
+				_ = reader.Close()
 			}
 			m.releaseDependencies(dependencies)
 			return loadErr
 		}
 		return nil
 	}
-}
-
-func openMountedPackage(manager *Manager, info PackageInfo, source PackageSource) (*mountedPackage, error) {
-	reader, err := openPackageReader(info, source)
-	if err != nil {
-		return nil, err
-	}
-	return &mountedPackage{manager: manager, reader: reader}, nil
 }
 
 func openPackageReader(info PackageInfo, source PackageSource) (*Reader, error) {

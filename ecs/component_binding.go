@@ -44,7 +44,7 @@ func (b ComponentBinding[T]) Access(row EntityRow) ComponentAccess[T] {
 	if row.structure != b.world.structureVersion {
 		panic("ecs: entity row expired after structural mutation")
 	}
-	return row.table.componentColumn[T](b.id).access(row.row)
+	return row.table.column(b.id).typed[T]().access(row.row)
 }
 
 func (b ComponentBinding[T]) Get(row EntityRow) (value T, ok bool) {

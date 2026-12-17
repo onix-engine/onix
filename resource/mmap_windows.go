@@ -4,6 +4,7 @@ package resource
 
 import (
 	"errors"
+	"math"
 	"os"
 	"strconv"
 	"unsafe"
@@ -27,7 +28,7 @@ func openPackageFile(name string) (PackageSource, error) {
 		_ = file.Close()
 		return PackageSource{}, err
 	}
-	if info.Size() > int64(maxInt()) {
+	if info.Size() > math.MaxInt {
 		_ = file.Close()
 		return PackageSource{}, errors.New("resource: package " + strconv.Quote(name) + " is too large to map")
 	}

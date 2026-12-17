@@ -9,7 +9,7 @@ import (
 // InstallMaterial3D replaces the built-in material during this instance's
 // installation and registers its concrete renderer without exposing the World.
 func (c *Context) InstallMaterial3D[T graphics.Material3D](entity Entity, material *T) error {
-	if !c.usable() {
+	if !c.Alive() {
 		return ErrDisposed
 	}
 	if !c.owns(entity) {

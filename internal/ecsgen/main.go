@@ -54,7 +54,7 @@ func main() {
 		fmt.Fprintf(&source, "\nfunc (v QueryView%d[%s]) All(yield func(Entity, %s) bool) {\ncursor := queryCursor{view: v.view}\ntick := cursor.open(yield != nil)\nif tick == 0 { return }\ncloseCursor := cursor.close\ndefer closeCursor()\ntickBits := uint64(tick) << 32\n", count, params, result)
 		fmt.Fprintln(&source, "filters := v.view.filters.count\nfor start, end := cursor.nextRows(0); start < end; {\ntable := cursor.archetype")
 		for index, letter := range letters {
-			fmt.Fprintf(&source, "%s := table.componentColumn[%s](v.ids[%d])\n", strings.ToLower(letter), letter, index)
+			fmt.Fprintf(&source, "%s := table.column(v.ids[%d]).typed[%s]()\n", strings.ToLower(letter), index, letter)
 		}
 		// A common end bound keeps absolute table row indices for change tracking.
 		fmt.Fprintln(&source, "first := &cursor.inline[0]\nfor {\nentities := table.entities[:end]")
@@ -107,7 +107,7 @@ func writeSpawners(path string) {
 		fmt.Fprintf(&source, "}\ntarget := newSpawnTarget(world, ids[:])\nreturn %s[%s]{target: target,\n", name, params)
 		for _, letter := range letters {
 			column := strings.ToLower(letter)
-			fmt.Fprintf(&source, "%s: target.archetype.componentColumn[%s](%sID),\n", column, letter, column)
+			fmt.Fprintf(&source, "%s: target.archetype.column(%sID).typed[%s](),\n", column, column, letter)
 		}
 		fmt.Fprintln(&source, "}\n}")
 		fmt.Fprintf(&source, "\nfunc (s *%s[%s]) Spawn(", name, params)
@@ -159,24 +159,37 @@ func writePatches(path string) {
 		vals := strings.Join(values, ", ")
 		fmt.Fprintf(&source, "\n// %s upserts typed values and removes other components in one migration.\n", name)
 		fmt.Fprintln(&source, "// Prepare once per world; copies share transitions. Inserted types take precedence over removals.")
-		fmt.Fprintf(&source, "type %s[%s any] struct { binding *patchBinding }\n", name, params)
-		fmt.Fprintf(&source, "func (world *World) New%s[%s any](removed ...ComponentType) %s[%s] {\nreturn %s[%s]{binding: world.new%sBinding[%s](removed)}\n}\n", name, params, name, params, name, params, name, params)
-		fmt.Fprintf(&source, "\nfunc (world *World) new%sBinding[%s any](removed []ComponentType) *patchBinding {\nrequireWorld(world)\nworld.assertStructuralMutationAllowed()\nids := [%d]componentID{", name, params, count)
+		fmt.Fprintf(&source, "type %s[%s any] struct { *patchBinding }\n", name, params)
+		fmt.Fprintf(&source, "func (world *World) New%s[%s any](removed ...ComponentType) %s[%s] {\n", name, params, name, params)
+		// Only Insert2 through Insert8 need to share construction and writes
+		// without linking the typed patch's command queue.
+		if count > 1 {
+			fmt.Fprintf(&source, "return %s[%s]{world.new%sBinding[%s](removed)}\n}\n", name, params, name, params)
+			fmt.Fprintf(&source, "\nfunc (world *World) new%sBinding[%s any](removed []ComponentType) *patchBinding {\n", name, params)
+		}
+		fmt.Fprintf(&source, "requireWorld(world)\nworld.assertStructuralMutationAllowed()\nids := [%d]componentID{", count)
 		for _, letter := range letters {
 			fmt.Fprintf(&source, "world.registerComponent[%s](),", letter)
 		}
-		fmt.Fprintln(&source, "}\nreturn newPatchBinding(world, ids[:], removed)\n}")
-		fmt.Fprintf(&source, "\n// Reserve prepares populated or preallocated source tables and reserves their migration targets.\nfunc (p %s[%s]) Reserve(capacity int) { p.binding.reserve(capacity) }\n", name, params)
+		if count == 1 {
+			fmt.Fprintln(&source, "}\nreturn Patch1[A]{newPatchBinding(world, ids[:], removed)}\n}")
+		} else {
+			fmt.Fprintln(&source, "}\nreturn newPatchBinding(world, ids[:], removed)\n}")
+		}
 		fmt.Fprintln(&source, "\n// Apply preserves Added for replacements and both ticks for retained values.")
 		fmt.Fprintln(&source, "// Cleanup hooks run before any writes; warmed transitions and capacities allocate nothing.")
-		fmt.Fprintf(&source, "func (p %s[%s]) Apply(entity Entity, %s) error {\nreturn p.binding.apply%d(entity, %s)\n}\n", name, params, args, count, vals)
-		fmt.Fprintf(&source, "\nfunc (p *patchBinding) apply%d[%s any](entity Entity, %s) error {\nrow := p.begin(entity)\nif row.transition == nil { return missingEntityError(entity) }\n", count, params, args)
+		fmt.Fprintf(&source, "func (p %s[%s]) Apply(entity Entity, %s) error {\n", name, params, args)
+		if count > 1 {
+			fmt.Fprintf(&source, "return p.apply%d(entity, %s)\n}\n", count, vals)
+			fmt.Fprintf(&source, "\nfunc (p *patchBinding) apply%d[%s any](entity Entity, %s) error {\n", count, params, args)
+		}
+		fmt.Fprintln(&source, "row := p.begin(entity)\nif row.transition == nil { return missingEntityError(entity) }")
 		for index, value := range values {
 			fmt.Fprintf(&source, "row.writePatchColumn(%d, %s)\n", index, value)
 		}
 		fmt.Fprintln(&source, "p.finish(row)\nreturn nil\n}")
 		fmt.Fprintln(&source, "\n// Queue copies typed values into reusable command storage for deferred application.")
-		fmt.Fprintf(&source, "func (p %s[%s]) Queue(commands *Commands, entity Entity, %s) {\ncommands.queuePatch(entity, p.binding, patchCommand%d[%s]{patch: p, ", name, params, args, count, params)
+		fmt.Fprintf(&source, "func (p %s[%s]) Queue(commands *Commands, entity Entity, %s) {\ncommands.queuePatch(entity, p.patchBinding, patchCommand%d[%s]{patch: p, ", name, params, args, count, params)
 		for _, value := range values {
 			fmt.Fprintf(&source, "%s: %s,", value, value)
 		}

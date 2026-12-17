@@ -69,12 +69,12 @@ func (world *World) RemoveResource[T any]() (value T, ok bool) {
 
 func (context *SystemContext) ResourceAdded[T any]() bool {
 	slot := context.contextResourceSlot[T]()
-	return slot != nil && tickInRange(slot.added, context.lastRun, context.thisRun)
+	return slot != nil && newTickWindow(context.lastRun, context.thisRun).contains(slot.added)
 }
 
 func (context *SystemContext) ResourceChanged[T any]() bool {
 	slot := context.contextResourceSlot[T]()
-	return slot != nil && tickInRange(slot.changed, context.lastRun, context.thisRun)
+	return slot != nil && newTickWindow(context.lastRun, context.thisRun).contains(slot.changed)
 }
 
 func (world *World) resourceSlotFor[T any]() *resourceSlot[T] {

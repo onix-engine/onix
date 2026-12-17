@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -290,7 +291,7 @@ type ScrollAreaOptions struct {
 }
 
 func SpawnPanel(world *ecs.World, opts PanelOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	bundle := newSurfaceBundle(scene.UITransformFromXY(opts.X, opts.Y), opts.Width, opts.Height, scene.RoundedRectShape2D(theme.Background, 0), theme.StackIndex, 4)
 	bundle.Put(opts.Radius)
 	bundle.Put(Panel{Title: opts.Title})
@@ -317,7 +318,7 @@ func SpawnPanel(world *ecs.World, opts PanelOptions) ecs.Entity {
 // The returned entity is an invisible layout root; its children are the
 // interactive buttons and carry WindowTitleBarButton actions.
 func SpawnWindowTitleBar(world *ecs.World, opts WindowTitleBarOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	root := spawnAnchor(world, opts.X, opts.Y)
 	setUIStackIndex(world, root, opts.StackIndex)
 	_ = world.Insert(root, scene.Size2D{Width: opts.Width, Height: opts.Height})
@@ -402,7 +403,7 @@ func SpawnDialog(world *ecs.World, opts PanelOptions) ecs.Entity {
 }
 
 func SpawnLabel(world *ecs.World, opts LabelOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	text := scene.NewText2D(opts.Value)
 	text.Font = theme.Font
 	text.FontSize = sizeOr(opts.FontSize, theme.FontSize)
@@ -422,7 +423,7 @@ func SpawnLabel(world *ecs.World, opts LabelOptions) ecs.Entity {
 }
 
 func SpawnButton(world *ecs.World, opts ButtonOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	style := opts.Style
 	if style == nil {
 		style = buttonStyleFor(skinFor(world, theme), opts.Variant, false)
@@ -516,7 +517,7 @@ func iconBundle(owner ecs.Entity, x, y float32, icon IconStyle, theme Theme) ecs
 // metrics so the initial baseline agrees with scene.MeasureTextValue2D.
 func measureLabel(theme Theme, label string) (width, lineHeight float32) {
 	if theme.Font == nil {
-		return float32(float64(runeCount(label)) * theme.FontSize * 0.58), 0
+		return float32(float64(utf8.RuneCountInString(label)) * theme.FontSize * 0.58), 0
 	}
 	face := theme.Font.FontFace(theme.FontSize, theme.DPI)
 	advance, _, _ := theme.Font.MeasureString(face, label)
@@ -542,7 +543,7 @@ func buttonLabelX(width, iconWidth, labelWidth float32, alignment ButtonContentA
 }
 
 func SpawnButtonGroup[T any](world *ecs.World, opts ButtonGroupOptions[T]) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	style := opts.Style
 	if style == nil {
 		style = &skinFor(world, theme).ButtonGroup
@@ -614,7 +615,7 @@ func (dividers *buttonGroupDividers) rect(x, height float32) scene.TextRangeRect
 }
 
 func spawnTextControl[T TextControlMode](world *ecs.World, opts TextOptions) (ecs.Entity, Theme) {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
 	field, clip := root.textField(opts.Value, opts.Placeholder, opts.Password, opts.MaxRunes, opts.FontSize, opts.DPI)
 	mode := newTextMode[T](&field, opts.Wrap, 0)
@@ -651,7 +652,7 @@ func spawnInputValue(world *ecs.World, owner ecs.Entity, height float32, value, 
 
 func SpawnNumberInput(world *ecs.World, opts NumberInputOptions) ecs.Entity {
 	enableWidget[NumberInput](world)
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	stepButtonWidth := numberInputStepButtonWidth(opts.StepButtonWidth)
 	upIcon := iconWithFallback(opts.UpIcon, "^")
 	downIcon := iconWithFallback(opts.DownIcon, "v")
@@ -706,7 +707,7 @@ func spawnNativeField(world *ecs.World, bundle ecs.Bundle, field TextField, clip
 }
 
 func SpawnMenu(world *ecs.World, opts MenuOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	style := opts.Style
 	if style == nil {
 		style = &skinFor(world, theme).Menu
@@ -735,7 +736,7 @@ func SpawnMenu(world *ecs.World, opts MenuOptions) ecs.Entity {
 }
 
 func SpawnContextMenu(world *ecs.World, opts ContextMenuOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	itemHeight := opts.ItemHeight
 	if itemHeight == 0 {
 		itemHeight = 32
@@ -778,7 +779,7 @@ func spawnMenuItems[T interface{ Menu | ContextMenu }](world *ecs.World, owner e
 
 func SpawnCheckbox(world *ecs.World, opts CheckboxOptions) ecs.Entity {
 	enableWidget[Toggle[bool]](world)
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
 	bundle := newInteractiveBundle(root, 2)
 	bundle.Put(Content[string]{Value: opts.Label})
@@ -810,7 +811,7 @@ func BindSelector(world *ecs.World, entity ecs.Entity, opts SelectorOptions) err
 	if world.Has[Selector](entity) {
 		return errors.New("UI selector target " + strconv.FormatUint(uint64(entity), 10) + " is already bound")
 	}
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	icon := iconWithFallback(opts.Icon, "v")
 	itemHeight := opts.ItemHeight
 	if itemHeight <= 0 {
@@ -882,7 +883,7 @@ func spawnSelectorSurface[P interface {
 }
 
 func SpawnTab(world *ecs.World, opts TabOptions) ecs.Entity {
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	headerHeight := opts.HeaderHeight
 	if headerHeight == 0 {
 		headerHeight = 36
@@ -958,7 +959,7 @@ func SpawnTabPanel(world *ecs.World, tabs ecs.Entity, opts TabPanelOptions) ecs.
 	if tab == nil {
 		return 0
 	}
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	height := tab.Height - tab.HeaderHeight
 	if height < 0 {
 		height = 0
@@ -975,7 +976,7 @@ func SpawnTabPanel(world *ecs.World, tabs ecs.Entity, opts TabPanelOptions) ecs.
 
 func SpawnProgress(world *ecs.World, opts ProgressOptions) ecs.Entity {
 	enableWidget[Progress](world)
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	root := ControlOptions{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height, StackIndex: theme.StackIndex, PassThrough: opts.PassThrough}
 	entity := world.Spawn(newColorControlBundle(root, opts.Radius, theme.Surface, 0))
 	fill := spawnBox(world, 0, 0, 0, opts.Height, theme.StackIndex+1, theme.Accent)
@@ -1254,7 +1255,7 @@ func inputDisplay(value, placeholder string, password, focused bool, composition
 		return placeholder
 	}
 	if password {
-		return strings.Repeat("*", runeCount(display))
+		return strings.Repeat("*", utf8.RuneCountInString(display))
 	}
 	return display
 }

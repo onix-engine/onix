@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/resource"
 	onixtext "github.com/onix-engine/onix/text"
 )
@@ -96,15 +95,6 @@ func (context ResourceLoadContext) SetFontDecoder(decoder FontDecoder) {
 	}
 }
 
-type namedResourceTable[T any] struct {
-	cache *resourceCache[string, T]
-}
-
-type namedResourceDisposer interface {
-	disposeResources() error
-	statistics() cacheStatistics
-}
-
 // ResourceRegistration defines both halves of a named resource lifecycle.
 // Dispose may be nil for values that own no explicit native resources.
 type ResourceRegistration[T any] struct {
@@ -126,19 +116,18 @@ func (context ResourceLoadContext) RegisterNamedResource[T any](kind, id string,
 	context.resources.namedMu.Lock()
 	defer context.resources.namedMu.Unlock()
 	if context.resources.named == nil {
-		context.resources.named = make(map[string]any)
+		context.resources.named = make(map[string]optionalResourceStore)
 	}
 	table, ok := context.resources.named[kind]
 	if !ok {
-		values := &namedResourceTable[T]{cache: newResourceCache[string, T](0)}
-		context.resources.named[kind] = values
-		table = values
+		table = newResourceCache[string, T](0)
+		context.resources.named[kind] = table
 	}
-	values, ok := table.(*namedResourceTable[T])
+	values, ok := table.(*resourceCache[string, T])
 	if !ok {
 		return errors.New("named resource kind " + strconv.Quote(kind) + " has a different value type")
 	}
-	if err := values.cache.register(id, registration.Load, registration.Dispose); err != nil {
+	if err := values.register(id, registration.Load, registration.Dispose); err != nil {
 		if err == iofs.ErrExist {
 			return errors.New("duplicate " + kind + " resource " + strconv.Quote(id))
 		}
@@ -154,47 +143,17 @@ func (resources *Resources) LoadNamedResource[T any](kind, id string) (T, error)
 		return zero, errors.New("resources are nil")
 	}
 	resources.namedMu.RLock()
-	values, ok := resources.named[strings.TrimSpace(kind)].(*namedResourceTable[T])
+	values, ok := resources.named[strings.TrimSpace(kind)].(*resourceCache[string, T])
 	resources.namedMu.RUnlock()
 	if !ok || values == nil {
 		var zero T
 		return zero, errors.New(kind + " resources are not configured")
 	}
-	value, exists, err := values.cache.get(strings.TrimSpace(id))
-	if err != nil {
-		var zero T
-		return zero, errutil.Wrap("load "+kind+" resource "+strconv.Quote(strings.TrimSpace(id))+": ", err)
-	}
-	if !exists {
-		var zero T
-		return zero, errors.New(kind + " resource " + strconv.Quote(strings.TrimSpace(id)) + " not found")
-	}
-	return value, nil
-}
-
-func (table *namedResourceTable[T]) disposeResources() error {
-	if table == nil {
-		return nil
-	}
-	return table.cache.disposeResources()
-}
-
-func (table *namedResourceTable[T]) statistics() cacheStatistics {
-	if table == nil {
-		return cacheStatistics{}
-	}
-	return table.cache.statistics()
+	return loadNamedResource(id, kind, values)
 }
 
 type builtinFontDecoder struct{}
 
 func (builtinFontDecoder) DecodeFont(data []byte, _ string) (*onixtext.Font, error) {
 	return onixtext.LoadFont(data)
-}
-
-func (resources *Resources) decodeFont(data []byte, path string) (*onixtext.Font, error) {
-	if resources == nil || resources.fontDecoder == nil {
-		return nil, errors.New("font decoder is not configured")
-	}
-	return resources.fontDecoder.DecodeFont(data, path)
 }

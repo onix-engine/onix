@@ -66,7 +66,7 @@ func TestCompactScopeDirectoryAndSparseMembership(t *testing.T) {
 				ids = append(ids, componentID(bit))
 			}
 		}
-		w.archetypeForOwned(ids)
+		w.archetypeFor(ids, takeIDs)
 	}
 	e := w.Spawn(bundle)
 	var scope QueryScope

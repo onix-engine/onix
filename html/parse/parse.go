@@ -3,6 +3,7 @@ package parse
 import (
 	"errors"
 	"strings"
+	"unicode"
 	"unsafe"
 
 	"github.com/onix-engine/onix/html/element"
@@ -88,7 +89,7 @@ func (p *Parser) ParseTree(input string) (root *uinode.Node, err error) {
 	p.scanner.reset(input)
 	b := &p.builder
 	b.arena, b.tokenizer = p, &p.scanner
-	b.doc = p.newNode(uinode.DocumentNode, "#document")
+	b.doc = p.nodes.New(uinode.DocumentNode, "#document")
 	b.framesetOK = true
 	b.im = initialIM
 	// Body fragments use the document node as the synthetic html root, so no
@@ -144,12 +145,8 @@ func (p *Parser) ParseTree(input string) (root *uinode.Node, err error) {
 
 var bodyContext = uinode.Node{Type: uinode.ElementNode, Data: "body"}
 
-func (p *Parser) newNode(kind uinode.NodeType, data string) *uinode.Node {
-	return p.nodes.New(kind, data)
-}
-
 func (p *Parser) cloneNode(source *uinode.Node) *uinode.Node {
-	n := p.newNode(source.Type, source.Data)
+	n := p.nodes.New(source.Type, source.Data)
 	n.Namespace = source.Namespace
 	n.CopyAttributes(source)
 	return n
@@ -246,14 +243,14 @@ func (p *Parser) leadingSpace() bool {
 	for len(s) > 0 {
 		if s[0] == '&' {
 			r1, r2, size := consumeReference(s, false)
-			if size == 1 || !isDetectionSpace(r1) || r2 != 0 && !isDetectionSpace(r2) {
+			if size == 1 || !unicode.IsSpace(r1) || r2 != 0 && !unicode.IsSpace(r2) {
 				return false
 			}
 			s = s[size:]
 			continue
 		}
 		r, size := detectionRune(s)
-		if !isDetectionSpace(r) {
+		if !unicode.IsSpace(r) {
 			return false
 		}
 		s = s[size:]

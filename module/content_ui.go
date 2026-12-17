@@ -138,7 +138,7 @@ func (c *Content) FindPart[P, T any](e ecs.Entity) (ecs.Entity, bool) {
 }
 func (c *Content) SpawnNode[T any](o ui.NodeOptions, v T) ecs.Entity {
 	checkNodeComponent[T]()
-	if !c.context.usable() {
+	if !c.context.Alive() {
 		panic(ErrDisposed)
 	}
 	if o.Parent == 0 {
@@ -160,7 +160,7 @@ func (c *Content) SpawnNode2[A, B any](o ui.NodeOptions, a A, b B) ecs.Entity {
 	if reflect.TypeFor[A]() == reflect.TypeFor[B]() {
 		panic(ErrInvalid)
 	}
-	if !c.context.usable() {
+	if !c.context.Alive() {
 		panic(ErrDisposed)
 	}
 	if o.Parent == 0 {
@@ -289,7 +289,7 @@ func (c *Content) SurfaceFonts(e ecs.Entity, font, bold *text.Font) {
 }
 
 func (c *Content) SpawnScrollArea(o ui.ScrollAreaOptions) ecs.Entity {
-	if !c.context.usable() {
+	if !c.context.Alive() {
 		panic(ErrDisposed)
 	}
 	return c.adopt(ui.SpawnScrollArea(c.context.runtime.world, o))

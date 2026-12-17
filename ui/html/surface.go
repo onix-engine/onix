@@ -1253,7 +1253,7 @@ func syncHTMLRenderedStyles(world *ecs.World, owner ecs.Entity, state *htmlRende
 			text.TabWidth = htmlTextTabWidth(text, computed)
 			text.LCD, text.Alpha = htmlTextPaint(styles, child.Node)
 		}
-		if child.role == htmlRoleCheckbox {
+		if htmlfeatures.Forms && child.role == htmlRoleCheckbox {
 			if sprite != nil {
 				sprite.Shape = scene.CheckmarkShape2D(htmlColor(computed.Color))
 			}
@@ -1288,7 +1288,7 @@ func (state *htmlRenderState) nodeIndex() map[string]*uinode.Node {
 }
 
 func (state *htmlRenderState) formOwner(node *uinode.Node) *uinode.Node {
-	if state == nil {
+	if !htmlfeatures.Forms || state == nil {
 		return nil
 	}
 	return element.FormOwner(node, state.nodeIndex())
@@ -1861,7 +1861,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 
 	width, height := key.Width, key.Height
 	fontValue, fontSize, dpi := key.Font, key.FontSize, key.DPI
-	imageProviderChanged := htmlImageProviderChanged(world)
+	imageProviderChanged := world.ResourceChangeTick[ImageProvider]()
 	state.beginSync(key, imageProviderChanged)
 	if state != nil && state.Rendered && !state.pending() && state.Key == key && state.ImageProviderChanged == imageProviderChanged {
 		if !state.PaintCullDisabled && htmlPaintCullChanged(world, state) {
@@ -2208,10 +2208,6 @@ func cleanupHTMLNodeEventTargets(world *ecs.World, state *htmlRenderState) {
 	state.Children = children
 }
 
-func htmlImageProviderChanged(world *ecs.World) ecs.Tick {
-	return world.ResourceChangeTick[ImageProvider]()
-}
-
 func htmlViewport(world *ecs.World, value Surface) (float32, float32) {
 	width, height := value.Width, value.Height
 	if viewport, ok := world.GetResource[scene.ViewportSize](); ok {
@@ -2255,7 +2251,7 @@ func setHTMLChildrenVisible(world *ecs.World, state *htmlRenderState, children [
 		computed := state.Styles[rendered.Node]
 		nodeVisible := visible && (htmlStyleVisible(computed) || world.Has[htmlOverflowClip](child) || world.Has[htmlOpacitySurface](child))
 		if visibility := world.GetMut[scene.Visibility](child); visibility != nil {
-			if rendered.role == htmlRoleCheckbox {
+			if htmlfeatures.Forms && rendered.role == htmlRoleCheckbox {
 				visibility.Visible = nodeVisible && htmlCheckboxVisible(rendered.Node, computed)
 			} else if rendered.role == htmlRoleIndicator {
 				visibility.Visible = nodeVisible && htmlUsesNativeAppearance(computed)
@@ -4341,8 +4337,10 @@ func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rec
 	if state != nil {
 		state.SyncStats.UpdatedControls++
 		control.RenderRevision = state.RenderGeneration
-		if computed, exists := state.Styles.Get(node); exists && node.Data == "textarea" {
-			control.Wrap = htmlTextareaWrap(computed)
+		if htmlfeatures.TextEditing && node.Data == "textarea" {
+			if computed, exists := state.Styles.Get(node); exists {
+				control.Wrap = htmlTextareaWrap(computed)
+			}
 		}
 	}
 	focusable, hasFocusable := htmlFocusableFromNode(owner, node)
@@ -4802,10 +4800,13 @@ func spawnHTMLText(world *ecs.World, owner ecs.Entity, state *htmlRenderState, c
 	}
 	var selectClip scene.ClipRect2D
 	selectLabel := false
-	if value := world.GetRef[Control](control); value != nil && value.Tag == "select" {
-		selectLabel = true
+	if htmlfeatures.Select && control != 0 {
+		value := world.GetRef[Control](control)
+		selectLabel = value != nil && value.Tag == "select"
+	}
+	if selectLabel {
 		right := controlRect.Width - style.ResolveLength(fragment.Style.Padding.Right, controlRect.Width) - style.ResolveLength(fragment.Style.BorderWidth.Right, controlRect.Width)
-		if htmlfeatures.Select && htmlUsesNativeAppearance(fragment.Style) {
+		if htmlUsesNativeAppearance(fragment.Style) {
 			right = min(right, controlRect.Width-float64(htmlSelectIndicatorSize(float32(controlRect.Height)))-12)
 		}
 		selectClip = scene.ClipRect2D{Y: -float32(y), Width: float32(max(min(fragment.Rect.Width, right-x), 0)), Height: float32(controlRect.Height)}

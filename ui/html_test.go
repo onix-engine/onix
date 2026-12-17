@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -290,7 +291,7 @@ func TestHTMLTextareaSelectionPaintsEveryRowThroughTheCaret(t *testing.T) {
 	world.InsertResource(input)
 	focus(world, input, field)
 	if fieldState := world.GetMut[TextField](field); fieldState != nil {
-		fieldState.Anchor, fieldState.Caret, fieldState.Selecting = 0, runeCount(value), true
+		fieldState.Anchor, fieldState.Caret, fieldState.Selecting = 0, utf8.RuneCountInString(value), true
 	}
 	if err := sync.Run(world); err != nil {
 		t.Fatal(err)
@@ -329,7 +330,7 @@ func TestHTMLTextareaSelectionPaintsWrappedRows(t *testing.T) {
 	world.InsertResource(input)
 	focus(world, input, field)
 	if fieldState := world.GetMut[TextField](field); fieldState != nil {
-		fieldState.Anchor, fieldState.Caret, fieldState.Selecting = 0, runeCount(value), true
+		fieldState.Anchor, fieldState.Caret, fieldState.Selecting = 0, utf8.RuneCountInString(value), true
 	}
 	if err := sync.Run(world); err != nil {
 		t.Fatal(err)
@@ -352,7 +353,7 @@ func TestHTMLTextareaSelectionPaintsWrappedRows(t *testing.T) {
 			lowest = max(lowest, rect.Y+rect.Height)
 		}
 	}
-	_, caretY, _, caretHeight, caretOK := scene.TextCaretRect2D(valueText, value, runeCount(value))
+	_, caretY, _, caretHeight, caretOK := scene.TextCaretRect2D(valueText, value, utf8.RuneCountInString(value))
 	if !caretOK || caretHeight <= 0 || caretY <= 0 {
 		t.Fatalf("missing wrapped caret row at y=%v, height=%v", caretY, caretHeight)
 	}
@@ -385,7 +386,7 @@ func TestHTMLTextareaPaintsSelectionBehindCaretAndValueText(t *testing.T) {
 	world.InsertResource(input)
 	focus(world, input, field)
 	if fieldState := world.GetMut[TextField](field); fieldState != nil {
-		fieldState.Anchor, fieldState.Caret, fieldState.Selecting = 0, runeCount(value), true
+		fieldState.Anchor, fieldState.Caret, fieldState.Selecting = 0, utf8.RuneCountInString(value), true
 	}
 	if err := sync.Run(world); err != nil {
 		t.Fatal(err)

@@ -13,13 +13,13 @@ func TestArchetypeAndQueryCacheHashCollisions(t *testing.T) {
 	if hashComponentIDs(leftIDs) != hashComponentIDs(rightIDs) {
 		t.Fatal("archetype fixture must collide")
 	}
-	left, right := world.archetypeFor(leftIDs), world.archetypeFor(rightIDs)
+	left, right := world.archetypeFor(leftIDs, copyIDs), world.archetypeFor(rightIDs, copyIDs)
 	if left == right {
 		t.Fatal("distinct component sets shared a table")
 	}
 	for _, table := range []*archetype{left, right} {
 		entries := []preparedBundleEntry{{id: table.ids[0]}, {id: table.ids[1]}}
-		if world.archetypeFor(table.ids) != table || world.archetypeForBundle(entries) != table {
+		if world.archetypeFor(table.ids, copyIDs) != table || world.archetypeForBundle(entries) != table {
 			t.Fatal("table lookup lost a colliding component set")
 		}
 	}
@@ -45,7 +45,7 @@ func TestQueryTablesTrackOccupancyAndOrder(t *testing.T) {
 				ids = append(ids, id)
 			}
 		}
-		tables[shape] = world.archetypeForOwned(ids)
+		tables[shape] = world.archetypeFor(ids, takeIDs)
 	}
 	check := func() {
 		t.Helper()

@@ -238,7 +238,7 @@ func (p *treeBuilder) addText(text string) {
 	}
 
 	if p.shouldFosterParent() {
-		p.fosterParent(p.arena.newNode(uinode.TextNode, text))
+		p.fosterParent(p.arena.nodes.New(uinode.TextNode, text))
 		return
 	}
 
@@ -247,11 +247,11 @@ func (p *treeBuilder) addText(text string) {
 		p.arena.appendText(n, text)
 		return
 	}
-	p.addChild(p.arena.newNode(uinode.TextNode, text))
+	p.addChild(p.arena.nodes.New(uinode.TextNode, text))
 }
 
 func (p *treeBuilder) addElement() {
-	n := p.arena.newNode(uinode.ElementNode, p.tok.Data)
+	n := p.arena.nodes.New(uinode.ElementNode, p.tok.Data)
 	copyTokenAttributes(n, p.tok)
 	p.addChild(n)
 }

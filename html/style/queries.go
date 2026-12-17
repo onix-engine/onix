@@ -333,7 +333,7 @@ func (a *compiledQueryAlternative) matches(viewport Viewport) bool {
 func (c *compiledCondition) matchesContainer(node *uinode.Node, queries *QueryEnvironment) bool {
 	for ancestor := node.Parent; ancestor != nil; ancestor = ancestor.Parent {
 		ancestorStyle, ok := queries.Styles.Get(ancestor)
-		if !ok || !supportsContainerQueries(ancestorStyle) {
+		if !ok || !containerTypeSupportsQuery(ancestorStyle.ContainerType.Keyword, containerRequirementInline) {
 			continue
 		}
 		if c.containerName != "" && !containerNameMatches(ancestorStyle.ContainerName, c.containerName) {

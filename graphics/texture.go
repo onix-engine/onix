@@ -167,7 +167,7 @@ func newTexture(width, height int, format render.TextureFormat, pixels []byte, o
 	}
 	return &Texture{
 		Width: width, Height: height, SourceWidth: width, SourceHeight: height,
-		MaxU: 1, MaxV: 1, batchKey: nextTextureBatchKey(),
+		MaxU: 1, MaxV: 1, batchKey: textureBatchCounter.Add(1),
 		mipmap: options.Mipmap, usage: options.Usage, wrapU: options.WrapU, wrapV: options.WrapV,
 		premultipliedAlpha: options.PremultiplyAlpha, format: format, pix: pixels,
 	}
@@ -413,7 +413,7 @@ func NewSubTexture(parent *Texture, width, height int, u, v, maxU, maxV, angle f
 		Angle:        angle,
 	}
 	if parent == nil {
-		texture.batchKey = nextTextureBatchKey()
+		texture.batchKey = textureBatchCounter.Add(1)
 	} else {
 		texture.batchKey = parent.batchKey
 		texture.source = parent
@@ -611,8 +611,4 @@ func (t *Texture) baseTexture() *Texture {
 		return t
 	}
 	return t.source.baseTexture()
-}
-
-func nextTextureBatchKey() uint64 {
-	return textureBatchCounter.Add(1)
 }

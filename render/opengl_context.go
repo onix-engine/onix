@@ -36,10 +36,10 @@ func (d *openGLESDriver) swapContextBuffers() error {
 	}
 	return nil
 }
-func (d *openGLESDriver) setContextVSync(enabled bool) {
+func (d *openGLESDriver) SetVSync(enabled bool) {
 	C.onix_gl_context_vsync(d.native, C.int(boolInt(enabled)))
 }
-func (d *openGLESDriver) makeContextCurrent() {
+func (d *openGLESDriver) Activate() {
 	if d.native != nil {
 		C.onix_gl_context_current(d.native)
 	}

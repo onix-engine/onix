@@ -213,3 +213,29 @@ func TestReleaseMarkdownHighlightingBuildTag(t *testing.T) {
 	check(BuildModeRelease, true)
 	check(BuildModeDebug, false)
 }
+
+func TestStaticSceneEffectSnapshots(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	check := func(mode BuildMode, want bool) {
+		t.Helper()
+		build, err := collectModuleBuild(dir, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags := build.omitted.buildTags(render.BackendOpenGL)
+		if slices.Contains(tags, "onix_no_effect_snapshots") != want {
+			t.Fatalf("%s: tags %v, want effect snapshots omitted %t", mode, tags, want)
+		}
+	}
+	const opt = `"staticScene":{"omitUnusedEffectSnapshots":true}`
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+opt+`,"dynamicPackages":true}`)
+	check(BuildModeRelease, false)
+	moduleBuildFile(t, dir, "resources/packages.json", `{`+opt+`}`)
+	check(BuildModeDebug, false)
+	check(BuildModeRelease, true)
+	for _, feature := range []string{"particles2d", "tilemaps2d", "spine2d"} {
+		moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","engine":{"features":["render2d","input2d","`+feature+`"]}}`)
+		check(BuildModeRelease, false)
+	}
+}

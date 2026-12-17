@@ -317,8 +317,12 @@ func TestStaticHTMLReleaseLinksOnlyRequiredTextAndImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var omitted buildOmissions
+	if _, _, err := build.writePackages(build.directory, t.TempDir(), resourcePackageOptions{Platform: BuildPlatformLinux, Mode: BuildModeRelease, omitted: &omitted}); err != nil {
+		t.Fatal(err)
+	}
 	binary := filepath.Join(t.TempDir(), "game")
-	args := appendBuildTags([]string{"build", "-p", "2", "-buildvcs=false", "-trimpath", releaseShapeFlag}, BuildModeRelease, build.omitted.buildTags(render.CompiledBackend)...)
+	args := appendBuildTags([]string{"build", "-p", "2", "-buildvcs=false", "-trimpath", releaseShapeFlag}, BuildModeRelease, omitted.buildTags(render.CompiledBackend)...)
 	cmd := exec.Command("go", append(args, "-o", binary, ".")...)
 	cmd.Dir = build.directory
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -332,11 +336,16 @@ func TestStaticHTMLReleaseLinksOnlyRequiredTextAndImages(t *testing.T) {
 		t.Fatal("missing HTML text rendering")
 	}
 	for _, name := range []string{
+		"html/style.applyProperty", "html/style.parseInlineDeclarations", "html/style.parseMixedColor",
+		"scene.(*renderSnapshots2D).addTilemap", "scene.(*renderSnapshots2D).addEmitter",
 		"scene.(*Text2D).wrapRanges", "scene.(*Text2D).rebuildGlyphWindow",
 		"font.parseCFF", "font.(*cffFont).execType2Charstring",
 		"html/style.parseCalcLength", "html/style.copyCSSProperty",
 		"scene/node.(*Arena).CloneCompact", "window.openFileDialog",
 		"project.modHTMLImages.ResolveHTMLImage", "graphics.ParseAtlas", "ui/html.spawnHTMLImage",
+		"html/element.restoreChecked", "html/element.UncheckRadioGroup", "ui/html.spawnHTMLCheckboxMark",
+		"html/layout.appendControlImageFragments", "html/layout.intrinsicControlImageMetrics",
+		"html/layout.scrollTextInputTextFragmentsIntoView",
 	} {
 		if bytes.Contains(symbols, []byte("github.com/onix-engine/onix/"+name)) {
 			t.Errorf("2048 still links %s", name)

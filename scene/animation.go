@@ -886,7 +886,8 @@ func animationRotationValuesFromQuat(rotation mgl32.Quat) animationRotationValue
 	matrix := rotation.Normalize().Mat4()
 	// The authored transform order is Rz * Ry * Rx. Extract the same Euler
 	// representation so unspecified axes retain their authored values.
-	y := float32(math.Asin(float64(clampAnimationFloat(-matrix[2], -1, 1))))
+	sinY := min(max(-matrix[2], -1), 1)
+	y := float32(math.Asin(float64(sinY)))
 	cy := float32(math.Cos(float64(y)))
 	var x, z float32
 	if math.Abs(float64(cy)) > 1e-6 {
@@ -894,10 +895,6 @@ func animationRotationValuesFromQuat(rotation mgl32.Quat) animationRotationValue
 		z = float32(math.Atan2(float64(matrix[1]), float64(matrix[0])))
 	}
 	return animationRotationValues{x: x, y: y, z: z}
-}
-
-func clampAnimationFloat(value, low, high float32) float32 {
-	return min(max(value, low), high)
 }
 
 func (r *animationRotationValues) set(target animationTargetCode, value float32) bool {

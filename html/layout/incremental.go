@@ -366,16 +366,16 @@ func layoutBlockSized(box *Box, width, height style.Value, containing, absolute 
 	}
 	if ctx.uncached == 0 && !box.affectedByFloats(ctx) && previous.valid && !previous.dirty && previous.measurement == measurement && previous.width == widthKey && previous.height == heightKey {
 		if previous.containing == containing && previous.absolute == absolute {
-			translateBox(box, -previous.placementX, -previous.placementY, ctx)
+			translateLayoutBox(box, -previous.placementX, -previous.placementY, translatePlacement, ctx)
 			box.reflow.placementX, box.reflow.placementY = 0, 0
 			cache.Work.Reused++
 			box.reflow.pass = cache.pass
 			return
 		}
 		if (previous.shiftable || previous.pass == cache.pass && previous.placementReusable) && previous.containing.Width == containing.Width && previous.containing.Height == containing.Height {
-			translateBox(box, -previous.placementX, -previous.placementY, ctx)
+			translateLayoutBox(box, -previous.placementX, -previous.placementY, translatePlacement, ctx)
 			box.reflow.placementX, box.reflow.placementY = 0, 0
-			translateLayoutBox(box, containing.X-previous.containing.X, containing.Y-previous.containing.Y, true, ctx)
+			translateLayoutBox(box, containing.X-previous.containing.X, containing.Y-previous.containing.Y, translateFlow, ctx)
 			box.reflow.containing, box.reflow.absolute, box.reflow.valid = containing, absolute, true
 			cache.Work.Translated++
 			box.reflow.pass = cache.pass

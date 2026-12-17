@@ -57,7 +57,7 @@ func auditRegisterColumns(world *World, count int) []componentID {
 	for i := range ids {
 		id := componentID(len(world.componentInfos))
 		ids[i] = id
-		world.componentInfos = append(world.componentInfos, componentInfo{newColumn: newTypedColumn[int]})
+		world.componentInfos = append(world.componentInfos, componentInfo{newColumn: newTypedColumn[int], removeValue: removeValue[int]})
 	}
 	return ids
 }
@@ -69,7 +69,7 @@ func BenchmarkAuditTransitionBinding(b *testing.B) {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			world := NewWorld()
 			ids := auditRegisterColumns(world, count)
-			source := world.archetypeFor(ids)
+			source := world.archetypeFor(ids, copyIDs)
 			removed := maskForInto(nil, ids[len(ids)-1:])
 			b.Run("Removal", func(b *testing.B) {
 				binding := &patchBinding{world: world, removed: removed}
@@ -110,7 +110,7 @@ func BenchmarkAuditQueryHistoricalArchetypes(b *testing.B) {
 						ids = append(ids, id)
 					}
 				}
-				world.archetypeForOwned(ids)
+				world.archetypeFor(ids, takeIDs)
 			}
 			view := world.Query[testPosition]()
 			view.All(func(Entity, ComponentAccess[testPosition]) bool { return true })

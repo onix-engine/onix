@@ -697,10 +697,8 @@ func (d *openGLESDriver) RendererInfo() RendererInfo {
 	return RendererInfo{Backend: "OpenGL ES 3", Device: d.deviceName, RenderTargetBottomLeft: true}
 }
 
-func (d *openGLESDriver) Activate() { d.makeContextCurrent() }
-
 func (d *openGLESDriver) BeginFrame(clear Color) error {
-	d.makeContextCurrent()
+	d.Activate()
 	if d.activeTarget.Valid() {
 		return errors.New("render: OpenGL ES render target is still active")
 	}
@@ -1498,7 +1496,7 @@ func (d *openGLESDriver) TrimIdleBuffers() error {
 	if d.frameActive || d.activeTarget.Valid() {
 		return errors.New("render: cannot trim inside a frame")
 	}
-	d.makeContextCurrent()
+	d.Activate()
 	for i := range d.uploads {
 		if C.onix_gl_trim_idle_uploads(&d.uploads[i]) == 0 {
 			return errors.New("render: wait for OpenGL ES uploads")
@@ -1518,15 +1516,13 @@ func (d *openGLESDriver) ResizeSurface(width, height int) error {
 	return nil
 }
 
-func (d *openGLESDriver) SetVSync(enabled bool) { d.setContextVSync(enabled) }
-
 func (d *openGLESDriver) Destroy() {
 	if d == nil || d.destroyed {
 		return
 	}
 	d.destroyed = true
 	d.textureUpload.release()
-	d.makeContextCurrent()
+	d.Activate()
 	d.deleteRenderTarget(d.surfaceTarget, true)
 	d.surfaceTarget = nil
 	d.targets.Range(func(target *glesRenderTarget) bool {
@@ -1638,13 +1634,9 @@ func (d *openGLESDriver) createGeometry(shape bool) glesGeometry {
 	if shape {
 		d.configureShapeAttributes(0, true)
 	} else {
-		d.configureSpriteAttributes(0, true)
+		C.onix_gl_sprite_attributes(C.GLsizei(unsafe.Sizeof(Instance2D{})), 0, C.GL_TRUE)
 	}
 	return geometry
-}
-
-func (d *openGLESDriver) configureSpriteAttributes(base uintptr, initialize bool) {
-	C.onix_gl_sprite_attributes(C.GLsizei(unsafe.Sizeof(Instance2D{})), C.uintptr_t(base), C.int(glesBoolean(initialize)))
 }
 
 func (d *openGLESDriver) configureShapeAttributes(base uintptr, initialize bool) {

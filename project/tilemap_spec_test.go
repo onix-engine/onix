@@ -7,6 +7,17 @@ import (
 	"github.com/onix-engine/onix/internal/typedbin"
 )
 
+func TestTilemapValidateTilesetPath(t *testing.T) {
+	var spec TilemapSpec
+	if err := spec.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	spec.Tileset = "/tiles.png"
+	if err := spec.Validate(); err == nil {
+		t.Fatal("absolute tileset path accepted")
+	}
+}
+
 func TestTilemapNormalizeDoesNotOverflowDimensions(t *testing.T) {
 	spec := TilemapSpec{Width: int(^uint(0) >> 1), Height: 2, Tiles: []int{1}}
 	spec.Normalize()

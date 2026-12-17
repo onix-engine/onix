@@ -53,7 +53,9 @@ func newPatchBinding(world *World, writes []componentID, removed []ComponentType
 	return &patchBinding{world: world, writes: entries, removed: mask}
 }
 
-func (p *patchBinding) reserve(capacity int) {
+// Reserve prepares populated or preallocated source archetypes and reserves
+// each destination for capacity entities. Unused shapes still need warming.
+func (p *patchBinding) Reserve(capacity int) {
 	p.require()
 	p.world.assertStructuralMutationAllowed()
 	if capacity <= 0 {
@@ -196,7 +198,7 @@ func (p *patchBinding) bindTransition(source *archetype) *patchTransition {
 	for _, write := range p.writes[writeIndex:] {
 		ids = append(ids, write.id)
 	}
-	t.target = p.world.archetypeForOwned(ids)
+	t.target = p.world.archetypeFor(ids, takeIDs)
 	writeIndex = 0
 	for i, id := range t.target.ids {
 		if writeIndex < len(p.writes) && p.writes[writeIndex].id == id {

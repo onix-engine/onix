@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"time"
+	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -415,7 +416,7 @@ func stepNumberInput(world *ecs.World, entity ecs.Entity, direction int, moveCar
 	field = world.GetMut[TextField](entity)
 	field.Value = next
 	if moveCaret {
-		field.Caret = runeCount(next)
+		field.Caret = utf8.RuneCountInString(next)
 	}
 	if input := world.GetMut[NumberInput](entity); input != nil {
 		input.Changed = true
@@ -434,7 +435,7 @@ func isSelectorPick(world *ecs.World, entity ecs.Entity) bool {
 func controlTheme(world *ecs.World) Theme {
 	theme, ok := world.GetResource[Theme]()
 	if ok {
-		theme = themeWithDefaults(theme)
+		theme = ThemeWithDefaults(theme)
 	} else {
 		theme = DefaultTheme()
 	}

@@ -68,7 +68,7 @@ func SpawnVirtualJoystick(world *ecs.World, opts VirtualJoystickOptions) ecs.Ent
 		knobSize = size * 0.46
 	}
 	knobSize = min(max(knobSize, 0), size)
-	theme := themeForWorld(world, opts.Theme)
+	theme := ThemeForWorld(world, opts.Theme)
 	root := ControlOptions{X: opts.X, Y: opts.Y, Width: size, Height: size, StackIndex: theme.StackIndex, Disabled: opts.Disabled, PassThrough: opts.PassThrough}
 	entity := world.Spawn(newInteractiveBundle(root, 0))
 	track := spawnSurfacePart[VirtualJoystickTrackPart](world, entity, 0, 0, size, size, theme.Surface, theme.StackIndex)

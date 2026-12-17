@@ -143,13 +143,3 @@ func (n *Node) writeTo(builder *strings.Builder, depth int) {
 		child.writeTo(builder, depth+1)
 	}
 }
-
-// CopyAttributes copies into independently writable storage.
-func (n *Node) CopyAttributes(source *Node) {
-	n.AttributeSet.copyFrom(&source.AttributeSet)
-}
-
-// EqualAttributes compares authored attributes without exposing their storage.
-func (n *Node) EqualAttributes(other *Node) bool {
-	return n.AttributeSet.equal(&other.AttributeSet)
-}

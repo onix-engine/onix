@@ -15,7 +15,7 @@ func (r *Runtime) HandleHTMLEvent(event htmlui.Event) error {
 		return ErrBusy
 	}
 	owner, ok := r.world.Get[entityOwner](event.Entity)
-	if !ok || !owner.context.running() || !owner.context.enabled || owner.context.scene.state != SceneActive || !scene.IsInteractive(r.world, event.Entity) {
+	if !ok || !owner.context.Active() || !scene.IsInteractive(r.world, event.Entity) {
 		return nil
 	}
 	c := owner.context
@@ -33,7 +33,7 @@ type HTMLNode struct {
 }
 
 func HTML(c *Context, surface Entity) (HTMLNode, error) {
-	if !c.usable() {
+	if !c.Alive() {
 		return HTMLNode{}, ErrDisposed
 	}
 	if !c.owns(surface) {
@@ -45,7 +45,7 @@ func HTML(c *Context, surface Entity) (HTMLNode, error) {
 }
 
 func (n HTMLNode) valid() bool {
-	if !n.context.usable() {
+	if !n.context.Alive() {
 		return false
 	}
 	value, ok := n.context.Get[htmlui.Surface](n.surface)

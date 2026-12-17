@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	resourceBuildPipelineVersion = 22
+	resourceBuildPipelineVersion = 23
 	resourceBuildReportVersion   = 2
 	resourceBuildCacheFile       = "cache.json"
 )
@@ -59,6 +59,7 @@ type resourceBuildCacheManifest struct {
 	Fingerprint string              `json:"fingerprint"`
 	Report      resourceBuildReport `json:"report"`
 	Version     int                 `json:"version"`
+	StaticCSS   bool                `json:"staticCSS,omitempty"`
 }
 
 func newResourceBuildReport(fingerprint string, options resourcePackageOptions, capacity int) resourceBuildReport {
@@ -255,6 +256,9 @@ func restoreCachedResourceBuild(projectDir, outputDir, fingerprint string, optio
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Cached resource packages ready", Value: 1})
 	}
+	if options.omitted != nil && !manifest.StaticCSS {
+		options.omitted.html &^= htmlRuntimeCSS
+	}
 	return catalog, catalogData, true
 }
 
@@ -283,7 +287,7 @@ func cachedPackagesValid(cacheDir string, catalog resource.Catalog, progress fun
 	return true
 }
 
-func storeCachedResourceBuild(projectDir, outputDir string, catalog resource.Catalog, catalogData []byte, report resourceBuildReport) {
+func storeCachedResourceBuild(projectDir, outputDir string, catalog resource.Catalog, catalogData []byte, report resourceBuildReport, staticCSS bool) {
 	cacheDir := resourceBuildCacheDirectory(projectDir, resourcePackageOptions{Platform: report.Platform, Mode: report.Mode})
 	parent := filepath.Dir(cacheDir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -305,7 +309,7 @@ func storeCachedResourceBuild(projectDir, outputDir string, catalog resource.Cat
 		}
 	}
 	manifest := resourceBuildCacheManifest{
-		Version: resourceBuildPipelineVersion, Fingerprint: report.Fingerprint, Report: report,
+		Version: resourceBuildPipelineVersion, Fingerprint: report.Fingerprint, Report: report, StaticCSS: staticCSS,
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {

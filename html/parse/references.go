@@ -2,7 +2,6 @@ package parse
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -12,8 +11,6 @@ func detectionRune(s string) (rune, int) {
 	}
 	return utf8.DecodeRuneInString(s)
 }
-
-func isDetectionSpace(r rune) bool { return unicode.IsSpace(r) }
 
 func (p *Parser) lower(s string) string {
 	return p.decode(s, false, false, true, true)

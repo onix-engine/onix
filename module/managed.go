@@ -13,7 +13,7 @@ type ownedResource interface {
 }
 
 func (c *Context) Own[T ownedResource](resource T) error {
-	if !c.usable() {
+	if !c.Alive() {
 		return ErrDisposed
 	}
 	c.managed = append(c.managed, resource)
@@ -34,9 +34,6 @@ func (c *Context) Disown[T ownedResource](resource T) {
 		}
 	}
 }
-
-func (c *Context) Alive() bool  { return c.usable() }
-func (c *Context) Active() bool { return c.usable() && c.enabled && c.scene.state == SceneActive }
 
 func syncSceneResources(s *Scene, active bool) error {
 	var err error

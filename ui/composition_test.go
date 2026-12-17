@@ -80,7 +80,7 @@ func TestAuthoredSelectionElementUsesLayersForMultipleLines(t *testing.T) {
 	owner := SpawnControl(world, ControlOptions{Width: 160, Height: 80}, TextField{
 		Value: "ab\ncde\nfg", Anchor: 1, Caret: 8, Focused: true,
 	})
-	theme := themeForWorld(world, Theme{})
+	theme := ThemeForWorld(world, Theme{})
 	value := spawnText[ValuePart](world, owner, 12, 10, "ab\ncde\nfg", theme)
 	if err := BindRelation[Control](world, value, owner); err != nil {
 		t.Fatalf("bind value element: %v", err)
@@ -131,7 +131,7 @@ func TestAuthoredControlSyncDoesNotAllocateAfterWarmup(t *testing.T) {
 	owner := SpawnControl(world, ControlOptions{Width: 160, Height: 80}, TextField{
 		Value: "ab\ncde\nfg", Anchor: 1, Caret: 8, Focused: true,
 	})
-	theme := themeForWorld(world, Theme{})
+	theme := ThemeForWorld(world, Theme{})
 	value := spawnText[ValuePart](world, owner, 12, 10, "ab\ncde\nfg", theme)
 	if err := BindRelation[Control](world, value, owner); err != nil {
 		t.Fatal(err)
@@ -247,7 +247,7 @@ func TestAuthoredTextareaCaretBlinks(t *testing.T) {
 func spawnAuthoredTextarea(t *testing.T, world *ecs.World) (ecs.Entity, ecs.Entity) {
 	t.Helper()
 	owner := SpawnControl(world, ControlOptions{X: 20, Y: 30, Width: 180, Height: 80}, TextControl[Textarea]{Value: "ab\ncd"})
-	theme := themeForWorld(world, Theme{})
+	theme := ThemeForWorld(world, Theme{})
 	value := spawnText[ValuePart](world, owner, 12, 10, "ab\ncd", theme)
 	selection := spawnAuthoredTextFieldSprite(world, owner, 0, 0, 1, 1)
 	caret := spawnAuthoredTextFieldSprite(world, owner, 12, 10, 1, 24)

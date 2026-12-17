@@ -63,7 +63,7 @@ type environmentEncoder interface {
 type rgbmEnvironmentEncoder struct{}
 type rgbeEnvironmentEncoder struct{}
 
-func bakeEnvironment[S RadianceSource, E environmentEncoder, F environmentRadianceSampler[S]](source S, width, samples int, encoder E, filter F) (*image.NRGBA, error) {
+func bakeEnvironment[S any, E environmentEncoder, F environmentRadianceSampler[S]](source S, width, samples int, encoder E, filter F) (*image.NRGBA, error) {
 	if width < 16 || width > 2048 || width%2 != 0 || samples < 16 || samples > 4096 {
 		return nil, errors.New("graphics: invalid environment bake dimensions or sample count")
 	}
@@ -199,7 +199,7 @@ func (rgbeEnvironmentEncoder) encode(dst []byte, value mgl32.Vec3) {
 }
 
 // The sampler is chosen once through generics, outside the convolution loops.
-type environmentRadianceSampler[S RadianceSource] interface {
+type environmentRadianceSampler[S any] interface {
 	sample(S, mgl32.Vec3, float32) mgl32.Vec3
 	diffuse(S, mgl32.Vec3) (mgl32.Vec3, bool)
 }

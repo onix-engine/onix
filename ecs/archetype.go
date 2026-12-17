@@ -140,12 +140,10 @@ func (a *archetype) edge(id componentID) (uint32, bool) {
 	return 0, false
 }
 
-func (a *archetype) has(id componentID) bool {
-	return a.mask.has(id)
-}
-
 // column returns the storage for one component, or nil when this table does
-// not own it. Callers rely on nil to detect a missing column.
+// not own it. Share the lookup across typed query and spawner instantiations.
+//
+//go:noinline
 func (a *archetype) column(id componentID) *columnState {
 	index := a.columnIndex(id)
 	if index < 0 {

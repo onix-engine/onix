@@ -76,7 +76,7 @@ func (c *Context) Root() Entity       { return Entity{c, c.root} }
 
 // Element resolves only authored private content inside this module.
 func (c *Context) Element(name string) (Entity, error) {
-	if !c.usable() {
+	if !c.Alive() {
 		return Entity{}, ErrDisposed
 	}
 	e := c.elements[name]
@@ -88,21 +88,24 @@ func (c *Context) Element(name string) (Entity, error) {
 
 // Resource returns a typed, privately declared resource installed by a feature.
 func (c *Context) Resource[T any](kind, name string) (T, error) {
-	if !c.usable() || c.resources == nil {
+	if !c.Alive() || c.resources == nil {
 		var zero T
 		return zero, ErrDisposed
 	}
 	return c.resources.store.LoadNamedResource[T](kind, name)
 }
-func (c *Context) usable() bool { return c != nil && c.live && !c.disposing && !c.runtime.closed }
+
+func (c *Context) Alive() bool  { return c != nil && c.live && !c.disposing && !c.runtime.closed }
+func (c *Context) Active() bool { return c.Alive() && c.enabled && c.scene.state == SceneActive }
+
 func (c *Context) running() bool {
-	return c.usable() && c.scene.running()
+	return c.Alive() && c.scene.running()
 }
 func (s *Scene) running() bool {
 	return s.state == SceneActive || s.runtime.preparation != nil && s.runtime.preparation.scene == s
 }
 func (c *Context) acceptsEvent(kind eventKind) bool {
-	return c.usable() && c.enabled && (c.scene.running() || kind == engineEvent && c.definition == nil && c.scene.state == SceneSuspended)
+	return c.Alive() && c.enabled && (c.scene.running() || kind == engineEvent && c.definition == nil && c.scene.state == SceneSuspended)
 }
 func (c *Context) owns(e Entity) bool {
 	return c != nil && c.live && e.owner == c && e.entity != 0 && (c.runtime.privateSpawns[e.entity].owner == c || c.runtime.entityContext(e.entity) == c)
@@ -134,7 +137,7 @@ func (c *Context) Set[T any](e Entity, value T) error {
 }
 
 func (c *Context) insertPrivate[T any](entity ecs.Entity, value T) error {
-	if !c.usable() {
+	if !c.Alive() {
 		return ErrDisposed
 	}
 	if c.runtime.busy {
@@ -201,7 +204,7 @@ func (c *Context) Each[T any](visit func(Entity, T) bool) (err error) {
 }
 
 func (c *Context) Spawn(parent Entity) (Entity, error) {
-	if !c.usable() || c.definition == nil {
+	if !c.Alive() || c.definition == nil {
 		return Entity{}, ErrDisposed
 	}
 	if parent == (Entity{}) {
@@ -241,7 +244,7 @@ func (c *Context) Despawn(e Entity) error {
 }
 
 func (c *Context) Reparent(child, parent Entity) error {
-	if !c.usable() {
+	if !c.Alive() {
 		return ErrDisposed
 	}
 	if !c.owns(child) || !c.owns(parent) || child.entity == c.root || child == parent {
@@ -277,7 +280,7 @@ func (c *Context) Dispose() error {
 // OpenResource accepts a declared private resource name, not an arbitrary path.
 // The module chooses its file layout; no resources/ directory is imposed.
 func (c *Context) OpenResource(name string) (fs.File, error) {
-	if !c.usable() || c.definition == nil || c.resources == nil {
+	if !c.Alive() || c.definition == nil || c.resources == nil {
 		return nil, ErrDisposed
 	}
 	index, ok := slices.BinarySearchFunc(c.definition.Resources, name, func(p project.CompiledModResource, name string) int { return cmp.Compare(p.Name, name) })
@@ -290,7 +293,7 @@ func (c *Context) OpenResource(name string) (fs.File, error) {
 // OpenFile serves inline component paths and other module-private files.
 // Resolution uses the same ownership boundary as the project compiler.
 func (c *Context) OpenFile(name string) (fs.File, error) {
-	if !c.usable() || c.definition == nil || c.resources == nil {
+	if !c.Alive() || c.definition == nil || c.resources == nil {
 		return nil, ErrDisposed
 	}
 	return c.resources.store.OpenFile(name)
@@ -321,7 +324,7 @@ func (r *Runtime) HandleInput(event scene.InputEvent) error {
 		r.busy = true
 		var err error
 		for _, s := range r.scenes {
-			if s.state == SceneActive && s.context.usable() {
+			if s.state == SceneActive && s.context.Alive() {
 				err = joinError(err, r.deliverInput(&s.context, Input{Event: event}))
 			}
 		}
@@ -337,7 +340,7 @@ func (r *Runtime) HandleInput(event scene.InputEvent) error {
 		entity = parent.Entity
 		owner, ok = r.world.Get[entityOwner](entity)
 	}
-	if !ok || !scene.IsInteractive(r.world, event.Entity) || !owner.context.usable() || !owner.context.enabled || owner.context.scene.state != SceneActive {
+	if !ok || !scene.IsInteractive(r.world, event.Entity) || !owner.context.Active() {
 		return nil
 	}
 	c := owner.context

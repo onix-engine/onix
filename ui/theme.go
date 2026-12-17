@@ -53,12 +53,10 @@ func DefaultTheme() Theme {
 	}
 }
 
-func themeWithDefaults(theme Theme) Theme {
+// ThemeWithDefaults fills omitted values with the standard UI theme.
+func ThemeWithDefaults(theme Theme) Theme {
 	return themeWithFallback(theme, DefaultTheme())
 }
-
-// ThemeWithDefaults fills omitted values with the standard UI theme.
-func ThemeWithDefaults(theme Theme) Theme { return themeWithDefaults(theme) }
 
 func themeWithFallback(theme, fallback Theme) Theme {
 	if theme.Font == nil {
@@ -86,16 +84,14 @@ func themeWithFallback(theme, fallback Theme) Theme {
 	return theme
 }
 
-func themeForWorld(world *ecs.World, theme Theme) Theme {
+// ThemeForWorld resolves a theme against the world's configured theme.
+func ThemeForWorld(world *ecs.World, theme Theme) Theme {
 	fallback := DefaultTheme()
 	if configured, ok := world.GetResource[Theme](); ok {
 		fallback = themeWithFallback(configured, fallback)
 	}
 	return themeWithFallback(theme, fallback)
 }
-
-// ThemeForWorld resolves a theme against the world's configured theme.
-func ThemeForWorld(world *ecs.World, theme Theme) Theme { return themeForWorld(world, theme) }
 
 func colorOr(value, fallback graphics.ColorRGBA) graphics.ColorRGBA {
 	if value.R == 0 && value.G == 0 && value.B == 0 && value.A == 0 {

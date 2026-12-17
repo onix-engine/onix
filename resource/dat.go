@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"io"
 	iofs "io/fs"
+	"math"
 	"os"
 	"path"
 	"slices"
@@ -394,7 +395,7 @@ func NewReader(source io.ReaderAt, size int64, assets []AssetInfo) (*Reader, err
 	if indexSize > uint64(size-headerSize) || dataSize > uint64(size-headerSize)-indexSize || uint64(headerSize)+indexSize+dataSize != uint64(size) {
 		return nil, errors.New("resource: package size fields are invalid")
 	}
-	if indexSize > uint64(maxInt()) {
+	if indexSize > math.MaxInt {
 		return nil, errors.New("resource: package index is too large")
 	}
 	if uint64(count) > indexSize/minIndexEntrySize {
@@ -476,10 +477,6 @@ func validateResourcePath(name string) error {
 	return nil
 }
 
-func maxInt() int {
-	return int(^uint(0) >> 1)
-}
-
 func (r *Reader) Close() error {
 	if r == nil {
 		return nil
@@ -519,7 +516,7 @@ func (r *Reader) ReadFile(name string) ([]byte, error) {
 		return nil, &iofs.PathError{Op: "read", Path: name, Err: iofs.ErrClosed}
 	}
 	asset := r.assets[index]
-	if asset.Size > int64(maxInt()) {
+	if asset.Size > math.MaxInt {
 		return nil, &iofs.PathError{Op: "read", Path: name, Err: errors.New("resource is too large")}
 	}
 	data := make([]byte, int(asset.Size))
@@ -634,17 +631,10 @@ func (r *Reader) Stat(name string) (iofs.FileInfo, error) {
 		}
 		return fileInfo{name: path.Base(name), size: r.assets[index].Size, mode: 0o444}, nil
 	}
-	if r.hasDirectory(name) {
+	if name == "." || assetsHavePrefix(r.assets, name+"/") {
 		return fileInfo{name: path.Base(name), mode: iofs.ModeDir | 0o555}, nil
 	}
 	return nil, &iofs.PathError{Op: "stat", Path: name, Err: iofs.ErrNotExist}
-}
-
-func (r *Reader) hasDirectory(name string) bool {
-	if name == "." {
-		return true
-	}
-	return assetsHavePrefix(r.assets, name+"/")
 }
 
 func assetsHavePrefix(assets []AssetInfo, prefix string) bool {
@@ -689,9 +679,9 @@ func appendDirectoryEntries(result []iofs.DirEntry, assets []AssetInfo, prefix s
 		}
 		previous = base
 		if found && suffix != "" {
-			result = append(result, dirEntry{info: fileInfo{name: base, mode: iofs.ModeDir | 0o555}})
+			result = append(result, fileInfo{name: base, mode: iofs.ModeDir | 0o555})
 		} else {
-			result = append(result, dirEntry{info: fileInfo{name: base, size: asset.Size, mode: 0o444}})
+			result = append(result, fileInfo{name: base, size: asset.Size, mode: 0o444})
 		}
 	}
 	return result
@@ -747,10 +737,6 @@ func (b *Blob) Info() AssetInfo {
 	if b == nil {
 		return AssetInfo{}
 	}
-	return b.assetInfo()
-}
-
-func (b *Blob) assetInfo() AssetInfo {
 	if b.identity != nil {
 		return b.identity.resolve()
 	}
@@ -765,10 +751,7 @@ func (b *Blob) Size() int64 {
 }
 
 func (b *Blob) ContentID() ContentID {
-	if b == nil {
-		return ContentID{}
-	}
-	return b.assetInfo().ContentID
+	return b.Info().ContentID
 }
 
 func (b *Blob) Bytes() ([]byte, error) {
@@ -783,7 +766,7 @@ func (b *Blob) Bytes() ([]byte, error) {
 				return
 			}
 		}
-		if b.info.Size > int64(maxInt()) {
+		if b.info.Size > math.MaxInt {
 			b.loadErr = errors.New("resource is too large")
 			return
 		}
@@ -812,7 +795,7 @@ func (b *Blob) ReadAll() ([]byte, error) {
 	if b == nil || b.closed.Load() || b.source == nil {
 		return nil, iofs.ErrClosed
 	}
-	if b.info.Size > int64(maxInt()) {
+	if b.info.Size > math.MaxInt {
 		return nil, errors.New("resource is too large")
 	}
 	data := make([]byte, int(b.info.Size))
@@ -966,12 +949,8 @@ func (i fileInfo) ModTime() time.Time  { return time.Time{} }
 func (i fileInfo) IsDir() bool         { return i.mode.IsDir() }
 func (i fileInfo) Sys() any            { return nil }
 
-type dirEntry struct{ info fileInfo }
-
-func (e dirEntry) Name() string                 { return e.info.Name() }
-func (e dirEntry) IsDir() bool                  { return e.info.IsDir() }
-func (e dirEntry) Type() iofs.FileMode          { return e.info.Mode().Type() }
-func (e dirEntry) Info() (iofs.FileInfo, error) { return e.info, nil }
+func (i fileInfo) Type() iofs.FileMode          { return i.mode.Type() }
+func (i fileInfo) Info() (iofs.FileInfo, error) { return i, nil }
 
 type memoryFile struct {
 	*bytes.Reader

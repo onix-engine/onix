@@ -147,3 +147,61 @@ func TestCompiledDocumentRejectsMalformedTree(t *testing.T) {
 		t.Fatal("accepted child indices outside the document")
 	}
 }
+
+func TestStaticCSSCompiledCascade(t *testing.T) {
+	const source = `<style>
+        button { width:25vw; padding:8px 12px !important; padding-left:1px; margin:0 0 14px;
+                 border:0; line-height:24px; color:red; cursor:pointer }
+        button:hover { color:blue }
+        button.tile { width:42px }
+        button:disabled { color:green; cursor:default }
+    </style><p id="caption">title</p><button id="play">play</button>`
+	data, static, err := CompileDocumentWithCSS(source)
+	if err != nil || !static {
+		t.Fatalf("expected static CSS, got %t, %v", static, err)
+	}
+	page, err := OpenCompiledDocument(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	button := page.Document.FindByID("play")
+	caption := page.Document.FindByID("caption")
+	for _, size := range []float64{16, 23} {
+		sheet, err := page.stylesheet(nil, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range []struct {
+			class, cursor   string
+			width           float64
+			color           style.Color
+			hover, disabled bool
+		}{
+			{"", "pointer", 80, style.Color{R: 255, A: 255}, false, false},
+			{"tile", "pointer", 42, style.Color{B: 255, A: 255}, true, false},
+			{"tile", "default", 42, style.Color{G: 128, A: 255}, false, true},
+		} {
+			button.SetAttr("class", state.class)
+			if state.disabled {
+				button.SetAttr("disabled", "")
+			} else {
+				button.RemoveAttr("disabled")
+			}
+			var input css.State
+			if state.hover {
+				input.Hovered = button
+			}
+			got, err := style.ComputeFresh(page.Document, sheet, style.Viewport{Width: 320, Height: 600}, &input, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := got[button]
+			if got[caption].Margin.Top != style.LengthPx(size) || b.Width != style.LengthPx(state.width) ||
+				b.Margin.Bottom != style.LengthPx(14) || b.Padding.Left != style.LengthPx(12) || b.Padding.Top != style.LengthPx(8) ||
+				b.BorderWidth.Top != style.LengthPx(0) || b.BorderColor.Top.Color != state.color ||
+				b.Color.Color != state.color || b.Cursor.String() != state.cursor || b.LineHeight != style.LengthPx(24) {
+				t.Fatalf("size %g state %+v: margin=%v width=%v padding=%v border color=%v color=%v cursor=%s line-height=%v", size, state, got[caption].Margin.Top, b.Width, b.Padding.Left, b.BorderColor.Top.Color, b.Color.Color, b.Cursor, b.LineHeight)
+			}
+		}
+	}
+}
