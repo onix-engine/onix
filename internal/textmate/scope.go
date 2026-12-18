@@ -7,6 +7,7 @@ const (
 	variable
 	keyword
 	typeName
+	namedType
 	function
 	number
 	constant
@@ -36,6 +37,7 @@ var scopes = [...]struct{ capture, name string }{
 	variable:      {"variable", "variable.other.readwrite"},
 	keyword:       {"keyword", "keyword.control"},
 	typeName:      {"type", "support.type"},
+	namedType:     {"type", "entity.name.type"},
 	function:      {"function", "entity.name.function"},
 	number:        {"number", "constant.numeric"},
 	constant:      {"constant", "constant.language"},

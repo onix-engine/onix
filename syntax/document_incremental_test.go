@@ -56,6 +56,7 @@ func TestDocumentMultilineStatesAndSplices(t *testing.T) {
 		{"page.php", "<a title='before <?= $name ?> after'>\n<?php /* note\n */ echo 1; ?>\n", "?> after", "\n?> after"},
 		{"List.tsx", "const list = <>\n<Card title={name}>\n{items.map(x => <b>{x}</b>)}\n</Card></>;\n", "title={name}", "title=\"name\""},
 		{"go.mod", "require (\nrequire v1.0.0\n)\nignore ./dist\n", "require (", "require"},
+		{"user.proto", "enum State {\n  UNKNOWN = 0;\n}\nmessage User { string name = 1; }\n", "enum", "message"},
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			var doc Document

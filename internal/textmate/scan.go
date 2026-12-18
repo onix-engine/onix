@@ -19,6 +19,7 @@ type State struct {
 	attr                                                 htmlAttribute
 	htmlQuote                                            byte
 	php                                                  phpMode
+	proto                                                protoContext
 	inTag, attrValue, vueExpression                      bool
 	phpComment, phpHeredoc, modBlock, stripTabs, heredoc bool
 }
@@ -247,10 +248,13 @@ func (s scanner) code(st *State, i int) int {
 						continue
 					}
 				}
-				s.token(start, i, s.wordKind(start, i))
+				s.token(start, i, s.wordKind(start, i, st))
 			} else {
 				_, size := utf8.DecodeRuneInString(text[i:])
 				i += size
+				if g.id == "proto" {
+					st.proto.separator(text[start])
+				}
 				k := punctuation
 				if strings.ContainsRune("+-*/%=!<>|&^~", rune(text[start])) {
 					k = operator
@@ -271,9 +275,13 @@ func (s scanner) lineCommentEnd(i int) int {
 	return len(s.text)
 }
 
-func (s scanner) wordKind(start, end int) kind {
+func (s scanner) wordKind(start, end int, st *State) kind {
 	word := s.text[start:end]
-	if k := s.g.lookupWord(word); k != plain {
+	k := s.g.lookupWord(word)
+	if s.g.id == "proto" {
+		return st.proto.word(word, k)
+	}
+	if k != plain {
 		return k
 	}
 	switch word {

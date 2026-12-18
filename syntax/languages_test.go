@@ -49,6 +49,29 @@ const done = true;`, want: []wantToken{
 			{"active", "attribute", "source.tsx"}, {"ready", "variable", "source.tsx"}, {"span", "tag", "source.tsx"},
 			{"format", "function", "source.tsx"}, {"true", "constant", "source.tsx"},
 		}},
+		{path: "api/v1/user.proto", language: "proto", fence: "protobuf", source: `syntax = "proto3";
+package api.v1;
+import public 'user/types.proto';
+option (api.custom).enabled = false;
+enum State { UNKNOWN = 0; }
+message User {
+  repeated bytes data = 1 [deprecated = true];
+  map<string, api.Role> roles = 2;
+  optional string /* 中文
+  */ message = 3;
+  oneof contact { string email = 4; }
+}
+service Users { rpc List(User) returns (stream User); } // RPC`, want: []wantToken{
+			{"syntax", "keyword", "source.proto"}, {`"proto3"`, "string", "source.proto"}, {"v1", "module", "source.proto"},
+			{"public", "keyword", "source.proto"}, {"'user/types.proto'", "string", "source.proto"}, {"State", "type", "entity.name.type.proto"},
+			{"UNKNOWN", "constant", "source.proto"}, {"repeated", "keyword", "source.proto"}, {"bytes", "type", "support.type.proto"},
+			{"enabled", "attribute", "source.proto"}, {"deprecated", "attribute", "source.proto"}, {"true", "constant", "source.proto"},
+			{"map", "keyword", "source.proto"}, {"Role", "type", "entity.name.type.proto"},
+			{"roles", "property", "source.proto"}, {"2", "number", "source.proto"}, {"/* 中文", "comment", "source.proto"},
+			{"message", "property", "source.proto"}, {"oneof", "keyword", "source.proto"}, {"contact", "property", "source.proto"},
+			{"Users", "type", "source.proto"}, {"List", "function", "source.proto"}, {"stream", "keyword", "source.proto"},
+			{"// RPC", "comment", "source.proto"},
+		}},
 		{path: "project/go.mod", language: "gomod", fence: "go.mod", source: `module example.com/project
 go 1.27.0
 require (

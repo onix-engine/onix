@@ -72,7 +72,7 @@ func FuzzLineRanges(f *testing.F) {
 		if len(source) > 4096 || !utf8.ValidString(source) {
 			return
 		}
-		for _, language := range []string{"go", "html", "md", "js", "sh", "vimdoc", "tsx", "vue", "php", "gomod", "lua", "sql", "ps1"} {
+		for _, language := range []string{"go", "html", "md", "js", "sh", "vimdoc", "tsx", "vue", "php", "gomod", "lua", "sql", "ps1", "proto"} {
 			g := Select(language, nil)
 			var state State
 			var spans []Span
@@ -95,6 +95,7 @@ func FuzzLineRanges(f *testing.F) {
 
 func TestCommonLanguageLookup(t *testing.T) {
 	for _, tc := range []struct{ file, id, word string }{
+		{"API.PROTO", "proto", "edition"}, {"proto2", "proto", "required"}, {"proto3", "proto", "oneof"},
 		{"Main.java", "java", "record"}, {"app.kts", "kotlin", "fun"}, {"build.gradle", "groovy", "def"},
 		{"App.swift", "swift", "struct"}, {"View.m", "objective-c", "implementation"}, {"main.dart", "dart", "extends"},
 		{"Gemfile", "ruby", "def"}, {"draw.vert", "glsl", "uniform"}, {"draw.hlsli", "hlsl", "cbuffer"}, {"draw.wgsl", "wgsl", "fn"},
@@ -112,6 +113,7 @@ func TestWarmLanguageLines(t *testing.T) {
 		{"php", "<a title='<?= $name ?>'>text</a>"},
 		{"tsx", "const items = <ul>{list.map(i => <li key={i}>{i}</li>)}</ul>"},
 		{"gomod", "require example.org/lib v1.2.3 // indirect"},
+		{"proto", "message Item { map<string, api.Value> values = 1; }"},
 	} {
 		g := Select(tc.language, nil)
 		// Keep embedded grammars warm during the allocation measurement.

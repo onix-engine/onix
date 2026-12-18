@@ -57,6 +57,7 @@ var languages = [...]language{
 	{id: "css", root: "source.css", suffix: "css", keywords: "important media supports keyframes", flags: cBlock | singleQuote},
 	{id: "json", root: "source.json", suffix: "json"},
 	{id: "jsonc", root: "source.json.comments", suffix: "jsonc", lineComment: "//", flags: cBlock},
+	{id: "proto", root: "source.proto", suffix: "proto", aliases: "protobuf proto2 proto3", keywords: "edition enum export extend extensions group import local map max message oneof option optional package public repeated required reserved returns rpc service stream syntax to weak", types: "bool bytes double fixed32 fixed64 float int32 int64 sfixed32 sfixed64 sint32 sint64 string uint32 uint64", lineComment: "//", flags: cBlock | singleQuote},
 	{id: "yaml", root: "source.yaml", suffix: "yaml", aliases: "yml", lineComment: "#", flags: singleQuote | multilineQuote},
 	{id: "shellscript", root: "source.shell", suffix: "shell", aliases: "sh bash zsh ksh shell bashrc zshrc", keywords: "case do done elif else esac export fi for function if in local readonly return then until while", lineComment: "#", flags: singleQuote | multilineQuote},
 	{id: "markdown", root: "text.html.markdown", suffix: "markdown", aliases: "md mdown mkd"},
