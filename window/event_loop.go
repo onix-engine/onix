@@ -41,16 +41,56 @@ func (l *EventLoop) Close() {
 }
 
 func (l *EventLoop) Run() error {
+	return l.run(nil)
+}
+
+// SystemTray is implemented by *systray.Tray. Keeping the interface here
+// lets applications without a tray omit its platform dependencies.
+type SystemTray interface {
+	Open() error
+	Dispatch(window interface{ Wake() }) bool
+	Close()
+}
+
+// RunWithTray shares the UI thread with a tray, even with no windows.
+func (l *EventLoop) RunWithTray(tray SystemTray) error {
+	if err := tray.Open(); err != nil {
+		l.Close()
+		return err
+	}
+	defer tray.Close()
+	return l.run(tray)
+}
+
+func (l *EventLoop) run(tray SystemTray) error {
 	defer l.Close()
-	for len(l.windows) != 0 {
+	// Dispatch after polling native events and before sleeping. A tray action
+	// may add a first window or close the last one.
+	wait := false
+	for {
+		if len(l.windows) == 0 {
+			if tray == nil || !tray.Dispatch(nil) {
+				return nil
+			}
+			wait = false
+			continue
+		}
+		if tray != nil {
+			if !tray.Dispatch(l.windows[0].context) {
+				return nil
+			}
+			if len(l.windows) == 0 {
+				continue
+			}
+		}
+		if wait {
+			l.waiter.wait(l.windows, l.waitDuration())
+		}
 		if err := l.runFrameBatch(); err != nil {
 			return err
 		}
-		if len(l.windows) != 0 {
-			l.waiter.wait(l.windows, l.waitDuration())
-		}
+		wait = true
 	}
-	return nil
 }
 
 func (l *EventLoop) dispatchFrames() error {

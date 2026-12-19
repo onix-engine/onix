@@ -39,4 +39,22 @@ func (a *Application) Run() error {
 	return a.loop.Run()
 }
 
+// RunWithTray runs all windows and a shared system tray on the UI thread.
+func (a *Application) RunWithTray(tray window.SystemTray) error {
+	a.loop.BetweenFrames = a.BetweenFrames
+	return a.loop.RunWithTray(tray)
+}
+
+// RunWithTray runs this window with a system tray. With no window it runs
+// the tray alone. Tray.Quit also closes any remaining windows.
+func (app *App) RunWithTray(tray window.SystemTray) error {
+	var application Application
+	if app.Context != nil {
+		if err := application.Add(app, nil); err != nil {
+			return err
+		}
+	}
+	return application.RunWithTray(tray)
+}
+
 func (a *Application) Close() { a.loop.Close() }
