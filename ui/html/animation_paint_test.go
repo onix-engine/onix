@@ -126,6 +126,43 @@ func TestHTMLCSSAnimatedColorInheritanceAndCurrentColor(t *testing.T) {
 	}
 }
 
+func TestHTMLColorTransitionKeepsAnonymousTextBoxesUnpainted(t *testing.T) {
+	for _, display := range []string{"flex", "grid"} {
+		t.Run(display, func(t *testing.T) {
+			world, owner := incrementalHTMLFixture(t, `<style>
+			button {display:`+display+`;width:16px;height:16px;padding:0;border:0;border-color:transparent;border-radius:8px;
+				align-items:center;justify-content:center;line-height:16px;background:red;color:white;
+				transition:background-color 1s linear,color 1s linear}
+			button:hover {background:blue;color:black}
+			</style><button id="close">×</button>`)
+			clock := scene.NewTime()
+			world.InsertResource(clock)
+			incrementalSync(t, world)
+			button := incrementalControl(t, world, owner, "close")
+			node := incrementalHTMLNode(t, world, owner, "close")
+			label := Node{world: world, owner: owner, node: node.node.Children[0]}
+			check := func(fill, ink graphics.ColorRGBA) {
+				t.Helper()
+				if htmlCullRole(world, owner, label, htmlRoleSurface) != 0 {
+					t.Error("anonymous text box painted a second background over the rounded button")
+				}
+				sprite, ok := world.Get[scene.Sprite2D](button)
+				if !ok || sprite.Shape.Radius != 8 || sprite.Shape.Fill != fill {
+					t.Errorf("button shape = %+v, want radius 8 and fill %v", sprite.Shape, fill)
+				}
+				text, ok := world.Get[scene.Text2D](htmlCullRole(world, owner, label, htmlRoleText))
+				if !ok || text.Color != ink {
+					t.Errorf("label color = %v, want %v", text.Color, ink)
+				}
+			}
+			check(graphics.ColorRGBA{R: 1, A: 1}, graphics.White)
+			SetControlHover(world, button, true)
+			htmlAnimationStep(t, world, clock, 500*time.Millisecond)
+			check(graphics.ColorRGBA{R: .5, B: .5, A: 1}, graphics.ColorRGBA{R: .5, G: .5, B: .5, A: 1})
+		})
+	}
+}
+
 func TestHTMLCSSColorTransitionReversesAndCancels(t *testing.T) {
 	world, owner, clock := htmlAnimationFixture(t, `<style>
 	#item {width:30px;height:20px;background:red;border:2px solid red;transition:background 1s linear, border 1s linear, transform 1s linear, opacity 1s linear}

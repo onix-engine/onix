@@ -2362,15 +2362,18 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 	if focusOwner != 0 && !htmlStyleVisible(state.Styles[htmlEntityNode(world, focusOwner)]) {
 		focusOwner = 0
 	}
-	if !suppressPaint && !flattened && element.IsWidgetControl(box.Node) {
+	// Flex and grid give bare text anonymous layout boxes. Only elements own
+	// backgrounds and borders, even when the text inherits an animated color.
+	paintElement := !suppressPaint && !flattened && box.Node != nil && box.Node.Type == uinode.ElementNode
+	if paintElement && element.IsWidgetControl(box.Node) {
 		focusOwner = 0
 		controlRect = box.BorderBox()
 		control = emitHTMLControl(world, owner, state, box.Node, controlRect, box.Border, box.Style, baseStack, passThrough, visible)
-	} else if !suppressPaint && !flattened {
+	} else if paintElement {
 		if focusable, ok := htmlFocusableFromNode(owner, box.Node); ok {
 			focusOwner = ensureHTMLFocusable(world, owner, state, box.Node, box.BorderBox(), focusable, baseStack, passThrough, visible)
 		}
-		if box.Node != nil && box.Node.Type == uinode.ElementNode && box.Node.Data == "img" && paintVisible && outer.contains(box.BorderBox()) {
+		if box.Node.Data == "img" && paintVisible && outer.contains(box.BorderBox()) {
 			fragment := layout.ImageFragment{Node: box.Node, Rect: box.BorderBox(), Style: box.Style}
 			if entity, ok := spawnHTMLImage(world, owner, fragment, baseStack, visible); ok {
 				markHTMLChildNode(world, entity, box.Node)
