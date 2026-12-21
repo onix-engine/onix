@@ -12,12 +12,28 @@ import (
 	"github.com/onix-engine/onix/render"
 )
 
+func TestClosedWindowReleasesHandle(t *testing.T) {
+	var isWindow func(hwnd) int32
+	purego.RegisterLibFunc(&isWindow, user32DLL.Handle(), "IsWindow")
+	for range 2 {
+		c := NewContext(96, 96, "Window close regression", DefaultOptions())
+		c.show()
+		handle := c.window
+		sendMessageW(handle, wmClose, 0, 0)
+		c.Destroy()
+		runtime.UnlockOSThread()
+		if !c.shouldClose || c.shown || c.window != 0 || c.Device != nil || windowContexts[handle] != nil || isWindow(handle) != 0 {
+			t.Fatal("closed window still owns a native window or rendering device")
+		}
+	}
+}
+
 func TestWindowIMEFollowsTextFocus(t *testing.T) {
 	c := NewContext(96, 96, "IME focus regression", DefaultOptions())
 	defer runtime.UnlockOSThread()
 	defer c.Destroy()
 	var setFocus func(hwnd) hwnd
-	purego.RegisterLibFunc(&setFocus, user32, "SetFocus")
+	purego.RegisterLibFunc(&setFocus, user32DLL.Handle(), "SetFocus")
 	checkIME := func(stage string, want bool) {
 		t.Helper()
 		imc := immGetContext(c.window)
@@ -74,10 +90,10 @@ func TestRoundedWindowAlphaAfterActivation(t *testing.T) {
 	var getPixel func(uintptr, int32, int32) uint32
 	var flushComposition func() int32
 	var getActiveWindow func() hwnd
-	purego.RegisterLibFunc(&getDC, user32, "GetDC")
-	purego.RegisterLibFunc(&releaseDC, user32, "ReleaseDC")
-	purego.RegisterLibFunc(&getPixel, gdi32, "GetPixel")
-	purego.RegisterLibFunc(&getActiveWindow, user32, "GetActiveWindow")
+	purego.RegisterLibFunc(&getDC, user32DLL.Handle(), "GetDC")
+	purego.RegisterLibFunc(&releaseDC, user32DLL.Handle(), "ReleaseDC")
+	purego.RegisterLibFunc(&getPixel, gdi32.Handle(), "GetPixel")
+	purego.RegisterLibFunc(&getActiveWindow, user32DLL.Handle(), "GetActiveWindow")
 	purego.RegisterLibFunc(&flushComposition, syscall.NewLazyDLL("dwmapi.dll").Handle(), "DwmFlush")
 	options := DefaultOptions()
 	options.Decorations, options.CornerRadius = DecorationNone, 12

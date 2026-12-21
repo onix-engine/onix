@@ -27,9 +27,12 @@ type Item struct {
 type Tray struct {
 	Icon    image.Image
 	session *session
-	Title   string
-	Menu    []Item
-	mu      sync.Mutex
+	// OnTrayOnly runs on the UI thread once after the last window closes
+	// with KeepAliveOnWindowClose. Starting without windows does not call it.
+	OnTrayOnly func()
+	Title      string
+	Menu       []Item
+	mu         sync.Mutex
 	// KeepAliveOnWindowClose keeps the tray running after the last window closes.
 	KeepAliveOnWindowClose bool
 	// TemplateIcon lets macOS tint the icon's alpha mask in the menu bar.
@@ -187,12 +190,25 @@ func (m *menu) add(item Item, disabled bool) int32 {
 // native events. A false result tells the owner to stop its event loop.
 func (t *Tray) Dispatch(window interface{ Wake() }) bool {
 	s := t.session
-	if s == nil || window == nil && s.hadWindow && !t.KeepAliveOnWindowClose {
+	if s == nil || s.quit.Load() {
 		return false
 	}
-	s.hadWindow = s.hadWindow || window != nil
+	s.native.setWindow(window)
+	if window == nil && s.hadWindow {
+		if !t.KeepAliveOnWindowClose {
+			return false
+		}
+		s.hadWindow = false
+		if t.OnTrayOnly != nil {
+			t.OnTrayOnly()
+			// The callback may have opened a window.
+			return t.session == s && !s.quit.Load()
+		}
+	} else if window != nil {
+		s.hadWindow = true
+	}
 	for t.session == s && !s.quit.Load() {
-		id := s.native.next(window)
+		id := s.native.next(window == nil)
 		if id <= 0 {
 			return id == 0 && !s.quit.Load()
 		}

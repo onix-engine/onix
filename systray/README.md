@@ -56,3 +56,7 @@ if err := app.RunWithTray(&tray); err != nil {
 ```
 
 关窗会释放该窗口的资源。多窗口程序可用 `application.RunWithTray(&tray)`，在菜单动作中通过 `application.Add` 打开新窗口。菜单动作在 UI 线程执行，耗时工作应交给后台协程。`tray.Quit()` 可从任意协程调用，会结束事件循环并关闭其余窗口。
+
+开启 `KeepAliveOnWindowClose` 后，最后一个窗口关闭时，macOS 会移除应用的 Dock 运行标记，打开新窗口时恢复。Windows 和 Linux 的任务栏按钮随窗口关闭而移除。最小化仍会保留窗口。
+
+可以设置 `tray.OnTrayOnly`，在窗口和渲染设备释放、托盘解除对窗口的引用后清理界面缓存。每次从有窗口切换到仅托盘运行时，这个回调会在 UI 线程执行一次。直接以无窗口模式启动时不会触发。

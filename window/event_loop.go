@@ -69,11 +69,16 @@ func (l *EventLoop) run(tray SystemTray) error {
 	wait := false
 	for {
 		if len(l.windows) == 0 {
-			if tray == nil || !tray.Dispatch(nil) {
+			if tray == nil {
 				return nil
 			}
+			enterTrayMode()
+			for len(l.windows) == 0 {
+				if !tray.Dispatch(nil) {
+					return nil
+				}
+			}
 			wait = false
-			continue
 		}
 		if tray != nil {
 			if !tray.Dispatch(l.windows[0].context) {

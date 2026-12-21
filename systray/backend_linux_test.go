@@ -207,6 +207,13 @@ func TestLinuxTray(t *testing.T) {
 	tray.Close()
 
 	tray.KeepAliveOnWindowClose = true
+	transitions := 0
+	tray.OnTrayOnly = func() {
+		transitions++
+		if tray.session.native.window != nil {
+			t.Fatal("tray still references the closed window")
+		}
+	}
 	if err := tray.Open(); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +222,9 @@ func TestLinuxTray(t *testing.T) {
 	if err := click(1); err != nil {
 		t.Fatal(err)
 	}
-	tray.Dispatch(nil)
+	if !tray.Dispatch(nil) || transitions != 1 {
+		t.Fatal("missing transition to tray-only mode")
+	}
 	if tray.Dispatch(nil) {
 		t.Fatal("quit did not stop resident tray")
 	}
@@ -227,5 +236,8 @@ func TestLinuxTray(t *testing.T) {
 	}()
 	if err := tray.Run(); err != nil {
 		t.Fatal(err)
+	}
+	if transitions != 1 {
+		t.Fatal("a windowless start caused a spurious tray-only transition")
 	}
 }

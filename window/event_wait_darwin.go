@@ -11,6 +11,8 @@ import "time"
 
 type eventWaiter struct{}
 
+func enterTrayMode() { C.onix_macos_enter_tray_mode() }
+
 func (l *EventLoop) runFrameBatch() error {
 	// AppKit drains its event pool before Go runs the frame and presents it.
 	// Drain render and window callback temporaries before the idle wait.

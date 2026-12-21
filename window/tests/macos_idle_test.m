@@ -368,6 +368,29 @@ static void test_windows(OnixMacWindow *first, NSWindow *firstWindow) {
     assert(onix_macos_is_focused(first));
 }
 
+static void test_tray(OnixMacWindow *state) {
+    for (int i = 0; i < 2; i++) {
+        NSWindow *window = (NSWindow *)onix_macos_native_window(state);
+        assert(window.isVisible);
+        onix_macos_enter_tray_mode();
+        assert(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);
+        [window performClose:nil];
+        assert(onix_macos_should_close(state));
+        onix_macos_destroy(state);
+        onix_macos_enter_tray_mode();
+        assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
+        state = onix_macos_create(320, 240, "Reopen from tray", 0, 1, 40, 1, 1);
+        assert(state != NULL);
+        assert(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);
+    }
+    onix_macos_set_taskbar_visible(state, 0);
+    onix_macos_destroy(state);
+    onix_macos_enter_tray_mode();
+    state = onix_macos_create(320, 240, "Accessory", 0, 1, 40, 1, 1);
+    assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
+    onix_macos_destroy(state);
+}
+
 int main(int argc, const char **argv) {
     assert(argc == 2);
     @autoreleasepool {
@@ -388,6 +411,10 @@ int main(int argc, const char **argv) {
         else if (strcmp(argv[1], "text-input") == 0) test_text_input(state, window);
         else if (strcmp(argv[1], "titlebar") == 0) test_titlebar(state, window);
         else if (strcmp(argv[1], "windows") == 0) test_windows(state, window);
+        else if (strcmp(argv[1], "tray") == 0) {
+            test_tray(state);
+            return 0;
+        }
         else assert(false);
         onix_macos_destroy(state);
         assert([NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);

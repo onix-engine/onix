@@ -584,6 +584,19 @@ static int onix_macos_key(NSEvent *event) {
 
 // NSApplication does not retain its delegate; keep it for the app's lifetime.
 static OnixMacApplicationDelegate *onix_macos_app_delegate;
+static BOOL onix_macos_restore_dock;
+
+// AppKit owns one Dock entry for the entire process. Change policy only
+// after the last window is gone, and preserve an explicit accessory policy.
+void onix_macos_enter_tray_mode(void) {
+    @autoreleasepool {
+        if (!onix_macos_app_delegate || NSApp.activationPolicy != NSApplicationActivationPolicyRegular) return;
+        for (NSWindow *window in NSApp.windows) {
+            if ([window.contentView isKindOfClass:[OnixMacView class]]) return;
+        }
+        onix_macos_restore_dock = [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    }
+}
 
 const char *onix_macos_last_error(void) { return onix_macos_error; }
 
@@ -707,6 +720,10 @@ OnixMacWindow *onix_macos_create(int width, int height, const char *title, int t
         NSString *windowTitle = title != NULL ? [NSString stringWithUTF8String:title] : nil;
         state->window.title = windowTitle ?: @"Onix";
         [state->window center];
+        if (onix_macos_restore_dock) {
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+            onix_macos_restore_dock = NO;
+        }
         [state->window makeKeyAndOrderFront:nil];
         [state->window makeFirstResponder:state->view];
         [NSApp activateIgnoringOtherApps:YES];

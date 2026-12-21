@@ -4,6 +4,16 @@ package window
 
 /*
 #include "linux_native.h"
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+static void onix_linux_enter_tray_mode(void) {
+#if defined(__GLIBC__)
+    // Return free arena pages after the last renderer has been destroyed.
+    malloc_trim(0);
+#endif
+}
 */
 import "C"
 
@@ -14,6 +24,8 @@ import (
 )
 
 type eventWaiter struct{ descriptors []unix.PollFd }
+
+func enterTrayMode() { C.onix_linux_enter_tray_mode() }
 
 func (w *eventWaiter) wait(windows []loopWindow, timeout time.Duration) {
 	w.descriptors = w.descriptors[:0]

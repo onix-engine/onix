@@ -69,8 +69,11 @@ func (b *backend) close() {
 
 func (b *backend) wake() { C.onix_tray_wake(b.handle) }
 
-func (b *backend) next(window interface{ Wake() }) int32 {
-	return int32(C.onix_tray_next(b.handle, flag(window == nil)))
+// AppKit and Win32 wake the thread's event queue without a window reference.
+func (*backend) setWindow(interface{ Wake() }) {}
+
+func (b *backend) next(wait bool) int32 {
+	return int32(C.onix_tray_next(b.handle, flag(wait)))
 }
 
 func flag(v bool) C.int {

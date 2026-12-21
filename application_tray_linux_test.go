@@ -52,38 +52,62 @@ func TestApplicationTrayWindowClose(t *testing.T) {
 	}
 
 	for _, stay := range []bool{false, true} {
-		app := NewApp()
-		app.SetWindowSize(160, 120)
-		app.SetIdleEnabled(true)
-		app.SetRenderMode(RenderOnDemand)
 		var application Application
+		var app *App
 		var menu dbus.BusObject
-		var closed, quit bool
+		var closed, trayOnly int
+		var quit bool
 		click := func(id int32) error {
 			return menu.Call("com.canonical.dbusmenu.Event", 0, id, "clicked", dbus.MakeVariant(int32(0)), uint32(0)).Err
 		}
+		open := func() {
+			app = NewApp()
+			app.SetWindowSize(160, 120)
+			app.SetIdleEnabled(true)
+			app.SetRenderMode(RenderOnDemand)
+			if app.NativeHandle() == 0 || app.Device == nil {
+				t.Fatal("no native window or rendering device")
+			}
+			if err := application.Add(app, func() {
+				if app.NativeHandle() != 0 || app.Device != nil {
+					t.Fatal("closed callback ran before window destruction")
+				}
+				closed++
+				app = nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		open()
 		tray := systray.Tray{KeepAliveOnWindowClose: stay}
+		tray.OnTrayOnly = func() {
+			trayOnly++
+			if app != nil || trayOnly != closed {
+				t.Fatal("tray-only callback must follow each final window destruction exactly once")
+			}
+			// Reopen once, then quit on the second close.
+			if err := click(int32(trayOnly + 1)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		tray.Menu = []systray.Item{
-			{Label: "Close", Action: app.RequestClose},
+			{Label: "Close", Action: func() { app.RequestClose() }},
+			{Label: "Reopen", Action: open},
 			{Label: "Quit", Action: func() {
-				if !closed {
+				if app != nil {
 					t.Fatal("tray action ran before window destruction")
 				}
 				quit = true
 				tray.Quit()
 			}},
 		}
-		if err := application.Add(app, func() {
-			closed = true
-			if err := click(2); err != nil {
-				t.Fatal(err)
-			}
-		}); err != nil {
-			t.Fatal(err)
-		}
+		var requested int
 		application.BetweenFrames = func() error {
 			if menu == nil {
 				menu = conn.Object(<-watcher, "/Menu")
+			}
+			if app != nil && requested == closed {
+				requested++
 				return click(1)
 			}
 			return nil
@@ -91,8 +115,8 @@ func TestApplicationTrayWindowClose(t *testing.T) {
 		if err := application.RunWithTray(&tray); err != nil {
 			t.Fatal(err)
 		}
-		if !closed || quit != stay {
-			t.Fatalf("keep=%t closed=%t quit=%t", stay, closed, quit)
+		if quit != stay || (stay && (trayOnly != 2 || closed != 2)) || (!stay && (trayOnly != 0 || closed != 1)) {
+			t.Fatalf("keep=%t closed=%d tray-only=%d quit=%t", stay, closed, trayOnly, quit)
 		}
 	}
 }

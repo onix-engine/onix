@@ -171,14 +171,17 @@ func (b *backend) wakeWindow() {
 	b.mu.Unlock()
 }
 
-func (b *backend) next(window interface{ Wake() }) int32 {
+func (b *backend) setWindow(window interface{ Wake() }) {
 	b.mu.Lock()
 	b.window = window
 	b.mu.Unlock()
+}
+
+func (b *backend) next(wait bool) int32 {
 	if !b.conn.Connected() {
 		return -1
 	}
-	if window == nil {
+	if wait {
 		return <-b.events
 	}
 	select {

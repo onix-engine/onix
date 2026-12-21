@@ -886,6 +886,11 @@ func (c *Context) Destroy() {
 	c.wake = nil
 	c.wakeMutex.Unlock()
 	c.SetMouseCaptured(false)
+	// Remove the taskbar button before waiting for renderer teardown.
+	if c.shown && c.window != 0 {
+		showWindow(c.window, swHide)
+		c.shown = false
+	}
 	c.destroyRenderer()
 	if c.icon != 0 {
 		destroyIcon(c.icon)
@@ -894,7 +899,6 @@ func (c *Context) Destroy() {
 	if c.window != 0 {
 		destroyWindow(c.window)
 		c.window = 0
-		c.shown = false
 	}
 }
 

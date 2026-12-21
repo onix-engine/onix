@@ -11,4 +11,5 @@ func (*backend) setIcon(image.Image, bool) error      { return ErrUnavailable }
 func (*backend) setMenu(*menu, []Item) error          { return ErrUnavailable }
 func (*backend) close()                               {}
 func (*backend) wake()                                {}
-func (*backend) next(interface{ Wake() }) int32       { return -1 }
+func (*backend) setWindow(interface{ Wake() })        {}
+func (*backend) next(bool) int32                      { return -1 }
