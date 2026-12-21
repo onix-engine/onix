@@ -93,7 +93,7 @@ func export[T notifier | *dbusMenu](conn *dbus.Conn, path dbus.ObjectPath, name 
 	return conn.Export(node, path, "org.freedesktop.DBus.Introspectable")
 }
 
-func (b *backend) open(title string, icon image.Image) error {
+func (b *backend) open(title string, icon image.Image, _ bool) error {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -113,7 +113,7 @@ func (b *backend) open(title string, icon image.Image) error {
 	return nil
 }
 
-func (b *backend) setIcon(icon image.Image) error {
+func (b *backend) setIcon(icon image.Image, _ bool) error {
 	// Publish the name, pixels and tooltip together. The previous pixels may
 	// still be in use by a concurrent GetAll response.
 	if _, err := prop.Export(b.conn, itemPath, iconProperties(b.title, icon)); err != nil {

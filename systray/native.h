@@ -3,8 +3,8 @@
 typedef struct OnixTray OnixTray;
 typedef void *OnixMenu;
 
-OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height);
-int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height);
+OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height, int templateIcon);
+int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height, int templateIcon);
 void onix_tray_close(OnixTray *tray);
 void onix_tray_wake(OnixTray *tray);
 int onix_tray_next(OnixTray *tray, int wait);

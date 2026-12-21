@@ -39,6 +39,8 @@ if err := tray.SetIconData[png.Decoder](data); err != nil {
 
 启动前和运行中都可以设置图标。解码失败时保留原图标。频繁切换状态时，建议预先解码各个图标，在菜单回调中用 `tray.SetIcon(icon)` 复用像素数据。传入 `nil` 恢复平台默认显示。
 
+在 macOS 上，给托盘提供透明背景的单色图标，并在打开托盘前设置 `tray.TemplateIcon = true`，系统就会根据菜单栏外观和选中状态为图标着色。运行中更改此选项后，调用 `SetIcon` 或 `SetIconData` 即可应用。其他平台忽略此选项，按原图颜色显示。
+
 ## 与窗口一起运行
 
 已有窗口时，使用 `app.RunWithTray(&tray)`。默认关闭最后一个窗口时移除托盘。需要关窗后继续运行时，开启 `KeepAliveOnWindowClose` 并保留一个退出菜单项。

@@ -61,7 +61,8 @@ static HICON tray_icon(const uint8_t *rgba, int width, int height) {
     return icon;
 }
 
-int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height) {
+int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height, int templateIcon) {
+    (void)templateIcon;
     HICON next = rgba ? tray_icon(rgba, width, height) : LoadIconW(NULL, IDI_APPLICATION);
     if (!next) return 0;
     NOTIFYICONDATAW update = tray->icon;
@@ -84,7 +85,7 @@ static WCHAR *wide(const char *text) {
     return out;
 }
 
-OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height) {
+OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height, int templateIcon) {
     WNDCLASSW wc = {.lpfnWndProc = tray_proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"OnixTray"};
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return NULL;
     OnixTray *tray = calloc(1, sizeof(*tray));
@@ -109,7 +110,7 @@ OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int 
         lstrcpynW(icon->szTip, tip, ARRAYSIZE(icon->szTip));
         free(tip);
     }
-    if (!onix_tray_icon(tray, rgba, width, height)) {
+    if (!onix_tray_icon(tray, rgba, width, height, templateIcon)) {
         onix_tray_close(tray);
         return NULL;
     }

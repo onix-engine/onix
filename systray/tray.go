@@ -32,6 +32,9 @@ type Tray struct {
 	mu      sync.Mutex
 	// KeepAliveOnWindowClose keeps the tray running after the last window closes.
 	KeepAliveOnWindowClose bool
+	// TemplateIcon lets macOS tint the icon's alpha mask in the menu bar.
+	// Open and SetIcon read this flag. Other platforms ignore it.
+	TemplateIcon bool
 }
 
 type session struct {
@@ -68,7 +71,7 @@ func (t *Tray) Open() error {
 	if title == "" {
 		title = "Onix"
 	}
-	if err := s.native.open(title, t.Icon); err != nil {
+	if err := s.native.open(title, t.Icon, t.TemplateIcon); err != nil {
 		return err
 	}
 	if err := s.setMenu(t.Menu); err != nil {
@@ -136,7 +139,7 @@ func (t *Tray) SetIcon(icon image.Image) error {
 		return err
 	}
 	if s := t.session; s != nil {
-		if err := s.native.setIcon(icon); err != nil {
+		if err := s.native.setIcon(icon, t.TemplateIcon); err != nil {
 			return err
 		}
 	}

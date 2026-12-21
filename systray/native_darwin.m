@@ -19,7 +19,7 @@ struct OnixTray {
     OnixTrayTarget *target;
 };
 
-OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height) {
+OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height, int templateIcon) {
     if (![NSThread isMainThread]) return NULL;
     @autoreleasepool {
         if (NSApp == nil) {
@@ -32,7 +32,7 @@ OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int 
         tray->item = [[[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength] retain];
         tray->target = [[OnixTrayTarget alloc] init];
         tray->item.button.toolTip = [NSString stringWithUTF8String:title];
-        if (!onix_tray_icon(tray, rgba, width, height)) {
+        if (!onix_tray_icon(tray, rgba, width, height, templateIcon)) {
             onix_tray_close(tray);
             return NULL;
         }
@@ -40,7 +40,7 @@ OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int 
     }
 }
 
-int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height) {
+int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height, int templateIcon) {
     @autoreleasepool {
         NSStatusBarButton *button = tray->item.button;
         if (rgba) {
@@ -52,6 +52,7 @@ int onix_tray_icon(OnixTray *tray, const uint8_t *rgba, int width, int height) {
             memcpy(rep.bitmapData, rgba, (size_t)width*height*4);
             NSImage *icon = [[NSImage alloc] initWithSize:NSMakeSize(18, 18)];
             [icon addRepresentation:rep];
+            [icon setTemplate:templateIcon != 0];
             button.title = @"";
             button.image = icon;
             [icon release];

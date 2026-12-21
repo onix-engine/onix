@@ -76,6 +76,7 @@ func TestLinuxTray(t *testing.T) {
 	icon := image.NewNRGBA(image.Rect(1, 2, 2, 3))
 	icon.SetNRGBA(1, 2, color.NRGBA{R: 11, G: 22, B: 33, A: 44})
 	tray.Title = "托盘"
+	tray.TemplateIcon = true // macOS tinting must not change D-Bus pixel data.
 	if err := tray.SetIcon(icon); err != nil {
 		t.Fatal(err)
 	}

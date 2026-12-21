@@ -40,20 +40,20 @@ func iconPixels(icon image.Image) (*C.uint8_t, C.int, C.int) {
 	return (*C.uint8_t)(unsafe.Pointer(&rgba.Pix[0])), C.int(r.Dx()), C.int(r.Dy())
 }
 
-func (b *backend) setIcon(icon image.Image) error {
+func (b *backend) setIcon(icon image.Image, template bool) error {
 	pixels, width, height := iconPixels(icon)
-	if C.onix_tray_icon(b.handle, pixels, width, height) == 0 {
+	if C.onix_tray_icon(b.handle, pixels, width, height, flag(template)) == 0 {
 		return errors.New("systray: failed to update icon")
 	}
 	return nil
 }
 
-func (b *backend) open(title string, icon image.Image) error {
+func (b *backend) open(title string, icon image.Image, template bool) error {
 	pixels, width, height := iconPixels(icon)
 	name := C.CString(title)
 	// Win32 and AppKit dispatch events on the thread that owns the tray.
 	runtime.LockOSThread()
-	b.handle = C.onix_tray_open(name, pixels, width, height)
+	b.handle = C.onix_tray_open(name, pixels, width, height, flag(template))
 	C.free(unsafe.Pointer(name))
 	if b.handle == nil {
 		runtime.UnlockOSThread()
