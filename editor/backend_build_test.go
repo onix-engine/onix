@@ -54,6 +54,38 @@ func TestWebGLLoaderHasNoWebGPUDependency(t *testing.T) {
 	}
 }
 
+func TestNagaDirectXConstantArrayInitializer(t *testing.T) {
+	result, err := (NagaShaderCompiler{}).CompileShader(project.ShaderCompileRequest{
+		ID: "table", SourcePath: "table.wgsl", Target: project.ShaderTargetDirectX,
+		Source: []byte(`const samples = array<vec2<f32>, 2>(vec2<f32>(1.0, 2.0), vec2<f32>(3.0, 4.0));
+@fragment fn sprite_fragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(samples[u32(uv.x)], 0.0, 1.0);
+}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(result.Fragment), "static const float2 samples[2] = { float2(1.0, 2.0), float2(3.0, 4.0) };") {
+		t.Fatalf("expected a direct array initializer in HLSL:\n%s", result.Fragment)
+	}
+}
+
+func TestNagaDirectXVectorSelectForShaderModel5(t *testing.T) {
+	result, err := (NagaShaderCompiler{}).CompileShader(project.ShaderCompileRequest{
+		ID: "select", SourcePath: "select.wgsl", Target: project.ShaderTargetDirectX,
+		Source: []byte(`@fragment fn sprite_fragment(@location(1) color: vec4<f32>) -> @location(0) vec4<f32> {
+    return select(color, vec4<f32>(1.0), color > vec4<f32>(0.5));
+}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(result.Fragment)
+	if strings.Contains(source, "select(") && !strings.HasPrefix(source, "#define select(cond, yes, no) ((cond) ? (yes) : (no))\n") {
+		t.Fatalf("DirectX shader requires HLSL 2021 vector select:\n%s", source)
+	}
+}
+
 func TestNagaDirectXUsesIndividualSamplers(t *testing.T) {
 	result, err := (NagaShaderCompiler{}).CompileShader(project.ShaderCompileRequest{
 		ID: "texture", SourcePath: "shaders/texture.wgsl", Target: project.ShaderTargetDirectX,

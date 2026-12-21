@@ -110,7 +110,7 @@ float4 shape_fragment(FragmentInput_shape_fragment fragmentinput_shape_fragment)
     float _e197 = triangleA.y;
     float _e200 = triangleC.x;
     float _e202 = triangleA.x;
-    float orientation = sign((((_e184 - _e186) * (_e189 - _e191)) - ((_e195 - _e197) * (_e200 - _e202))));
+    float orientation = float(sign((((_e184 - _e186) * (_e189 - _e191)) - ((_e195 - _e197) * (_e200 - _e202)))));
     float2 _e215 = triangleB;
     float2 _e216 = triangleA;
     float triangleDistance = (((orientation > 0.0) ? -(min(min(edge0_, edge1_), edge2_)) : max(max(edge0_, edge1_), edge2_)) / max(length((_e215 - _e216)), 1.0));

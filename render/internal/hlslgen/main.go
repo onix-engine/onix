@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gogpu/naga/wgsl"
 	"github.com/onix-engine/onix/internal/shaderhlsl"
-	"github.com/gogpu/naga"
 )
 
 func main() {
@@ -51,9 +51,7 @@ func main() {
 			if source == "" {
 				panic("missing WGSL: " + key)
 			}
-			ast, err := naga.Parse(source)
-			check(err)
-			module, err := naga.LowerWithSource(ast, source)
+			module, _, err := wgsl.Parse(source, wgsl.ParseOptions{})
 			check(err)
 			pipeline := name
 			if name == "sprite_multi" {

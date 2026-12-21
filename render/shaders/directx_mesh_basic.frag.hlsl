@@ -1,3 +1,4 @@
+#define select(cond, yes, no) ((cond) ? (yes) : (no))
 struct PBRUniforms {
     row_major float4x4 projection;
     float4 cameraPosition;
@@ -76,7 +77,7 @@ ret_Constructarray32_float2_ Constructarray32_float2_(float2 arg0, float2 arg1, 
 
 static const float PI = 3.1415927;
 static const bool SHADOW_FLIP_Y = true;
-static const float2 SSAO_DISK[32] = Constructarray32_float2_(float2(0.70710677, 0.0), float2(-0.90308875, 0.8273033), float2(0.1382322, -1.5750847), float2(1.1382849, 1.484691), float2(-2.0888927, -0.36949572), float2(1.9787816, -1.2587389), float2(-0.6618637, 2.4621), float2(-1.2622459, -2.4303777), float2(2.7385685, 1.0001209), float2(-2.8490243, 1.1760359), float2(1.373418, -2.9349146), float2(1.014921, 3.235728), float2(-3.0589836, -1.7727435), float2(3.588536, -0.7889296), float2(-2.1900277, 3.115089), float2(-0.5059471, -3.9043589), float2(3.106019, 2.6177561), float2(-4.179728, 0.17284487), float2(3.0487907, -3.033954), float2(-0.2039759, 4.411167), float2(-2.900934, -3.4762886), float2(4.5954, 0.61830455), float2(-3.893673, 2.7091162), float2(1.0639755, -4.7294774), float2(2.4609199, 4.294633), float2(-4.8108625, -1.5347965), float2(4.673141, -2.1591096), float2(-2.0245214, 4.8374906), float2(-1.8068408, -5.0234776), float2(4.8078094, 2.5268497), float2(-5.340266, 1.407677), float2(3.0354443, -4.7208133));
+static const float2 SSAO_DISK[32] = { float2(0.70710677, 0.0), float2(-0.90308875, 0.8273033), float2(0.1382322, -1.5750847), float2(1.1382849, 1.484691), float2(-2.0888927, -0.36949572), float2(1.9787816, -1.2587389), float2(-0.6618637, 2.4621), float2(-1.2622459, -2.4303777), float2(2.7385685, 1.0001209), float2(-2.8490243, 1.1760359), float2(1.373418, -2.9349146), float2(1.014921, 3.235728), float2(-3.0589836, -1.7727435), float2(3.588536, -0.7889296), float2(-2.1900277, 3.115089), float2(-0.5059471, -3.9043589), float2(3.106019, 2.6177561), float2(-4.179728, 0.17284487), float2(3.0487907, -3.033954), float2(-0.2039759, 4.411167), float2(-2.900934, -3.4762886), float2(4.5954, 0.61830455), float2(-3.893673, 2.7091162), float2(1.0639755, -4.7294774), float2(2.4609199, 4.294633), float2(-4.8108625, -1.5347965), float2(4.673141, -2.1591096), float2(-2.0245214, 4.8374906), float2(-1.8068408, -5.0234776), float2(4.8078094, 2.5268497), float2(-5.340266, 1.407677), float2(3.0354443, -4.7208133) };
 
 cbuffer pbr : register(b0) { PBRUniforms pbr; }
 Texture2D<float4> tex : register(t0);
@@ -131,7 +132,7 @@ struct FragmentInput_mesh_fragment {
 float3 pbr_srgb(float3 linear_)
 {
     float3 c = max(linear_, (0.0).xxx);
-    return ((c <= (0.0031308).xxx) ? (12.92 * c) : ((1.055 * pow(c, (0.41666666).xxx)) - (0.055).xxx));
+    return select((c <= (0.0031308).xxx), (12.92 * c), ((1.055 * pow(c, (0.41666666).xxx)) - (0.055).xxx));
 }
 
 float3 pbr_tone_map(float3 linear_1)
@@ -856,7 +857,7 @@ PBRSurface ConstructPBRSurface(float3 arg0, float3 arg1, float3 arg2, float3 arg
 
 float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : SV_Target0
 {
-    PBRInput input = { fragmentinput_mesh_fragment.position_7, fragmentinput_mesh_fragment.front, fragmentinput_mesh_fragment.worldPosition, fragmentinput_mesh_fragment.normal_4, fragmentinput_mesh_fragment.uv_2, fragmentinput_mesh_fragment.baseColor, fragmentinput_mesh_fragment.emissiveMetallic, fragmentinput_mesh_fragment.material, fragmentinput_mesh_fragment.custom0_, fragmentinput_mesh_fragment.custom1_, fragmentinput_mesh_fragment.tangent };
+    PBRInput input = { float4(fragmentinput_mesh_fragment.position_7.xyz, 1.0 / fragmentinput_mesh_fragment.position_7.w), fragmentinput_mesh_fragment.front, fragmentinput_mesh_fragment.worldPosition, fragmentinput_mesh_fragment.normal_4, fragmentinput_mesh_fragment.uv_2, fragmentinput_mesh_fragment.baseColor, fragmentinput_mesh_fragment.emissiveMetallic, fragmentinput_mesh_fragment.material, fragmentinput_mesh_fragment.custom0_, fragmentinput_mesh_fragment.custom1_, fragmentinput_mesh_fragment.tangent };
     float4 base = (float4)0;
     bool local = (bool)0;
     bool local_1 = (bool)0;

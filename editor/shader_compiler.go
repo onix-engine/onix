@@ -4,17 +4,18 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gogpu/naga"
 	"github.com/gogpu/naga/glsl"
 	"github.com/gogpu/naga/ir"
 	"github.com/gogpu/naga/msl"
 	"github.com/gogpu/naga/spirv"
+	"github.com/gogpu/naga/valid"
+	"github.com/gogpu/naga/wgsl"
 	"github.com/onix-engine/onix/internal/shaderhlsl"
 	"github.com/onix-engine/onix/project"
 )
 
 const (
-	onixNagaCompilerVersion = "gogpu-naga-v0.20.3-onix-4"
+	onixNagaCompilerVersion = "gogpu-naga-v0.22.11-onix-5"
 	webGLCoordinateEpilogue = "gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);"
 	webGLDepthOnlyEpilogue  = "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;"
 	missingShaderEntrypoint = -1
@@ -34,13 +35,9 @@ func (NagaShaderCompiler) CompileShader(request project.ShaderCompileRequest) (p
 		return project.ShaderCompileResult{}, fmt.Errorf("shader %q has no source path", request.ID)
 	}
 	source := string(request.Source)
-	ast, err := naga.Parse(source)
+	module, _, err := wgsl.Parse(source, wgsl.ParseOptions{})
 	if err != nil {
 		return project.ShaderCompileResult{}, fmt.Errorf("parse WGSL %q: %w", request.SourcePath, err)
-	}
-	module, err := naga.LowerWithSource(ast, source)
-	if err != nil {
-		return project.ShaderCompileResult{}, fmt.Errorf("lower WGSL %q: %w", request.SourcePath, err)
 	}
 	if err := validateNagaModule(module); err != nil {
 		return project.ShaderCompileResult{}, fmt.Errorf("validate WGSL %q: %w", request.SourcePath, err)
@@ -91,14 +88,9 @@ func (NagaShaderCompiler) CompileShader(request project.ShaderCompileRequest) (p
 }
 
 func validateNagaModule(module *ir.Module) error {
-	errors, err := naga.Validate(module)
-	if err != nil {
-		return err
-	}
-	if len(errors) > 0 {
-		return &errors[0]
-	}
-	return nil
+	// Offline validation accepts optional WGSL features. Each backend checks its target.
+	_, err := valid.Validate(module, valid.Options{Capabilities: valid.CapAll})
+	return err
 }
 
 func selectNagaEntrypoints(module *ir.Module) (nagaShaderEntrypoints, error) {
@@ -173,10 +165,11 @@ func compileNagaSPIRV(module *ir.Module, entrypoint int) ([]byte, error) {
 	if err := validateNagaModule(native); err != nil {
 		return nil, err
 	}
-	options := spirv.DefaultOptions()
-	options.Version = spirv.Version1_0
-	options.AdjustCoordinateSpace = true
-	return naga.GenerateSPIRV(native, options)
+	code, _, err := spirv.Compile(native, spirv.Options{
+		Version:               spirv.Version1_0,
+		AdjustCoordinateSpace: true,
+	})
+	return code, err
 }
 
 func compileNagaMSL(module *ir.Module, entrypoints nagaShaderEntrypoints) ([]byte, error) {
@@ -268,11 +261,7 @@ func compileNagaGLSL(module *ir.Module, entrypoint int) ([]byte, error) {
 	if err := validateNagaModule(native); err != nil {
 		return nil, err
 	}
-	options := glsl.DefaultOptions()
-	options.LangVersion = glsl.VersionES300
-	options.EntryPoint = native.EntryPoints[0].Name
-	options.WriterFlags = glsl.WriterFlagAdjustCoordinateSpace
-	source, _, err := glsl.Compile(native, options)
+	source, _, err := glsl.Compile(native, glsl.Options{LangVersion: glsl.VersionES300})
 	if err != nil {
 		return nil, err
 	}

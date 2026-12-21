@@ -6,15 +6,20 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gogpu/naga/backend"
 	"github.com/gogpu/naga/hlsl"
 	"github.com/gogpu/naga/ir"
 )
 
+var constantArray = regexp.MustCompile(`(?m)^(static const \w+ \w+\[\d+\] = )Constructarray\d+_\w+_\(([^;\n]*)\);$`)
+
 func Compile(module *ir.Module, entrypoint int) ([]byte, error) {
-	options := hlsl.DefaultOptions()
-	options.ShaderModel = hlsl.ShaderModel5_0
-	options.EntryPoint = module.EntryPoints[entrypoint].Name
-	options.BindingMap = make(map[hlsl.ResourceBinding]hlsl.BindTarget)
+	entry := &module.EntryPoints[entrypoint]
+	options := hlsl.Options{
+		ShaderModel: backend.ShaderModel{Major: 5},
+		EntryPoint:  &backend.EntryPointSelector{Stage: entry.Stage, Name: entry.Name},
+		BindingMap:  make(map[ir.ResourceBinding]hlsl.BindTarget, len(module.GlobalVariables)),
+	}
 	for _, global := range module.GlobalVariables {
 		if global.Binding == nil {
 			continue
@@ -33,11 +38,16 @@ func Compile(module *ir.Module, entrypoint int) ([]byte, error) {
 				}
 			}
 		}
-		options.BindingMap[hlsl.ResourceBinding{Group: binding.Group, Binding: binding.Binding}] = hlsl.BindTarget{Register: slot}
+		options.BindingMap[*binding] = hlsl.BindTarget{Register: slot}
 	}
 	source, _, err := hlsl.Compile(module, options)
 	if err != nil {
 		return nil, err
+	}
+	// glslc reports recursion when a global array initializer calls Naga's
+	// constructor. Use an initializer list, leaving runtime calls intact.
+	if strings.Contains(source, " = Constructarray") {
+		source = constantArray.ReplaceAllString(source, "$1{ $2 };")
 	}
 	// D3D11 binds individual samplers. Naga's descriptor heaps target D3D12.
 	source = regexp.MustCompile(`(?m)^(?:SamplerState nagaSamplerHeap|SamplerComparisonState nagaComparisonSamplerHeap|StructuredBuffer<uint> nagaGroup\d+SamplerIndexArray)[^;]*;\n`).ReplaceAllString(source, "")
@@ -50,13 +60,17 @@ func Compile(module *ir.Module, entrypoint int) ([]byte, error) {
 			if _, ok := module.Types[global.Type].Inner.(ir.SamplerType); !ok || global.Binding == nil {
 				continue
 			}
-			slot := options.BindingMap[hlsl.ResourceBinding{Group: global.Binding.Group, Binding: global.Binding.Binding}].Register
+			slot := options.BindingMap[*global.Binding].Register
 			return fmt.Sprintf("SamplerState %s : register(s%d);", name, slot)
 		}
 		return declaration
 	})
 	source = strings.ReplaceAll(source, "while(true)", "[loop] while(true)")
-	source = alignFragmentInputs(source, options.EntryPoint)
+	source = alignFragmentInputs(source, entry.Name)
+	// FXC uses component-wise ?: for vectors and lacks HLSL 2021's select.
+	if strings.Contains(source, "select(") {
+		source = "#define select(cond, yes, no) ((cond) ? (yes) : (no))\n" + source
+	}
 	return []byte(source), nil
 }
 

@@ -121,7 +121,7 @@ uint naga_f2u32(float value) {
 
 float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : SV_Target0
 {
-    PBRInput input = { fragmentinput_mesh_fragment.position, fragmentinput_mesh_fragment.front, fragmentinput_mesh_fragment.uv, fragmentinput_mesh_fragment.baseColor, fragmentinput_mesh_fragment.material };
+    PBRInput input = { float4(fragmentinput_mesh_fragment.position.xyz, 1.0 / fragmentinput_mesh_fragment.position.w), fragmentinput_mesh_fragment.front, fragmentinput_mesh_fragment.uv, fragmentinput_mesh_fragment.baseColor, fragmentinput_mesh_fragment.material };
     bool local = (bool)0;
 
     uint flags = naga_f2u32((input.material.w + 0.5));

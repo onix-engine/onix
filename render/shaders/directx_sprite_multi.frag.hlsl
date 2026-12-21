@@ -49,7 +49,7 @@ struct FragmentInput_sprite_fragment {
 
 float4 sprite_fragment(FragmentInput_sprite_fragment fragmentinput_sprite_fragment) : SV_Target0
 {
-    Output input = { fragmentinput_sprite_fragment.position, fragmentinput_sprite_fragment.uv, fragmentinput_sprite_fragment.color_1, fragmentinput_sprite_fragment.slot, fragmentinput_sprite_fragment.position2D, fragmentinput_sprite_fragment.clipRect, fragmentinput_sprite_fragment.clipParams };
+    Output input = { float4(fragmentinput_sprite_fragment.position.xyz, 1.0 / fragmentinput_sprite_fragment.position.w), fragmentinput_sprite_fragment.uv, fragmentinput_sprite_fragment.color_1, fragmentinput_sprite_fragment.slot, fragmentinput_sprite_fragment.position2D, fragmentinput_sprite_fragment.clipRect, fragmentinput_sprite_fragment.clipParams };
     float4 sampled = (float4)0;
     float4 color = (float4)0;
 

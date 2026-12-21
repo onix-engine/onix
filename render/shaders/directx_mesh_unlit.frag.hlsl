@@ -1,3 +1,4 @@
+#define select(cond, yes, no) ((cond) ? (yes) : (no))
 struct PBRUniforms {
     row_major float4x4 projection;
     float4 cameraPosition;
@@ -123,7 +124,7 @@ struct FragmentInput_mesh_fragment {
 float3 pbr_srgb(float3 linear_)
 {
     float3 c = max(linear_, (0.0).xxx);
-    return ((c <= (0.0031308).xxx) ? (12.92 * c) : ((1.055 * pow(c, (0.41666666).xxx)) - (0.055).xxx));
+    return select((c <= (0.0031308).xxx), (12.92 * c), ((1.055 * pow(c, (0.41666666).xxx)) - (0.055).xxx));
 }
 
 float3 pbr_tone_map(float3 linear_1)
@@ -422,7 +423,7 @@ float4 fxaa(float2 uvIn)
 
 float4 mesh_fragment(FragmentInput_mesh_fragment fragmentinput_mesh_fragment) : SV_Target0
 {
-    PBRInput input = { fragmentinput_mesh_fragment.position_1, fragmentinput_mesh_fragment.front, fragmentinput_mesh_fragment.worldPosition, fragmentinput_mesh_fragment.uv_3, fragmentinput_mesh_fragment.baseColor, fragmentinput_mesh_fragment.material, fragmentinput_mesh_fragment.custom0_, fragmentinput_mesh_fragment.custom1_, fragmentinput_mesh_fragment.custom2_, fragmentinput_mesh_fragment.custom3_ };
+    PBRInput input = { float4(fragmentinput_mesh_fragment.position_1.xyz, 1.0 / fragmentinput_mesh_fragment.position_1.w), fragmentinput_mesh_fragment.front, fragmentinput_mesh_fragment.worldPosition, fragmentinput_mesh_fragment.uv_3, fragmentinput_mesh_fragment.baseColor, fragmentinput_mesh_fragment.material, fragmentinput_mesh_fragment.custom0_, fragmentinput_mesh_fragment.custom1_, fragmentinput_mesh_fragment.custom2_, fragmentinput_mesh_fragment.custom3_ };
     float4 base = (float4)0;
     bool local = (bool)0;
     bool local_1 = (bool)0;
