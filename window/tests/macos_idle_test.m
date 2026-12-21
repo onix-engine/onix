@@ -379,9 +379,14 @@ static void test_tray(OnixMacWindow *state) {
         assert(window.isVisible);
         onix_macos_enter_tray_mode();
         assert(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);
+        // Keep the view alive like AppKit can during window animations.
+        NSView *view = [window.contentView retain];
+        assert(view.layer == onix_macos_layer(state));
         [window performClose:nil];
         assert(onix_macos_should_close(state));
         onix_macos_destroy(state);
+        assert(!view.wantsLayer && view.layer == nil);
+        [view release];
         onix_macos_enter_tray_mode();
         assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
         // The tray can be asleep in nextEvent when Finder sends a reopen

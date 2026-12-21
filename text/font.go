@@ -112,7 +112,18 @@ func (f *Font) GlyphCache(size, dpi float64) *GlyphCache {
 	return cache
 }
 
+// ReleaseGlyphCaches discards size caches and atlas textures while keeping
+// the font usable. Call on the render thread after dropping all layouts and
+// glyphs that use this font, for example when the last window closes.
+func (f *Font) ReleaseGlyphCaches() error {
+	return f.release(false)
+}
+
 func (f *Font) Dispose() error {
+	return f.release(true)
+}
+
+func (f *Font) release(closeFace bool) error {
 	if f == nil {
 		return nil
 	}
@@ -122,12 +133,14 @@ func (f *Font) Dispose() error {
 	pool := f.atlasPool
 	f.atlasPool = nil
 	italic := f.italicVariant
-	f.italicVariant = nil
+	if closeFace {
+		f.italicVariant = nil
+	}
 	f.mu.Unlock()
 
-	errList := make([]error, 0, len(caches))
+	var errList []error
 	if italic != nil {
-		if err := italic.Dispose(); err != nil {
+		if err := italic.release(closeFace); err != nil {
 			errList = append(errList, err)
 		}
 	}
@@ -141,8 +154,12 @@ func (f *Font) Dispose() error {
 			errList = append(errList, err)
 		}
 	}
-	if err := f.Face.Close(); err != nil {
-		errList = append(errList, err)
+	if closeFace {
+		if err := f.Face.Close(); err != nil {
+			errList = append(errList, err)
+		}
+	} else {
+		f.Face.TrimCaches()
 	}
 	return errors.Join(errList...)
 }

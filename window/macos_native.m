@@ -5,8 +5,10 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CATransaction.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include <malloc/malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -616,12 +618,18 @@ void onix_macos_enter_tray_mode(void) {
     @autoreleasepool {
         // The closing window's final poll may have consumed the wake event.
         if (onix_macos_reopen_pending) onix_macos_wake();
-        if (!onix_macos_app_delegate || NSApp.activationPolicy != NSApplicationActivationPolicyRegular) return;
+        if (!onix_macos_app_delegate) return;
         for (NSWindow *window in NSApp.windows) {
             if ([window.contentView isKindOfClass:[OnixMacView class]]) return;
         }
-        onix_macos_restore_dock = [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        if (NSApp.activationPolicy == NSApplicationActivationPolicyRegular) {
+            onix_macos_restore_dock = [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        }
+        // Commit the layer teardown before the tray blocks for its next event.
+        [CATransaction flush];
     }
+    // The final frame's autorelease pool and the transition pool have drained.
+    malloc_zone_pressure_relief(NULL, 0);
 }
 
 const char *onix_macos_last_error(void) { return onix_macos_error; }
@@ -886,6 +894,13 @@ void onix_macos_destroy(OnixMacWindow *state) {
     onix_macos_set_mouse_captured(state, 0);
     state->window.delegate = nil;
     [state->window orderOut:nil];
+#if !defined(ONIX_MAC_OPENGL)
+    // AppKit may keep the view alive beyond close. The renderer has already
+    // finished its in-flight commands, so detach its drawable pool now.
+    state->layer.device = nil;
+    state->view.wantsLayer = NO;
+    state->view.layer = nil;
+#endif
     [state->window close];
     state->window.contentView = nil;
     [state->delegate release];

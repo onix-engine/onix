@@ -89,6 +89,15 @@ func TestExplicitGlyphFallbackPrecedesSystemFallback(t *testing.T) {
 	}); allocations != 0 {
 		t.Fatalf("warmed explicit fallback allocated %g times", allocations)
 	}
+	italic := primary.Italic()
+	primary.UseFallback(nil)
+	if primary.glyphFallback != nil || italic.glyphFallback != nil {
+		t.Fatal("detaching the explicit fallback left a reference to its mapping")
+	}
+	primary.UseFallback(explicit)
+	if owner, _ := italic.ResolveGlyph('文'); owner != explicit.Italic() {
+		t.Fatal("cached italic face did not pick up the reattached fallback")
+	}
 	if err := primary.Close(); err != nil {
 		t.Fatal(err)
 	}

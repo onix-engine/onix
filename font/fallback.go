@@ -19,35 +19,44 @@ type fallbackSource struct {
 	coverage cmap
 	face     weak.Pointer[Face]
 	font     SystemFont
-	cmapOnce sync.Once
-	faceMu   sync.Mutex
+	mu       sync.Mutex
 	failed   bool
 }
 
+func (s *fallbackSource) loadCoverage() cmap {
+	backing, err := loadFontFile(s.font.Path)
+	if err != nil {
+		return nil
+	}
+	defer backing.close()
+	data, err := parseSFNT(backing.data, s.font.Index)
+	if err != nil {
+		return nil
+	}
+	table, err := data.table("cmap")
+	if err != nil {
+		return nil
+	}
+	// The parsed cmap borrows table bytes after the temporary mapping closes.
+	coverage, _ := parseCmap(bytes.Clone(table))
+	return coverage
+}
+
 func (s *fallbackSource) glyph(r rune) resolvedGlyph {
-	s.cmapOnce.Do(func() {
-		backing, err := loadFontFile(s.font.Path)
-		if err != nil {
-			return
-		}
-		defer backing.close()
-		data, err := parseSFNT(backing.data, s.font.Index)
-		if err != nil {
-			return
-		}
-		table, err := data.table("cmap")
-		if err == nil {
-			// The parsed cmap retains table bytes after the temporary mapping closes.
-			s.coverage, _ = parseCmap(bytes.Clone(table))
-		}
-	})
-	if s.coverage == nil || s.coverage.GlyphIndex(r) == 0 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failed {
 		return resolvedGlyph{}
 	}
-	s.faceMu.Lock()
-	defer s.faceMu.Unlock()
 	face := s.face.Value()
-	if face == nil && !s.failed {
+	if face == nil {
+		if s.coverage == nil {
+			s.coverage = s.loadCoverage()
+			s.failed = s.coverage == nil
+		}
+		if s.failed || s.coverage.GlyphIndex(r) == 0 {
+			return resolvedGlyph{}
+		}
 		var err error
 		face, err = s.font.Load()
 		s.failed = err != nil
@@ -56,7 +65,10 @@ func (s *fallbackSource) glyph(r rune) resolvedGlyph {
 	if face == nil || face.Head.UnitsPerEm == 0 {
 		return resolvedGlyph{}
 	}
-	return resolvedGlyph{face, face.GlyphIndex(r)}
+	if id := face.GlyphIndex(r); id != 0 {
+		return resolvedGlyph{face, id}
+	}
+	return resolvedGlyph{}
 }
 
 type fallbackStyle struct {
@@ -112,11 +124,14 @@ func (f *Face) UseSystemFallback() {
 }
 
 // UseFallback sets a shared face to consult for missing glyphs before system
-// fallback. Configure it before measuring or rendering. The caller owns the
-// fallback and must keep it open while this face is in use.
+// fallback. Configure it before measuring or rendering. Pass nil to detach
+// the fallback once all layouts have been discarded. The caller owns it.
 func (f *Face) UseFallback(face *Face) {
 	if f != nil {
 		f.glyphFallback = face
+		if f.italicVariant != nil {
+			f.italicVariant.glyphFallback = face
+		}
 	}
 }
 
@@ -151,6 +166,8 @@ func (f *Face) ResolveGlyph(r rune) (*Face, uint16) {
 
 func (s *fallbackSet) resolve(r rune) resolvedGlyph {
 	s.once.Do(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.sources = slices.Clone(fallbackSources())
 		slices.SortStableFunc(s.sources, func(a, b *fallbackSource) int {
 			if rank := cmp.Compare(fallbackFamilyRank(a.font.Family), fallbackFamilyRank(b.font.Family)); rank != 0 {
@@ -158,7 +175,6 @@ func (s *fallbackSet) resolve(r rune) resolvedGlyph {
 			}
 			return cmp.Compare(s.style.distance(a.font), s.style.distance(b.font))
 		})
-		s.glyphs = make(map[rune]resolvedGlyph)
 	})
 	s.mu.RLock()
 	g, ok := s.glyphs[r]
@@ -213,17 +229,22 @@ func fallbackFamilyRank(family string) int {
 	}
 }
 
-// TrimSystemFallbackCaches drops transient resolutions and raster masks. It
+// TrimSystemFallbackCaches drops coverage tables, resolutions and raster masks. It
 // never closes faces still owned by callers, scaled faces, or live layouts.
 func TrimSystemFallbackCaches() {
 	systemFallbacks.Lock()
 	defer systemFallbacks.Unlock()
 	for _, set := range systemFallbacks.styles {
 		set.mu.Lock()
-		for _, glyph := range set.glyphs {
-			if glyph.face != nil {
-				glyph.face.TrimCaches()
+		// Missing characters can probe hundreds of installed fonts. Drop
+		// their copied coverage tables, including sources with no matches.
+		for _, source := range set.sources {
+			source.mu.Lock()
+			source.coverage = nil
+			if face := source.face.Value(); face != nil {
+				face.TrimCaches()
 			}
+			source.mu.Unlock()
 		}
 		set.glyphs = nil
 		set.order, set.head = nil, 0

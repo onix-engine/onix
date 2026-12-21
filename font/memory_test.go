@@ -159,7 +159,8 @@ func TestFallbackIdleTrimPreservesLiveFaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := &fallbackSource{font: SystemFont{Path: path}}
-	set := &fallbackSet{sources: []*fallbackSource{source}, glyphs: make(map[rune]resolvedGlyph)}
+	miss := &fallbackSource{font: SystemFont{Path: path}}
+	set := &fallbackSet{sources: []*fallbackSource{source, miss}, glyphs: make(map[rune]resolvedGlyph)}
 	set.once.Do(func() {})
 	style := fallbackStyle{weight: 999}
 	systemFallbacks.Lock()
@@ -175,14 +176,20 @@ func TestFallbackIdleTrimPreservesLiveFaces(t *testing.T) {
 		t.Fatal("fallback did not load")
 	}
 	defer glyph.face.Close()
+	if set.resolve('\U0010ffff').face != nil || miss.coverage == nil {
+		t.Fatal("missing glyph did not probe the fallback sources")
+	}
 	TrimSystemFallbackCaches()
-	if set.glyphs != nil || set.order != nil {
-		t.Fatal("idle trim retained fallback resolutions")
+	if set.glyphs != nil || set.order != nil || source.coverage != nil || miss.coverage != nil {
+		t.Fatal("idle trim retained fallback resolutions or coverage")
 	}
 	if glyph.face.GlyphIndex('A') != glyph.id {
 		t.Fatal("idle trim closed a live fallback")
 	}
 	if next := set.resolve('A'); next.face != glyph.face || next.id != glyph.id {
 		t.Fatal("live weak fallback was not reused")
+	}
+	if set.resolve('\U0010ffff').face != nil || miss.coverage == nil {
+		t.Fatal("trimmed coverage was not reloaded")
 	}
 }

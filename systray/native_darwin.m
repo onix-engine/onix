@@ -14,9 +14,83 @@
 }
 @end
 
+// Store a compact snapshot of the menu. Only materialize the NSMenuItems
+// for a submenu while AppKit needs to display it.
+@class OnixMenuModel;
+typedef struct {
+    NSString *title;
+    OnixMenuModel *submenu;
+    int tag;
+    BOOL disabled, checked;
+} OnixMenuRow;
+
+@interface OnixMenuModel : NSObject <NSMenuDelegate> {
+@public
+    NSMutableData *rows;
+    OnixTrayTarget *target;
+}
+- (NSMenu *)menuWithTitle:(NSString *)title;
+@end
+
+@implementation OnixMenuModel
+- (instancetype)init {
+    if ((self = [super init])) rows = [[NSMutableData alloc] init];
+    return self;
+}
+
+- (void)dealloc {
+    const OnixMenuRow *entries = rows.bytes;
+    for (NSUInteger i = 0; i < rows.length / sizeof(*entries); i++) {
+        [entries[i].title release];
+        [entries[i].submenu release];
+    }
+    [rows release];
+    [super dealloc];
+}
+
+- (NSMenu *)menuWithTitle:(NSString *)title {
+    NSMenu *menu = [[[NSMenu alloc] initWithTitle:title] autorelease];
+    menu.autoenablesItems = NO;
+    menu.delegate = self;
+    return menu;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(clearMenu:) object:menu];
+    if (menu.numberOfItems) return;
+    const OnixMenuRow *entries = rows.bytes;
+    for (NSUInteger i = 0; i < rows.length / sizeof(*entries); i++) {
+        const OnixMenuRow *row = &entries[i];
+        if (!row->title) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        NSMenuItem *item = [menu addItemWithTitle:row->title action:@selector(choose:) keyEquivalent:@""];
+        item.tag = row->tag;
+        item.target = target;
+        item.enabled = !row->disabled;
+        item.state = row->checked ? NSControlStateValueOn : NSControlStateValueOff;
+        if (row->submenu) item.submenu = [row->submenu menuWithTitle:row->title];
+    }
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
+    // AppKit forbids structural changes inside menuDidClose. The default
+    // run-loop mode resumes after tracking and action dispatch have ended.
+    [self performSelector:@selector(clearMenu:) withObject:menu afterDelay:0];
+}
+
+- (void)clearMenu:(NSMenu *)menu {
+    @autoreleasepool {
+        [menu removeAllItems];
+    }
+}
+@end
+
 struct OnixTray {
     NSStatusItem *item;
     OnixTrayTarget *target;
+    OnixMenuModel *model;
 };
 
 OnixTray *onix_tray_open(const char *title, const uint8_t *rgba, int width, int height, int templateIcon) {
@@ -69,6 +143,7 @@ void onix_tray_close(OnixTray *tray) {
     @autoreleasepool {
         [[NSStatusBar systemStatusBar] removeStatusItem:tray->item];
         [tray->item release];
+        [tray->model release];
         [tray->target release];
         free(tray);
     }
@@ -99,43 +174,38 @@ int onix_tray_next(OnixTray *tray, int wait) {
 
 OnixMenu onix_menu_create(void) {
     @autoreleasepool {
-        NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-        menu.autoenablesItems = NO;
-        return menu;
+        return [[OnixMenuModel alloc] init];
     }
 }
 
 void onix_menu_destroy(OnixMenu menu) {
     @autoreleasepool {
-        [(NSMenu *)menu release];
+        [(OnixMenuModel *)menu release];
     }
 }
 
 int onix_menu_append(OnixTray *tray, OnixMenu menu, int id, const char *label, int disabled, int checked, OnixMenu submenu) {
     @autoreleasepool {
-        if (!label) {
-            [(NSMenu *)menu addItem:[NSMenuItem separatorItem]];
-            return 1;
-        }
-        NSString *title = [NSString stringWithUTF8String:label];
-        if (!title) return 0;
-        NSMenuItem *item = [(NSMenu *)menu addItemWithTitle:title action:@selector(choose:) keyEquivalent:@""];
-        item.tag = id;
-        item.target = tray->target;
-        item.enabled = !disabled;
-        item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
-        if (submenu) {
-            [(NSMenu *)submenu setTitle:title];
-            item.submenu = (NSMenu *)submenu;
-            onix_menu_destroy(submenu);
-        }
+        OnixMenuModel *model = (OnixMenuModel *)menu;
+        NSString *title = label ? [[NSString alloc] initWithUTF8String:label] : nil;
+        if (label && !title) return 0;
+        // The parent takes ownership of the child on success.
+        OnixMenuRow row = {title, (OnixMenuModel *)submenu, id, disabled != 0, checked != 0};
+        model->target = tray->target;
+        [model->rows appendBytes:&row length:sizeof(row)];
         return 1;
     }
 }
 
 void onix_tray_menu(OnixTray *tray, OnixMenu menu) {
     @autoreleasepool {
-        tray->item.menu = (NSMenu *)menu;
-        onix_menu_destroy(menu);
+        OnixMenuModel *model = (OnixMenuModel *)menu;
+        // Keep the top-level status menu ready for the first click.
+        NSMenu *root = [model menuWithTitle:@""];
+        [model menuNeedsUpdate:root];
+        root.delegate = nil;
+        tray->item.menu = root;
+        [tray->model release];
+        tray->model = model;
     }
 }

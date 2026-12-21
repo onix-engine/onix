@@ -28,6 +28,30 @@ func memoryTestFont(t *testing.T) *Font {
 	return value
 }
 
+func TestReleaseGlyphCachesRecreatesAtlases(t *testing.T) {
+	value := memoryTestFont(t)
+	italic := value.Italic()
+	first, slanted := value.GlyphCache(16, 72), italic.GlyphCache(16, 72)
+	plainTexture := first.Glyph('A').page.texture
+	italicTexture := slanted.Glyph('A').page.texture
+	for range 2 {
+		if err := value.ReleaseGlyphCaches(); err != nil {
+			t.Fatal(err)
+		}
+		if plainTexture.Valid() || italicTexture.Valid() || first.AtlasCount() != 0 || slanted.AtlasCount() != 0 {
+			t.Fatal("window teardown retained an atlas")
+		}
+	}
+	if value.Italic() != italic || value.GlyphCache(16, 72) == first || italic.GlyphCache(16, 72) == slanted {
+		t.Fatal("release replaced the font or reused a disposed cache")
+	}
+	for _, f := range []*Font{value, italic} {
+		if glyph := f.GlyphCache(16, 72).Glyph('A'); !glyph.Visible() || !glyph.page.texture.Valid() {
+			t.Fatal("could not rasterize after releasing glyph caches")
+		}
+	}
+}
+
 func TestFontSizeCacheBudgetPreservesLiveLayouts(t *testing.T) {
 	value := memoryTestFont(t)
 	first := value.GlyphCache(16, 72)
