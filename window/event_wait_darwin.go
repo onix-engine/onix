@@ -13,6 +13,9 @@ type eventWaiter struct{}
 
 func enterTrayMode() { C.onix_macos_enter_tray_mode() }
 
+func setReopenEnabled(enabled bool) { C.onix_macos_set_reopen_enabled(C.int(boolInt(enabled))) }
+func takeReopen() bool              { return C.onix_macos_take_reopen() != 0 }
+
 func (l *EventLoop) runFrameBatch() error {
 	// AppKit drains its event pool before Go runs the frame and presents it.
 	// Drain render and window callback temporaries before the idle wait.

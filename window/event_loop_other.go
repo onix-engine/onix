@@ -2,4 +2,7 @@
 
 package window
 
+func setReopenEnabled(bool) {}
+func takeReopen() bool      { return false }
+
 func (l *EventLoop) runFrameBatch() error { return l.dispatchFrames() }

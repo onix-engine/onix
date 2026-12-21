@@ -552,6 +552,22 @@ static int onix_macos_key(NSEvent *event) {
 }
 @end
 
+// AppKit delivers reopen Apple events inside its native event pump. Defer
+// window creation to the UI loop, coalescing clicks until it gets control.
+static BOOL onix_macos_reopen_enabled;
+static BOOL onix_macos_reopen_pending;
+
+void onix_macos_set_reopen_enabled(int enabled) {
+    onix_macos_reopen_enabled = enabled != 0;
+    onix_macos_reopen_pending = NO;
+}
+
+int onix_macos_take_reopen(void) {
+    BOOL pending = onix_macos_reopen_pending;
+    onix_macos_reopen_pending = NO;
+    return pending;
+}
+
 @interface OnixMacApplicationDelegate : NSObject <NSApplicationDelegate>
 @end
 
@@ -572,11 +588,19 @@ static int onix_macos_key(NSEvent *event) {
         if (target == nil || window.isMainWindow) target = window;
         if (window.isKeyWindow) { target = window; break; }
     }
-    if (target == nil) return YES;
+    if (target == nil) {
+        if (!onix_macos_reopen_enabled) return YES;
+        if (!onix_macos_reopen_pending) {
+            onix_macos_reopen_pending = YES;
+            onix_macos_wake();
+        }
+        return NO;
+    }
     [sender unhide:nil];
     // AppKit counts miniaturized windows as visible for this callback.
     if (target.isMiniaturized) [target deminiaturize:nil];
     [target makeKeyAndOrderFront:nil];
+    [sender activateIgnoringOtherApps:YES];
     onix_macos_push(((OnixMacView *)target.contentView).state, ONIX_MAC_EVENT_REDRAW, 0, 0, 0, NULL);
     return NO;
 }
@@ -590,6 +614,8 @@ static BOOL onix_macos_restore_dock;
 // after the last window is gone, and preserve an explicit accessory policy.
 void onix_macos_enter_tray_mode(void) {
     @autoreleasepool {
+        // The closing window's final poll may have consumed the wake event.
+        if (onix_macos_reopen_pending) onix_macos_wake();
         if (!onix_macos_app_delegate || NSApp.activationPolicy != NSApplicationActivationPolicyRegular) return;
         for (NSWindow *window in NSApp.windows) {
             if ([window.contentView isKindOfClass:[OnixMacView class]]) return;
@@ -720,10 +746,13 @@ OnixMacWindow *onix_macos_create(int width, int height, const char *title, int t
         NSString *windowTitle = title != NULL ? [NSString stringWithUTF8String:title] : nil;
         state->window.title = windowTitle ?: @"Onix";
         [state->window center];
+        // A tray action may already have satisfied a pending reopen.
+        onix_macos_reopen_pending = NO;
         if (onix_macos_restore_dock) {
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
             onix_macos_restore_dock = NO;
         }
+        if (NSApp.isHidden) [NSApp unhide:nil];
         [state->window makeKeyAndOrderFront:nil];
         [state->window makeFirstResponder:state->view];
         [NSApp activateIgnoringOtherApps:YES];
@@ -948,7 +977,12 @@ void onix_macos_release_event(OnixMacEvent *event) {
 }
 
 int onix_macos_should_close(OnixMacWindow *state) { return state == NULL || state->should_close; }
-void onix_macos_cancel_close(OnixMacWindow *state) { if (state != NULL) state->should_close = 0; }
+void onix_macos_cancel_close(OnixMacWindow *state) {
+    if (state == NULL) return;
+    state->should_close = 0;
+    // A reopen during a vetoed close must not undo a later accepted close.
+    onix_macos_reopen_pending = NO;
+}
 int onix_macos_width(OnixMacWindow *state) { return state != NULL ? state->width : 0; }
 int onix_macos_height(OnixMacWindow *state) { return state != NULL ? state->height : 0; }
 double onix_macos_scale(OnixMacWindow *state) { return state != NULL ? state->scale : 1; }

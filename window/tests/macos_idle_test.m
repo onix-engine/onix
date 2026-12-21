@@ -369,6 +369,11 @@ static void test_windows(OnixMacWindow *first, NSWindow *firstWindow) {
 }
 
 static void test_tray(OnixMacWindow *state) {
+    onix_macos_set_reopen_enabled(1);
+    [(NSWindow *)onix_macos_native_window(state) performClose:nil];
+    assert(![NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);
+    onix_macos_cancel_close(state);
+    assert(!onix_macos_take_reopen());
     for (int i = 0; i < 2; i++) {
         NSWindow *window = (NSWindow *)onix_macos_native_window(state);
         assert(window.isVisible);
@@ -379,16 +384,37 @@ static void test_tray(OnixMacWindow *state) {
         onix_macos_destroy(state);
         onix_macos_enter_tray_mode();
         assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
+        // The tray can be asleep in nextEvent when Finder sends a reopen
+        // Apple event. The delegate must wake it even without an NSWindow.
+        assert(!onix_macos_take_reopen());
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            assert(![NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);
+            assert(![NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);
+        });
+        do {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantFuture]
+                inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (event) [NSApp sendEvent:event];
+        } while (!onix_macos_take_reopen());
+        assert(!onix_macos_take_reopen());
         state = onix_macos_create(320, 240, "Reopen from tray", 0, 1, 40, 1, 1);
         assert(state != NULL);
         assert(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);
+        assert(((NSWindow *)onix_macos_native_window(state)).isVisible);
+        assert(![NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:YES]);
+        assert(!onix_macos_take_reopen());
     }
     onix_macos_set_taskbar_visible(state, 0);
     onix_macos_destroy(state);
     onix_macos_enter_tray_mode();
+    assert(![NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);
+    // A concurrent menu action creates the window before the UI loop polls.
     state = onix_macos_create(320, 240, "Accessory", 0, 1, 40, 1, 1);
+    assert(!onix_macos_take_reopen());
     assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
     onix_macos_destroy(state);
+    onix_macos_set_reopen_enabled(0);
+    assert([NSApp.delegate applicationShouldHandleReopen:NSApp hasVisibleWindows:NO]);
 }
 
 int main(int argc, const char **argv) {

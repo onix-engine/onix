@@ -67,6 +67,8 @@ const char *onix_macos_last_error(void);
 OnixMacWindow *onix_macos_create(int width, int height, const char *title, int transparent, int decorations, double title_bar_height, int shadow, int resizable);
 void onix_macos_destroy(OnixMacWindow *window);
 void onix_macos_enter_tray_mode(void);
+void onix_macos_set_reopen_enabled(int enabled);
+int onix_macos_take_reopen(void);
 void onix_macos_set_cursor(OnixMacWindow *window, int cursor);
 int onix_macos_set_mouse_captured(OnixMacWindow *window, int captured);
 void onix_macos_poll(OnixMacWindow *window);

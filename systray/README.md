@@ -59,4 +59,6 @@ if err := app.RunWithTray(&tray); err != nil {
 
 开启 `KeepAliveOnWindowClose` 后，最后一个窗口关闭时，macOS 会移除应用的 Dock 运行标记，打开新窗口时恢复。Windows 和 Linux 的任务栏按钮随窗口关闭而移除。最小化仍会保留窗口。
 
+在 macOS 上，可以在 `application.RunWithTray(&tray)` 前设置 `application.OnReopen = openMainWindow`。关闭最后一个窗口后，再次点击 Dock 图标或从访达打开应用，Onix 会在 UI 线程调用 `openMainWindow`，由它创建窗口并调用 `application.Add`。如果窗口仍在，Onix 会直接恢复并前置窗口，不会调用这个回调。
+
 可以设置 `tray.OnTrayOnly`，在窗口和渲染设备释放、托盘解除对窗口的引用后清理界面缓存。每次从有窗口切换到仅托盘运行时，这个回调会在 UI 线程执行一次。直接以无窗口模式启动时不会触发。

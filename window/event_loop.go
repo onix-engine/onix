@@ -14,8 +14,10 @@ type loopWindow struct {
 // rendering context, input queue and idle deadline. Add windows between frames.
 type EventLoop struct {
 	BetweenFrames func() error
-	windows       []loopWindow
-	waiter        eventWaiter
+	// OnReopen handles macOS Dock and Finder requests when no windows remain.
+	OnReopen func()
+	windows  []loopWindow
+	waiter   eventWaiter
 }
 
 func (l *EventLoop) Add(context *Context, frame func() (bool, error), closed func()) {
@@ -59,6 +61,10 @@ func (l *EventLoop) RunWithTray(tray SystemTray) error {
 		return err
 	}
 	defer tray.Close()
+	if l.OnReopen != nil {
+		setReopenEnabled(true)
+		defer setReopenEnabled(false)
+	}
 	return l.run(tray)
 }
 
@@ -76,6 +82,9 @@ func (l *EventLoop) run(tray SystemTray) error {
 			for len(l.windows) == 0 {
 				if !tray.Dispatch(nil) {
 					return nil
+				}
+				if len(l.windows) == 0 && l.OnReopen != nil && takeReopen() {
+					l.OnReopen()
 				}
 			}
 			wait = false

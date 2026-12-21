@@ -12,7 +12,11 @@ import (
 // Add and BetweenFrames run on the UI thread, outside individual window frames.
 type Application struct {
 	BetweenFrames func() error
-	loop          window.EventLoop
+	// OnReopen runs on the UI thread when macOS reopens a windowless
+	// application in RunWithTray. Use Add to create the main window.
+	// Existing windows are restored by AppKit without calling OnReopen.
+	OnReopen func()
+	loop     window.EventLoop
 }
 
 func (a *Application) Add(app *App, closed func()) error {
@@ -42,6 +46,7 @@ func (a *Application) Run() error {
 // RunWithTray runs all windows and a shared system tray on the UI thread.
 func (a *Application) RunWithTray(tray window.SystemTray) error {
 	a.loop.BetweenFrames = a.BetweenFrames
+	a.loop.OnReopen = a.OnReopen
 	return a.loop.RunWithTray(tray)
 }
 
