@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestComponentAndModuleLanguages(t *testing.T) {
+func TestLanguageFilesAndFences(t *testing.T) {
 	type wantToken struct{ text, capture, scope string }
 	for _, tc := range []struct {
 		path, language, fence, source string
@@ -84,6 +84,70 @@ ignore ./dist`, want: []wantToken{
 			{"example.org/lib/v2", "module", "source.go.mod"}, {"v2.0.0-20260101000000-abcdef123456", "number", "source.go.mod"},
 			{"// indirect", "comment", "source.go.mod"}, {"=>", "operator", "source.go.mod"}, {"../lib", "module", "source.go.mod"},
 			{"v1.1.0", "number", "source.go.mod"}, {"ignore", "keyword", "source.go.mod"},
+		}},
+		{path: "pyproject.toml", language: "toml", fence: "toml", source: `[[tool.items]]
+max-size = -1_024
+"label" = """first
+# still a string"""
+matrix = [
+ [1, 2],
+]
+options = { active = true, path = 'C:\' } # end`, want: []wantToken{
+			{"tool.items", "module", "source.toml"}, {"max-size", "property", "source.toml"}, {"-1_024", "number", "source.toml"},
+			{`"label"`, "property", "source.toml"}, {`# still a string"""`, "string", "source.toml"}, {"2", "number", "source.toml"},
+			{"active", "property", "source.toml"}, {"true", "constant", "source.toml"}, {"# end", "comment", "source.toml"},
+		}},
+		{path: ".editorconfig", language: "ini", fence: "ini", source: "[*.{go,py}]\nindent_size = 4 ; spaces\ntrim_trailing_whitespace = true", want: []wantToken{
+			{"*.{go,py}", "module", "source.ini"}, {"indent_size", "property", "source.ini"}, {"4", "number", "source.ini"},
+			{"; spaces", "comment", "source.ini"}, {"true", "constant", "source.ini"},
+		}},
+		{path: "gradle.properties", language: "properties", fence: "properties", source: `! build
+org.gradle.jvmargs=-Xmx2g
+escaped\ key: line\
+  #part2`, want: []wantToken{
+			{"! build", "comment", "source.java-properties"}, {"org.gradle.jvmargs", "property", "source.java-properties"},
+			{`escaped\ key`, "property", "source.java-properties"}, {"#part2", "string", "source.java-properties"},
+		}},
+		{path: ".env.production.local", language: "dotenv", fence: "env", source: `export TOKEN="a#b" # note
+PORT=8080
+URL=http://localhost:${PORT}`, want: []wantToken{
+			{"export", "keyword", "source.dotenv"}, {"TOKEN", "property", "source.dotenv"}, {`"a#b"`, "string", "source.dotenv"},
+			{"# note", "comment", "source.dotenv"}, {"8080", "number", "source.dotenv"}, {"${PORT}", "variable", "source.dotenv"},
+		}},
+		{path: "app.json5", language: "json5", fence: "json5", source: `{debug: true, 'size': 0xff, limit: Infinity} // note`, want: []wantToken{
+			{"debug", "property", "source.json5"}, {"'size'", "property", "source.json5"}, {"0xff", "number", "source.json5"},
+			{"Infinity", "number", "source.json5"}, {"// note", "comment", "source.json5"},
+		}},
+		{path: "items.csv", language: "csv", fence: "csv", source: `"a,""b""",,"first
+second",12`, want: []wantToken{
+			{`"a,""b"""`, "string", "text.csv"}, {`second"`, "string", "text.csv"}, {"12", "number", "text.csv"},
+		}},
+		{path: "items.tsv", language: "tsv", fence: "tsv", source: "中文,🙂\t-4.5", want: []wantToken{
+			{"中文,🙂", "string", "text.tsv"}, {"-4.5", "number", "text.tsv"},
+		}},
+		{path: "main.tf", language: "hcl", fence: "terraform", source: `resource "example" "demo" {
+  file-content = <<-END
+  # text
+  END
+  count = 2 // copies
+}`, want: []wantToken{
+			{"resource", "keyword", "source.hcl"}, {"file-content", "property", "source.hcl"}, {"  # text", "string", "source.hcl"},
+			{"count", "property", "source.hcl"}, {"2", "number", "source.hcl"}, {"// copies", "comment", "source.hcl"},
+		}},
+		{path: ".gitignore", language: "gitignore", fence: "dockerignore", source: "# skip\n!src/**/file?.go\n\\#literal", want: []wantToken{
+			{"# skip", "comment", "source.ignore"}, {"!", "operator", "source.ignore"}, {"**", "operator", "source.ignore"},
+			{"?", "operator", "source.ignore"}, {`\#literal`, "string", "source.ignore"},
+		}},
+		{path: "Dockerfile.dev", language: "dockerfile", fence: "dockerfile", source: "fRoM alpine AS base\n# note\nWORKDIR ${APP}\nEXPOSE 80", want: []wantToken{
+			{"fRoM", "keyword", "source.dockerfile"}, {"AS", "keyword", "source.dockerfile"}, {"# note", "comment", "source.dockerfile"},
+			{"${APP}", "variable", "source.dockerfile"}, {"80", "number", "source.dockerfile"},
+		}},
+		{path: "Makefile", language: "makefile", fence: "make", source: "include vars.mk\nCC := gcc\nmain.o: main.c\n\t$(CC) -c $<", want: []wantToken{
+			{"include", "keyword", "source.makefile"}, {"CC", "property", "source.makefile"}, {":=", "operator", "source.makefile"},
+			{"main.o", "function", "source.makefile"}, {"$(CC)", "variable", "source.makefile"}, {"$<", "variable", "source.makefile"},
+		}},
+		{path: "go.work", language: "gowork", fence: "gowork", source: "go 1.27\nuse (\n ./app\n)", want: []wantToken{
+			{"use", "keyword", "source.go.work"}, {"./app", "module", "source.go.work"},
 		}},
 	} {
 		for _, fenced := range []bool{false, true} {

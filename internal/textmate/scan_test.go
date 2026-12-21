@@ -72,7 +72,10 @@ func FuzzLineRanges(f *testing.F) {
 		if len(source) > 4096 || !utf8.ValidString(source) {
 			return
 		}
-		for _, language := range []string{"go", "html", "md", "js", "sh", "vimdoc", "tsx", "vue", "php", "gomod", "lua", "sql", "ps1", "proto"} {
+		for _, language := range []string{
+			"go", "html", "md", "js", "sh", "vimdoc", "tsx", "vue", "php", "gomod", "lua", "sql", "ps1", "proto",
+			"toml", "ini", "properties", "dotenv", "json5", "csv", "tsv", "hcl", "gitignore", "dockerfile", "makefile", "gowork",
+		} {
 			g := Select(language, nil)
 			var state State
 			var spans []Span
@@ -107,6 +110,21 @@ func TestCommonLanguageLookup(t *testing.T) {
 	}
 }
 
+func TestConfigAliases(t *testing.T) {
+	for _, tc := range []struct{ name, id string }{
+		{"app/.env", "dotenv"}, {".env.test.local", "dotenv"}, {"config.env", "dotenv"},
+		{"Dockerfile", "dockerfile"}, {"Dockerfile.dev.dockerignore", "gitignore"}, {"Containerfile.release", "dockerfile"}, {"dev.Dockerfile", "dockerfile"},
+		{"Makefile.local", "makefile"}, {"rules.mk", "makefile"}, {"GNUmakefile", "makefile"},
+		{"events.jsonl", "json"}, {"logs.ndjson", "json"}, {"map.geojson", "json"}, {"tsconfig.json", "jsonc"},
+		{"Cargo.lock", "toml"}, {"Pipfile", "toml"}, {".gitconfig", "ini"}, {".npmrc", "ini"},
+		{".dockerignore", "gitignore"}, {".prettierignore", "gitignore"}, {"prod.tfvars", "hcl"},
+	} {
+		if g := Select(tc.name, nil); g == nil || g.id != tc.id {
+			t.Errorf("%s: expected %s", tc.name, tc.id)
+		}
+	}
+}
+
 func TestWarmLanguageLines(t *testing.T) {
 	for _, tc := range []struct{ language, line string }{
 		{"vue", "<b :title='label'>{{format(count)}}</b>"},
@@ -114,6 +132,18 @@ func TestWarmLanguageLines(t *testing.T) {
 		{"tsx", "const items = <ul>{list.map(i => <li key={i}>{i}</li>)}</ul>"},
 		{"gomod", "require example.org/lib v1.2.3 // indirect"},
 		{"proto", "message Item { map<string, api.Value> values = 1; }"},
+		{"toml", "app.name = '中文' # title"},
+		{"ini", "enabled = yes ; comment"},
+		{"properties", "org.gradle.jvmargs=-Xmx2g"},
+		{"env", "export HOST='localhost'"},
+		{"json5", "{key: 'value'}"},
+		{"csv", `"one,two",3,"four"`},
+		{"tsv", "name\t42"},
+		{"hcl", "resource \"example\" \"test\" {"},
+		{"gitignore", "!src/**/main.*"},
+		{"dockerfile", "FROM alpine:3.20"},
+		{"makefile", "app.o: main.c"},
+		{"gowork", "use ./app"},
 	} {
 		g := Select(tc.language, nil)
 		// Keep embedded grammars warm during the allocation measurement.

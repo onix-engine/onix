@@ -30,6 +30,7 @@ const (
 	markup
 	nestedComment
 	foldWords
+	doubledQuote
 )
 
 const jsWords = "async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield"
@@ -42,6 +43,7 @@ const javaTypes = "boolean byte char double float int long short void Object Str
 var languages = [...]language{
 	{id: "go", root: "source.go", suffix: "go", keywords: "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var", types: "any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr", lineComment: "//", flags: cBlock | singleQuote | rawBacktick},
 	{id: "gomod", root: "source.go.mod", suffix: "go.mod", aliases: "go.mod", keywords: "module go toolchain godebug require exclude replace retract tool ignore"},
+	{id: "gowork", root: "source.go.work", suffix: "go.work", aliases: "go.work", keywords: "go toolchain godebug use replace"},
 	{id: "javascript", root: "source.js", suffix: "js", aliases: "js mjs cjs", keywords: jsWords, lineComment: "//", flags: cBlock | singleQuote | template},
 	{id: "jsx", root: "source.js.jsx", suffix: "jsx", aliases: "javascriptreact", keywords: jsWords, lineComment: "//", flags: cBlock | singleQuote | template},
 	{id: "typescript", root: "source.ts", suffix: "ts", aliases: "ts mts cts", keywords: jsWords + " abstract as declare enum interface keyof namespace private protected public readonly satisfies type", types: "any bigint boolean never number object string symbol unknown", lineComment: "//", flags: cBlock | singleQuote | template},
@@ -55,8 +57,19 @@ var languages = [...]language{
 	{id: "vue", root: "text.html.vue", suffix: "vue", flags: markup},
 	{id: "xml", root: "text.xml", suffix: "xml", aliases: "svg xhtml", flags: markup},
 	{id: "css", root: "source.css", suffix: "css", keywords: "important media supports keyframes", flags: cBlock | singleQuote},
-	{id: "json", root: "source.json", suffix: "json"},
-	{id: "jsonc", root: "source.json.comments", suffix: "jsonc", lineComment: "//", flags: cBlock},
+	{id: "json", root: "source.json", suffix: "json", aliases: "jsonl ndjson geojson webmanifest har"},
+	{id: "jsonc", root: "source.json.comments", suffix: "jsonc", aliases: "code-workspace tsconfig.json jsconfig.json", lineComment: "//", flags: cBlock},
+	{id: "json5", root: "source.json5", suffix: "json5", lineComment: "//", flags: cBlock | singleQuote},
+	{id: "toml", root: "source.toml", suffix: "toml", aliases: "cargo.lock pipfile"},
+	{id: "ini", root: "source.ini", suffix: "ini", aliases: "cfg editorconfig gitconfig gitmodules npmrc pylintrc flake8 pip.conf"},
+	{id: "properties", root: "source.java-properties", suffix: "properties", aliases: "java-properties"},
+	{id: "dotenv", root: "source.dotenv", suffix: "dotenv", aliases: "env", flags: multilineQuote},
+	{id: "csv", root: "text.csv", suffix: "csv", flags: multilineQuote | doubledQuote},
+	{id: "tsv", root: "text.tsv", suffix: "tsv", flags: multilineQuote | doubledQuote},
+	{id: "hcl", root: "source.hcl", suffix: "hcl", aliases: "tf tfvars terraform", keywords: "terraform resource data provider variable output locals module backend dynamic for in if lifecycle provisioner connection moved import check validation required_providers", types: "string number bool list map set object tuple any", lineComment: "//", flags: cBlock},
+	{id: "gitignore", root: "source.ignore", suffix: "ignore", aliases: "ignore dockerignore npmignore prettierignore eslintignore"},
+	{id: "dockerfile", root: "source.dockerfile", suffix: "dockerfile", aliases: "docker containerfile", keywords: "add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir", flags: foldWords | singleQuote},
+	{id: "makefile", root: "source.makefile", suffix: "makefile", aliases: "make mk mak gnumakefile", keywords: "define endef ifdef ifndef ifeq ifneq else endif include sinclude export unexport override private vpath undefine", lineComment: "#", flags: singleQuote},
 	{id: "proto", root: "source.proto", suffix: "proto", aliases: "protobuf proto2 proto3", keywords: "edition enum export extend extensions group import local map max message oneof option optional package public repeated required reserved returns rpc service stream syntax to weak", types: "bool bytes double fixed32 fixed64 float int32 int64 sfixed32 sfixed64 sint32 sint64 string uint32 uint64", lineComment: "//", flags: cBlock | singleQuote},
 	{id: "yaml", root: "source.yaml", suffix: "yaml", aliases: "yml", lineComment: "#", flags: singleQuote | multilineQuote},
 	{id: "shellscript", root: "source.shell", suffix: "shell", aliases: "sh bash zsh ksh shell bashrc zshrc", keywords: "case do done elif else esac export fi for function if in local readonly return then until while", lineComment: "#", flags: singleQuote | multilineQuote},
@@ -74,7 +87,7 @@ var languages = [...]language{
 	{id: "ruby", root: "source.ruby", suffix: "ruby", aliases: "rb rake gemspec gemfile rakefile", keywords: "alias and begin break case class def defined do else elsif end ensure for if in module next not or redo rescue retry return self super then undef unless until when while yield", types: "Array Class Float Hash Integer Module Object String Symbol", lineComment: "#", flags: singleQuote | multilineQuote},
 	{id: "php", root: "source.php", suffix: "php", aliases: "php8 phtml", keywords: "abstract and array as break callable case catch class clone const continue declare default do echo else elseif empty enddeclare endfor endforeach endif endswitch endwhile enum extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use var while xor yield", types: "bool float int iterable mixed never object string void", lineComment: "//", flags: cBlock | singleQuote | multilineQuote | foldWords},
 	{id: "lua", root: "source.lua", suffix: "lua", keywords: "and break do else elseif end for function goto if in local not or repeat return then until while", lineComment: "--", flags: singleQuote},
-	{id: "sql", root: "source.sql", suffix: "sql", keywords: "add all alter and any as asc begin between by case check column commit constraint create cross database default delete desc distinct drop else end except exists fetch foreign from full grant group having in index inner insert intersect into is join key left like limit not offset on or order outer over partition primary references returning right rollback row rows select set table then union unique update using values view when where window with", types: "bigint binary bit blob boolean char date decimal double float int integer interval json numeric real smallint text time timestamp varchar", lineComment: "--", flags: cBlock | singleQuote | multilineQuote | foldWords},
+	{id: "sql", root: "source.sql", suffix: "sql", keywords: "add all alter and any as asc begin between by case check column commit constraint create cross database default delete desc distinct drop else end except exists fetch foreign from full grant group having in index inner insert intersect into is join key left like limit not offset on or order outer over partition primary references returning right rollback row rows select set table then union unique update using values view when where window with", types: "bigint binary bit blob boolean char date decimal double float int integer interval json numeric real smallint text time timestamp varchar", lineComment: "--", flags: cBlock | singleQuote | multilineQuote | foldWords | doubledQuote},
 	{id: "powershell", root: "source.powershell", suffix: "powershell", aliases: "ps1 psm1 psd1 pwsh", keywords: "begin break catch class clean continue data default do dynamicparam else elseif end enum exit filter finally for foreach from function if in param process return switch throw trap try until using while workflow", types: "array bool byte char datetime decimal double float hashtable int long object string void", lineComment: "#", flags: singleQuote | multilineQuote | foldWords},
 	{id: "glsl", root: "source.glsl", suffix: "glsl", aliases: "vert frag geom comp tesc tese", keywords: "attribute break buffer case centroid coherent const continue default discard do else flat for highp if in inout invariant layout lowp mediump out precision readonly return smooth struct switch uniform varying void volatile while writeonly", types: "bool bvec2 bvec3 bvec4 double float int ivec2 ivec3 ivec4 mat2 mat3 mat4 sampler2D samplerCube uint uvec2 uvec3 uvec4 vec2 vec3 vec4", lineComment: "//", flags: cBlock},
 	{id: "hlsl", root: "source.hlsl", suffix: "hlsl", aliases: "hlsli", keywords: "break case cbuffer const continue default discard do else for groupshared if in inline inout out register return static struct switch while", types: "bool Buffer double float float2 float3 float4 float3x3 float4x4 half int int2 int3 int4 RWTexture2D SamplerState Texture2D TextureCube uint uint2 uint3 uint4 void", lineComment: "//", flags: cBlock},
@@ -99,7 +112,19 @@ var cache struct {
 // even if the idle cache was released between opening two files.
 func Select(name string, active *Grammar) *Grammar {
 	base := strings.ToLower(filepath.Base(strings.TrimSpace(name)))
-	base = strings.TrimPrefix(base, ".")
+	// Environment and build variants keep their grammar before the suffix.
+	switch {
+	case strings.HasSuffix(base, ".dockerignore"):
+		base = "dockerignore"
+	case strings.HasPrefix(base, ".env."):
+		base = "dotenv"
+	case strings.HasPrefix(base, "dockerfile."), strings.HasPrefix(base, "containerfile."):
+		base = "dockerfile"
+	case strings.HasPrefix(base, "makefile."):
+		base = "makefile"
+	default:
+		base = strings.TrimPrefix(base, ".")
+	}
 	for base != "" {
 		for i := range languages {
 			l := &languages[i]
@@ -122,7 +147,10 @@ func grammarFor(index int) *Grammar {
 		return g
 	}
 	l := &languages[index]
-	g := &Grammar{language: l, words: make(map[string]kind)}
+	g := &Grammar{language: l}
+	if l.keywords != "" || l.types != "" {
+		g.words = make(map[string]kind)
+	}
 	for word := range strings.FieldsSeq(l.keywords) {
 		g.words[word] = keyword
 	}

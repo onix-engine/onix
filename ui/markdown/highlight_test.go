@@ -56,13 +56,17 @@ func TestMarkdownCodeBlockRendersHighlightedText(t *testing.T) {
 	}
 }
 
-func TestComponentAndModuleCodeFences(t *testing.T) {
+func TestHighlightedCodeFences(t *testing.T) {
 	for _, tc := range []struct{ language, code, word string }{
 		{"vue", "<script setup lang='ts'>interface Props {}</script>", "interface"},
 		{"php", "echo $name;", "echo"},
 		{"tsx", "const view = <Card active={true} />;", "Card"},
 		{"gomod", "require example.org/lib v1.2.3", "require"},
 		{"go.mod", "go 1.27.0", "1.27.0"},
+		{"toml", "port = 8080", "8080"},
+		{"dotenv", "export HOST=localhost", "export"},
+		{"dockerfile", "FROM alpine", "FROM"},
+		{"makefile", "build: main.go", "build"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			doc := Convert(Markdown{Value: "~~~" + tc.language + "\n" + tc.code + "\n~~~"}).Document

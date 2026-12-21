@@ -13,6 +13,7 @@ type State struct {
 	contexts                                             jsContexts
 	fence, end, phpEnd                                   string
 	commentDepth, luaWidth                               int
+	arrayDepth                                           uint32
 	luaKind                                              kind
 	continuedComment                                     kind
 	mode                                                 jsMode
@@ -20,7 +21,7 @@ type State struct {
 	htmlQuote                                            byte
 	php                                                  phpMode
 	proto                                                protoContext
-	inTag, attrValue, vueExpression                      bool
+	inTag, attrValue, vueExpression, continued           bool
 	phpComment, phpHeredoc, modBlock, stripTabs, heredoc bool
 }
 
@@ -65,7 +66,17 @@ func (g *Grammar) Line(text string, state State, spans []Span) (State, []Span) {
 		s.html(&state)
 	case s.g.id == "php":
 		s.phpLine(&state)
-	case s.g.id == "gomod":
+	case s.g.id == "toml":
+		s.toml(&state)
+	case s.g.id == "ini", s.g.id == "properties", s.g.id == "dotenv":
+		s.config(&state)
+	case s.g.id == "csv", s.g.id == "tsv":
+		s.delimited(&state)
+	case s.g.id == "gitignore":
+		s.ignore()
+	case s.g.id == "makefile", s.g.id == "dockerfile":
+		s.build(&state)
+	case s.g.id == "gomod", s.g.id == "gowork":
 		s.goMod(&state)
 	case s.g.id == "vimdoc":
 		s.vimdoc(&state)
@@ -90,7 +101,9 @@ func (s scanner) code(st *State, i int) int {
 		st.end, st.heredoc = "", false
 	} else if st.heredoc {
 		line := strings.TrimSuffix(text, "\r")
-		if st.stripTabs {
+		if s.g.id == "hcl" && st.stripTabs {
+			line = strings.TrimSpace(line)
+		} else if st.stripTabs {
 			line = strings.TrimLeft(line, "\t")
 		}
 		s.token(0, len(text), raw)
@@ -139,7 +152,7 @@ func (s scanner) code(st *State, i int) int {
 			s.token(start, i, k)
 		case g.id == "php" && strings.HasPrefix(text[i:], "?>"):
 			return i
-		case g.id == "php" && text[i] == '#' && !strings.HasPrefix(text[i:], "#["):
+		case text[i] == '#' && (g.id == "hcl" || g.id == "php" && !strings.HasPrefix(text[i:], "#[")):
 			end := s.lineCommentEnd(i)
 			s.token(i, end, hashComment)
 			return end
@@ -159,7 +172,7 @@ func (s scanner) code(st *State, i int) int {
 				st.continuedComment = k
 			}
 			return end
-		case g.id == "shellscript" && strings.HasPrefix(text[i:], "<<"):
+		case (g.id == "shellscript" || g.id == "hcl") && strings.HasPrefix(text[i:], "<<"):
 			end, delim, tabs := heredocStart(text, i)
 			if delim != "" {
 				st.end, st.heredoc, st.stripTabs = strings.Clone(delim), true, tabs
@@ -226,6 +239,9 @@ func (s scanner) code(st *State, i int) int {
 			st.end = delimiter
 			i = s.stringBody(i+len(delimiter), st)
 			s.token(start, i, s.quotedKind(delimiter, i))
+		case text[i] == '$' && (g.id == "makefile" || g.id == "dockerfile"):
+			i = variableEnd(text, i)
+			s.token(start, i, variable)
 		case text[i] == '$' && (g.id == "powershell" || g.id == "php" || g.id == "ruby"):
 			i = wordEnd(text, i+1)
 			k := variable
@@ -241,6 +257,11 @@ func (s scanner) code(st *State, i int) int {
 			s.token(start, i, plain)
 		default:
 			if i = wordEnd(text, start); i > start {
+				if g.id == "hcl" {
+					for i < len(text) && text[i] == '-' {
+						i = wordEnd(text, i+1)
+					}
+				}
 				if g.id == "powershell" && i < len(text) && text[i] == '-' {
 					if end := wordEnd(text, i+1); end > i+1 {
 						i = end
@@ -277,6 +298,29 @@ func (s scanner) lineCommentEnd(i int) int {
 
 func (s scanner) wordKind(start, end int, st *State) kind {
 	word := s.text[start:end]
+	switch s.g.id {
+	case "json5":
+		if j := skipSpace(s.text, end); j < len(s.text) && s.text[j] == ':' {
+			return property
+		}
+		if word == "Infinity" || word == "NaN" {
+			return number
+		}
+	case "hcl":
+		if j := skipSpace(s.text, end); j < len(s.text) && s.text[j] == '=' && (j+1 == len(s.text) || s.text[j+1] != '=' && s.text[j+1] != '>') {
+			return property
+		}
+	case "dockerfile":
+		if strings.EqualFold(word, "as") {
+			return keyword
+		}
+		if end < len(s.text) && s.text[end] == '=' {
+			return property
+		}
+		return variable
+	case "makefile":
+		return variable
+	}
 	k := s.g.lookupWord(word)
 	if s.g.id == "proto" {
 		return st.proto.word(word, k)
@@ -408,7 +452,7 @@ func (s scanner) quotedKind(delimiter string, end int) kind {
 		if delimiter == `"` {
 			return property
 		}
-	case "json", "jsonc":
+	case "json", "jsonc", "json5":
 		if j := skipSpace(s.text, end); j < len(s.text) && s.text[j] == ':' {
 			return property
 		}
@@ -419,8 +463,11 @@ func (s scanner) quotedKind(delimiter string, end int) kind {
 func (s scanner) stringBody(i int, st *State) int {
 	end := st.end
 	escape := byte('\\')
+	doubled := s.g.flags&doubledQuote != 0
 	switch {
-	case s.g.id == "sql", end == "`" && s.g.flags&rawBacktick != 0, end == "'" && s.g.id == "shellscript", len(end) == 3 && s.g.id == "kotlin":
+	case doubled, end == "`" && s.g.flags&rawBacktick != 0,
+		end[0] == '\'' && (s.g.id == "toml" || s.g.id == "shellscript"),
+		len(end) == 3 && s.g.id == "kotlin":
 		escape = 0
 	case s.g.id == "powershell":
 		escape = '`'
@@ -433,7 +480,7 @@ func (s scanner) stringBody(i int, st *State) int {
 		case escape != 0 && s.text[i] == escape:
 			i = min(i+2, len(s.text))
 		case strings.HasPrefix(s.text[i:], end):
-			if (s.g.id == "sql" || s.g.id == "powershell") && i+1 < len(s.text) && s.text[i+1] == end[0] {
+			if (doubled || s.g.id == "powershell") && i+1 < len(s.text) && s.text[i+1] == end[0] {
 				i += 2
 				continue
 			}

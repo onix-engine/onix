@@ -55,6 +55,12 @@ func TestDocumentMultilineStatesAndSplices(t *testing.T) {
 		{"App.vue", "<template>{{ format({\n n: 1 }) }} after</template>\n", "{{", "{"},
 		{"page.php", "<a title='before <?= $name ?> after'>\n<?php /* note\n */ echo 1; ?>\n", "?> after", "\n?> after"},
 		{"List.tsx", "const list = <>\n<Card title={name}>\n{items.map(x => <b>{x}</b>)}\n</Card></>;\n", "title={name}", "title=\"name\""},
+		{"config.toml", "key = \"\"\"first\n# middle\nend\"\"\"\nx = true\n", "\"\"\"first", "\"first\""},
+		{"items.csv", "id,name\n1,\"first\nsecond\"\n2,third\n", "\"first", "first"},
+		{".env.local", "TOKEN='a\n#b'\nPORT=80\n", "'a", "a"},
+		{"gradle.properties", "key=first\\\n# next\nother=42\n", "first\\", "first"},
+		{"main.tf", "value = <<-END\n# line\n  END\ncount = 1\n", "<<-END", "0"},
+		{"Dockerfile", "RUN echo \\\nFROM app\nEXPOSE 80\n", "echo \\", "echo"},
 		{"go.mod", "require (\nrequire v1.0.0\n)\nignore ./dist\n", "require (", "require"},
 		{"user.proto", "enum State {\n  UNKNOWN = 0;\n}\nmessage User { string name = 1; }\n", "enum", "message"},
 	} {
