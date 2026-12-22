@@ -118,3 +118,7 @@ go test ./ecs -run TestName -count=1
 Onix 使用 [MIT 许可证](LICENSE)。在遵守许可证声明保留要求的前提下，
 可以使用、修改、编译和分发本引擎，包括用于商业游戏和软件。
 第三方代码与资源保留各自的许可证，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
+
+## Star 历史趋势
+
+![Onix 在 GitHub 上的 Star 数量变化](https://api.star-history.com/svg?repos=onix-engine/onix&type=Date)

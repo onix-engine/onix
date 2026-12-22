@@ -124,3 +124,7 @@ Onix is licensed under the [MIT License](LICENSE). You may use, modify, compile,
 and distribute the engine, including in commercial games and software, subject
 to the license's notice requirements. Third-party code and assets retain their
 own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Star History
+
+![Onix GitHub stars over time](https://api.star-history.com/svg?repos=onix-engine/onix&type=Date)
