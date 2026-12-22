@@ -15,9 +15,19 @@ import (
 const compositeTileSize2D = 128
 const defaultCompositeBudget2D = 64 << 20
 
-// A single small item can be drawn directly for less work than copying a
-// full viewport texture. Larger pictures still benefit from cached pixels.
-func (tree *renderTree2D) shouldComposite() bool {
+func (tree *renderTree2D) shouldComposite(c *graphics.Canvas2D) bool {
+	// Tiles are rasterized in logical units. Resampling them to a different
+	// pixel grid changes sharpness whenever a frame switches to direct drawing.
+	driver := c.Device().Driver()
+	if driver == nil {
+		return false
+	}
+	viewport := driver.Viewport()
+	width, height := c.Size()
+	if float32(viewport.Width) != width || float32(viewport.Height) != height {
+		return false
+	}
+	// A single small item costs less to draw than a full viewport texture.
 	if len(tree.items) != 1 {
 		return len(tree.items) > 1
 	}

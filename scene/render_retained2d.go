@@ -708,7 +708,9 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 	}
 	if cache.direct && cache.nodes == nil && !full {
 		active := state.pollDynamicInputs(world, cache)
-		if active > max(16, cache.retiredNodes/4) {
+		// Use the same density threshold before and after retirement. Even
+		// a few dynamic nodes can own thousands of sprites in a small tree.
+		if active > nodeCount/4 {
 			return cache.extractDirect(c, world, state)
 		}
 		full = true

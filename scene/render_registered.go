@@ -260,7 +260,7 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 		state.activeCamera2D = camera
 	}
 	cache := world.ScopeValue[renderTree2D, renderTree2D]()
-	if state.compositeAllowed2D && cache.initialized && !cache.direct && state.cameraRenderers[camera.Pipeline] == nil && cache.shouldComposite() {
+	if state.compositeAllowed2D && cache.initialized && !cache.direct && state.cameraRenderers[camera.Pipeline] == nil && cache.shouldComposite(c) {
 		budget := int64(defaultCompositeBudget2D)
 		if settings, ok := world.GetResource[CompositeSettings2D](); ok && settings.MaxCacheBytes != 0 {
 			budget = settings.MaxCacheBytes

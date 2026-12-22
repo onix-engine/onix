@@ -272,6 +272,34 @@ func TestComposite2DReleasesViewportForSingleSmallItem(t *testing.T) {
 	}
 }
 
+func TestComposite2DScaledViewportKeepsDirectResolution(t *testing.T) {
+	world, canvas, driver, _ := incrementalRenderFixture(t, 2, false)
+	state := RenderWorldFor(world)
+	native := driver.viewport
+	incrementalFrame(t, world, canvas)
+	view := state.compositors2D[compositeViewKey2D{Camera: 1}]
+	if view == nil || view.target == nil {
+		t.Fatal("expected a cached viewport at 1:1")
+	}
+	for _, viewport := range []render.Rect{
+		{Width: 2688, Height: 1512}, // 2.1 physical pixels per logical unit
+		{Width: native.Width, Height: native.Height - 1},
+		{Width: native.Width + 1, Height: native.Height},
+	} {
+		driver.SetViewport(viewport)
+		driver.shapes, driver.sprites = 0, 0
+		incrementalFrame(t, world, canvas)
+		if !state.Composite2D.Direct || view.target != nil || driver.shapes != 2 || driver.sprites != 0 {
+			t.Fatalf("viewport %+v resampled a logical-size cache: %+v", viewport, state.Composite2D)
+		}
+	}
+	driver.SetViewport(native)
+	incrementalFrame(t, world, canvas)
+	if state.Composite2D.Direct || state.Composite2D.CacheBytes == 0 {
+		t.Fatal("returning to 1:1 did not restore the viewport cache")
+	}
+}
+
 func TestComposite2DBudgetDenseChangesAndResize(t *testing.T) {
 	world, canvas, driver, entities := incrementalRenderFixture(t, 100, false)
 	incrementalFrame(t, world, canvas)

@@ -196,7 +196,12 @@ func TestRetainedRender2DNonRenderingDynamicCandidates(t *testing.T) {
 }
 
 func TestRetainedRender2DDenseDynamicReturnsToStatic(t *testing.T) {
-	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
+	t.Run("small", func(t *testing.T) { checkDenseDynamicReturnsToStatic(t, 3) })
+	t.Run("large", func(t *testing.T) { checkDenseDynamicReturnsToStatic(t, 100) })
+}
+
+func checkDenseDynamicReturnsToStatic(t *testing.T, count int) {
+	world, canvas, _, entities := incrementalRenderFixture(t, count, false)
 	RegisterSpriteLayersRenderer2D(world)
 	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
 	t.Cleanup(func() { _ = texture.Dispose() })
@@ -210,8 +215,8 @@ func TestRetainedRender2DDenseDynamicReturnsToStatic(t *testing.T) {
 	cache := world.ScopeValue[renderTree2D, renderTree2D]()
 	for frame := range reuse.RetentionFrames * 2 {
 		incrementalFrame(t, world, canvas)
-		if !cache.direct || len(RenderWorldFor(world).Items2D) != 200 {
-			t.Fatal("dense dynamic content did not keep sequential extraction")
+		if !cache.direct || len(RenderWorldFor(world).Items2D) != 2*count {
+			t.Fatalf("dense dynamic content left sequential extraction at frame %d", frame)
 		}
 		if frame >= reuse.RetentionFrames && (len(cache.nodes) != 0 || len(cache.items) != 0 || len(cache.paints) != 0 || len(cache.nodeBlocks) != 0) {
 			t.Fatal("direct frames rebuilt retired storage")
@@ -226,7 +231,7 @@ func TestRetainedRender2DDenseDynamicReturnsToStatic(t *testing.T) {
 	for range 3 {
 		incrementalFrame(t, world, canvas)
 	}
-	if cache.direct || cache.stats.Extracted != 0 || cache.stats.Reused != 100 {
+	if cache.direct || cache.stats.Extracted != 0 || cache.stats.Reused != count {
 		t.Fatalf("finished dynamic content did not restore static caching: %+v", cache.stats)
 	}
 	if allocations := testing.AllocsPerRun(60, func() { incrementalFrame(t, world, canvas) }); allocations != 0 {
