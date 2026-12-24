@@ -1,0 +1,17 @@
+first.png
+size: 100, 100
+filter: Linear, Linear
+cloth
+bounds: 0, 0, 50, 50
+gold
+bounds: 50, 0, 50, 50
+
+second.png
+size: 100, 100
+pma: true
+bulb01
+bounds: 0, 10, 20, 10
+bulb02
+rotate: 90
+bounds: 20, 10, 12, 6
+offsets: 2, 3, 20, 10

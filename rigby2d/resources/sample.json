@@ -1,0 +1,40 @@
+{
+  "skeleton": {"spine":"4.3.0", "width":120, "height":80},
+  "bones": [
+    {"name":"root"},
+    {"name":"arm", "parent":"root", "x":10, "length":5},
+    {"name":"hand", "parent":"arm", "x":5}
+  ],
+  "slots": [
+    {"name":"patch", "bone":"root", "attachment":"cloth", "dark":"4080ff"},
+    {"name":"lamp", "bone":"hand", "attachment":"bulb", "blend":"additive"}
+  ],
+  "skins": [
+    {"name":"default", "attachments":{
+      "patch":{"cloth":{
+        "type":"mesh", "hull":3, "triangles":[0,1,2], "uvs":[0,0, 1,0, 0,1],
+        "vertices":[1,0,0,0,1, 2,0,10,0,0.5,1,0,0,0.5, 1,1,0,5,1]
+      }},
+      "lamp":{"bulb":{"width":20, "height":10, "sequence":{"count":2,"digits":2}}}
+    }},
+    {"name":"gold", "attachments":{"patch":{"cloth":{"type":"linkedmesh","name":"gold","source":"cloth"}}}}
+  ],
+  "events":{"tap":{"int":7, "float":0.5, "string":"default"}},
+  "animations":{
+    "move":{
+      "bones":{"arm":{
+        "rotate":[{"curve":"stepped"},{"time":0.5,"value":90},{"time":1,"value":180}],
+        "translate":[{"curve":[0.25,0,0.75,0,0.25,1,0.75,3]},{"time":1,"x":8,"y":4}]
+      }},
+      "slots":{"patch":{"rgba2":[{"light":"ffffffff","dark":"4080ff"},{"time":1,"light":"ff0000ff","dark":"000000"}]}},
+      "attachments":{"default":{
+        "patch":{"cloth":{"deform":[{},{"time":1,"offset":4,"vertices":[4,0]}]}},
+        "lamp":{"bulb":{"sequence":[{"mode":"loop","delay":0.5}]}}
+      }},
+      "events":[{"name":"tap"},{"time":0.75,"name":"tap","int":0,"string":"end"}],
+      "drawOrder":[{"time":0.75,"offsets":[{"slot":"lamp","offset":-1}]}]
+    },
+    "rest":{"bones":{"arm":{"rotate":[{"value":30},{"time":1,"value":30}]}}},
+    "hide":{"slots":{"lamp":{"attachment":[{"time":0.25}]}}}
+  }
+}

@@ -1,0 +1,12 @@
+sheet.png
+size: 64, 64
+format: RGBA8888
+filter: Linear, Linear
+repeat: none
+dot
+  rotate: true
+  xy: 8, 4
+  size: 12, 8
+  orig: 16, 12
+  offset: 2, 2
+  index: -1

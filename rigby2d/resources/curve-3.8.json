@@ -1,0 +1,15 @@
+{
+  "skeleton":{"spine":"3.8.99"},
+  "bones":[
+    {"name":"root","rotation":90,"scaleX":2},
+    {"name":"child","parent":"root","transform":"onlyTranslation","x":10}
+  ],
+  "slots":[{"name":"marker","bone":"child","attachment":"dot"}],
+  "skins":[{"name":"default","attachments":{"marker":{"dot":{"width":16,"height":12}}}}],
+  "animations":{
+    "turn":{"bones":{"child":{"rotate":[
+      {"angle":10,"curve":0.25,"c2":0,"c3":0.75,"c4":0},
+      {"angle":90,"time":1}
+    ]}}}
+  }
+}

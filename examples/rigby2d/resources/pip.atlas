@@ -1,0 +1,49 @@
+pip.png
+size: 1536, 992
+filter: Linear, Linear
+sun_head
+bounds: 8, 8, 592, 384
+nova_head
+bounds: 612, 8, 592, 384
+sun_body
+bounds: 1216, 8, 308, 264
+nova_body
+bounds: 8, 404, 308, 264
+flame
+bounds: 328, 404, 316, 240
+sun_ear
+bounds: 656, 404, 168, 220
+nova_ear
+bounds: 836, 404, 168, 220
+antenna
+bounds: 1016, 404, 172, 220
+sun_arm
+bounds: 1200, 404, 96, 188
+nova_arm
+bounds: 1308, 404, 96, 188
+sun_eye
+bounds: 8, 680, 136, 164
+nova_eye
+bounds: 156, 680, 136, 164
+sun_pod
+bounds: 304, 680, 108, 152
+nova_pod
+bounds: 424, 680, 108, 152
+sun_cuff
+bounds: 544, 680, 128, 132
+nova_cuff
+bounds: 684, 680, 128, 132
+sun_shoulder
+bounds: 824, 680, 128, 128
+nova_shoulder
+bounds: 964, 680, 128, 128
+sun_hand
+bounds: 1104, 680, 128, 120
+nova_hand
+bounds: 1244, 680, 128, 120
+spark
+bounds: 1384, 680, 112, 112
+nozzle
+bounds: 8, 856, 188, 100
+shadow
+bounds: 208, 856, 540, 88
