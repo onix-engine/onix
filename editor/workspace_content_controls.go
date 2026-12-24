@@ -29,7 +29,7 @@ func workspaceSectionIcon(key string) string {
 	switch name {
 	case "element-transform", "slot-transform", "scene-position", "instance-transform":
 		icon = "moveup"
-	case "sprite", "text", "animation", "model", "spine":
+	case "sprite", "text", "animation", "model", "rigby2d":
 		icon = name
 		if name == "text" {
 			icon = "text-file"

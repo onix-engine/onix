@@ -17,6 +17,7 @@ type Resource struct {
 	bones, slots  map[string]int
 	skins         map[string]*skin
 	animations    map[string]*animation
+	textures      []*graphics.Texture
 	boneNames     []string
 	parents       []int
 	children      [][]int
@@ -81,14 +82,14 @@ func Load(skeleton, atlasData []byte, textures map[string]*graphics.Texture) (*R
 // LoadWithTextures resolves each page or loose image once. The caller owns
 // every returned texture, including when a later part of the load fails.
 func LoadWithTextures(skeleton, atlasData []byte, load func(Page) (*graphics.Texture, error)) (*Resource, error) {
-	f, err := decodeSkeleton(skeleton)
+	f, a, err := decodeExport(skeleton, atlasData, load)
 	if err != nil {
 		return nil, err
 	}
-	a, err := parseAtlas(atlasData, load)
-	if err != nil {
-		return nil, err
-	}
+	return compileResource(f, a)
+}
+
+func compileResource(f *skeletonFile, a atlas) (*Resource, error) {
 	r := &Resource{
 		Width: float32(f.Skeleton.Width), Height: float32(f.Skeleton.Height),
 		bones: make(map[string]int, len(f.Bones)), slots: make(map[string]int, len(f.Slots)),
@@ -134,6 +135,20 @@ func LoadWithTextures(skeleton, atlasData []byte, load func(Page) (*graphics.Tex
 	if err := r.compileSkins(f, a); err != nil {
 		return nil, err
 	}
+	if len(a.textures) > 0 {
+		r.textures = make([]*graphics.Texture, 0, len(a.textures))
+		if len(a.Pages) > 0 {
+			for _, page := range a.Pages {
+				if tex := a.textures[page.Name]; tex != nil {
+					r.textures = append(r.textures, tex)
+				}
+			}
+		} else {
+			for _, tex := range a.textures {
+				r.textures = append(r.textures, tex)
+			}
+		}
+	}
 	for name, src := range f.Animations {
 		if src == nil || name == "" {
 			return nil, fmt.Errorf("rigby2d: invalid animation %q", name)
@@ -144,7 +159,7 @@ func LoadWithTextures(skeleton, atlasData []byte, load func(Page) (*graphics.Tex
 		return nil, err
 	}
 	for name, anim := range r.animations {
-		if err := anim.compile(r, f.Animations[name], f.Events, strings.HasPrefix(f.Skeleton.Spine, "4.")); err != nil {
+		if err := anim.compile(r, f.Animations[name], f.Events, strings.HasPrefix(f.Skeleton.Version, "4.")); err != nil {
 			return nil, fmt.Errorf("rigby2d: animation %q: %w", name, err)
 		}
 	}
@@ -352,3 +367,6 @@ func (r *Resource) Duration(name string) (float32, bool) {
 	}
 	return float32(a.duration), true
 }
+
+// Textures returns the read-only list of textures for upload and batching.
+func (r *Resource) Textures() []*graphics.Texture { return r.textures }

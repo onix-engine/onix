@@ -1,0 +1,19 @@
+{
+  "skeleton": {"spine": "3.8"},
+  "bones": [{"name": "root"}],
+  "slots": [{"name": "slot", "bone": "root", "attachment": "region"}],
+  "skins": [{"name": "default", "attachments": {"slot": {"region": {"width": 10, "height": 10}}}}],
+  "animations": {
+    "idle": {},
+    "move": {
+      "bones": {
+        "root": {
+          "translate": [
+            {"time": 0, "x": 20, "y": 30},
+            {"time": 1, "x": 100, "y": 30}
+          ]
+        }
+      }
+    }
+  }
+}

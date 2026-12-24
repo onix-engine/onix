@@ -63,7 +63,7 @@ var projectRuntimeFeatureDescriptors = [...]projectRuntimeFeatureDescriptor{
 	{ID: project.FeatureSpriteTrails2D, GoType: "SpriteTrails2D"},
 	{ID: project.FeatureParticles2D, GoType: "Particles2D"},
 	{ID: project.FeatureTilemaps2D, GoType: "Tilemaps2D"},
-	{ID: project.FeatureSpine2D, GoType: "Spine2D"},
+	{ID: project.FeatureRigby2D, GoType: "Rigby2D"},
 	{ID: project.FeaturePhysics2D, GoType: "Physics2D"},
 	{ID: project.FeaturePhysics3D, GoType: "Physics3D"},
 	{ID: project.FeatureUIControls, GoType: "UIControls"},

@@ -127,7 +127,7 @@ VertexOutput_mesh_vertex mesh_vertex(Input input)
     float skinWeight = 0.0;
     uint influence = 0u;
 
-    bool spine = (input.material.x < -1.5);
+    bool skeletal = (input.material.x < -1.5);
     base = input.baseColor;
     custom = input.custom0_;
     position = input.position;
@@ -136,7 +136,7 @@ VertexOutput_mesh_vertex mesh_vertex(Input input)
     tangentSign = input.tangent.w;
     float _e23 = uniforms.drawParams.x;
     uint deformationIndex = naga_f2u32((_e23 + 0.5));
-    if (!(spine)) {
+    if (!(skeletal)) {
         local = (deformationIndex != 0u);
     } else {
         local = false;
@@ -269,7 +269,7 @@ VertexOutput_mesh_vertex mesh_vertex(Input input)
             }
         }
     }
-    if (spine) {
+    if (skeletal) {
         uint packedA = naga_f2u32(input.normal.x);
         uint packedB = naga_f2u32(input.normal.z);
         base = float4((float3(float((packedA & 255u)), float(((packedA >> 8u) & 255u)), float(((packedA >> 16u) & 255u))) / (255.0).xxx), input.normal.y);
@@ -288,7 +288,7 @@ VertexOutput_mesh_vertex mesh_vertex(Input input)
     float3x3 cofactor_1 = float3x3(cross(input.model1_.xyz, input.model2_.xyz), cross(input.model2_.xyz, input.model0_.xyz), cross(input.model0_.xyz, input.model1_.xyz));
     float determinant_ = dot(input.model0_.xyz, cofactor_1[0]);
     float3 _e375 = normal;
-    out_.normal = (spine ? float3(0.0, 0.0, 1.0) : (normalize(mul(_e375, cofactor_1)) * ((determinant_ >= 0.0) ? 1.0 : -1.0)));
+    out_.normal = (skeletal ? float3(0.0, 0.0, 1.0) : (normalize(mul(_e375, cofactor_1)) * ((determinant_ >= 0.0) ? 1.0 : -1.0)));
     float3 _e390 = tangent;
     float _e395 = tangentSign;
     out_.tangent = float4(mul(float4(_e390, 0.0), model).xyz, (_e395 * ((determinant_ >= 0.0) ? 1.0 : -1.0)));

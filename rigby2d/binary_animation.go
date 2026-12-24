@@ -120,9 +120,9 @@ func (r *binaryReader) curve(components int) curveFile {
 	case 0:
 		return curveFile{}
 	case 1:
-		return curveFile{stepped: true}
+		return curveFile{Stepped: true}
 	case 2:
-		return curveFile{points: r.floats(components * 4)}
+		return curveFile{Points: r.floats(components * 4)}
 	default:
 		panic(binaryError("invalid interpolation"))
 	}
@@ -164,16 +164,16 @@ func (r *binaryReader) keys(kind string) []keyFile {
 			}
 			k.BendPositive, k.Compress, k.Stretch = new(flags&8 != 0), flags&16 != 0, flags&32 != 0
 			if flags&64 != 0 && i != 0 {
-				keys[i-1].Curve.stepped = true
+				keys[i-1].Curve.Stepped = true
 			} else if flags&128 != 0 {
 				cp := r.floats(8)
 				if i != 0 {
-					keys[i-1].Curve.points = cp
+					keys[i-1].Curve.Points = cp
 				}
 			}
 			components = 0
 		case "transform":
-			k.mixFile = r.mixes(63)
+			k.ConstraintMix = r.mixes(63)
 			components = 6
 		case "deform":
 			if i != 0 {
@@ -193,7 +193,7 @@ func (r *binaryReader) keys(kind string) []keyFile {
 			k.Mode, k.Index, k.Delay = modes[code&15], int(code>>4), r.num()
 			components = 0
 		default:
-			k.Value.number = r.num()
+			k.Value.Number = r.num()
 		}
 		if i != 0 && components > 0 {
 			keys[i-1].Curve = r.curve(components)

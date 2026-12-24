@@ -19,15 +19,27 @@ type Page struct {
 }
 
 type region struct {
-	page                                 *Page
-	x, y, w, h, ox, oy, ow, oh, rotation float64
-	index                                int
+	X, Y, W, H, OX, OY, OW, OH, Rotation float64
+	Page                                 int
+}
+
+type atlasData struct {
+	Regions map[string]region
+	Pages   []Page
 }
 
 type atlas struct {
 	load     func(Page) (*graphics.Texture, error)
-	regions  map[string]region
 	textures map[string]*graphics.Texture
+	atlasData
+}
+
+func newAtlas(load func(Page) (*graphics.Texture, error)) atlas {
+	a := atlas{load: load}
+	if load != nil {
+		a.textures = make(map[string]*graphics.Texture)
+	}
+	return a
 }
 
 func (a atlas) resolve(page *Page) error {
@@ -56,37 +68,35 @@ func (a atlas) resolve(page *Page) error {
 }
 
 func parseAtlas(data []byte, load func(Page) (*graphics.Texture, error)) (atlas, error) {
-	a := atlas{load: load}
-	if load != nil {
-		a.textures = make(map[string]*graphics.Texture)
-	}
+	a := newAtlas(load)
 	if len(data) == 0 {
 		return a, nil
 	}
-	a.regions = make(map[string]region)
+	a.Regions = make(map[string]region)
 	var page *Page
 	var name string
 	var r region
+	var index int
 	finish := func() error {
 		if name == "" {
 			return nil
 		}
-		if r.w <= 0 || r.h <= 0 || page.Width <= 0 || page.Height <= 0 {
+		if r.W <= 0 || r.H <= 0 || page.Width <= 0 || page.Height <= 0 {
 			return fmt.Errorf("rigby2d: missing or invalid dimensions for %q on %q", name, page.Name)
 		}
-		if r.ow <= 0 {
-			r.ow = r.w
+		if r.OW <= 0 {
+			r.OW = r.W
 		}
-		if r.oh <= 0 {
-			r.oh = r.h
+		if r.OH <= 0 {
+			r.OH = r.H
 		}
-		if r.index >= 0 {
-			name += strconv.Itoa(r.index)
+		if index >= 0 {
+			name += strconv.Itoa(index)
 		}
-		if _, ok := a.regions[name]; ok {
+		if _, ok := a.Regions[name]; ok {
 			return fmt.Errorf("rigby2d: duplicate atlas region %q", name)
 		}
-		a.regions[name] = r
+		a.Regions[name] = r
 		name = ""
 		return nil
 	}
@@ -102,7 +112,8 @@ func parseAtlas(data []byte, load func(Page) (*graphics.Texture, error)) (atlas,
 			case line == "":
 				page = nil
 			case page == nil:
-				page = &Page{Name: line, MinFilter: "Nearest", MagFilter: "Nearest", Repeat: "none"}
+				a.Pages = append(a.Pages, Page{Name: line, MinFilter: "Nearest", MagFilter: "Nearest", Repeat: "none"})
+				page = &a.Pages[len(a.Pages)-1]
 			default:
 				if a.textures[page.Name] == nil {
 					if err := a.resolve(page); err != nil {
@@ -110,7 +121,8 @@ func parseAtlas(data []byte, load func(Page) (*graphics.Texture, error)) (atlas,
 					}
 				}
 				name = line
-				r = region{page: page, index: -1}
+				r = region{Page: len(a.Pages) - 1}
+				index = -1
 			}
 			continue
 		}
@@ -144,7 +156,7 @@ func parseAtlas(data []byte, load func(Page) (*graphics.Texture, error)) (atlas,
 			n = 2
 		case "rotate":
 			if value == "true" {
-				r.rotation = 90
+				r.Rotation = 90
 				continue
 			}
 			if value == "false" {
@@ -162,21 +174,21 @@ func parseAtlas(data []byte, load func(Page) (*graphics.Texture, error)) (atlas,
 		}
 		switch key {
 		case "bounds":
-			r.x, r.y, r.w, r.h = v[0], v[1], v[2], v[3]
+			r.X, r.Y, r.W, r.H = v[0], v[1], v[2], v[3]
 		case "offsets":
-			r.ox, r.oy, r.ow, r.oh = v[0], v[1], v[2], v[3]
+			r.OX, r.OY, r.OW, r.OH = v[0], v[1], v[2], v[3]
 		case "size":
-			r.w, r.h = v[0], v[1]
+			r.W, r.H = v[0], v[1]
 		case "xy":
-			r.x, r.y = v[0], v[1]
+			r.X, r.Y = v[0], v[1]
 		case "orig":
-			r.ow, r.oh = v[0], v[1]
+			r.OW, r.OH = v[0], v[1]
 		case "offset":
-			r.ox, r.oy = v[0], v[1]
+			r.OX, r.OY = v[0], v[1]
 		case "rotate":
-			r.rotation = v[0]
+			r.Rotation = v[0]
 		case "index":
-			r.index = int(v[0])
+			index = int(v[0])
 		}
 	}
 	if err := scan.Err(); err != nil {
@@ -185,7 +197,7 @@ func parseAtlas(data []byte, load func(Page) (*graphics.Texture, error)) (atlas,
 	if err := finish(); err != nil {
 		return atlas{}, err
 	}
-	if len(a.regions) == 0 {
+	if len(a.Regions) == 0 {
 		return atlas{}, fmt.Errorf("rigby2d: atlas has no regions")
 	}
 	return a, nil
@@ -214,43 +226,49 @@ type imageFrame struct {
 }
 
 func (a atlas) frame(name string, att *attachment, src *attachmentFile) (imageFrame, error) {
-	r, ok := a.regions[name]
-	if !ok {
-		if a.regions != nil {
+	var page *Page
+	r, ok := a.Regions[name]
+	if ok {
+		if uint(r.Page) >= uint(len(a.Pages)) {
+			return imageFrame{}, fmt.Errorf("rigby2d: invalid atlas page for %q", name)
+		}
+		page = &a.Pages[r.Page]
+	} else {
+		if a.Regions != nil {
 			return imageFrame{}, fmt.Errorf("rigby2d: missing image %q", name)
 		}
-		page := &Page{Name: name}
+		page = &Page{Name: name}
 		if err := a.resolve(page); err != nil {
 			return imageFrame{}, err
 		}
 		page.Width, page.Height = max(1, page.Width), max(1, page.Height)
 		w, h := float64(page.Width), float64(page.Height)
-		r = region{page: page, w: w, h: h, ow: w, oh: h}
+		r = region{W: w, H: h, OW: w, OH: h}
 	}
-	frame := imageFrame{name: name, page: r.page, texture: a.textures[r.page.Name]}
-	dx, dy := r.ox, r.oh-r.h-r.oy
-	w, h := r.w, r.h
-	if math.Abs(math.Mod(r.rotation, 180)) == 90 {
+	frame := imageFrame{name: name, page: page, texture: a.textures[page.Name]}
+	dx, dy := r.OX, r.OH-r.H-r.OY
+	w, h := r.W, r.H
+	if math.Abs(math.Mod(r.Rotation, 180)) == 90 {
 		w, h = h, w
 	}
-	sn, cs := math.Sincos(-r.rotation * deg)
-	cx, cy := r.x+w/2, r.y+h/2
+	sn, cs := math.Sincos(-r.Rotation * deg)
+	cx, cy := r.X+w/2, r.Y+h/2
 	uv := func(x, y float64) point {
-		x = min(max(x, 0), r.w) - r.w/2
-		y = min(max(y, 0), r.h) - r.h/2
-		return point{(cx + x*cs - y*sn) / float64(r.page.Width), (cy + x*sn + y*cs) / float64(r.page.Height)}
+		x = min(max(x, 0), r.W) - r.W/2
+		y = min(max(y, 0), r.H) - r.H/2
+		return point{(cx + x*cs - y*sn) / float64(page.Width), (cy + x*sn + y*cs) / float64(page.Height)}
 	}
 	if att.kind == "region" {
 		m := makeTransform(src.X, src.Y, src.Rotation, fallback(src.ScaleX, 1), fallback(src.ScaleY, 1), 0, 0).matrix()
 		frame.uv = make([]point, 4)
-		for i, p := range [4]point{{0, 0}, {r.w, 0}, {r.w, r.h}, {0, r.h}} {
-			frame.quad[i] = m.apply(point{((dx+p.x)/r.ow - .5) * src.Width, (.5 - (dy+p.y)/r.oh) * src.Height})
+		for i, p := range [4]point{{0, 0}, {r.W, 0}, {r.W, r.H}, {0, r.H}} {
+			frame.quad[i] = m.apply(point{((dx+p.x)/r.OW - .5) * src.Width, (.5 - (dy+p.y)/r.OH) * src.Height})
 			frame.uv[i] = uv(p.x, p.y)
 		}
 	} else {
 		frame.uv = make([]point, len(att.mesh.uv)/2)
 		for i := range frame.uv {
-			frame.uv[i] = uv(att.mesh.uv[2*i]*r.ow-dx, att.mesh.uv[2*i+1]*r.oh-dy)
+			frame.uv[i] = uv(att.mesh.uv[2*i]*r.OW-dx, att.mesh.uv[2*i+1]*r.OH-dy)
 		}
 	}
 	return frame, nil

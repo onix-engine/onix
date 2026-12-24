@@ -638,7 +638,7 @@ func TestRenderViewport2DVisibleRejectsOffscreenBounds(t *testing.T) {
 	}
 }
 
-func TestDynamic2DItemBoundsRejectOffscreenTextAndSpine(t *testing.T) {
+func TestDynamic2DItemBoundsRejectOffscreenTextAndRigby2D(t *testing.T) {
 	viewport := renderViewport2D{clipFromLayer: mgl32.Ortho2D(0, 100, 80, 0), active: true}
 	text := NewText2D("bounds")
 	text.OutlineWidth = 2
@@ -652,15 +652,15 @@ func TestDynamic2DItemBoundsRejectOffscreenTextAndSpine(t *testing.T) {
 		t.Fatal("offscreen text bounds were visible")
 	}
 
-	if !spineRenderItemVisible2D(viewport, mgl32.Translate3D(20, 20, 0), clipRect2D{}, -5, -5, 5, 5, true) {
-		t.Fatal("onscreen Spine bounds were culled")
+	if !rigby2DItemVisible(viewport, mgl32.Translate3D(20, 20, 0), clipRect2D{}, -5, -5, 5, 5, true) {
+		t.Fatal("onscreen Rigby2D bounds were culled")
 	}
-	if spineRenderItemVisible2D(viewport, mgl32.Translate3D(200, 20, 0), clipRect2D{}, -5, -5, 5, 5, true) {
-		t.Fatal("offscreen Spine bounds were visible")
+	if rigby2DItemVisible(viewport, mgl32.Translate3D(200, 20, 0), clipRect2D{}, -5, -5, 5, 5, true) {
+		t.Fatal("offscreen Rigby2D bounds were visible")
 	}
 	clip := clipRect2D{minX: 60, minY: 60, maxX: 70, maxY: 70, valid: true}
-	if spineRenderItemVisible2D(viewport, mgl32.Translate3D(20, 20, 0), clip, -5, -5, 5, 5, true) {
-		t.Fatal("Spine bounds outside their UI clip were visible")
+	if rigby2DItemVisible(viewport, mgl32.Translate3D(20, 20, 0), clip, -5, -5, 5, 5, true) {
+		t.Fatal("Rigby2D bounds outside their UI clip were visible")
 	}
 }
 
@@ -672,7 +672,7 @@ func registerTestRenderers2D(world *ecs.World) {
 	RegisterSpriteTrailRenderer2D(world)
 	RegisterParticleRenderer2D(world)
 	RegisterTilemapRenderer2D(world)
-	RegisterSpineRenderer2D(world)
+	RegisterRigby2DRenderer(world)
 }
 
 func TestRender2DCullsQuadsAtDrawTime(t *testing.T) {

@@ -26,7 +26,9 @@ EditScene, EditMod, EditInstance and PatchDocuments expose document edits. Docum
 
 Only mod.json is mandatory; `{}` defines an empty module. Top-level definitions are discovered/validated and referenced definitions compile once. Resource declarations are module-relative and must exist. Absolute paths, parent traversal, backslashes, symlink/embed escapes and cross-module file access are rejected. Modules organize private directories themselves; keep authored JSON under resources/ according to repository conventions.
 
-Resource kinds are image, atlas, font, audio, video, animation, model, spine, shader, html, tilemap and data. Registered scenes determine collection, including local dependencies. Content installers support text/animation, particles, trails, tilemaps, rigs/poses, HTML, cameras, lights and physics. Audio players belong to modules. Configure custom WGSL on private elements' components.shader; roots do not expose shader components and there is no module-level shader list. See [custom shaders](../rendering/custom-shaders.md).
+Resource kinds are image, atlas, font, audio, video, animation, model, rigby2d, shader, html, tilemap and data. Registered scenes determine collection, including local dependencies. Content installers support text/animation, particles, trails, tilemaps, rigs/poses, HTML, cameras, lights and physics. Audio players belong to modules. Configure custom WGSL on private elements' components.shader; roots do not expose shader components and there is no module-level shader list. See [custom shaders](../rendering/custom-shaders.md).
+
+Use `components.rigby2d` for skeletal animation. Its `source` groups a module-local `id`, `skeleton`, `atlas` and `texture` for a single atlas page. Set `animation`, `loop`, `skin` and `speed` on the component. The generated profile installs `onix.Rigby2D` and `module.Rigby2DContent`. Each entity has an independent `scene.Rigby2D.Player`. See the [Rigby2D gallery](../../examples/rigby2d_gallery/gallery/mod.json).
 
 Use `components.sprite.texture` for each sprite source. Set exactly one of `color`, `image`, or `atlas`. An atlas also requires a `frame`. A solid sprite can use `{"sprite":{"texture":{"color":"#3264d9"}}}`. Omitting the texture produces a white sprite.
 
@@ -120,7 +122,7 @@ Foreground and preparation use independent double-buffered typed payload storage
 
 ## Validation scope
 
-The selected content profile covers private authored components; `module.FullContent` includes sprites/text, images/atlases, animation, HTML, Spine, particles, models, cameras and physics. Generated `Options.Resources` chooses decoders. Behaviors can create private components through the Content APIs; their selected profile must cover the required preparation and cleanup. Examples communicate through domain messages rather than implementation imports.
+The selected content profile covers private authored components; `module.FullContent` includes sprites/text, images/atlases, animation, HTML, Rigby2D, particles, models, cameras and physics. Generated `Options.Resources` chooses decoders. Behaviors can create private components through the Content APIs; their selected profile must cover the required preparation and cleanup. Examples communicate through domain messages rather than implementation imports.
 
 Recorded warm allocation tests cover events, ordinary/structured slots, alternating structures, requests, updates, visual leases/replacement, cached font requests and complete font/button frame chains. Loading, entity creation, type registration, reservation, first glyphs and new capacity remain cold. Use explicit package lists for headless validation; do not run all repository tests or editor screenshots.
 

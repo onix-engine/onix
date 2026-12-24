@@ -24,7 +24,7 @@ type skeletonFile struct {
 }
 
 type header struct {
-	Spine         string
+	Version       string `json:"spine"`
 	Width, Height float64
 }
 
@@ -68,7 +68,7 @@ type eventFile struct {
 	Time                   float64
 }
 
-type channels map[string][]keyFile
+type channels = map[string][]keyFile
 type animationFile struct {
 	Bones, Slots, Path, Physics, Slider map[string]channels
 	IK, Transform                       channels
@@ -87,19 +87,20 @@ type slotOffset struct {
 	Offset int
 }
 
-type mixFile struct {
+// ConstraintMix stores the per-axis influences of a constraint timeline.
+type ConstraintMix struct {
 	MixRotate, MixX, MixY, MixScaleX, MixScaleY, MixShearY *float64
 	RotateMix, TranslateMix, ScaleMix, ShearMix            *float64
 }
 
-func (m mixFile) values() values {
+func (m ConstraintMix) values() values {
 	x := fallback(m.MixX, fallback(m.TranslateMix, 1))
 	s := fallback(m.MixScaleX, fallback(m.ScaleMix, 1))
 	return values{fallback(m.MixRotate, fallback(m.RotateMix, 1)), x, fallback(m.MixY, x), s, fallback(m.MixScaleY, s), fallback(m.MixShearY, fallback(m.ShearMix, 1))}
 }
 
 type keyFile struct {
-	mixFile
+	ConstraintMix
 	X, Y, Angle, Mix, Position, Spacing, Delay, C3, C4 *float64
 	BendPositive                                       *bool
 	Name, Color, Light, Dark, Inherit, Mode            string
@@ -113,31 +114,31 @@ type keyFile struct {
 
 // Some format fields can represent a numeric value or an enum.
 type scalar struct {
-	number *float64
-	text   string
+	Number *float64
+	Text   string
 }
 
 func (s *scalar) UnmarshalJSON(data []byte) error {
 	if data[0] == '"' {
-		return sourcejson.Unmarshal(data, &s.text)
+		return sourcejson.Unmarshal(data, &s.Text)
 	}
-	return sourcejson.Unmarshal(data, &s.number)
+	return sourcejson.Unmarshal(data, &s.Number)
 }
 
 type curveFile struct {
-	points              []float64
-	stepped, normalized bool
+	Points              []float64
+	Stepped, Normalized bool
 }
 
 func (c *curveFile) UnmarshalJSON(data []byte) error {
 	switch data[0] {
 	case '"':
-		c.stepped = string(data) == "\"stepped\""
+		c.Stepped = string(data) == "\"stepped\""
 	case '[':
-		if err := sourcejson.Unmarshal(data, &c.points); err != nil {
+		if err := sourcejson.Unmarshal(data, &c.Points); err != nil {
 			return err
 		}
-		if len(c.points)%4 != 0 {
+		if len(c.Points)%4 != 0 {
 			return fmt.Errorf("incomplete bezier control points")
 		}
 	case 'n':
@@ -146,8 +147,8 @@ func (c *curveFile) UnmarshalJSON(data []byte) error {
 		if err != nil {
 			return err
 		}
-		c.points = []float64{v}
-		c.normalized = true
+		c.Points = []float64{v}
+		c.Normalized = true
 	}
 	return nil
 }
@@ -162,7 +163,7 @@ type mappingFile struct {
 }
 
 type constraintFile struct {
-	mixFile
+	ConstraintMix
 	Properties                                                                                     map[string]propertyFile
 	Order                                                                                          *int
 	BendPositive, LocalSource, LocalTarget                                                         *bool
@@ -202,7 +203,7 @@ func decodeSkeleton(data []byte) (*skeletonFile, error) {
 	if f.Skeleton == nil || len(f.Bones) == 0 {
 		return nil, fmt.Errorf("rigby2d: missing skeleton header or bones")
 	}
-	if v := f.Skeleton.Spine; v != "" && !strings.HasPrefix(v, "4.") && !strings.HasPrefix(v, "3.8") {
+	if v := f.Skeleton.Version; v != "" && !strings.HasPrefix(v, "4.") && !strings.HasPrefix(v, "3.8") {
 		return nil, fmt.Errorf("rigby2d: unsupported skeleton version %q", v)
 	}
 	return &f, nil

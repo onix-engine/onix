@@ -215,10 +215,10 @@ func (TilemapsContent) contentFeature() contentSupport {
 	return contentSupport{features: project.ModContentTilemaps, append: (*project.Resources).AppendModContentTilemaps, queueUploads: project.QueueTilemapsEntityUploads}
 }
 
-type SpineContent struct{}
+type Rigby2DContent struct{}
 
-func (SpineContent) contentFeature() contentSupport {
-	return contentSupport{features: project.ModContentSpine, append: (*project.Resources).AppendModContentSpine, queueUploads: project.QueueSpineEntityUploads}
+func (Rigby2DContent) contentFeature() contentSupport {
+	return contentSupport{features: project.ModContentRigby2D, append: (*project.Resources).AppendModContentRigby2D, queueUploads: project.QueueRigby2DEntityUploads}
 }
 
 type Render3DContent struct{}

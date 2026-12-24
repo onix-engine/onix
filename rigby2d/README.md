@@ -18,6 +18,20 @@ go run ./examples/rigby2d
 
 示例嵌入了 [pip.skel](../examples/rigby2d/resources/pip.skel)、图集和纹理，可直接以 `onix_release` 构建。查看或修改骨骼和关键帧可打开 [pip.json](../examples/rigby2d/resources/pip.json)。修改后需重新导出 `pip.skel`，或在常规构建中将 `skeleton` 的嵌入路径改为 `resources/pip.json`。
 
+## Onix 场景组件
+
+[动画画廊](../examples/rigby2d_gallery/gallery/mod.json) 展示了 8 套骨骼和 23 段动画。可从仓库根目录运行打包后的示例。
+
+```sh
+go run ./editor/cmd/builder run ./examples/rigby2d_gallery
+```
+
+在 `mod.json` 的 `components` 中添加 `rigby2d`，在 `source` 中设置 `id`、`skeleton`、`atlas`、`texture`。路径相对于模块目录。该配置使用单页图集，多个实体共享骨骼资源，各自拥有独立播放器。多页图集可在 Go 中通过 `rigby2d.Load` 提供所有纹理。
+
+模块构建器会安装 `onix.Rigby2D`，将骨骼与图集预处理到同一份二进制资源。场景系统自动更新和绘制 `scene.Rigby2D.Player`。切换动画时通过组件的可写访问修改播放器。可用 `AnimationBounds()` 按当前皮肤采样基础轨道的整段动画，用于镜头取景。
+
+旧工程请将系统特性名和组件键统一改为 `rigby2d`，将 3.7 骨骼重新导出为 3.8 或更高版本，重新生成模块代码并打包。骨骼文件中的 `skeleton.spine` 是导出格式的版本字段，保留原名。
+
 ## 最小用法
 
 在资源加载阶段读取导出的骨骼和图集字节，按图集中的文件名提供整页纹理。下面的 `hero.skel` 对应图集包含一页 `hero.png`，动画名为 `idle`。
@@ -55,7 +69,7 @@ func drawHero(hero *rigby2d.Player, canvas *graphics.Canvas2D, dt float32) error
 
 ## 资源与坐标
 
-- 常规构建支持 Rigby2D 导出的 3.8、4.2、4.3 骨骼 JSON 和 4.2、4.3 二进制 `.skel`。沿用 Onix 的 `internal/sourcejson`，`onix_release` 构建请使用 `.skel`。优先使用 4.3 二进制。4.2 支持范围受上游已知二进制布局限制。
+- 常规构建支持 Rigby2D 导出的 3.8、4.2、4.3 骨骼 JSON 和 4.2、4.3 二进制 `.skel`。`onix_release` 构建可使用打包后的骨骼资源或直接加载 `.skel`。优先使用 4.3 二进制。4.2 支持范围受上游已知二进制布局限制。
 - `LoadWithTextures` 的回调接收 `Page`，可根据文件名、过滤方式和 `PMA` 选择纹理。每张图集页只请求一次。可传空图集使用散图，此时按附件图片路径加载。将纹理参数设为 `nil` 可在无 GPU 的环境中计算姿势、几何和包围盒。
 - `BoneWorld(name)` 返回 Rigby2D 骨架空间的 Y 向上仿射矩阵。`BoneTransform(name)`、`Bounds()` 和 `VisitGeometry` 使用 Y 向下的 Onix 局部坐标，均未应用绘制时的模型矩阵。`BoneTransform` 的旋转单位为弧度。
 - `Draw` 自动应用画布投影和视图矩阵。批量绘制时可用 `AppendMeshBatchInto` 追加多个角色，传入同一投影并将视图乘入模型矩阵。每帧开始时清空批次各切片的长度。相邻且纹理、混合模式和实例一致的绘制会合并。`VisitGeometry` 的数据为只读临时视图，保留切片时需要复制。
@@ -75,7 +89,8 @@ func drawHero(hero *rigby2d.Player, canvas *graphics.Canvas2D, dt float32) error
 在仓库根目录运行以下命令。
 
 ```sh
-go test ./rigby2d ./examples/rigby2d
+go test ./rigby2d ./examples/rigby2d ./examples/rigby2d_gallery
+go run ./editor/cmd/builder test ./examples/rigby2d_gallery -tags onix_release,onix_no_project_source
 go test -tags onix_release ./rigby2d ./examples/rigby2d
 go test ./rigby2d -run '^$' -bench . -benchmem
 fieldalignment ./rigby2d ./examples/rigby2d

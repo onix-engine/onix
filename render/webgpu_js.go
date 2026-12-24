@@ -2120,7 +2120,7 @@ struct Input { @location(0) position: vec3<f32>, @location(1) normal: vec3<f32>,
 struct Output { @builtin(position) position: vec4<f32>, @location(0) worldPosition: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) textureCoord: vec2<f32>, @location(3) baseColor: vec4<f32>, @location(4) emissiveMetallic: vec4<f32>, @location(5) @interpolate(flat) material: vec4<f32>, @location(6) @interpolate(flat) custom0: vec4<f32>, @location(7) @interpolate(flat) custom1: vec4<f32>, @location(8) @interpolate(flat) custom2: vec4<f32>, @location(9) @interpolate(flat) custom3: vec4<f32>, @location(10) tangent: vec4<f32> };
 @vertex fn mesh_vertex(input: Input) -> Output {
   var out: Output;
-  let spine = input.material.x < -1.5;
+  let skeletal = input.material.x < -1.5;
   var base = input.baseColor;
   var custom = input.custom0;
   var position = input.position;
@@ -2128,7 +2128,7 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) worldPositi
   var tangent = input.tangent.xyz;
   var tangentSign = input.tangent.w;
   let deformationIndex = u32(uniforms.drawParams.x + 0.5);
-  if (!spine && deformationIndex != 0u) {
+  if (!skeletal && deformationIndex != 0u) {
     let header = (deformationIndex - 1u) * 8u;
     let skinOffset = deformation[header];
     let morphOffset = deformation[header + 1u];
@@ -2173,7 +2173,7 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) worldPositi
       }
     }
   }
-  if (spine) { let packedA = u32(input.normal.x); let packedB = u32(input.normal.z); base = vec4<f32>(vec3<f32>(f32(packedA & 255u), f32((packedA >> 8u) & 255u), f32((packedA >> 16u) & 255u)) / 255.0, input.normal.y); custom = vec4<f32>(vec3<f32>(f32(packedB & 255u), f32((packedB >> 8u) & 255u), f32((packedB >> 16u) & 255u)) / 255.0, input.custom0.a); }
+  if (skeletal) { let packedA = u32(input.normal.x); let packedB = u32(input.normal.z); base = vec4<f32>(vec3<f32>(f32(packedA & 255u), f32((packedA >> 8u) & 255u), f32((packedA >> 16u) & 255u)) / 255.0, input.normal.y); custom = vec4<f32>(vec3<f32>(f32(packedB & 255u), f32((packedB >> 8u) & 255u), f32((packedB >> 16u) & 255u)) / 255.0, input.custom0.a); }
   let model = mat4x4<f32>(input.model0, input.model1, input.model2, input.model3);
   let world = model * vec4<f32>(position, 1.0);
   out.position = uniforms.projection * world;
@@ -2181,7 +2181,7 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) worldPositi
   out.worldPosition = world.xyz;
   let cofactor = mat3x3<f32>(cross(input.model1.xyz, input.model2.xyz), cross(input.model2.xyz, input.model0.xyz), cross(input.model0.xyz, input.model1.xyz));
   let determinant = dot(input.model0.xyz, cofactor[0]);
-  out.normal = select(normalize(cofactor * normal) * select(-1.0, 1.0, determinant >= 0.0), vec3<f32>(0.0, 0.0, 1.0), spine);
+  out.normal = select(normalize(cofactor * normal) * select(-1.0, 1.0, determinant >= 0.0), vec3<f32>(0.0, 0.0, 1.0), skeletal);
   out.tangent = vec4<f32>((model*vec4<f32>(tangent,0.0)).xyz,tangentSign*select(-1.0,1.0,determinant>=0.0));
   out.textureCoord = input.textureCoord * input.uvTransform.xy + input.uvTransform.zw;
   out.baseColor = base; out.emissiveMetallic = input.emissiveMetallic; out.material = input.material; out.custom0 = custom; out.custom1 = input.custom1; out.custom2 = input.custom2; out.custom3 = input.custom3; return out;

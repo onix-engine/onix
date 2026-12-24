@@ -72,17 +72,17 @@ func buildRenderPhase2DBatchesInto(items []renderItem2D, batches []materialBatch
 func TestStreamRenderPhase2DPreservesMixedBatchBoundaries(t *testing.T) {
 	items := []renderItem2D{
 		{entity: 8, kind: renderItemSprite2D, ui: true, material: renderMaterialKey{textureID: 2}},
-		{entity: 3, kind: renderItemSpine2D, material: renderMaterialKey{textureID: 3}},
+		{entity: 3, kind: renderItemRigby2D, material: renderMaterialKey{textureID: 3}},
 		{entity: 1, kind: renderItemSprite2D, material: renderMaterialKey{textureID: 1}},
 		{entity: 2, kind: renderItemSprite2D, material: renderMaterialKey{textureID: 1}},
-		{entity: 4, kind: renderItemSpine2D, material: renderMaterialKey{textureID: 3}},
+		{entity: 4, kind: renderItemRigby2D, material: renderMaterialKey{textureID: 3}},
 		{entity: 5, kind: renderItemSprite2D, material: renderMaterialKey{textureID: 1}},
 		{entity: 6, kind: renderItemShape2D, material: renderMaterialKey{textureID: 4}},
 		{entity: 7, kind: renderItemSprite2D, material: renderMaterialKey{textureID: 1}},
 	}
 	world := ecs.NewWorld()
 	canvas := graphics.NewCanvas2D(nil, 320, 180)
-	batched := func(item *renderItem2D) bool { return item.kind == renderItemSpine2D }
+	batched := func(item *renderItem2D) bool { return item.kind == renderItemRigby2D }
 	var orders []ecs.Entity
 	var begins []ecs.Entity
 	var sizes []int
@@ -110,9 +110,9 @@ func TestIndexedRenderPhase2DPreservesFilteredBatches(t *testing.T) {
 	items := []renderItem2D{
 		{entity: 1, kind: renderItemSprite2D},
 		{entity: 2, kind: renderItemShape2D},
-		{entity: 3, kind: renderItemSpine2D},
+		{entity: 3, kind: renderItemRigby2D},
 		{entity: 4, kind: renderItemShape2D},
-		{entity: 5, kind: renderItemSpine2D},
+		{entity: 5, kind: renderItemRigby2D},
 		{entity: 6, kind: renderItemSprite2D},
 		{entity: 7, kind: renderItemSprite2D, ui: true},
 	}
@@ -124,7 +124,7 @@ func TestIndexedRenderPhase2DPreservesFilteredBatches(t *testing.T) {
 	world, canvas := ecs.NewWorld(), graphics.NewCanvas2D(nil, 320, 180)
 	var orders []ecs.Entity
 	var sizes []int
-	batched := func(item *renderItem2D) bool { return item.kind == renderItemSpine2D }
+	batched := func(item *renderItem2D) bool { return item.kind == renderItemRigby2D }
 	drawRenderPhaseList2D(canvas, world, filtered, DrawViews2D{}, false, batched, func(batch renderBatch2D, _ renderViewport2D, _ bool) {
 		subset := filtered.slice(batch.start, batch.end)
 		sizes = append(sizes, subset.len())

@@ -12,9 +12,9 @@ import (
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/resource"
+	"github.com/onix-engine/onix/rigby2d"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
-	"github.com/onix-engine/onix/spine"
 	engineui "github.com/onix-engine/onix/ui"
 	"github.com/onix-engine/onix/ui/html"
 )
@@ -155,7 +155,7 @@ func (r *Resources) AppendModContent(b *ecs.Bundle, c ModComponents) error {
 	if err := r.AppendModContentTilemaps(b, c); err != nil {
 		return err
 	}
-	if err := r.AppendModContentSpine(b, c); err != nil {
+	if err := r.AppendModContentRigby2D(b, c); err != nil {
 		return err
 	}
 	if err := r.AppendModContentRender3D(b, c); err != nil {
@@ -245,16 +245,16 @@ func (r *Resources) AppendModContentTilemaps(b *ecs.Bundle, c ModComponents) err
 	return nil
 }
 
-func (r *Resources) AppendModContentSpine(b *ecs.Bundle, c ModComponents) error {
-	if s := c.Spine; s != nil {
-		if r.spines == nil {
-			r.spines = newResourceCache[string, *spine.Resource](0)
+func (r *Resources) AppendModContentRigby2D(b *ecs.Bundle, c ModComponents) error {
+	if s := c.Rigby2D; s != nil {
+		if r.rigs == nil {
+			r.rigs = newResourceCache[string, *rigby2d.Resource](0)
 		}
-		resource, err := r.spines.(*resourceCache[string, *spine.Resource]).load(s.Source.ID, func() (*spine.Resource, error) { return r.loadSpine(s.Source) }, nil)
+		resource, err := r.rigs.(*resourceCache[string, *rigby2d.Resource]).load(s.Source.ID, func() (*rigby2d.Resource, error) { return r.loadRigby2D(s.Source) }, nil)
 		if err != nil {
 			return err
 		}
-		player := spine.NewPlayer(resource)
+		player := rigby2d.NewPlayer(resource)
 		if s.Speed > 0 {
 			player.Speed = s.Speed
 		}
@@ -268,8 +268,7 @@ func (r *Resources) AppendModContentSpine(b *ecs.Bundle, c ModComponents) error 
 				return err
 			}
 		}
-		player.Update(0)
-		b.Put(scene.Spine2D{Player: player})
+		b.Put(scene.Rigby2D{Player: player})
 	}
 
 	return nil

@@ -74,7 +74,7 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 			omissions.renderOutputs = !scene.RenderOutputs && !inputs.RenderOutputs
 			omissions.paintLists = !scene.PaintLists && !inputs.PaintLists
 			omissions.defaultSpriteLayers = scene.OmitUnusedSpriteLayers
-			const effects = project.ModContentParticles | project.ModContentTilemaps | project.ModContentSpine
+			const effects = project.ModContentParticles | project.ModContentTilemaps | project.ModContentRigby2D
 			omissions.omitEffectSnapshots = scene.OmitUnusedEffectSnapshots && !config.DynamicPackages && inputs.Content&effects == 0
 		}
 	}
@@ -132,9 +132,9 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 					}
 				}
 			}
-			if s := components.Spine; s != nil {
-				c.kinds[path.Join(owner, s.Source.Skeleton)] = "spine"
-				c.kinds[path.Join(owner, s.Source.Atlas)] = "spine"
+			if s := components.Rigby2D; s != nil {
+				c.kinds[path.Join(owner, s.Source.Skeleton)] = "rigby2d"
+				c.kinds[path.Join(owner, s.Source.Atlas)] = "rigby2d"
 				for _, p := range []string{s.Source.Skeleton, s.Source.Atlas, s.Source.Texture} {
 					if err := c.add(owner, path.Join(owner, p)); err != nil {
 						return err
@@ -253,7 +253,7 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 	}
 	for i := 0; i < len(c.queue); i++ {
 		name := c.queue[i]
-		// Spine export metadata and atlas region names are not file references;
+		// Rigby2D export metadata and atlas region names are not file references;
 		// runtime dependencies are its explicitly declared atlas and texture.
 		extension := strings.ToLower(path.Ext(name))
 		if omissions != nil && omissions.omitCFFGlyphs && (c.kinds[name] == "font" || extension == ".ttf" || extension == ".otf" || extension == ".ttc" || extension == ".otc" || extension == ".woff2") {
@@ -262,7 +262,7 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 		document := c.kinds[name] == "html" || extension == ".html" || extension == ".htm"
 		inputs.IncludeAssetExtension(extension)
 		inspect := omitted != nil && *omitted != 0 && (document || extension == ".css")
-		references := c.kinds[name] != "data" && c.kinds[name] != "spine" && (scannableResource(name) || document || extension == ".css")
+		references := c.kinds[name] != "data" && c.kinds[name] != "rigby2d" && (scannableResource(name) || document || extension == ".css")
 		if !inspect && !references {
 			continue
 		}

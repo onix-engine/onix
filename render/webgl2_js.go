@@ -1288,7 +1288,7 @@ func (d *webGL2Driver) setMeshBlendMode(mode MeshBlendMode) {
 	case MeshBlendMultiply:
 		source = BlendDstColor
 	case MeshBlendScreen:
-		// Spine's PMA screen mode uses the same factors as normal blending.
+		// PMA screen mode uses the same factors as normal blending.
 	}
 	d.setRawBlend(BlendState{RGB: Blend{Src: source, Dst: destination}, Alpha: Blend{Src: source, Dst: destination}})
 }

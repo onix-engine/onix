@@ -15,9 +15,9 @@ import (
 	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/resource"
+	"github.com/onix-engine/onix/rigby2d"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
-	spineruntime "github.com/onix-engine/onix/spine"
 	onixtext "github.com/onix-engine/onix/text"
 	"github.com/onix-engine/onix/window"
 )
@@ -209,7 +209,7 @@ type Resources struct {
 	modModels     optionalResourceStore
 	fontDecoder   FontDecoder
 	imageDecoder  graphics.ImageDecoder
-	spines        optionalResourceStore
+	rigs          optionalResourceStore
 	html          optionalResourceStore
 	source        iofs.FS
 	fonts         *resourceCache[string, fontResource]
@@ -273,7 +273,7 @@ func loadNamedResource[T any](id, kind string, resources *resourceCache[string, 
 	return value, nil
 }
 
-func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
+func (r *Resources) loadRigby2D(spec Rigby2DSpec) (*rigby2d.Resource, error) {
 	skeletonPath, err := NormalizeLocalResourcePath(spec.Skeleton)
 	if err != nil {
 		return nil, errutil.Wrap("resolve skeleton: ", err)
@@ -289,7 +289,7 @@ func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
 	}
 	var atlasData []byte
 	var atlasBlob *resource.Blob
-	if !spineruntime.IsPreprocessed(skeletonData) {
+	if !rigby2d.IsPreprocessed(skeletonData) {
 		atlasPath, resolveErr := NormalizeLocalResourcePath(spec.Atlas)
 		if resolveErr != nil {
 			return nil, errutil.Wrap("resolve atlas: ", resolveErr)
@@ -309,12 +309,19 @@ func (r *Resources) loadSpine(spec SpineSpec) (*spineruntime.Resource, error) {
 		return nil, errutil.Wrap("resolve texture: ", err)
 	}
 	if r.imageDecoder == nil {
-		return nil, errors.New("spine texture " + strconv.Quote(spec.Texture) + " requires an injected image decoder")
+		return nil, errors.New("rigby2d texture " + strconv.Quote(spec.Texture) + " requires an injected image decoder")
 	}
-	return spineruntime.LoadWithTexture(skeletonData, atlasData, graphics.TextureOptions{
-		PremultiplyAlpha: true,
-		Usage:            graphics.ResourceUsageDefault,
-	}, func(options graphics.TextureOptions) (*graphics.Texture, error) {
+	var loaded bool
+	return rigby2d.LoadWithTextures(skeletonData, atlasData, func(page rigby2d.Page) (*graphics.Texture, error) {
+		if loaded {
+			return nil, errors.New("rigby2d component requires a single atlas page")
+		}
+		loaded = true
+		options := graphics.TextureOptions{
+			PremultiplyAlpha: true,
+			Usage:            graphics.ResourceUsageDefault,
+			Mipmap:           strings.HasPrefix(strings.ToLower(page.MinFilter), "mipmap"),
+		}
 		texture, _, err := r.textureFromPath(texturePath, options)
 		if err != nil {
 			return nil, errutil.Wrap("load texture: ", err)
@@ -503,7 +510,7 @@ func (r *Resources) Statistics() ResourceStatistics {
 	addResourceStatistics(&statistics, r.fonts)
 	addResourceStatistics(&statistics, r.videos)
 	addResourceStatistics(&statistics, r.html)
-	addResourceStatistics(&statistics, r.spines)
+	addResourceStatistics(&statistics, r.rigs)
 	addResourceStatistics(&statistics, &r.modShaders)
 	r.namedMu.RLock()
 	for _, table := range r.named {
@@ -533,7 +540,7 @@ func (r *Resources) Dispose() error {
 	disposeResource("font", r.fonts, &errList)
 	disposeResource("video", r.videos, &errList)
 	disposeResource("html", r.html, &errList)
-	disposeResource("Spine", r.spines, &errList)
+	disposeResource("Rigby2D", r.rigs, &errList)
 	disposeResource("atlas", &r.atlases, &errList)
 	disposeResource("atlas metadata", &r.atlasMetadata, &errList)
 	disposeResource("texture", &r.textures, &errList)

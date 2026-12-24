@@ -78,7 +78,7 @@ type ModComponents struct {
 	Layout                 *LayoutSpec                 `json:"layout,omitempty"`
 	TriangleMeshCollider3D *TriangleMeshCollider3DSpec `json:"triangleMeshCollider3D,omitempty"`
 	Text                   *TextComponentSpec          `json:"text,omitempty"`
-	Spine                  *ModSpineSpec               `json:"spine,omitempty"`
+	Rigby2D                *ModRigby2DSpec             `json:"rigby2d,omitempty"`
 	ConvexHullCollider3D   *ConvexHullCollider3DSpec   `json:"convexHullCollider3D,omitempty"`
 	CompoundCollider3D     *CompoundCollider3DSpec     `json:"compoundCollider3D,omitempty"`
 	Camera                 *Camera3DSpec               `json:"camera,omitempty"`
@@ -131,12 +131,12 @@ type ModCamera2DSpec struct {
 	Scale      float32              `json:"scale,omitempty"`
 }
 
-type ModSpineSpec struct {
-	Source    SpineSpec `json:"source"`
-	Animation string    `json:"animation,omitempty"`
-	Skin      string    `json:"skin,omitempty"`
-	Loop      bool      `json:"loop,omitempty"`
-	Speed     float32   `json:"speed,omitempty"`
+type ModRigby2DSpec struct {
+	Source    Rigby2DSpec `json:"source"`
+	Animation string      `json:"animation,omitempty"`
+	Skin      string      `json:"skin,omitempty"`
+	Loop      bool        `json:"loop,omitempty"`
+	Speed     float32     `json:"speed,omitempty"`
 }
 
 type ModSpriteSpec struct {

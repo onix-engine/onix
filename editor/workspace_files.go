@@ -204,7 +204,7 @@ var workspaceResourceTypes = [...]workspaceResourceType{
 	{"shader", window.FileDialogFilter{Name: "Shader", Extensions: []string{"wgsl"}}},
 	// Model sidecars for animations and collision meshes are JSON.
 	{"model", window.FileDialogFilter{Name: "Model", Extensions: []string{"gltf", "glb", "obj", "fbx", "mqo", "stl", "blend", "json"}}},
-	{"spine", window.FileDialogFilter{Name: "Spine", Extensions: []string{"skel", "json"}}},
+	{"rigby2d", window.FileDialogFilter{Name: "Rigby2D", Extensions: []string{"skel", "json"}}},
 	{"atlas", window.FileDialogFilter{Name: "Atlas", Extensions: []string{"atlas", "json"}}},
 	{"animation", window.FileDialogFilter{Name: "Animation", Extensions: []string{"anim", "animation", "json"}}},
 	{"tilemap", window.FileDialogFilter{Name: "Tilemap", Extensions: []string{"tile", "tilemap", "tileset", "tmx", "tmj", "tsj", "json"}}},
@@ -212,7 +212,7 @@ var workspaceResourceTypes = [...]workspaceResourceType{
 }
 
 // pickModuleResource declares an existing module file using the menu's kind.
-// The explicit kind also disambiguates JSON resources such as Spine and Atlas.
+// The explicit kind also disambiguates JSON resources such as Rigby2D and Atlas.
 func (a *ModuleEditor) pickModuleResource(mod project.ModID, kind string) (string, error) {
 	index := slices.IndexFunc(workspaceResourceTypes[:], func(value workspaceResourceType) bool { return value.Kind == kind })
 	if index < 0 {

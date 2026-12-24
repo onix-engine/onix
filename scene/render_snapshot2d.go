@@ -5,7 +5,7 @@ import (
 )
 
 type renderSnapshot2D interface {
-	Sprite2D | ParticleEmitter2D | Tilemap2D | Spine2D | textPaint2D
+	Sprite2D | ParticleEmitter2D | Tilemap2D | Rigby2D | textPaint2D
 }
 
 type renderSnapshots2DScratch struct{}
@@ -17,7 +17,7 @@ type renderSnapshots2D struct {
 	emitters            []ParticleEmitter2D
 	tilemaps            []tilemapSnapshot2D
 	texts               []textPaint2D
-	spines              []Spine2D
+	rigs                []Rigby2D
 	nineSlices          []NineSlice2D
 	particles           []particleState2D
 	particleAppearances []ParticleAppearance2D
@@ -26,19 +26,19 @@ type renderSnapshots2D struct {
 	previousEmitters    int
 	previousTilemaps    int
 	previousTexts       int
-	previousSpines      int
+	previousRigs        int
 	previousAppearances int
 	previousParticles   int
 	borrow              bool
 }
 
 func (s *renderSnapshots2D) capacity() int {
-	return cap(s.order) + cap(s.materials) + cap(s.sprites) + cap(s.emitters) + cap(s.tilemaps) + cap(s.texts) + cap(s.spines) +
+	return cap(s.order) + cap(s.materials) + cap(s.sprites) + cap(s.emitters) + cap(s.tilemaps) + cap(s.texts) + cap(s.rigs) +
 		cap(s.nineSlices) + cap(s.particles) + cap(s.particleAppearances)
 }
 
 func (s *renderSnapshots2D) length() int {
-	return len(s.order) + len(s.materials) + len(s.sprites) + len(s.emitters) + len(s.tilemaps) + len(s.texts) + len(s.spines) +
+	return len(s.order) + len(s.materials) + len(s.sprites) + len(s.emitters) + len(s.tilemaps) + len(s.texts) + len(s.rigs) +
 		len(s.nineSlices) + len(s.particles) + len(s.particleAppearances)
 }
 
@@ -62,11 +62,11 @@ func (s *renderSnapshots2D) reset() {
 		return
 	}
 	s.previousEmitters, s.previousTilemaps = len(s.emitters), len(s.tilemaps)
-	s.previousSpines = len(s.spines)
+	s.previousRigs = len(s.rigs)
 	s.previousAppearances, s.previousParticles = len(s.particleAppearances), len(s.particles)
 	s.emitters = s.emitters[:0]
 	s.tilemaps = s.tilemaps[:0]
-	s.spines = s.spines[:0]
+	s.rigs = s.rigs[:0]
 	s.particleAppearances = resetLayoutBuffer(s.particleAppearances, len(s.particleAppearances))
 	s.particles = resetLayoutBuffer(s.particles, len(s.particles))
 }
@@ -80,7 +80,7 @@ func (s *renderSnapshots2D) releaseUnused() {
 	}
 	clearSnapshotTail(s.emitters, s.previousEmitters)
 	clearSnapshotTail(s.tilemaps, s.previousTilemaps)
-	clearSnapshotTail(s.spines, s.previousSpines)
+	clearSnapshotTail(s.rigs, s.previousRigs)
 	clearSnapshotTail(s.particleAppearances, s.previousAppearances)
 	clearSnapshotTail(s.particles, s.previousParticles)
 }
@@ -137,9 +137,9 @@ func (s *renderSnapshots2D) addText(value *Text2D) *textPaint2D {
 	return &s.texts[len(s.texts)-1]
 }
 
-func (s *renderSnapshots2D) addSpine(value Spine2D) *Spine2D {
-	s.spines = append(s.spines, value)
-	return &s.spines[len(s.spines)-1]
+func (s *renderSnapshots2D) addRigby2D(value Rigby2D) *Rigby2D {
+	s.rigs = append(s.rigs, value)
+	return &s.rigs[len(s.rigs)-1]
 }
 
 func appendSnapshotValues[T any](buffer *[]T, values []T) []T {

@@ -139,10 +139,10 @@ func TestTransformOutputStorageSizes(t *testing.T) {
 	if ordinary, ui := unsafe.Sizeof(transformNode{}), unsafe.Sizeof(uiTransformNode{}); ordinary > 128 || ui > 416 {
 		t.Fatalf("transform node sizes = %d/%d bytes", ordinary, ui)
 	}
-	if size := unsafe.Sizeof(Spine2D{}); size != unsafe.Sizeof((*mgl32.Mat4)(nil)) {
-		t.Fatalf("Spine2D retains per-instance geometry: %d bytes", size)
+	if size := unsafe.Sizeof(Rigby2D{}); size != unsafe.Sizeof((*mgl32.Mat4)(nil)) {
+		t.Fatalf("Rigby2D retains per-instance geometry: %d bytes", size)
 	}
-	t.Logf("transform/UI/Spine2D record sizes: %d/%d/%d bytes", unsafe.Sizeof(transformNode{}), unsafe.Sizeof(uiTransformNode{}), unsafe.Sizeof(Spine2D{}))
+	t.Logf("transform/UI/Rigby2D record sizes: %d/%d/%d bytes", unsafe.Sizeof(transformNode{}), unsafe.Sizeof(uiTransformNode{}), unsafe.Sizeof(Rigby2D{}))
 }
 
 func TestRetainedPaintStorageSizes(t *testing.T) {

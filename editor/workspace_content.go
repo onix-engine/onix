@@ -70,7 +70,7 @@ func contentSchema[T any]() workspaceContentProperty {
 	contentDefault(defaults, project.NewCompoundCollider3DSpec())
 	contentDefault(defaults, project.ModelSpec{ID: "model", Mesh: &project.MeshSpec{Primitive: "cube", Size: 1}})
 	contentDefault(defaults, project.MeshSpec{Primitive: "cube", Size: 1})
-	contentDefault(defaults, project.ModSpineSpec{Speed: 1, Loop: true})
+	contentDefault(defaults, project.ModRigby2DSpec{Speed: 1, Loop: true})
 	contentDefault(defaults, project.EmitterSpec{Count: 100, Rate: 10, Lifetime: 1, SizeMin: 1, SizeMax: 5, AlphaStart: 1, Loop: true})
 	contentDefault(defaults, project.TilemapSpec{ID: "tilemap", Width: 1, Height: 1, TileWidth: 32, TileHeight: 32, Tiles: []int{0}})
 	return buildContentProperty(reflect.TypeFor[T](), "", "", defaults)
@@ -176,10 +176,10 @@ func configureContentProperty(parent reflect.Type, p *workspaceContentProperty) 
 		if p.Name == "path" || p.Name == "animationPath" || p.Name == "collisionPath" {
 			p.Resource = "model"
 		}
-	case reflect.TypeFor[project.SpineSpec]():
+	case reflect.TypeFor[project.Rigby2DSpec]():
 		switch p.Name {
 		case "skeleton":
-			p.Resource = "spine"
+			p.Resource = "rigby2d"
 		case "texture":
 			p.Resource = "image"
 		}

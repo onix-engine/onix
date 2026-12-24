@@ -9,7 +9,7 @@ const (
 	ModContentHTML
 	ModContentParticles
 	ModContentTilemaps
-	ModContentSpine
+	ModContentRigby2D
 	ModContentRender3D
 	ModContentPhysics2D
 	ModContentPhysics3D
@@ -62,8 +62,8 @@ func (c ModComponents) ContentFeatures() (features ModContentFeatures) {
 	if c.Tilemap != nil {
 		features |= ModContentTilemaps
 	}
-	if c.Spine != nil {
-		features |= ModContentSpine
+	if c.Rigby2D != nil {
+		features |= ModContentRigby2D
 	}
 	if c.hasRenderModel() || c.Camera != nil || c.AmbientLight != nil || c.DirectionalLight != nil || c.PointLight != nil || c.SpotLight != nil || c.AreaLight != nil {
 		features |= ModContentRender3D

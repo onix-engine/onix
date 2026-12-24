@@ -552,9 +552,9 @@ func collectTilemaps2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *render
 	return snapshots.appendTilemapRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
 }
 
-func collectSpines2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
-	items = snapshots.appendSpineRenderItems2D[GlobalTransform](world, hierarchy, items, false)
-	return snapshots.appendSpineRenderItems2D[UIGlobalTransform](world, hierarchy, items, true)
+func collectRigby2D(_ *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
+	items = snapshots.appendRigby2DRenderItems[GlobalTransform](world, hierarchy, items, false)
+	return snapshots.appendRigby2DRenderItems[UIGlobalTransform](world, hierarchy, items, true)
 }
 
 func collectText2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
@@ -708,21 +708,26 @@ func (snapshots *renderSnapshots2D) appendTilemapRenderItems2D[T renderGlobalTra
 	return items
 }
 
-func (snapshots *renderSnapshots2D) appendSpineRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
-	for entity, access := range world.Query3[Spine2D, T, Visibility]().All {
+func (snapshots *renderSnapshots2D) appendRigby2DRenderItems[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
+	for entity, access := range world.Query3[Rigby2D, T, Visibility]().All {
 		component := access.A.Ref()
 		transform := access.B.Ref()
 		visibility := access.C.Ref()
 
-		if !visibility.Visible || component.Player == nil || component.Player.Alpha <= 0 || component.Player.Resource == nil {
+		if !visibility.Visible || component.Player == nil || component.Player.Alpha <= 0 || component.Player.Resource() == nil {
 			continue
 		}
+		textures := component.Player.Resource().Textures()
+		if len(textures) == 0 {
+			continue
+		}
+		texture := textures[0]
 		matrix, clip := (*transform).renderMatrix2D(), (*transform).renderClip2D()
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
 		item := renderItem2D{
 			entity: entity, layers: info.layers, scene: info.scene, group: info.group, sequence: uint32(len(items)),
-			depth: matrix[14], ui: ui, sortIndex: info.sortIndex, material: renderMaterialKey{pipeline: render.PipelineMesh, textureID: component.Player.Resource.Texture.BatchKey()},
-			kind: renderItemSpine2D, content: snapshots.capture(component, snapshots.addSpine), texture: component.Player.Resource.Texture, transform: matrix, clip: clip, target: info.target,
+			depth: matrix[14], ui: ui, sortIndex: info.sortIndex, material: renderMaterialKey{pipeline: render.PipelineMesh, textureID: texture.BatchKey()},
+			kind: renderItemRigby2D, content: snapshots.capture(component, snapshots.addRigby2D), texture: texture, transform: matrix, clip: clip, target: info.target,
 		}
 		items = append(items, item)
 	}
@@ -1081,7 +1086,7 @@ const (
 	renderItemParticle2D
 	renderItemTilemap2D
 	renderItemTextLayer2D
-	renderItemSpine2D
+	renderItemRigby2D
 	renderItemKind2DCount
 )
 
@@ -2535,7 +2540,7 @@ func textRenderItemVisible2D(viewport renderViewport2D, item *renderItem2D) bool
 	return viewport.visible(item.transform, item.width, item.height)
 }
 
-func spineRenderItemVisible2D(viewport renderViewport2D, transform mgl32.Mat4, clip clipRect2D, minX, minY, maxX, maxY float32, valid bool) bool {
+func rigby2DItemVisible(viewport renderViewport2D, transform mgl32.Mat4, clip clipRect2D, minX, minY, maxX, maxY float32, valid bool) bool {
 	width, height := maxX-minX, maxY-minY
 	if !valid || width <= 0 || height <= 0 || clip.empty() {
 		return false

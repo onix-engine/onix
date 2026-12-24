@@ -11,7 +11,7 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/internal/typedbin"
-	spineruntime "github.com/onix-engine/onix/spine"
+	"github.com/onix-engine/onix/rigby2d"
 )
 
 func preprocessModelResources(source iofs.FS, models []ModelSpec, textureEncoder func([]byte, string, graphics.TextureOptions) ([]byte, error)) ([]PreprocessedFile, error) {
@@ -186,41 +186,41 @@ func preprocessCollisionResources(source iofs.FS, models []ModelSpec) ([]Preproc
 	return compiled, nil
 }
 
-func preprocessSpines(source iofs.FS, specs []SpineSpec) ([]PreprocessedFile, error) {
+func preprocessRigs(source iofs.FS, specs []Rigby2DSpec) ([]PreprocessedFile, error) {
 	atlases := make(map[string]string, len(specs))
 	atlasData := make(map[string][]byte, len(specs))
 	result := make([]PreprocessedFile, 0, len(specs)*2)
 	for _, spec := range specs {
 		skeletonPath, err := NormalizeLocalResourcePath(spec.Skeleton)
 		if err != nil {
-			return nil, fmt.Errorf("spine %q skeleton: %w", spec.ID, err)
+			return nil, fmt.Errorf("rigby2d %q skeleton: %w", spec.ID, err)
 		}
 		atlasPath, err := NormalizeLocalResourcePath(spec.Atlas)
 		if err != nil {
-			return nil, fmt.Errorf("spine %q atlas: %w", spec.ID, err)
+			return nil, fmt.Errorf("rigby2d %q atlas: %w", spec.ID, err)
 		}
 		if previous, exists := atlases[skeletonPath]; exists {
 			if previous != atlasPath {
-				return nil, fmt.Errorf("%s: Spine skeleton %q uses conflicting atlases %q and %q", ModFileName, skeletonPath, previous, atlasPath)
+				return nil, fmt.Errorf("%s: Rigby2D skeleton %q uses conflicting atlases %q and %q", ModFileName, skeletonPath, previous, atlasPath)
 			}
 			continue
 		}
 		atlases[skeletonPath] = atlasPath
 		skeleton, err := readProjectFile(source, skeletonPath)
 		if err != nil {
-			return nil, fmt.Errorf("preprocess Spine skeleton %s: %w", skeletonPath, err)
+			return nil, fmt.Errorf("preprocess Rigby2D skeleton %s: %w", skeletonPath, err)
 		}
 		atlas, exists := atlasData[atlasPath]
 		if !exists {
 			atlas, err = readProjectFile(source, atlasPath)
 			if err != nil {
-				return nil, fmt.Errorf("preprocess Spine atlas %s: %w", atlasPath, err)
+				return nil, fmt.Errorf("preprocess Rigby2D atlas %s: %w", atlasPath, err)
 			}
 			atlasData[atlasPath] = atlas
 		}
-		compiled, err := spineruntime.Preprocess(skeleton, atlas)
+		compiled, err := rigby2d.Preprocess(skeleton, atlas)
 		if err != nil {
-			return nil, fmt.Errorf("preprocess Spine skeleton %s: %w", skeletonPath, err)
+			return nil, fmt.Errorf("preprocess Rigby2D skeleton %s: %w", skeletonPath, err)
 		}
 		result = append(result, PreprocessedFile{Path: skeletonPath, Data: compiled, SourceSize: len(skeleton)})
 	}

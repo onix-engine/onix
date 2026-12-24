@@ -58,6 +58,7 @@ type slotPose struct {
 // Player holds one instance's tracks, pose and reusable geometry workspace.
 // Use a separate player for each independently animated character.
 type Player struct {
+	boundsCache   map[animationKey]bounds
 	resource      *Resource
 	OnEvent       func(Notification)
 	skin          string
@@ -385,4 +386,24 @@ func (p *Player) pose(dt float64) {
 	}
 	p.computeWorld()
 	p.solve(dt)
+}
+
+// Playing reports whether advancing time can change any animation track.
+func (p *Player) Playing() bool {
+	if p.Speed == 0 {
+		return false
+	}
+	for _, e := range p.tracks {
+		speed := e.Speed * p.Speed
+		if speed == 0 {
+			continue
+		}
+		if speed > 0 && (e.previous != nil || len(e.queue) > 0) {
+			return true
+		}
+		if e.anim.duration > 0 && (e.loop || speed > 0 && !e.Complete() || speed < 0 && e.time > 0) {
+			return true
+		}
+	}
+	return false
 }

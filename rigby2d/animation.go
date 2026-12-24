@@ -88,13 +88,13 @@ func (a *animation) compile(r *Resource, src *animationFile, events map[string]e
 				def = 1
 			}
 			for _, k := range keys {
-				v := values{fallback(k.Value.number, fallback(k.Angle, def))}
+				v := values{fallback(k.Value.Number, fallback(k.Angle, def))}
 				if t.count == 2 {
 					v[0], v[1] = fallback(k.X, def), fallback(k.Y, def)
 				}
 				frame := key{time: k.Time, v: v}
 				if t.kind == boneMode {
-					frame.index = int(inheritance(cmp.Or(k.Inherit, k.Value.text)))
+					frame.index = int(inheritance(cmp.Or(k.Inherit, k.Value.Text)))
 				}
 				t.keys = append(t.keys, frame)
 			}
@@ -127,7 +127,7 @@ func (a *animation) compile(r *Resource, src *animationFile, events map[string]e
 			for _, k := range keys {
 				v := color(cmp.Or(k.Color, k.Light), k.Dark)
 				if kind == "alpha" {
-					v[0] = fallback(k.Value.number, 0)
+					v[0] = fallback(k.Value.Number, 0)
 				}
 				if kind == "rgb2" {
 					copy(v[3:6], v[4:7])
@@ -254,9 +254,9 @@ func (a *animation) add(t timeline, src []keyFile, absolute bool) {
 			continue
 		}
 		raw := &src[i]
-		k.stepped = raw.Curve.stepped
-		cp := raw.Curve.points
-		if raw.Curve.normalized {
+		k.stepped = raw.Curve.Stepped
+		cp := raw.Curve.Points
+		if raw.Curve.Normalized {
 			cp = []float64{cp[0], raw.C2, fallback(raw.C3, 1), fallback(raw.C4, 1)}
 		}
 		next := &t.keys[i+1]
@@ -266,7 +266,7 @@ func (a *animation) add(t timeline, src []keyFile, absolute bool) {
 		}
 		for j := 0; j+3 < len(cp) && j < 28; j += 4 {
 			b := [4]float64(cp[j : j+4])
-			if !raw.Curve.normalized && (absolute || len(cp) > 4) {
+			if !raw.Curve.Normalized && (absolute || len(cp) > 4) {
 				v, d := k.v[j/4], next.v[j/4]-k.v[j/4]
 				if t.kind == deform {
 					v, d = 0, 1

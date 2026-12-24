@@ -234,7 +234,7 @@ func TestStaticSceneEffectSnapshots(t *testing.T) {
 	moduleBuildFile(t, dir, "resources/packages.json", `{`+opt+`}`)
 	check(BuildModeDebug, false)
 	check(BuildModeRelease, true)
-	for _, feature := range []string{"particles2d", "tilemaps2d", "spine2d"} {
+	for _, feature := range []string{"particles2d", "tilemaps2d", "rigby2d"} {
 		moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","engine":{"features":["render2d","input2d","`+feature+`"]}}`)
 		check(BuildModeRelease, false)
 	}

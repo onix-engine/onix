@@ -40,7 +40,7 @@ const (
 	FeatureSpriteTrails2D RuntimeFeatureID = "sprite-trails2d"
 	FeatureParticles2D    RuntimeFeatureID = "particles2d"
 	FeatureTilemaps2D     RuntimeFeatureID = "tilemaps2d"
-	FeatureSpine2D        RuntimeFeatureID = "spine2d"
+	FeatureRigby2D        RuntimeFeatureID = "rigby2d"
 	FeaturePhysics2D      RuntimeFeatureID = "physics2d"
 	FeaturePhysics3D      RuntimeFeatureID = "physics3d"
 	FeatureUIControls     RuntimeFeatureID = "ui-controls"
@@ -112,7 +112,7 @@ func (config EngineConfig) Validate() error {
 // Dependencies lists the runtime features required in a project's engine configuration.
 func (id RuntimeFeatureID) Dependencies() []RuntimeFeatureID {
 	switch id {
-	case FeatureAnimations2D, FeatureSpriteTrails2D, FeatureParticles2D, FeatureTilemaps2D, FeatureSpine2D:
+	case FeatureAnimations2D, FeatureSpriteTrails2D, FeatureParticles2D, FeatureTilemaps2D, FeatureRigby2D:
 		return []RuntimeFeatureID{FeatureRender2D}
 	case FeatureUIControls, FeatureUIWidgets, FeatureUIHTML, FeatureUIMarkdown:
 		return []RuntimeFeatureID{FeatureRender2D, FeatureInput2D}
@@ -165,7 +165,7 @@ func validRuntimeFeatureID(id RuntimeFeatureID) bool {
 	switch id {
 	case FeatureRender2D, FeatureRender3D,
 		FeatureInput2D, FeatureAnimations2D, FeatureSpriteTrails2D,
-		FeatureParticles2D, FeatureTilemaps2D, FeatureSpine2D, FeaturePhysics2D, FeaturePhysics3D,
+		FeatureParticles2D, FeatureTilemaps2D, FeatureRigby2D, FeaturePhysics2D, FeaturePhysics3D,
 		FeatureUIControls, FeatureUIWidgets,
 		FeatureUITextInput, FeatureUIMarkdown, FeatureUIHTML, FeatureWebView, FeatureFileDialogs:
 		return true

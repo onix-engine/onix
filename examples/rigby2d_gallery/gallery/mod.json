@@ -1,0 +1,19 @@
+{
+  "name": "Rigby2D gallery",
+  "space": "ui",
+  "behavior": "Mod",
+  "slots": {
+    "resource": {"type":"int","default":0},
+    "animation": {"type":"int","default":-1}
+  },
+  "elements": [
+    {"id":"coin","transform":{"scale":[1.6,1.6]},"components":{"rigby2d":{"source":{"id":"coin","skeleton":"resources/coin-pro.json","atlas":"resources/coin.atlas","texture":"resources/coin.png"},"animation":"animation","loop":true}}},
+    {"id":"goblins","visible":false,"transform":{"position":[-39.411785,287.38004],"scale":[1.597266,1.597266]},"components":{"rigby2d":{"source":{"id":"goblins","skeleton":"resources/goblins-pro.json","atlas":"resources/goblins.atlas","texture":"resources/goblins.png"},"animation":"walk","loop":true}}},
+    {"id":"raptor","visible":false,"transform":{"position":[-30.310135,275.6884],"scale":[0.5376521,0.5376521]},"components":{"rigby2d":{"source":{"id":"raptor","skeleton":"resources/raptor-pro.json","atlas":"resources/raptor.atlas","texture":"resources/raptor.png"},"animation":"walk","loop":true}}},
+    {"id":"spineboy","visible":false,"transform":{"position":[-23.311031,289.8882],"scale":[0.8788342,0.8788342]},"components":{"rigby2d":{"source":{"id":"spineboy","skeleton":"resources/spineboy-pro.json","atlas":"resources/spineboy.atlas","texture":"resources/spineboy.png"},"animation":"walk","loop":true}}},
+    {"id":"stretchyman","visible":false,"transform":{"position":[-332.76892,104.14597],"scale":[0.41531205,0.41531205]},"components":{"rigby2d":{"source":{"id":"stretchyman","skeleton":"resources/stretchyman-pro.json","atlas":"resources/stretchyman.atlas","texture":"resources/stretchyman.png"},"animation":"sneak","loop":true}}},
+    {"id":"stretchyman-ik","visible":false,"transform":{"position":[-332.84625,104.06861],"scale":[0.4150382,0.4150382]},"components":{"rigby2d":{"source":{"id":"stretchyman-ik","skeleton":"resources/stretchyman-stretchy-ik-pro.json","atlas":"resources/stretchyman.atlas","texture":"resources/stretchyman.png"},"animation":"sneak","loop":true}}},
+    {"id":"tank","visible":false,"transform":{"position":[281.31616,40.935326],"scale":[0.12495471,0.12495471]},"components":{"rigby2d":{"source":{"id":"tank","skeleton":"resources/tank-pro.json","atlas":"resources/tank.atlas","texture":"resources/tank.png"},"animation":"drive","loop":true}}},
+    {"id":"vine","visible":false,"transform":{"position":[0.5089472,295.18582],"scale":[0.5529753,0.5529753]},"components":{"rigby2d":{"source":{"id":"vine","skeleton":"resources/vine-pro.json","atlas":"resources/vine.atlas","texture":"resources/vine.png"},"animation":"grow","loop":true}}}
+  ]
+}

@@ -342,7 +342,7 @@ func (r *binaryReader) constraint(kind string) constraintFile {
 				*dst = r.float()
 			}
 		}
-		c.ScaleY.number = &y
+		c.ScaleY.Number = &y
 		flags = r.byte()
 		if r.v42 {
 			if flags&1 != 0 {
@@ -350,7 +350,7 @@ func (r *binaryReader) constraint(kind string) constraintFile {
 			}
 			flags >>= 1
 		}
-		c.mixFile = r.mixes(flags)
+		c.ConstraintMix = r.mixes(flags)
 		if !r.v42 {
 			// The binary file stores zero for unused properties. A Y mix
 			// equal to the recorded X mix inherits X's effective default.
@@ -385,9 +385,9 @@ func (r *binaryReader) constraint(kind string) constraintFile {
 			}
 		}
 		if c.ScaleX < -2 {
-			c.ScaleX, c.ScaleY.text = -2-c.ScaleX, "volume"
+			c.ScaleX, c.ScaleY.Text = -2-c.ScaleX, "volume"
 		} else if c.ScaleX < 0 {
-			c.ScaleX, c.ScaleY.text = -1-c.ScaleX, "uniform"
+			c.ScaleX, c.ScaleY.Text = -1-c.ScaleX, "uniform"
 		}
 		if flags&64 != 0 {
 			c.Limit = r.num()
@@ -428,8 +428,8 @@ func (r *binaryReader) constraint(kind string) constraintFile {
 	return c
 }
 
-func (r *binaryReader) mixes(flags byte) mixFile {
-	var m mixFile
+func (r *binaryReader) mixes(flags byte) ConstraintMix {
+	var m ConstraintMix
 	for i, dst := range []**float64{&m.MixRotate, &m.MixX, &m.MixY, &m.MixScaleX, &m.MixScaleY, &m.MixShearY} {
 		if flags&(1<<i) != 0 {
 			*dst = r.num()

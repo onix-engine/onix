@@ -302,7 +302,7 @@ func TestReleasePackage(t *testing.T) {
 		"github.com/onix-engine/onix/ui/html.renderHTML",
 		"github.com/onix-engine/onix/ui/html.recomputeHTMLStyles",
 		"github.com/onix-engine/onix/html/style.applyProperty",
-		"github.com/onix-engine/onix/spine.restoreResource",
+		"github.com/onix-engine/onix/rigby2d.LoadWithTextures",
 		"github.com/onix-engine/onix/physics.(*World).buildBroadphase",
 		"github.com/onix-engine/onix/scene/render3d.UpdateDeformationsSystem",
 	} {

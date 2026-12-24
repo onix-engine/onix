@@ -32,10 +32,10 @@ uint encodedColor = uint(encoded);
 return vec3(encodedColor & 255u, (encodedColor >> 8u) & 255u, (encodedColor >> 16u) & 255u) / 255.0;
 }
 void main() {
-bool spine = material.x < -1.5;
+bool skeletal = material.x < -1.5;
 vec4 vertexBaseColor = baseColor;
 vec4 vertexCustom0 = custom0;
-if (spine) {
+if (skeletal) {
 vertexBaseColor = vec4(unpackRGB(normal.x), normal.y);
 vertexCustom0.rgb = unpackRGB(normal.z);
 }
@@ -44,7 +44,7 @@ vec4 world = model * vec4(position, 1.0);
 _vs2fs_location0 = world.xyz;
 mat3 cofactor = mat3(cross(model1.xyz, model2.xyz), cross(model2.xyz, model0.xyz), cross(model0.xyz, model1.xyz));
 float flip = dot(model0.xyz, cofactor[0]) < 0.0 ? -1.0 : 1.0;
-_vs2fs_location1 = spine ? vec3(0.0, 0.0, 1.0) : normalize(cofactor * normal) * flip;
+_vs2fs_location1 = skeletal ? vec3(0.0, 0.0, 1.0) : normalize(cofactor * normal) * flip;
 _vs2fs_location2 = textureCoord * uvTransform.xy + uvTransform.zw;
 _vs2fs_location3 = vertexBaseColor;
 _vs2fs_location4 = emissiveMetallic;

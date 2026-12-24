@@ -42,7 +42,7 @@ func TestEngineResourceFamilies(t *testing.T) {
 	if err := (EngineConfig{Resources: []ResourceID{ResourceFont, ResourceAudio, ResourceVideo, ResourceHTML}}).Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, resource := range []ResourceID{"fonts", "videos", "images", "particles", "tilemaps", "models", "spine", "shaders"} {
+	for _, resource := range []ResourceID{"fonts", "videos", "images", "particles", "tilemaps", "models", "rigby2d", "shaders"} {
 		if err := (EngineConfig{Resources: []ResourceID{resource}}).Validate(); err == nil {
 			t.Errorf("accepted removed resource %q", resource)
 		}

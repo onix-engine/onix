@@ -41,7 +41,7 @@ const (
 	systemSetSpriteTrails2D
 	systemSetParticles2D
 	systemSetTilemaps2D
-	systemSetSpine2D
+	systemSetRigby2D
 	systemSetPhysics2D
 	systemSetPhysics3D
 	systemSetUIRuntime
@@ -72,7 +72,7 @@ type Animations2D struct{}
 type SpriteTrails2D struct{}
 type Particles2D struct{}
 type Tilemaps2D struct{}
-type Spine2D struct{}
+type Rigby2D struct{}
 type Physics2D struct{}
 type Physics3D struct{}
 type UIControls struct{}
@@ -344,19 +344,19 @@ func (Tilemaps2D) install(app *App) error {
 	return nil
 }
 
-func (Spine2D) install(app *App) error {
-	if app.hasSystemSet(systemSetSpine2D) {
+func (Rigby2D) install(app *App) error {
+	if app.hasSystemSet(systemSetRigby2D) {
 		return nil
 	}
 	if err := app.InstallSystems[Render2D](); err != nil {
 		return err
 	}
-	scene.RegisterSpineRenderer2D(app.World)
-	if err := app.AddSystem(StageUpdate, scene.UpdateSpine2DSystem("update_spine_2d")); err != nil {
+	scene.RegisterRigby2DRenderer(app.World)
+	if err := app.AddSystem(StageUpdate, scene.UpdateRigby2DSystem("update_rigby2d")); err != nil {
 		return err
 	}
-	app.addIdleTaskCounter(scene.SpineTaskCount)
-	app.installedSystemSets |= systemSetSpine2D
+	app.addIdleTaskCounter(scene.Rigby2DTaskCount)
+	app.installedSystemSets |= systemSetRigby2D
 	return nil
 }
 

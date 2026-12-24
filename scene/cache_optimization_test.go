@@ -209,7 +209,7 @@ func TestRetainedRenderSkipsIntermediateComponentCopies(t *testing.T) {
 	}
 	scratch := world.FrameScratch[renderItems2DScratch, renderItem2D]()
 	for _, item := range scratch.Values[:cap(scratch.Values)] {
-		if item.snapshot[Sprite2D]() != nil || item.snapshot[textPaint2D]() != nil || item.snapshot[ParticleEmitter2D]() != nil || item.snapshot[Tilemap2D]() != nil || item.snapshot[Spine2D]() != nil {
+		if item.snapshot[Sprite2D]() != nil || item.snapshot[textPaint2D]() != nil || item.snapshot[ParticleEmitter2D]() != nil || item.snapshot[Tilemap2D]() != nil || item.snapshot[Rigby2D]() != nil {
 			t.Fatal("temporary render items retained borrowed component references")
 		}
 	}

@@ -234,7 +234,7 @@ func TestIdleWithInstalledEffectsAndCompletedAnimation(t *testing.T) {
 	app.SetTargetFPS(0)
 	for _, install := range []func(*App) error{
 		(*App).InstallSystems[Animations2D], (*App).InstallSystems[SpriteTrails2D],
-		(*App).InstallSystems[Particles2D], (*App).InstallSystems[Spine2D],
+		(*App).InstallSystems[Particles2D], (*App).InstallSystems[Rigby2D],
 		(*App).InstallSystems[Physics2D], (*App).InstallSystems[Physics3D],
 	} {
 		if err := install(app); err != nil {

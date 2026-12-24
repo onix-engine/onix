@@ -56,7 +56,7 @@ mat4 deformationMatrix(uint offset) {
 layout(set=3,binding=14,std430) readonly buffer StaticDeformation { uint staticDeformation[]; };
 
 void main() {
-	bool spine = material.x < -1.5;
+	bool skeletal = material.x < -1.5;
 	vec4 vertexBaseColor = baseColor;
 	vec4 vertexCustom0 = custom0;
 	vec3 deformedPosition = position;
@@ -64,7 +64,7 @@ void main() {
 	vec3 deformedTangent = tangent.xyz;
 	float tangentSign = tangent.w;
 	uint deformationIndex = uint(push.deformationIndex + 0.5);
-	if (!spine && deformationIndex != 0) {
+	if (!skeletal && deformationIndex != 0) {
 		uint header = (deformationIndex - 1) * 8;
 		uint skinOffset = deformation[header];
 		uint morphOffset = deformation[header + 1];
@@ -110,7 +110,7 @@ void main() {
 			}
 		}
 	}
-	if (spine) {
+	if (skeletal) {
 		vertexBaseColor = vec4(unpackRGB(normal.x), normal.y);
 		vertexCustom0.rgb = unpackRGB(normal.z);
 	}
@@ -119,7 +119,7 @@ void main() {
 	fragWorldPosition = world.xyz;
 	mat3 cofactor = mat3(cross(model1.xyz, model2.xyz), cross(model2.xyz, model0.xyz), cross(model0.xyz, model1.xyz));
 	float flip = dot(model0.xyz, cofactor[0]) < 0.0 ? -1.0 : 1.0;
-	fragNormal = spine ? vec3(0.0, 0.0, 1.0) : normalize(cofactor * deformedNormal) * flip;
+	fragNormal = skeletal ? vec3(0.0, 0.0, 1.0) : normalize(cofactor * deformedNormal) * flip;
 	fragTexture = textureCoord * uvTransform.xy + uvTransform.zw;
 	fragBaseColor = vertexBaseColor;
 	fragEmissiveMetallic = emissiveMetallic;

@@ -51,9 +51,9 @@ func viewportContentBounds(world *ecs.World, entity ecs.Entity, matrix mgl32.Mat
 	if text := world.GetRef[scene.Text2D](entity); text != nil {
 		lowX, lowY, highX, highY, ok = scene.TextBounds2D(text, anchor, matrix, ui)
 	}
-	if skeleton := world.GetRef[scene.Spine2D](entity); skeleton != nil && skeleton.Player != nil {
+	if skeleton := world.GetRef[scene.Rigby2D](entity); skeleton != nil && skeleton.Player != nil {
 		if minX, minY, maxX, maxY, valid := skeleton.Player.Bounds(); valid {
-			model := scene.SpineModelMatrix2D(matrix, ui).Mul4(mgl32.Translate3D(minX, minY, 0))
+			model := scene.Rigby2DModelMatrix(matrix, ui).Mul4(mgl32.Translate3D(minX, minY, 0))
 			lowX, lowY, highX, highY, ok = scene.BoundsInSpace2D(model, scene.AnchorTopLeft, maxX-minX, maxY-minY, true)
 		}
 	}

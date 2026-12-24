@@ -13,7 +13,7 @@ func QueueEntityUploads(queue *graphics.UploadQueue, world *ecs.World, entity ec
 	Queue2DEntityUploads(queue, world, entity)
 	QueueParticlesEntityUploads(queue, world, entity)
 	QueueTilemapsEntityUploads(queue, world, entity)
-	QueueSpineEntityUploads(queue, world, entity)
+	QueueRigby2DEntityUploads(queue, world, entity)
 	QueueSpatialEntityUploads(queue, world, entity)
 }
 
@@ -31,9 +31,11 @@ func QueueTilemapsEntityUploads(queue *graphics.UploadQueue, world *ecs.World, e
 	}
 }
 
-func QueueSpineEntityUploads(queue *graphics.UploadQueue, world *ecs.World, entity ecs.Entity) {
-	if s := world.GetRef[scene.Spine2D](entity); s != nil && s.Player != nil && s.Player.Resource != nil {
-		queue.AddTexture(s.Player.Resource.Texture)
+func QueueRigby2DEntityUploads(queue *graphics.UploadQueue, world *ecs.World, entity ecs.Entity) {
+	if s := world.GetRef[scene.Rigby2D](entity); s != nil && s.Player != nil && s.Player.Resource() != nil {
+		for _, texture := range s.Player.Resource().Textures() {
+			queue.AddTexture(texture)
+		}
 	}
 }
 

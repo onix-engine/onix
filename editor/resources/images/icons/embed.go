@@ -77,7 +77,7 @@ const (
 	ScrollContent                   Name = "scroll-content"
 	Selector                        Name = "selector"
 	Setting                         Name = "setting"
-	Spine                           Name = "spine"
+	Rigby2D                         Name = "rigby2d"
 	Sprite                          Name = "sprite"
 	Stop                            Name = "stop"
 	Trash2                          Name = "trash-2"

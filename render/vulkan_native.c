@@ -1644,7 +1644,7 @@ static VkPipeline onix_vk_create_pipeline(
 		rasterization.cullMode = VK_CULL_MODE_NONE;
 		rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 	} else if (kind >= 4 && kind < 4 + ONIX_MESH_BLEND_MODE_COUNT) {
-		// Transparent meshes are double-sided. Spine animations commonly use reflected bones,
+		// Transparent meshes are double-sided. Skeletal animations commonly use reflected bones,
 		// which reverse triangle winding without changing attachment visibility.
 		rasterization.cullMode = VK_CULL_MODE_NONE;
 		rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;

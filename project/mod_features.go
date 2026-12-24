@@ -55,7 +55,7 @@ type BuildInputs struct {
 // The compiler records each validated source once in declaration order.
 type modAssetInputs struct {
 	models  []ModelSpec
-	spines  []SpineSpec
+	rigs    []Rigby2DSpec
 	shaders []int
 }
 
@@ -170,7 +170,7 @@ func (p *BuildInputs) resolveProfile() {
 			content(m.Elements[j].Components)
 		}
 	}
-	if authored&(ModContent2D|ModContentTrail|ModContentHTML|ModContentTilemaps|ModContentSpine) != 0 {
+	if authored&(ModContent2D|ModContentTrail|ModContentHTML|ModContentTilemaps|ModContentRigby2D) != 0 {
 		features[FeatureRender2D] = true
 	}
 	for _, feature := range [...]struct {
@@ -183,7 +183,7 @@ func (p *BuildInputs) resolveProfile() {
 		{FeatureUIHTML, ModContentHTML},
 		{FeatureParticles2D, ModContentParticles},
 		{FeatureTilemaps2D, ModContentTilemaps},
-		{FeatureSpine2D, ModContentSpine},
+		{FeatureRigby2D, ModContentRigby2D},
 		{FeatureRender3D, ModContentRender3D},
 		{FeaturePhysics2D, ModContentPhysics2D},
 	} {

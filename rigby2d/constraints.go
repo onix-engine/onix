@@ -68,7 +68,7 @@ func (r *Resource) compileConstraints(f *skeletonFile) error {
 				c.target, ok = r.bones[cmp.Or(d.Source, d.Target)]
 				c.localSource, c.localTarget = fallback(d.LocalSource, d.Local), fallback(d.LocalTarget, d.Local)
 				c.setup = d.values()
-				c.offset = values{d.Rotation, d.X, d.Y, d.ScaleX, fallback(d.ScaleY.number, 0), d.ShearY}
+				c.offset = values{d.Rotation, d.X, d.Y, d.ScaleX, fallback(d.ScaleY.Number, 0), d.ShearY}
 				c.clamp = d.Clamp
 				for from, key := range properties {
 					if d.Properties == nil {
@@ -92,7 +92,7 @@ func (r *Resource) compileConstraints(f *skeletonFile) error {
 				c.target, ok = r.bones[d.Bone]
 				c.setup = values{fallback(d.Inertia, .5), fallback(d.Strength, 100), fallback(d.Damping, .85), fallback(d.Mass, 1), d.Wind, d.Gravity, fallback(d.Mix, 1)}
 				c.offset = values{d.Rotate, d.X, d.Y, d.ScaleX, 0, 0, d.ShearX}
-				c.scaleY = d.ScaleY.text
+				c.scaleY = d.ScaleY.Text
 				c.fps = min(1000, max(1, fallback(d.FPS, 60)))
 				c.limit = max(0, fallback(d.Limit, 5000))
 				c.global = [7]bool{d.InertiaGlobal, d.StrengthGlobal, d.DampingGlobal, d.MassGlobal, d.WindGlobal, d.GravityGlobal, d.MixGlobal}
@@ -151,7 +151,7 @@ func (a *animation) constraintTimelines(r *Resource, src *animationFile, absolut
 				case count > 1:
 					frame.v = k.values()
 				default:
-					frame.v[0] = fallback(k.Value.number, fallback(k.Position, fallback(k.Spacing, def)))
+					frame.v[0] = fallback(k.Value.Number, fallback(k.Position, fallback(k.Spacing, def)))
 				}
 				t.keys = append(t.keys, frame)
 			}
@@ -254,6 +254,9 @@ func (p *Player) solveIK(c *constraint, s *constraintState) {
 		return
 	}
 	ch := c.bones[1]
+	if soft == 0 && !s.flags.stretch && p.solveScaledIK(b, ch, target, mix, s.flags.positive) {
+		return
+	}
 	arm := p.world[ch].origin().sub(w.origin())
 	l1, l2 := arm.length(), p.world[ch].axis().length()*math.Abs(p.resource.lengths[ch])
 	if l1 < 1e-4 || l2 < 1e-4 {
@@ -289,6 +292,47 @@ func (p *Player) solveIK(c *constraint, s *constraintState) {
 	} else {
 		p.branch(ch)
 	}
+}
+
+// The tip of a two-bone chain traces an ellipse when the upper bone
+// has different X and Y scales. Solve in its parent's coordinate space.
+func (p *Player) solveScaledIK(b, ch int, target point, mix float64, positive bool) bool {
+	upper, lower := &p.local[b], &p.local[ch]
+	x, y := upper.v[sx], upper.v[sy]
+	if math.Abs(math.Abs(x)-math.Abs(y)) < 1e-5 || upper.mode != 0 || lower.mode != 0 ||
+		upper.v[hx] != 0 || upper.v[hy] != 0 || p.resource.parents[ch] != b {
+		return false
+	}
+	length := lower.v[sx] * p.resource.lengths[ch]
+	start := x * lower.v[tx]
+	l, rx, ry := math.Abs(start), math.Abs(x*length), math.Abs(y*length)
+	if min(l, rx, ry) < 1e-6 {
+		return false
+	}
+	if parent := p.resource.parents[b]; parent >= 0 {
+		target = p.world[parent].inverse().apply(target)
+	}
+	goal := target.sub(point{upper.v[tx], upper.v[ty]})
+	// With u = cos(elbow), distance² = (l + rx*u)² + ry²*(1-u²).
+	a, h := rx*rx-ry*ry, l*rx
+	c := l*l + ry*ry - goal.x*goal.x - goal.y*goal.y
+	discriminant := h*h - a*c
+	u := -h / a
+	if discriminant >= 0 {
+		u = -c / (h + math.Sqrt(discriminant))
+	}
+	u = min(1, max(-1, u))
+	v := math.Sqrt(1 - u*u)
+	if !positive {
+		v = -v
+	}
+	axis := math.Copysign(1, start)
+	elbow := point{u * math.Copysign(1, start*x*length), v * math.Copysign(1, start*y*length)}
+	shoulder := goal.angle() - (point{start + axis*rx*u, y*lower.v[ty] + axis*ry*v}).angle()
+	upper.v[rot] += mix * wrap(shoulder-upper.v[rot])
+	lower.v[rot] += mix * wrap(elbow.angle()-lower.v[hx]-lower.v[rot])
+	p.branch(b)
+	return true
 }
 
 func (p *Player) commitTargets(c *constraint) {

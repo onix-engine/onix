@@ -385,3 +385,45 @@ func TestPageLoaderAndCanvas(t *testing.T) {
 		t.Fatal("canvas draw did not use current view")
 	}
 }
+
+func TestBaseAnimationBoundsAndOverlayPlayback(t *testing.T) {
+	p := NewPlayer(loadSample(t, sampleBinary))
+	if p.Playing() {
+		t.Fatal("setup pose should be idle")
+	}
+	if err := p.SetAnimation("move", false); err != nil {
+		t.Fatal(err)
+	}
+	p.Update(.25)
+	before, _ := p.BoneWorld("hand")
+	p.OnEvent = func(Notification) { t.Fatal("sampling emitted events") }
+	x0, y0, x1, y1, ok := p.AnimationBounds()
+	after, _ := p.BoneWorld("hand")
+	if !ok || before != after || p.AnimationTime() != .25 {
+		t.Fatal("sampling changed the player")
+	}
+	p.OnEvent = nil
+	for range 45 {
+		p.Update(1. / 60)
+		a, b, c, d, valid := p.Bounds()
+		if valid && (a < x0-.001 || b < y0-.001 || c > x1+.001 || d > y1+.001) {
+			t.Fatal("animation outside sampled bounds", a, b, c, d)
+		}
+	}
+	if p.Playing() {
+		t.Fatal("complete animation should be idle")
+	}
+	if _, err := p.Play(1, "rest", true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Playing() {
+		t.Fatal("an overlay is still playing")
+	}
+	if n := testing.AllocsPerRun(100, func() { p.AnimationBounds() }); n != 0 {
+		t.Fatalf("cached bounds allocated %g times", n)
+	}
+	p.Speed = 0
+	if p.Playing() {
+		t.Fatal("paused player should be idle")
+	}
+}

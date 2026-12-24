@@ -32,7 +32,7 @@ type modValidation struct {
 	resources map[string]ModResourceSpec
 	elements  map[string]int32
 	models    map[string]*ModelSpec
-	spines    map[string]*SpineSpec
+	rigs      map[string]*Rigby2DSpec
 	claims    map[scene.AnimationBinding]string
 	modIndices
 	inputs modAssetInputs
@@ -330,7 +330,7 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 		resources:  spec.Resources,
 		elements:   make(map[string]int32, len(spec.Elements)),
 		models:     map[string]*ModelSpec{},
-		spines:     map[string]*SpineSpec{},
+		rigs:       map[string]*Rigby2DSpec{},
 	}
 	indices.physics = spec.Components.RigidBody2D != nil || spec.Components.RigidBody3D != nil
 	for _, name := range sortedModKeys(spec.Resources) {
@@ -426,7 +426,7 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 			return 0, fmt.Errorf("%s: %w", file, err)
 		}
 	}
-	if inputs := indices.inputs; len(inputs.models)+len(inputs.spines)+len(inputs.shaders) != 0 {
+	if inputs := indices.inputs; len(inputs.models)+len(inputs.rigs)+len(inputs.shaders) != 0 {
 		if compiler.build.inputs == nil {
 			compiler.build.inputs = make(map[ModID]modAssetInputs)
 		}
@@ -617,10 +617,10 @@ func (compiler *modCompiler) validateContent(compiled *CompiledMod, indices *mod
 			}
 		}
 	}
-	if s := components.Spine; s != nil {
-		if previous := indices.spines[s.Source.ID]; previous != nil {
+	if s := components.Rigby2D; s != nil {
+		if previous := indices.rigs[s.Source.ID]; previous != nil {
 			if *previous != s.Source {
-				return fmt.Errorf("conflicting private spine id %q", s.Source.ID)
+				return fmt.Errorf("conflicting private rigby2d id %q", s.Source.ID)
 			}
 		} else {
 			if err := s.Source.Validate(); err != nil {
@@ -631,9 +631,9 @@ func (compiler *modCompiler) validateContent(compiled *CompiledMod, indices *mod
 					return err
 				}
 			}
-			indices.spines[s.Source.ID] = &s.Source
+			indices.rigs[s.Source.ID] = &s.Source
 			if compiler.collectAssets {
-				indices.inputs.spines = append(indices.inputs.spines, s.Source)
+				indices.inputs.rigs = append(indices.inputs.rigs, s.Source)
 			}
 		}
 	}
@@ -848,7 +848,7 @@ func validModName(name string) bool {
 
 func validModResourceKind(kind ResourceID) bool {
 	switch kind {
-	case "image", "atlas", ResourceFont, ResourceAudio, ResourceVideo, "animation", "model", "spine", "shader", ResourceHTML, "tilemap", "data":
+	case "image", "atlas", ResourceFont, ResourceAudio, ResourceVideo, "animation", "model", "rigby2d", "shader", ResourceHTML, "tilemap", "data":
 		return true
 	}
 	return false

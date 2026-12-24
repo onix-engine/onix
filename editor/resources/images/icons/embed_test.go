@@ -7,17 +7,17 @@ import (
 	"github.com/onix-engine/onix/graphics"
 )
 
-func TestSpineIconSupportsTint(t *testing.T) {
-	data, err := embedded.ReadFile("spine.svg")
+func TestRigby2DIconSupportsTint(t *testing.T) {
+	data, err := embedded.ReadFile("rigby2d.svg")
 	if err != nil {
-		t.Fatalf("read spine icon: %v", err)
+		t.Fatalf("read rigby2d icon: %v", err)
 	}
 	tinted := tintCurrentColor(string(data), graphics.ColorFromRGBA(10, 90, 240, 255))
 	if tinted == string(data) {
-		t.Fatal("spine icon does not contain a tintable currentColor value")
+		t.Fatal("rigby2d icon does not contain a tintable currentColor value")
 	}
 	if strings.Contains(strings.ToLower(tinted), "currentcolor") {
-		t.Fatal("spine icon still contains currentColor after tinting")
+		t.Fatal("rigby2d icon still contains currentColor after tinting")
 	}
 }
 

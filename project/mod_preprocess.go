@@ -43,9 +43,9 @@ func PreprocessModuleAssets(source fs.FS, pkg *PackageInputs, options Preprocess
 		}
 		compiled = append(compiled, collision...)
 		if options.Progress != nil {
-			options.Progress(string(mod.ID), "spines", completed, total)
+			options.Progress(string(mod.ID), "rigs", completed, total)
 		}
-		skeletons, err := preprocessSpines(private, inputs.spines)
+		skeletons, err := preprocessRigs(private, inputs.rigs)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}

@@ -93,3 +93,18 @@ func TestConstraintOrderAndClipping(t *testing.T) {
 		})
 	}
 }
+
+func TestIKWithUnequalParentScales(t *testing.T) {
+	r, err := Load(constraintsBinary, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scale := range []float64{.8, 1.6, -2} {
+		r.setup[r.bones["upper"]].v[sx] = scale
+		p := NewPlayer(r)
+		lower, _ := p.BoneWorld("lower")
+		x, y := lower.Apply(10, 0)
+		near(t, x, 10)
+		near(t, y, 10)
+	}
+}

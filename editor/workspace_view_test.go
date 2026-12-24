@@ -760,8 +760,8 @@ func TestWorkspaceModuleResourcePickerAddsSelectedKind(t *testing.T) {
 		t.Fatalf("picked icon as %+v", resource)
 	}
 	picked = filepath.Join(directory, "resources", "rig.json")
-	a.action("outliner-add-resource:spine")
-	if resource := a.Document.Mods["button"].Spec.Resources["rig"]; resource.Kind != "spine" || resource.Path != "resources/rig.json" {
+	a.action("outliner-add-resource:rigby2d")
+	if resource := a.Document.Mods["button"].Spec.Resources["rig"]; resource.Kind != "rigby2d" || resource.Path != "resources/rig.json" {
 		t.Fatalf("JSON resource lost its explicitly selected type: %+v", resource)
 	}
 	picked = filepath.Join(a.Document.ProjectDir, "resources", "project.json")

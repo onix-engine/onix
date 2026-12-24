@@ -716,11 +716,11 @@ func TestSharedModelValidatesEveryAnimationSource(t *testing.T) {
 
 func TestBuildInputsCollectUniquePrivateAssetsDuringValidation(t *testing.T) {
 	const model = `"model":{"id":"body","path":"shape.glb"}`
-	const spine = `"spine":{"source":{"id":"rig","skeleton":"rig.json","atlas":"rig.atlas","texture":"rig.png"}}`
+	const rigby2d = `"rigby2d":{"source":{"id":"rig","skeleton":"rig.json","atlas":"rig.atlas","texture":"rig.png"}}`
 	source := fstest.MapFS{
 		"resources/project.json":     {Data: []byte(`{"entry":"main.json"}`)},
 		"resources/scenes/main.json": {Data: []byte(`{"modules":[{"id":"actor","mod":"actor"}]}`)},
-		"actor/mod.json":             {Data: []byte(`{"space":"world","components":{` + model + `},"elements":[{"id":"body_copy","components":{` + model + `}},{"id":"a","components":{` + spine + `}},{"id":"b","components":{` + spine + `}}]}`)},
+		"actor/mod.json":             {Data: []byte(`{"space":"world","components":{` + model + `},"elements":[{"id":"body_copy","components":{` + model + `}},{"id":"a","components":{` + rigby2d + `}},{"id":"b","components":{` + rigby2d + `}}]}`)},
 		"actor/shape.glb":            {}, "actor/rig.json": {}, "actor/rig.atlas": {}, "actor/rig.png": {},
 		"draft/mod.json":  {Data: []byte(`{"space":"world","components":{` + model + `}}`)},
 		"draft/shape.glb": {},
@@ -730,12 +730,12 @@ func TestBuildInputsCollectUniquePrivateAssetsDuringValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := build.PackageInputs().inputs
-	if len(inputs) != 1 || len(inputs["actor"].models) != 1 || len(inputs["actor"].spines) != 1 {
+	if len(inputs) != 1 || len(inputs["actor"].models) != 1 || len(inputs["actor"].rigs) != 1 {
 		t.Fatal("duplicate or unused assets reached preprocessing", inputs)
 	}
 	for _, test := range []struct{ key, original, replacement string }{
 		{"model", "shape.glb", "other.glb"},
-		{"spine", "rig.png", "other.png"},
+		{"rigby2d", "rig.png", "other.png"},
 	} {
 		copySource := source["actor/mod.json"].Data
 		source["actor/mod.json"].Data = bytes.Replace(copySource, []byte(test.original), []byte(test.replacement), 1)

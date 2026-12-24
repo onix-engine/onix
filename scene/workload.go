@@ -36,7 +36,7 @@ func ActiveTaskCount[Tag, T any](world *ecs.World, dependency uint64, ready func
 type animationTasks struct{}
 type particleTasks struct{}
 type trailTasks struct{}
-type spineTasks struct{}
+type rigby2DTasks struct{}
 
 func AnimationTaskCount(world *ecs.World) int {
 	return ActiveTaskCount[animationTasks, Animator](world, 0, func(_ *ecs.World, _ ecs.Entity, a *Animator) bool {
@@ -58,8 +58,8 @@ func SpriteTrailTaskCount(world *ecs.World) int {
 	})
 }
 
-func SpineTaskCount(world *ecs.World) int {
-	return ActiveTaskCount[spineTasks, Spine2D](world, 0, func(_ *ecs.World, _ ecs.Entity, s *Spine2D) bool {
-		return s.Player != nil && s.Player.Resource != nil && s.Player.AnimationDuration() > 0 && !s.Player.AnimationComplete()
+func Rigby2DTaskCount(world *ecs.World) int {
+	return ActiveTaskCount[rigby2DTasks, Rigby2D](world, 0, func(_ *ecs.World, _ ecs.Entity, s *Rigby2D) bool {
+		return s.Player != nil && s.Player.Playing()
 	})
 }

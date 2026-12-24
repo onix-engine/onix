@@ -22,7 +22,7 @@ const (
 	renderCollectorSpriteLayers2D
 	renderCollectorParticle2D
 	renderCollectorTilemap2D
-	renderCollectorSpine2D
+	renderCollectorRigby2D
 	renderCollectorText2D
 	renderCollectorUIVisual2D
 	renderCollectorUIPaint2D
@@ -112,15 +112,15 @@ func RegisterTilemapRenderer2D(world *ecs.World) {
 	state.drawers2D[renderItemTilemap2D] = drawTilemapRenderItem2D
 }
 
-func RegisterSpineRenderer2D(world *ecs.World) {
+func RegisterRigby2DRenderer(world *ecs.World) {
 	if !effectSnapshots2D {
-		panic("scene: Spine renderer requires effect snapshots")
+		panic("scene: Rigby2D renderer requires effect snapshots")
 	}
 	state := RenderWorldFor(world)
-	state.registerDynamicCollector(renderCollectorSpine2D, collectSpines2D, func(s *Spine2D, device *render.Device) bool {
-		return s.Player != nil && s.Player.Resource != nil && s.Player.Alpha > 0
+	state.registerDynamicCollector(renderCollectorRigby2D, collectRigby2D, func(s *Rigby2D, device *render.Device) bool {
+		return s.Player != nil && s.Player.Resource() != nil && s.Player.Alpha > 0
 	})
-	state.batchDrawers2D[renderItemSpine2D] = drawSpineRenderBatch2D
+	state.batchDrawers2D[renderItemRigby2D] = drawRigby2DBatch
 }
 
 func RegisterCameraRenderer2D(world *ecs.World) {

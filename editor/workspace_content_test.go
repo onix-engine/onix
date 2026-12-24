@@ -426,7 +426,7 @@ func TestWorkspaceContentFileReferenceFieldsUseNativePickers(t *testing.T) {
 	}
 	content := project.ModComponents{
 		Model:   &project.ModelSpec{ID: "hero", Path: "resources/hero.glb"},
-		Spine:   &project.ModSpineSpec{Source: project.SpineSpec{ID: "walk", Skeleton: "resources/walk.json", Atlas: "resources/walk.atlas", Texture: "resources/walk.png"}},
+		Rigby2D: &project.ModRigby2DSpec{Source: project.Rigby2DSpec{ID: "walk", Skeleton: "resources/walk.json", Atlas: "resources/walk.atlas", Texture: "resources/walk.png"}},
 		Tilemap: &project.TilemapSpec{ID: "ground", Width: 2, Height: 2, TileWidth: 8, TileHeight: 8, Tiles: []int{0, 0, 0, 0}},
 		Camera:  &project.Camera3DSpec{Fov: 1, Near: 0.1, ClearColor: "#000000", Environment: &project.EnvironmentSpec{Path: "resources/sky.hdr"}},
 	}
@@ -443,7 +443,7 @@ func TestWorkspaceContentFileReferenceFieldsUseNativePickers(t *testing.T) {
 	target, base := modDocumentID("button"), "/elements/0/components"
 	for _, pointer := range []string{
 		"/model/path", "/model/animationPath", "/model/collisionPath",
-		"/spine/source/skeleton", "/spine/source/atlas", "/spine/source/texture",
+		"/rigby2d/source/skeleton", "/rigby2d/source/atlas", "/rigby2d/source/texture",
 		"/tilemap/tileset", "/camera/environment/path",
 	} {
 		if _, exists := a.fields["content-resource:"+workspaceFieldID(target, base+pointer, "")]; !exists {
@@ -465,8 +465,8 @@ func TestWorkspaceContentFileReferenceFieldsUseNativePickers(t *testing.T) {
 	if got := pick("/model/path", "resources/ship.glb"); got != "resources/ship.glb" || options.Filters[0].Name != "Model" || options.DefaultPath != a.Document.Absolute("button/resources") {
 		t.Fatalf("model path picker authored %q with %+v", got, options)
 	}
-	if got := pick("/spine/source/skeleton", "resources/ship.skel"); got != "resources/ship.skel" || options.Filters[0].Name != "Spine" || options.DefaultPath != a.Document.Absolute("button/resources") {
-		t.Fatalf("spine skeleton picker authored %q with %+v", got, options)
+	if got := pick("/rigby2d/source/skeleton", "resources/ship.skel"); got != "resources/ship.skel" || options.Filters[0].Name != "Rigby2D" || options.DefaultPath != a.Document.Absolute("button/resources") {
+		t.Fatalf("rigby2d skeleton picker authored %q with %+v", got, options)
 	}
 	if got := pick("/tilemap/tileset", "assets/island.png"); got != "assets/island.png" || options.DefaultPath != a.Document.Absolute("button") {
 		t.Fatalf("empty tileset picker did not start at the module folder: %q %+v", got, options)
@@ -476,7 +476,7 @@ func TestWorkspaceContentFileReferenceFieldsUseNativePickers(t *testing.T) {
 	}
 	a.action("save")
 	saved := a.Document.Mods["button"].Spec.Elements[0].Components
-	if a.hasDrafts() || saved.Model.Path != "resources/ship.glb" || saved.Spine.Source.Skeleton != "resources/ship.skel" || saved.Camera.Environment.Path != "resources/studio.hdr.jpg" {
+	if a.hasDrafts() || saved.Model.Path != "resources/ship.glb" || saved.Rigby2D.Source.Skeleton != "resources/ship.skel" || saved.Camera.Environment.Path != "resources/studio.hdr.jpg" {
 		t.Fatalf("file picker drafts did not save: %+v (%s)", saved, a.status)
 	}
 }

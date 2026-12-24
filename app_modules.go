@@ -174,8 +174,8 @@ func (app *App) checkModuleSystems(features []project.RuntimeFeatureID) error {
 			set = systemSetParticles2D
 		case project.FeatureTilemaps2D:
 			set = systemSetTilemaps2D
-		case project.FeatureSpine2D:
-			set = systemSetSpine2D
+		case project.FeatureRigby2D:
+			set = systemSetRigby2D
 		case project.FeaturePhysics2D:
 			set = systemSetPhysics2D
 		case project.FeaturePhysics3D:

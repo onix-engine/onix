@@ -235,8 +235,8 @@ func (node *retainedEntity2D) snapshot(item *renderItem2D) {
 			item.content = node.snapshotStorage().addEmitter(*value)
 		case *Tilemap2D:
 			item.content = node.snapshotStorage().addTilemap(*value)
-		case *Spine2D:
-			item.content = node.snapshotStorage().addSpine(*value)
+		case *Rigby2D:
+			item.content = node.snapshotStorage().addRigby2D(*value)
 		}
 	}
 	if item.material2D != nil {
@@ -951,8 +951,8 @@ func (cache *renderTree2D) trim(world *ecs.World, state *RenderWorld) {
 		// the next extraction replaces them.
 		*snapshots = renderSnapshots2D{}
 	}
-	if effectSnapshots2D && state.batchDrawers2D[renderItemSpine2D] != nil {
-		world.FrameValue[spineRenderBatch2DScratch, spineRenderScratch2D]().trim()
+	if effectSnapshots2D && state.batchDrawers2D[renderItemRigby2D] != nil {
+		world.FrameValue[rigby2DBatchKey, rigby2DScratch]().trim()
 	}
 	cache.trimNested()
 	cache.hierarchyQueue = cache.hierarchyRetention[0].Trim(cache.hierarchyQueue[:0], 64)

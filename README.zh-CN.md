@@ -16,7 +16,7 @@ Onix 是用 Go 编写的 2D/3D 游戏与交互应用引擎。用 Go 写玩法，
 
 - **用 Go 类型组织游戏逻辑。** 组件直接定义为 Go 类型，系统按所需组件查询实体，也可以只处理发生变化的数据。玩法模块之间通过类型化消息传值。[ECS API](docs/engine/ecs-api-design.md) · [模块开发](docs/project/module-system-authoring.md)
 - **原生渲染 HTML/CSS 界面，无需浏览器或 WebView。** Onix 负责界面的布局和绘制，并将它与游戏场景显示在同一个窗口。用 Go 通过 DOM 句柄更新文字和属性，用 CSS 关键帧和过渡制作控件动效。[原生 HTML 与滚动](docs/ui/html.md) · [CSS 动画](docs/ui/html-css-animations.md)
-- **2D 与 3D 场景。** 在 2D 场景里编排精灵和 Spine 骨骼动画，在 3D 场景里用基于物理的材质与 HDR 环境光呈现 glTF 模型。两者都有碰撞检测和刚体模拟。[光照与材质](docs/rendering/render-lighting.md) · [2D 物理](docs/physics/physics2d.md) · [3D 物理](docs/physics/physics3d.md)
+- **2D 与 3D 场景。** 在 2D 场景里编排精灵和 Rigby2D 骨骼动画，在 3D 场景里用基于物理的材质与 HDR 环境光呈现 glTF 模型。两者都有碰撞检测和刚体模拟。[光照与材质](docs/rendering/render-lighting.md) · [2D 物理](docs/physics/physics2d.md) · [3D 物理](docs/physics/physics3d.md)
 - **按需渲染。** 动态场景可以连续出帧，静态界面可以等到输入、数据变化或动画需要刷新时再绘制。[帧调度](docs/engine/design.zh-CN.md)
 - **面向目标平台构建。** 构建流程编译选定的图形后端，并为它准备着色器和纹理。[发布平台支持](#发布平台支持) · [资源打包](docs/project/resource-packages.md)
 
@@ -63,7 +63,7 @@ go run ./editor/cmd/onix ../my-game
 | :---: | --- | --- |
 | [![金属头盔上映出走廊的灯光](examples/damaged_helmet/screenshot.webp)](examples/damaged_helmet/screenshot.webp) | [Damaged Helmet](examples/damaged_helmet/) | glTF 材质与 HDR 环境反射。模型由 theblueturtle_ 和 ctxwing 制作，环境图由 Greg Zaal 制作。 [素材许可](examples/damaged_helmet/README.md#资源来源) |
 | [![骑单车的鹈鹕跃过螃蟹](examples/pelican/screenshot.webp)](examples/pelican/screenshot.webp) | [鹈鹕快递](examples/pelican/) | SVG 精灵、视差滚动和 HTML/CSS 游戏界面。 |
-| [![骑在紫色迅猛龙上的角色](examples/spine/screenshot.webp)](examples/spine/screenshot.webp) | [Spine 动画库](examples/spine/) | 运行时切换八套骨骼及其动画。 |
+| [![骑在紫色迅猛龙上的角色](examples/rigby2d_gallery/screenshot.webp)](examples/rigby2d_gallery/screenshot.webp) | [Rigby2D 动画库](examples/rigby2d_gallery/) | 运行时切换八套骨骼及其动画。 |
 | [![2048 的数字方块棋盘](examples/2048/screenshot.webp)](examples/2048/screenshot.webp) | [2048](examples/2048/) | 用 Go 实现移动和撤销，通过 DOM 句柄更新 HTML/CSS 棋盘。 |
 | [![飞向绿色水管的像素小鸟](examples/flappybird/screenshot.webp)](examples/flappybird/screenshot.webp) | [Flappy Bird](examples/flappybird/) | 通过类型化消息连接输入、模拟和精灵绘制模块。 |
 | [![展示 CSS 关键帧和过渡效果的控件](examples/animations/screenshot.webp)](examples/animations/screenshot.webp) | [CSS 动画](examples/animations/) | 由引擎绘制的 CSS 关键帧、过渡和悬停交互。 |

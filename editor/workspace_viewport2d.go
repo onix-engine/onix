@@ -219,7 +219,7 @@ func (a *ModuleEditor) initViewport2D() {
 	scene.RegisterSpriteTrailRenderer2D(v.world)
 	scene.RegisterParticleRenderer2D(v.world)
 	scene.RegisterTilemapRenderer2D(v.world)
-	scene.RegisterSpineRenderer2D(v.world)
+	scene.RegisterRigby2DRenderer(v.world)
 	scene.RenderWorldFor(v.world).RegisterMaterial2D[project.ModMaterial2D]()
 	engineui.RegisterRuntimeFeature[engineui.HTMLRenderer](v.world)
 	v.world.InsertResource(editorUITheme(a.font))
@@ -645,7 +645,7 @@ func (a *ModuleEditor) focusViewport2D() {
 }
 
 func viewport2DAnimated(content project.ModComponents) bool {
-	return content.Animation != nil || content.Emitter != nil || content.Spine != nil || content.Trail != nil
+	return content.Animation != nil || content.Emitter != nil || content.Rigby2D != nil || content.Trail != nil
 }
 
 func setViewport2DOrder(world *ecs.World, entity ecs.Entity, order int) {
@@ -674,7 +674,7 @@ func (v *workspaceViewport2D) syncVisuals(animate bool) error {
 		}
 		clock, _ := v.world.GetResource[*scene.Time]()
 		if delta := clock.DeltaSeconds(); delta > 0 {
-			for entity, access := range v.world.Query[scene.Spine2D]().All {
+			for entity, access := range v.world.Query[scene.Rigby2D]().All {
 				if player := access.Ref().Player; player != nil && scene.IsActive(v.world, entity) && viewportContentVisible(v.world, entity) {
 					access.Mut().Player.Update(delta)
 				}

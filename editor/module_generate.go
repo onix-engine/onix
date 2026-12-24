@@ -177,7 +177,7 @@ func (build *moduleBuild) generate(write bool) error {
 		{"TrailsContent", project.ModContentTrail},
 		{"ParticlesContent", project.ModContentParticles},
 		{"TilemapsContent", project.ModContentTilemaps},
-		{"SpineContent", project.ModContentSpine},
+		{"Rigby2DContent", project.ModContentRigby2D},
 		{"Physics2DContent", project.ModContentPhysics2D},
 		{"Physics3DContent", project.ModContentPhysics3D},
 		{"LayoutContent", project.ModContentLayout},

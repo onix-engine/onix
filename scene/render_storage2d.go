@@ -25,7 +25,7 @@ func (node *retainedEntity2D) storage() (used, capacity int) {
 		if effectSnapshots2D {
 			add(sliceStorage2D(s.emitters))
 			add(sliceStorage2D(s.tilemaps))
-			add(sliceStorage2D(s.spines))
+			add(sliceStorage2D(s.rigs))
 			add(sliceStorage2D(s.particles))
 			add(sliceStorage2D(s.particleAppearances))
 			for _, tilemap := range s.tilemaps {
@@ -60,7 +60,7 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 		if effectSnapshots2D {
 			s.emitters = reuse.Compact(s.emitters, 1)
 			s.tilemaps = reuse.Compact(s.tilemaps, 1)
-			s.spines = reuse.Compact(s.spines, 1)
+			s.rigs = reuse.Compact(s.rigs, 1)
 			s.particles = reuse.Compact(s.particles, 4)
 			s.particleAppearances = reuse.Compact(s.particleAppearances, 4)
 			for i := range s.tilemaps {
@@ -77,10 +77,10 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 // Appends can move the owner's storage while earlier items still point at
 // previous allocations. Bind by emission order once all arrays are final.
 type snapshotBindings2D struct {
-	previousText                                  *textPaint2D
-	previousMaterial                              *graphics.Material2DData
-	sprite, text, nine, material                  int
-	emitter, particle, appearance, tilemap, spine int
+	previousText                                *textPaint2D
+	previousMaterial                            *graphics.Material2DData
+	sprite, text, nine, material                int
+	emitter, particle, appearance, tilemap, rig int
 }
 
 func (b *snapshotBindings2D) bind(node *retainedEntity2D, item *renderItem2D) {
@@ -120,9 +120,9 @@ func (b *snapshotBindings2D) bind(node *retainedEntity2D, item *renderItem2D) {
 		case *Tilemap2D:
 			item.content = &s.tilemaps[b.tilemap].value
 			b.tilemap++
-		case *Spine2D:
-			item.content = &s.spines[b.spine]
-			b.spine++
+		case *Rigby2D:
+			item.content = &s.rigs[b.rig]
+			b.rig++
 		}
 	}
 }
