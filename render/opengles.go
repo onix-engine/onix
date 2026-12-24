@@ -481,6 +481,11 @@ import (
 //go:embed shaders/gles_sprite.frag
 var glesSpriteFragment string
 
+//go:embed shaders/gles_mesh.flate
+var packedMeshShaders string
+
+var meshSources meshShaderPack[string]
+
 const glesFramesInFlight = 3
 
 type glesProgram struct {
@@ -1289,8 +1294,8 @@ func (d *openGLESDriver) DrawMeshes(batch MeshBatch3D) error {
 				program = &d.meshBuiltins[variant-1]
 			}
 			if program.value == 0 {
-				source := glMeshFragment(variant)
-				compiled, err := createGLESProgram(glesMeshVertex, source)
+				shaders := meshSources.load(packedMeshShaders)
+				compiled, err := createGLESProgram(shaders[meshVertexIndex], shaders[variant])
 				if err != nil {
 					return err
 				}
@@ -1455,7 +1460,8 @@ func (d *openGLESDriver) setMeshUniforms(program *glesProgram, batch MeshBatch3D
 }
 
 func (d *openGLESDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	return createGLESShader(descriptor, glesMeshVertex, glesMeshFragment, &d.meshShaders)
+	shaders := meshSources.load(packedMeshShaders)
+	return createGLESShader(descriptor, shaders[meshVertexIndex], shaders[meshVariantFull], &d.meshShaders)
 }
 
 func (d *openGLESDriver) DestroyMeshShader(handle MeshShaderHandle) error {

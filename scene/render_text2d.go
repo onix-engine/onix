@@ -3,7 +3,6 @@ package scene
 import (
 	"math"
 
-	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/mgl32"
@@ -37,48 +36,64 @@ func (t *Text2D) paintSnapshot() textPaint2D {
 		ShadowX: t.ShadowX, ShadowY: t.ShadowY, LCD: t.LCD}
 }
 
-func (t *Text2D) appendRenderItems(dst []renderItem2D, entity ecs.Entity, base mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, paint *textPaint2D) []renderItem2D {
-	if t == nil || t.cache == nil || len(t.glyphs) == 0 {
+func (t *Text2D) appendRenderItems(dst []renderItem2D, item renderItem2D, paint *textPaint2D) []renderItem2D {
+	if t == nil || paint.cache == nil || len(paint.glyphs) == 0 {
 		return dst
 	}
 	if t.InkOffsetY != 0 {
-		base = base.Mul4(mgl32.Translate3D(0, t.InkOffsetY, 0))
+		item.transform = translateQuad2D(item.transform, 0, t.InkOffsetY)
 	}
 	if t.shadowEnabled() {
-		dst = t.appendTextRuns(dst, entity, base.Mul4(mgl32.Translate3D(t.ShadowX, t.ShadowY, 0)), t.ShadowColor, clip, ui, sortIndex, false, paint)
+		base := item.transform
+		item.transform = translateQuad2D(base, t.ShadowX, t.ShadowY)
+		dst = paint.appendRuns(dst, &item, t.ShadowColor, nil, false)
+		item.transform = base
 	}
 	if t.outlineEnabled() {
-		dst = t.appendTextRuns(dst, entity, base, t.OutlineColor, clip, ui, sortIndex, true, paint)
+		item.outlined = true
+		dst = paint.appendRuns(dst, &item, t.OutlineColor, nil, false)
+		item.outlined = false
 	}
-	return t.appendStyledTextRuns(dst, entity, base, clip, ui, sortIndex, paint)
+	return paint.appendRuns(dst, &item, t.Color, t.Spans, true)
 }
 
-func (t *Text2D) appendStyledTextRuns(dst []renderItem2D, entity ecs.Entity, transform mgl32.Mat4, clip clipRect2D, ui bool, sortIndex int, paint *textPaint2D) []renderItem2D {
-	spanIndex := 0
-	colorAt := func(index int) graphics.ColorRGBA {
-		byteIndex := int(t.glyphs[index].byteIndex)
-		for spanIndex < len(t.Spans) && t.Spans[spanIndex].End <= byteIndex {
-			spanIndex++
+// All layers split at atlas boundaries. Only the fill follows color spans
+// and can use LCD blending. Copy the complete item once per emitted run.
+func (paint *textPaint2D) appendRuns(dst []renderItem2D, item *renderItem2D, color graphics.ColorRGBA, spans []TextSpan2D, fill bool) []renderItem2D {
+	item.kind, item.content = renderItemTextLayer2D, paint
+	item.depth = item.transform[14]
+	atlasAt := func(index int) int32 {
+		if item.outlined {
+			return paint.outlineGlyphs[index].Glyph().Atlas
 		}
-		if spanIndex < len(t.Spans) && t.Spans[spanIndex].Start <= byteIndex {
-			return t.Spans[spanIndex].Color
-		}
-		return t.Color
+		return paint.glyphs[index].raster.Glyph().Atlas
 	}
-	for start := 0; start < len(t.glyphs); {
-		atlas := t.glyphs[start].raster.Glyph().Atlas
-		color := colorAt(start)
+	colorAt := func(index int) graphics.ColorRGBA {
+		offset := int(paint.glyphs[index].byteIndex)
+		for len(spans) != 0 && spans[0].End <= offset {
+			spans = spans[1:]
+		}
+		if len(spans) != 0 && spans[0].Start <= offset {
+			return spans[0].Color
+		}
+		return color
+	}
+	for start := 0; start < len(paint.glyphs); {
+		atlas := atlasAt(start)
+		item.color = colorAt(start)
+		styled := len(spans) != 0
 		end := start + 1
-		for end < len(t.glyphs) && t.glyphs[end].raster.Glyph().Atlas == atlas && colorAt(end) == color {
+		for end < len(paint.glyphs) && atlasAt(end) == atlas && (!styled || colorAt(end) == item.color) {
 			end++
 		}
-		if color.A > 0 {
-			texture, ok := t.cache.Atlas(atlas)
-			if ok && texture != nil {
-				item := t.newTextRenderItem(entity, start, end, transform, color, texture, clip, ui, sortIndex, false, paint)
-				item.lcdText = !t.glyphs[start].raster.Glyph().RGBA()
+		if item.color.A > 0 {
+			if texture, ok := paint.cache.Atlas(atlas); ok && texture != nil {
+				item.material = textureMaterialKey(texture, nil)
+				item.texture = texture
+				item.glyphStart, item.glyphEnd = uint32(start), uint32(end)
+				item.lcdText = fill && !paint.glyphs[start].raster.Glyph().RGBA()
 				item.sequence = uint32(len(dst))
-				dst = append(dst, item)
+				dst = append(dst, *item)
 			}
 		}
 		start = end
@@ -86,53 +101,7 @@ func (t *Text2D) appendStyledTextRuns(dst []renderItem2D, entity ecs.Entity, tra
 	return dst
 }
 
-func (t *Text2D) appendTextRuns(dst []renderItem2D, entity ecs.Entity, transform mgl32.Mat4, clr graphics.ColorRGBA, clip clipRect2D, ui bool, sortIndex int, outlined bool, paint *textPaint2D) []renderItem2D {
-	if clr.A <= 0 {
-		return dst
-	}
-	atlasAt := func(index int) int32 {
-		if outlined {
-			return t.outlineGlyphs[index].Glyph().Atlas
-		}
-		return t.glyphs[index].raster.Glyph().Atlas
-	}
-	for start := 0; start < len(t.glyphs); {
-		atlas := atlasAt(start)
-		end := start + 1
-		for end < len(t.glyphs) && atlasAt(end) == atlas {
-			end++
-		}
-		texture, ok := t.cache.Atlas(atlas)
-		if ok && texture != nil {
-			item := t.newTextRenderItem(entity, start, end, transform, clr, texture, clip, ui, sortIndex, outlined, paint)
-			item.sequence = uint32(len(dst))
-			dst = append(dst, item)
-		}
-		start = end
-	}
-	return dst
-}
-
-func (t *Text2D) newTextRenderItem(entity ecs.Entity, start, end int, transform mgl32.Mat4, clr graphics.ColorRGBA, texture *graphics.Texture, clip clipRect2D, ui bool, sortIndex int, outlined bool, paint *textPaint2D) renderItem2D {
-	return renderItem2D{
-		entity:     entity,
-		depth:      transform[14],
-		ui:         ui,
-		sortIndex:  sortIndex,
-		material:   textureMaterialKey(texture, nil),
-		kind:       renderItemTextLayer2D,
-		content:    paint,
-		texture:    texture,
-		transform:  transform,
-		color:      clr,
-		glyphStart: start,
-		glyphEnd:   end,
-		outlined:   outlined,
-		clip:       clip,
-	}
-}
-
-func (item renderItem2D) drawText(c *graphics.Canvas2D) {
+func (item *renderItem2D) drawText(c *graphics.Canvas2D) {
 	paint := item.snapshot[textPaint2D]()
 	width, height := c.Size()
 	aligned := c.ProjectionMatrix() == mgl32.Ortho2D(0, width, height, 0) && c.ViewMatrix() == mgl32.Ident4() && item.ui && !item.outlined && item.transform[0] == 1 && item.transform[5] == 1 && item.transform[1] == 0 && item.transform[4] == 0

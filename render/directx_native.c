@@ -88,7 +88,7 @@ struct OnixGPUDriver {
     OnixNativeSlots mesh_slots;
     DxProgram *programs;
     OnixNativeSlots program_slots;
-    DxProgram sprite, shape, mesh[4], picking;
+    DxProgram sprite, shape, mesh[ONIX_MESH_VARIANT_COUNT], picking;
     DxBuffer vertices, indices, instances, deformation;
     ID3D11ShaderResourceView *deformation_view;
     ID3D11Buffer *quad_vertices, *quad_indices;
@@ -382,9 +382,7 @@ static int dx_surface(OnixGPUDriver *d) {
 }
 const char *onix_gpu_device_name(OnixGPUDriver *d) { return d->device_name; }
 OnixGPUDriver *onix_dx_create(OnixGPUSurface surface, OnixGPUShader sprite_v, OnixGPUShader sprite_f,
-                               OnixGPUShader shape_v, OnixGPUShader shape_f, OnixGPUShader mesh_v, OnixGPUShader mesh_f,
-                               OnixGPUShader unlit_f, OnixGPUShader depth_f, OnixGPUShader basic_f,
-                               OnixGPUShader picking_v, OnixGPUShader picking_f) {
+                               OnixGPUShader shape_v, OnixGPUShader shape_f) {
     OnixGPUDriver *d = calloc(1, sizeof(*d));
     if (!d)
         return NULL;
@@ -489,18 +487,28 @@ OnixGPUDriver *onix_dx_create(OnixGPUSurface surface, OnixGPUShader sprite_v, On
     if (!d->quad_vertices || !d->quad_indices)
         goto fail;
     if (!dx_create_program(d, &d->sprite, sprite_v, sprite_f, 0) ||
-        !dx_create_program(d, &d->shape, shape_v, shape_f, 1) ||
-        !dx_create_program(d, &d->mesh[0], mesh_v, mesh_f, 2) ||
-        !dx_create_program(d, &d->mesh[1], mesh_v, unlit_f, 2) ||
-        !dx_create_program(d, &d->mesh[2], mesh_v, depth_f, 2) ||
-        !dx_create_program(d, &d->mesh[3], mesh_v, basic_f, 2) ||
-        !dx_create_program(d, &d->picking, picking_v, picking_f, 2))
+        !dx_create_program(d, &d->shape, shape_v, shape_f, 1))
         goto fail;
     d->viewport = (D3D11_VIEWPORT){0, 0, d->width, d->height, 0, 1};
     return d;
 fail:
     onix_gpu_destroy(d);
     return NULL;
+}
+int onix_dx_set_mesh_shaders(OnixGPUDriver *d, OnixGPUShader vertex, OnixGPUShader fragment,
+                             OnixGPUShader unlit, OnixGPUShader depth, OnixGPUShader basic) {
+    const OnixGPUShader variants[ONIX_MESH_VARIANT_COUNT] = {fragment, unlit, depth, basic};
+    for (int i = 0; i < ONIX_MESH_VARIANT_COUNT; i++) {
+        if (!dx_create_program(d, &d->mesh[i], vertex, variants[i], 2)) {
+            while (i > 0)
+                dx_release_program(&d->mesh[--i]);
+            return 0;
+        }
+    }
+    return 1;
+}
+int onix_dx_set_picking_shaders(OnixGPUDriver *d, OnixGPUShader vertex, OnixGPUShader fragment) {
+    return dx_create_program(d, &d->picking, vertex, fragment, 2);
 }
 static uint64_t dx_readback_bytes(const OnixGPUDriver *d) {
     return (uint64_t)d->readback_width * d->readback_height * (d->readback_format == DXGI_FORMAT_R8_UNORM ? 1 : 4);
@@ -543,7 +551,7 @@ void onix_gpu_destroy(OnixGPUDriver *d) {
     dx_release_program(&d->sprite);
     dx_release_program(&d->shape);
     dx_release_program(&d->picking);
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < ONIX_MESH_VARIANT_COUNT; i++)
         dx_release_program(&d->mesh[i]);
     for (int i = 0; i < 5; i++)
         RELEASE(d->blends[i]);
@@ -1233,7 +1241,7 @@ static int dx_draw_meshes(OnixGPUDriver *d, const OnixGPUMeshPush *push, const O
         DxProgram *p = picking        ? &d->picking
                        : draw->shader ? dx_get_program(d, draw->shader)
                                       : &d->mesh[draw->variant];
-        if (!p)
+        if (!p || !p->vertex)
             return dx_fail("invalid mesh shader", E_INVALIDARG);
         uniforms[24] = (float)draw->deformation_index;
         if (!dx_uniforms(d, uniforms, sizeof(uniforms)))

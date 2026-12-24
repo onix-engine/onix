@@ -39,4 +39,8 @@ func TestShaderComponentPreservesMeshMaterialsAndOverridesEverySlot(t *testing.T
 	if got := state.materialFor(world, entity, 0); got.Shader != nil || got.BaseColor != red.BaseColor {
 		t.Fatal("removing Shader did not restore the mesh material")
 	}
+	world.Remove[Material[graphics.StandardMaterial]](entity)
+	if got := state.materialFor(world, entity, 0); got != graphics.NewStandardMaterial(graphics.White).Material3D() {
+		t.Fatal("missing material did not restore the default surface")
+	}
 }

@@ -17,8 +17,8 @@ func TestCompareOpaque3DSortsNormalTexturesForBatching(t *testing.T) {
 	first := graphics.CreateTextureByColor(graphics.White)
 	second := graphics.CreateTextureByColor(graphics.Black)
 	items := []extractedMesh3D{
-		{meshSnapshot3D: &meshSnapshot3D{entity: 1, meshKey: 1, material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{NormalTexture: second}}}},
-		{meshSnapshot3D: &meshSnapshot3D{entity: 2, meshKey: 1, material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{NormalTexture: first}}}},
+		{meshSnapshot3D: &meshSnapshot3D{entity: 1, meshKey: 1, materialSnapshot3D: &materialSnapshot3D{material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{NormalTexture: second}}}}},
+		{meshSnapshot3D: &meshSnapshot3D{entity: 2, meshKey: 1, materialSnapshot3D: &materialSnapshot3D{material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{NormalTexture: first}}}}},
 	}
 
 	slices.SortFunc(items, compareOpaque3D)

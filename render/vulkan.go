@@ -41,20 +41,8 @@ var vulkanShapeVertex []byte
 //go:embed shaders/vulkan_shape.frag.spv
 var vulkanShapeFragment []byte
 
-//go:embed shaders/vulkan_mesh.vert.spv
-var nativeMeshVertex []byte
-
-//go:embed shaders/vulkan_mesh.frag.spv
-var nativeMeshFragment []byte
-
-//go:embed shaders/vulkan_mesh_unlit.frag.spv
-var vulkanMeshUnlitFragment []byte
-
-//go:embed shaders/vulkan_mesh_depth.frag.spv
-var vulkanMeshDepthFragment []byte
-
-//go:embed shaders/vulkan_mesh_basic.frag.spv
-var vulkanMeshBasicFragment []byte
+//go:embed shaders/vulkan_mesh.flate
+var packedMeshShaders string
 
 //go:embed shaders/vulkan_picking.vert.spv
 var vulkanPickingVertex []byte
@@ -68,19 +56,20 @@ func createNativeGPU(surface C.OnixGPUSurface) *C.OnixGPUDriver {
 }
 
 // Keep these embeddings reachable only from their corresponding draw paths.
-func (d *nativeGPUDriver) bindMeshShaders() {
-	if !d.meshShadersBound {
-		C.onix_vk_set_mesh_shaders(d.native, nativeGPUShader(nativeMeshVertex), nativeGPUShader(nativeMeshFragment),
-			nativeGPUShader(vulkanMeshUnlitFragment), nativeGPUShader(vulkanMeshDepthFragment), nativeGPUShader(vulkanMeshBasicFragment))
-		d.meshShadersBound = true
+func (d *nativeGPUDriver) bindMeshShaders() bool {
+	shaders := meshBytecode.load(packedMeshShaders)
+	// Vulkan keeps the code addresses for lazy pipeline creation.
+	for _, code := range shaders {
+		d.meshShaderPins.Pin(&code[0])
 	}
+	C.onix_vk_set_mesh_shaders(d.native, nativeGPUShader(shaders[meshVertexIndex]), nativeGPUShader(shaders[meshVariantFull]),
+		nativeGPUShader(shaders[meshVariantUnlit]), nativeGPUShader(shaders[meshVariantDepth]), nativeGPUShader(shaders[meshVariantBasic]))
+	return true
 }
 
-func (d *nativeGPUDriver) bindPickingShaders() {
-	if !d.pickingShadersBound {
-		C.onix_vk_set_picking_shaders(d.native, nativeGPUShader(vulkanPickingVertex), nativeGPUShader(vulkanPickingFragment))
-		d.pickingShadersBound = true
-	}
+func (d *nativeGPUDriver) bindPickingShaders() bool {
+	C.onix_vk_set_picking_shaders(d.native, nativeGPUShader(vulkanPickingVertex), nativeGPUShader(vulkanPickingFragment))
+	return true
 }
 
 func NewVulkanDriver(surface NativeSurface) (Driver, error) { return newNativeGPUDriver(surface) }

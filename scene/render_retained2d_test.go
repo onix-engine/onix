@@ -65,6 +65,77 @@ func TestRetainedRender2DUnusedDynamicInputs(t *testing.T) {
 	}
 }
 
+func TestRetainedRender2DFractionalQuadMotion(t *testing.T) {
+	world, canvas, _, entities := incrementalRenderFixture(t, 1000, false)
+	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 7, 5)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
+	t.Cleanup(func() { _ = texture.Dispose() })
+	*world.GetMut[Sprite2D](entities[1]) = Sprite2DFromTexture(texture)
+	*world.GetMut[Anchor](entities[1]) = AnchorCenter
+	incrementalFrame(t, world, canvas)
+	state := RenderWorldFor(world)
+	for _, x := range []float32{127.5, 128.125, 600.3, .1, -.25} {
+		for _, entity := range entities[:2] {
+			world.GetMut[UIGlobalTransform](entity).Matrix[12] = x
+		}
+		incrementalFrame(t, world, canvas)
+		if stats := state.Preparation2D; stats.Extracted != 0 || stats.PropertiesUpdated != 2 || stats.Sorted {
+			t.Fatalf("fractional translation rebuilt geometry: %+v", stats)
+		}
+		if stats := state.Composite2D; stats.PreparedTiles == 0 || stats.PreparedTiles == stats.Tiles {
+			t.Fatalf("expected local tile damage: %+v", stats)
+		}
+		for i := range 2 {
+			item := &state.Items2D[i]
+			if item.transform[12] != x || *item.paint != preparePaintItem2D(item, canvas.Device()) {
+				t.Fatalf("item %d drifted at x=%v", i, x)
+			}
+		}
+	}
+}
+
+func TestRetainedRender2DLocalGeometryFallback(t *testing.T) {
+	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
+	incrementalFrame(t, world, canvas)
+	state := RenderWorldFor(world)
+	// Successful updates on both sides of the rotated node must survive.
+	world.GetMut[UIGlobalTransform](entities[0]).Matrix[12] = 300.5
+	rotation := mgl32.Translate3D(500, 10, 0).Mul4(mgl32.HomogRotate3DZ(.3))
+	world.GetMut[UIGlobalTransform](entities[1]).Matrix = rotation
+	world.GetMut[UIGlobalTransform](entities[2]).Matrix[12] = 700
+	incrementalFrame(t, world, canvas)
+	if stats := state.Preparation2D; stats.Extracted != 1 || stats.PropertiesUpdated != 2 || stats.Reused != 99 || stats.Sorted {
+		t.Fatalf("one rotation rebuilt unrelated items: %+v", stats)
+	}
+	if state.Items2D[0].transform[12] != 300.5 || state.Items2D[1].transform != rotation || state.Items2D[2].transform[12] != 700 {
+		t.Fatal("lost a transform during sparse extraction")
+	}
+	if stats := state.Composite2D; stats.PreparedTiles != 4 || stats.DirtyTiles != 4 {
+		t.Fatalf("incorrect old and new damage: %+v", stats)
+	}
+	world.GetMut[UIGlobalTransform](entities[1]).Matrix[14] = 1
+	incrementalFrame(t, world, canvas)
+	if !state.Preparation2D.Sorted {
+		t.Fatal("depth changed without refreshing sort keys")
+	}
+}
+
+func TestRetainedRender2DFractionalTextReextractsOnlyGlyphs(t *testing.T) {
+	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
+	RegisterTextRenderer2D(world)
+	text := NewText2D("A")
+	text.Font = outputTestFont(t)
+	labels := world.NewSpawner4[Text2D, UIGlobalTransform, Visibility, Anchor]()
+	label := labels.Spawn(
+		text, UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true}, AnchorTopLeft)
+	incrementalFrame(t, world, canvas)
+	world.GetMut[UIGlobalTransform](label).Matrix[12] = .25
+	world.GetMut[UIGlobalTransform](entities[0]).Matrix[12] = .5
+	incrementalFrame(t, world, canvas)
+	if stats := RenderWorldFor(world).Preparation2D; stats.Extracted != 1 || stats.PropertiesUpdated != 1 || stats.Sorted {
+		t.Fatalf("fractional text invalidated other nodes: %+v", stats)
+	}
+}
+
 func TestRetainedRender2DMixedInputChanges(t *testing.T) {
 	world, canvas, _, entities := incrementalRenderFixture(t, 100, false)
 	state := RenderWorldFor(world)
@@ -397,7 +468,7 @@ func BenchmarkRetainedRender2DStatic(b *testing.B) {
 				bytes += uintptr(cap(block)) * unsafe.Sizeof(retainedEntity2D{})
 			}
 			for _, node := range cache.nodes {
-				bytes += uintptr(cap(node.sprites))*unsafe.Sizeof(Sprite2D{}) + uintptr(cap(node.extra))*unsafe.Sizeof(int(0))
+				bytes += uintptr(cap(node.sprites))*unsafe.Sizeof(Sprite2D{}) + uintptr(cap(node.extra))*unsafe.Sizeof(uint32(0))
 			}
 			b.ReportMetric(float64(bytes), "retained-B")
 		})

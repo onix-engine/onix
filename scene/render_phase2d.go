@@ -5,6 +5,8 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/mgl32"
 )
 
@@ -47,7 +49,49 @@ type renderBatch2D struct {
 	start, end int
 }
 
-func compareRenderPhaseItem2D(a, b renderItem2D) int {
+// Sort indices, then move each displaced payload once. Dense content changes
+// often leave painter order unchanged. SortFunc verifies the last permutation
+// in linear time, including when collectors emit different keys or entities.
+func (s *renderSnapshots2D) sortItems(items []renderItem2D) {
+	for i := 1; i < len(items); i++ {
+		if compareRenderPhaseItem2D(&items[i-1], &items[i]) <= 0 {
+			continue
+		}
+		if len(s.order) != len(items) {
+			s.order = reuse.Resize(s.order, len(items))
+			for j := range s.order {
+				s.order[j] = uint32(j)
+			}
+		}
+		order := s.order
+		smallsort.SortFunc(order, func(a, b uint32) int { return compareRenderPhaseItem2D(&items[a], &items[b]) })
+		// Mark the rest of each cycle and restore it when the outer loop
+		// reaches those positions. No second permutation or visited array.
+		const visited uint32 = 1 << 31
+		for j, next := range order {
+			if next&visited != 0 {
+				order[j] = next &^ visited
+				continue
+			}
+			if next == uint32(j) {
+				continue
+			}
+			tmp := items[j]
+			k := uint32(j)
+			for next != uint32(j) {
+				items[k] = items[next]
+				k = next
+				next = order[k]
+				order[k] |= visited
+			}
+			items[k] = tmp
+		}
+		return
+	}
+	s.order = s.order[:0]
+}
+
+func compareRenderPhaseItem2D(a, b *renderItem2D) int {
 	if order := cmp.Compare(a.scene.Order, b.scene.Order); order != 0 {
 		return order
 	}

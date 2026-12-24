@@ -21,7 +21,7 @@ func TestGeometryCacheSharesJointStorageAndDeduplicatesCPUAndGPU(t *testing.T) {
 			vertices := []render.Vertex3D{{Position: [3]float32{-1, 0, 0}}, {Position: [3]float32{1, 0, 0}}, {Position: [3]float32{0, 1, 0}}}
 			mesh := &graphics.Mesh{Vertices: vertices, Indices: []uint32{0, 1, 2}, Skin: make([]graphics.SkinVertex, 3)}
 			deformation := &Deformation{JointMatrices: []mgl32.Mat4{mgl32.Translate3D(1, 2, 3)}, MorphWeights: []float32{.5}}
-			gpu := extractedMesh3D{meshSnapshot3D: &meshSnapshot3D{mesh: mesh, deformation: deformation, meshHandle: render.NewHandle[render.MeshResource](1, 1), indexCount: 3, transform: mgl32.Ident4(), material: graphics.NewStandardMaterial(graphics.White).Material3D()}}
+			gpu := extractedMesh3D{meshSnapshot3D: &meshSnapshot3D{mesh: mesh, deformation: deformation, meshHandle: render.NewHandle[render.MeshResource](1, 1), indexCount: 3, transform: mgl32.Ident4(), materialSnapshot3D: &materialSnapshot3D{material: graphics.NewStandardMaterial(graphics.White).Material3D()}}}
 			cpu := gpu
 			cpu.vertices = vertices
 			items := []extractedMesh3D{cpu, gpu, cpu, gpu}

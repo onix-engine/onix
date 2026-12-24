@@ -16,15 +16,9 @@ const compositeTileSize2D = 128
 const defaultCompositeBudget2D = 64 << 20
 
 func (tree *renderTree2D) shouldComposite(c *graphics.Canvas2D) bool {
-	// Tiles are rasterized in logical units. Resampling them to a different
-	// pixel grid changes sharpness whenever a frame switches to direct drawing.
 	driver := c.Device().Driver()
-	if driver == nil {
-		return false
-	}
-	viewport := driver.Viewport()
 	width, height := c.Size()
-	if float32(viewport.Width) != width || float32(viewport.Height) != height {
+	if driver == nil || width <= 0 || height <= 0 {
 		return false
 	}
 	// A single small item costs less to draw than a full viewport texture.
@@ -35,7 +29,8 @@ func (tree *renderTree2D) shouldComposite(c *graphics.Canvas2D) bool {
 	if item.paint == nil || !item.paint.cacheable {
 		return false
 	}
-	bounds := item.paint.boundsRect(item)
+	viewport := driver.Viewport()
+	bounds := item.paint.boundsRect(item, mgl32.Vec2{float32(viewport.Width) / width, float32(viewport.Height) / height})
 	return bounds.Dx() > compositeTileSize2D || bounds.Dy() > compositeTileSize2D
 }
 
@@ -51,8 +46,9 @@ type paintItem2D struct {
 	contentHash uint64
 	rawBounds   [4]float32
 	isOpaque    bool
+	backdrop    bool // LCD coverage needs the actual destination color.
 	cacheable   bool
-	fringe      int
+	fringe      float32
 }
 
 func paintMix2D(hash, value uint64) uint64 {
@@ -85,20 +81,16 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 		}
 	}
 	var minX, minY, maxX, maxY float32
-	fringe := 1
-	var opaque image.Rectangle
+	fringe := float32(1)
+	var opaque, backdrop bool
 	if item.kind == renderItemTextLayer2D {
 		text := item.snapshot[textPaint2D]()
 		if text == nil {
 			return paintItem2D{}
 		}
+		backdrop = text.LCD && item.lcdText && text.Alpha == 1
 		scale := float32(normalizeTextRasterScale(text.rasterScale))
-		step := float64(compositeTileSize2D) * normalizeTextRasterScale(text.rasterScale)
-		if step != math.Trunc(step) {
-			// Slot translations must preserve the glyph's raster grid phase.
-			return paintItem2D{}
-		}
-		fringe = int(math.Ceil(float64(max(1, 1/scale))))
+		fringe = float32(math.Ceil(float64(max(1, 1/scale))))
 		hash = xxh64.Words(hash, floatPair2D(text.Alpha, scale), xxh64.Bool(text.LCD), xxh64.Bool(item.outlined), xxh64.Bool(item.lcdText))
 		minX, minY = float32(math.Inf(1)), float32(math.Inf(1))
 		maxX, maxY = -minX, -minY
@@ -117,7 +109,7 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 			}
 			x := glyph.x + (source.OffsetX-base.OffsetX)/scale
 			y := glyph.y + (source.OffsetY-base.OffsetY)/scale
-			a, b, d, e, _ := boundsFromBase2D(item.transform.Mul4(mgl32.Translate3D(x, y, 0)), float32(source.Width)/scale, float32(source.Height)/scale)
+			a, b, d, e, _ := boundsFromBase2D(translateQuad2D(item.transform, x, y), float32(source.Width)/scale, float32(source.Height)/scale)
 			minX, minY, maxX, maxY = min(minX, a), min(minY, b), max(maxX, d), max(maxY, e)
 		}
 		if minX > maxX {
@@ -136,54 +128,65 @@ func preparePaintItem2D(item *renderItem2D, device *render.Device) paintItem2D {
 		}
 		matrix := item.quadTransform()
 		minX, minY, maxX, maxY, _ = boundsFromBase2D(matrix, item.width, item.height)
-		if item.kind == renderItemShape2D && sprite.Shape.Kind == render.ShapeRoundedRect && sprite.Shape.Radius == 0 && sprite.Shape.BorderWidth == 0 && sprite.Shape.Fill.A == 1 && sprite.Alpha == 1 && !item.clip.hasRounded && matrix[1] == 0 && matrix[4] == 0 && matrix[3] == 0 && matrix[7] == 0 && matrix[15] == 1 {
-			opaque = image.Rect(int(math.Ceil(float64(minX))), int(math.Ceil(float64(minY))), int(math.Floor(float64(maxX))), int(math.Floor(float64(maxY))))
-		}
+		// Pixel coverage and clip depend on the current translation.
+		opaque = item.kind == renderItemShape2D && shape.Kind == render.ShapeRoundedRect &&
+			shape.Radius == 0 && shape.BorderWidth == 0 && shape.Fill.A == 1 && sprite.Alpha == 1 &&
+			matrix[1] == 0 && matrix[4] == 0 && matrix[3] == 0 && matrix[7] == 0 && matrix[15] == 1
 	}
 	// Quarter-pixel text rasterization can extend one pixel past base glyph
 	// metrics. Keep a conservative fringe around every primitive.
 	if !finitePaintBounds2D(minX, minY, maxX, maxY) {
 		return paintItem2D{}
 	}
-	paint := paintItem2D{contentHash: hash, rawBounds: [4]float32{minX, minY, maxX, maxY}, isOpaque: !opaque.Empty(), cacheable: true, fringe: fringe}
-	return paint
+	return paintItem2D{contentHash: hash, rawBounds: [4]float32{minX, minY, maxX, maxY}, isOpaque: opaque, backdrop: backdrop, cacheable: true, fringe: fringe}
 }
 
 // Geometry-only updates reuse the content fingerprint and glyph geometry.
-func (paint paintItem2D) rectangles(item *renderItem2D) (bounds, opaque image.Rectangle) {
-	return paint.boundsRect(item), paint.opaqueRect(item)
-}
-
-func (paint paintItem2D) boundsRect(item *renderItem2D) image.Rectangle {
+func (paint paintItem2D) boundsRect(item *renderItem2D, scale mgl32.Vec2) image.Rectangle {
 	b := paint.rawBounds
-	bounds := image.Rect(int(math.Floor(float64(b[0])))-paint.fringe, int(math.Floor(float64(b[1])))-paint.fringe, int(math.Ceil(float64(b[2])))+paint.fringe, int(math.Ceil(float64(b[3])))+paint.fringe)
+	fx, fy := max(1, paint.fringe*scale[0]), max(1, paint.fringe*scale[1])
+	x0, y0, x1, y1 := b[0]*scale[0]-fx, b[1]*scale[1]-fy, b[2]*scale[0]+fx, b[3]*scale[1]+fy
 	if item.clip.valid {
-		clip := image.Rect(int(math.Floor(float64(item.clip.minX))), int(math.Floor(float64(item.clip.minY))), int(math.Ceil(float64(item.clip.maxX))), int(math.Ceil(float64(item.clip.maxY))))
-		bounds = bounds.Intersect(clip)
+		x0, y0 = max(x0, item.clip.minX*scale[0]), max(y0, item.clip.minY*scale[1])
+		x1, y1 = min(x1, item.clip.maxX*scale[0]), min(y1, item.clip.maxY*scale[1])
 	}
-	return bounds
+	return image.Rectangle{
+		Min: image.Pt(int(math.Floor(float64(x0))), int(math.Floor(float64(y0)))),
+		Max: image.Pt(int(math.Ceil(float64(x1))), int(math.Ceil(float64(y1)))),
+	}
 }
 
-func (paint paintItem2D) opaqueRect(item *renderItem2D) image.Rectangle {
+func (paint paintItem2D) opaqueRect(item *renderItem2D, scale mgl32.Vec2) image.Rectangle {
 	if !paint.isOpaque || item.clip.hasRounded {
 		return image.Rectangle{}
 	}
 	b := paint.rawBounds
-	opaque := image.Rect(int(math.Ceil(float64(b[0]))), int(math.Ceil(float64(b[1]))), int(math.Floor(float64(b[2]))), int(math.Floor(float64(b[3]))))
 	if item.clip.valid {
-		inner := image.Rect(int(math.Ceil(float64(item.clip.minX))), int(math.Ceil(float64(item.clip.minY))), int(math.Floor(float64(item.clip.maxX))), int(math.Floor(float64(item.clip.maxY))))
-		opaque = opaque.Intersect(inner)
+		b[0], b[1] = max(b[0], item.clip.minX), max(b[1], item.clip.minY)
+		b[2], b[3] = min(b[2], item.clip.maxX), min(b[3], item.clip.maxY)
 	}
-	return opaque
+	// Keep inverted limits empty when no complete pixel fits inside.
+	return image.Rectangle{
+		Min: image.Pt(int(math.Ceil(float64(b[0]*scale[0]))), int(math.Ceil(float64(b[1]*scale[1])))),
+		Max: image.Pt(int(math.Floor(float64(b[2]*scale[0]))), int(math.Floor(float64(b[3]*scale[1])))),
+	}
 }
 
-func (paint *paintItem2D) tileHash(item *renderItem2D, rect image.Rectangle) uint64 {
+func (view *compositor2D) tileHash(item *renderItem2D, rect image.Rectangle) uint64 {
+	paint := item.paint
+	if view.fixed {
+		// A slot never moves on fractional grids. Keep all clip coordinates
+		// in the hash without rounding the physical edges to logical units.
+		rect.Min = image.Point{}
+	}
 	hash := xxh64.Words(paint.contentHash, floatPair2D(item.transform[12]-float32(rect.Min.X), item.transform[13]-float32(rect.Min.Y)))
 	if item.clip.valid {
 		clip := item.clip
-		// Only the clip that intersects this tile affects its pixels.
-		clip.minX, clip.minY = max(clip.minX, float32(rect.Min.X))-float32(rect.Min.X), max(clip.minY, float32(rect.Min.Y))-float32(rect.Min.Y)
-		clip.maxX, clip.maxY = min(clip.maxX, float32(rect.Max.X))-float32(rect.Min.X), min(clip.maxY, float32(rect.Max.Y))-float32(rect.Min.Y)
+		if !view.fixed {
+			// Only the clip that intersects this tile affects its pixels.
+			clip.minX, clip.minY = max(clip.minX, float32(rect.Min.X))-float32(rect.Min.X), max(clip.minY, float32(rect.Min.Y))-float32(rect.Min.Y)
+			clip.maxX, clip.maxY = min(clip.maxX, float32(rect.Max.X))-float32(rect.Min.X), min(clip.maxY, float32(rect.Max.Y))-float32(rect.Min.Y)
+		}
 		hash = xxh64.Words(hash, floatPair2D(clip.minX, clip.minY), floatPair2D(clip.maxX, clip.maxY))
 		if clip.hasRounded {
 			r := &clip.rounded
@@ -216,8 +219,8 @@ type compositeTile2D struct {
 func (tile *compositeTile2D) visibleItems() []renderPart2D { return tile.candidates[:tile.visible] }
 
 type compositeCoverage2D struct {
+	bounds  image.Rectangle // Last physical bounds in this camera, before any pending damage.
 	visible uint32
-	present bool
 }
 
 type compositeReuse2D struct {
@@ -267,20 +270,28 @@ type compositor2D struct {
 	height            int
 	width             int
 	clear             graphics.ColorRGBA
+	layer, scroll     renderBatch2D
+	scrollOffset      image.Point
+	scissor           render.Rect
+	scale             mgl32.Vec2
+	fixed             bool
 	prepared          bool
 	valid             bool
 	spatial           bool
+	scrollDerivatives bool
+	skipFrames        uint8
 }
 
-// compositeUI2D consumes a full UI output. Other camera pipelines, transparent
-// outputs and custom materials keep their normal rendering semantics.
+// One target per camera: opaque tiles, or a contiguous layer in painter order.
 func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, camera ExtractedCamera, tree *renderTree2D, budget int64) (bool, error) {
 	generation := tree.generation
 	widthValue, heightValue := c.Size()
-	width, height := int(widthValue), int(heightValue)
+	viewport := c.Device().Driver().Viewport()
+	width, height := int(viewport.Width), int(viewport.Height)
+	scale := mgl32.Vec2{float32(width) / widthValue, float32(height) / heightValue}
 	bytes := int64(width) * int64(height) * 4
 	view.stats = CompositeStatistics2D{}
-	if camera.Target != nil || camera.Pipeline != CameraPipeline2D || !camera.Camera.Clear || camera.Camera.ClearColor.A != 1 || c.BlendState() != render.PremultipliedAlphaBlend || width <= 0 || height <= 0 || bytes > budget {
+	if c.BlendState() != render.PremultipliedAlphaBlend || width <= 0 || height <= 0 || budget <= 0 || bytes > budget && tree.scroll.end == 0 {
 		view.stats.Direct = true
 		return false, view.dispose()
 	}
@@ -288,16 +299,61 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 		view.stats.Direct = true
 		return false, nil
 	}
-	resized := view.width != width || view.height != height || view.device != c.Device()
+	step := compositeTileSize2D * c.RasterScale()
+	fixed := scale != (mgl32.Vec2{1, 1}) || step != math.Trunc(step)
+	resized := view.width != width || view.height != height || view.device != c.Device() || view.scale != scale || view.fixed != fixed
 	if resized {
 		if err := view.dispose(); err != nil {
 			return true, err
 		}
 		view.width, view.height, view.device = width, height, c.Device()
+		view.scale, view.fixed = scale, fixed
+	}
+	cameraKey := xxh64.Words(uint64(camera.Entity), uint64(camera.defaultUI), camera.Scene.ID, camera.Scene.Order,
+		uint64(camera.Pipeline), xxh64.Bool(state.opaqueBackground2D),
+		xxh64.Bool(camera.Scene.Overlay), xxh64.Bool(camera.RenderLayers.empty), xxh64.Words(camera.RenderLayers.blocks...))
+	sameCamera := view.tree == tree && view.cameraKey == cameraKey
+	sameRouting := sameCamera && view.routingRevision == tree.routingRevision
+	if !sameRouting {
+		view.routingRevision = tree.routingRevision
+		view.tree, view.cameraKey = tree, cameraKey
+		previous := view.layer
+		view.scroll, view.scrollOffset = renderBatch2D{}, image.Point{}
+		view.layer = view.selectLayer(&camera, state.opaqueBackground2D)
+		if previous.end != 0 || view.layer.end != 0 || !view.prepared {
+			view.prepared, view.valid, view.skipFrames = false, false, 0
+		}
+	}
+	if len(view.visiblePositions) == 0 {
+		c.BindMaterial2D(nil)
+		return true, view.releaseTarget()
+	}
+	if view.layer.start < 0 {
+		view.stats.Direct = true
+		return false, view.releaseTarget()
+	}
+	if tree.scroll.end != 0 {
+		if drawn, err := view.drawScroll(c, world, budget); drawn || err != nil {
+			return drawn, err
+		}
+		tree.finishScroll()
+	}
+	if bytes > budget {
+		view.stats.Direct = true
+		return false, view.dispose()
+	}
+	if view.scroll.end != 0 {
+		view.scroll, view.scrollOffset, view.valid = renderBatch2D{}, image.Point{}, false
+		sameCamera = false
+	}
+	if view.layer.end != 0 {
+		return true, view.drawLayer(c, world)
+	}
+	if view.tiles == nil {
 		view.columns = (width + compositeTileSize2D - 1) / compositeTileSize2D
 		view.tiles = make([]compositeTile2D, view.columns*((height+compositeTileSize2D-1)/compositeTileSize2D))
 		capacity := 1
-		for capacity < len(view.tiles)*4 {
+		for !fixed && capacity < len(view.tiles)*4 {
 			capacity *= 2
 		}
 		view.reuse = make([]compositeReuse2D, capacity)
@@ -305,18 +361,28 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 	}
 	clearChanged := view.clear != camera.Camera.ClearColor
 	view.clear = camera.Camera.ClearColor
-	cameraKey := xxh64.Words(uint64(camera.Entity), uint64(camera.defaultUI), camera.Scene.ID, camera.Scene.Order,
-		xxh64.Bool(camera.Scene.Overlay), xxh64.Bool(camera.RenderLayers.empty), xxh64.Words(camera.RenderLayers.blocks...))
-	if !view.prepared || view.tree != tree || view.generation != generation || clearChanged || view.cameraKey != cameraKey {
+	sameView := sameCamera && !clearChanged
+	dense := tree.stats.PropertiesUpdated > max(16, len(tree.items)/8)
+	if view.skipFrames > 0 && dense && sameView && sameRouting && generation != view.generation {
+		view.skipFrames--
+		view.prepared = false
+		view.stats = CompositeStatistics2D{Tiles: len(view.tiles), CacheBytes: bytes, Direct: true}
+		return false, nil
+	}
+	view.skipFrames = 0
+	prepared := view.prepared && sameView
+	if !prepared || view.generation != generation {
 		clear(view.reuse)
-		if view.valid && !clearChanged {
+		// After a direct frame the hashes still predict whether rebuilding
+		// the cache would pay off. Only a valid target can supply pixels.
+		if view.target != nil && !clearChanged && !view.fixed {
 			for i := range view.tiles {
 				tile := &view.tiles[i]
 				entry := view.reuseEntry(tile.previous)
 				*entry = compositeReuse2D{hash: tile.previous, slot: tile.slot, used: true}
 			}
 		}
-		if view.prepared && view.spatial && view.tree == tree && view.generation+1 == generation && tree.damageValid && !clearChanged && view.cameraKey == cameraKey && len(view.coverage) == len(tree.items) {
+		if prepared && view.spatial && view.generation+1 == generation && tree.hasDamageJournal() && len(view.coverage) == len(tree.items) {
 			if !view.updateDamage(tree, camera, tree.damage) {
 				view.stats.Direct = true
 				return false, view.releaseTarget()
@@ -326,7 +392,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 			view.occluded = 0
 			// Dense scrolling uses sequential preparation without maintaining a
 			// spatial index that will be replaced again on the next frame.
-			spatial := tree.stats.PropertiesUpdated <= max(16, len(tree.items)/8)
+			spatial := !dense
 			if spatial {
 				view.coverage = reuse.Resize(view.coverage, len(tree.items))
 				clear(view.coverage)
@@ -340,29 +406,25 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 				tile.hash, tile.covered = paintMix2D(uint64(r.Dx()), uint64(r.Dy())), false
 			}
 			screen := image.Rect(0, 0, width, height)
-			if !view.prepared || view.tree != tree || view.cameraKey != cameraKey || view.routingRevision != tree.routingRevision {
-				view.visiblePositions = tree.appendVisiblePositions(world, camera, view.visiblePositions[:0])
-				view.routingRevision = tree.routingRevision
-			}
 			positions := view.visiblePositions
 			// One reverse traversal builds spatial bins and rejects occluded parts.
 			for i := len(positions) - 1; i >= 0; i-- {
 				view.stats.PreparedItems++
-				item := &tree.items[positions[i]]
-				part := item.part
+				part := renderPart2D(positions[i])
+				item := tree.itemForPart(part)
 				paint := item.paint
 				if paint == nil || !paint.cacheable {
 					view.stats.Direct = true
 					return false, view.releaseTarget()
 				}
-				raw, opaque := paint.rectangles(item)
-				bounds := raw.Intersect(screen)
+				bounds := paint.boundsRect(item, scale).Intersect(screen)
 				if bounds.Empty() {
 					continue
 				}
 				if spatial {
-					view.coverage[part].present = true
+					view.coverage[part].bounds = bounds
 				}
+				opaque := paint.opaqueRect(item, scale)
 				x0, y0 := bounds.Min.X/compositeTileSize2D, bounds.Min.Y/compositeTileSize2D
 				x1, y1 := (bounds.Max.X-1)/compositeTileSize2D, (bounds.Max.Y-1)/compositeTileSize2D
 				visible := false
@@ -381,7 +443,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 							view.coverage[part].visible++
 						}
 						tile.visible++
-						tile.hash = paintMix2D(tile.hash, paint.tileHash(item, view.tileRect(index)))
+						tile.hash = paintMix2D(tile.hash, view.tileHash(item, view.tileRect(index)))
 						if view.tileRect(index).In(opaque) {
 							tile.covered = true
 						}
@@ -394,27 +456,32 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 			view.spatial = spatial
 		}
 		view.generation, view.prepared = generation, true
-		view.tree = tree
-		view.cameraKey = cameraKey
 	}
 	view.stats.Tiles, view.stats.CacheBytes, view.stats.Occluded = len(view.tiles), bytes, view.occluded
-	view.visiblePositions = view.visibleRetention.Trim(view.visiblePositions, 64)
 	if !view.spatial {
 		view.coverage = view.coverage[:0]
 	}
 	view.coverage = view.coverageRetention.Trim(view.coverage, 64)
 	clear(view.usedSlots)
-	changed := 0
+	dirty, misses := 0, 0
 	indexCapacity, indexCount := 0, 0
 	for i := range view.tiles {
 		tile := &view.tiles[i]
 		indexCapacity += cap(tile.candidates)
 		indexCount += len(tile.candidates)
-		tile.dirty = !view.valid || clearChanged || tile.hash != tile.previous
+		tile.dirty = !view.valid
 		if tile.hash != tile.previous || clearChanged {
-			changed++
+			if entry := view.reuseEntry(tile.hash); !entry.used {
+				tile.dirty = true
+				misses++
+			} else if view.valid {
+				tile.slot = entry.slot
+				view.stats.ReusedTiles++
+			}
 		}
-		if !tile.dirty {
+		if tile.dirty {
+			dirty++
+		} else {
 			view.usedSlots[tile.slot] = true
 		}
 	}
@@ -429,25 +496,14 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 			}
 		}
 	}
-	dirty := 0
-	for i := range view.tiles {
-		tile := &view.tiles[i]
-		if !tile.dirty {
-			continue
-		}
-		if view.valid && !clearChanged {
-			entry := view.reuseEntry(tile.hash)
-			if entry.used {
-				tile.slot, tile.dirty = entry.slot, false
-				view.usedSlots[tile.slot] = true
-				view.stats.ReusedTiles++
-				continue
-			}
-		}
-		dirty++
-	}
 	// Full-screen animation avoids the extra render target pass and bandwidth.
-	if view.target != nil && changed*2 > len(view.tiles) && dirty*2 > len(view.tiles) {
+	if sameView && (view.valid || dense) && misses*2 > len(view.tiles) {
+		// Two consecutive misses let dense motion bypass tile preparation.
+		// Retry when motion settles or after eight frames.
+		if dense && prepared && !view.valid {
+			view.skipFrames = 8
+		}
+		view.stats.ReusedTiles = 0
 		view.valid, view.stats.Direct = false, true
 		view.commitTiles()
 		return false, nil
@@ -474,22 +530,15 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 	}
 	view.stats.DirtyTiles = dirty
 	if dirty != 0 {
-		if view.target == nil {
-			var err error
-			view.target, err = render.NewRenderTarget(render.RenderTargetDescriptor{SingleSample: true, Width: width, Height: height})
-			if err != nil {
-				return true, err
-			}
-			view.texture, err = graphics.CreateTextureFromRenderTarget(view.target)
-			if err != nil {
-				return true, err
-			}
+		if err := view.ensureTarget(width, height); err != nil {
+			return true, err
 		}
 		full := !view.valid || dirty == len(view.tiles)
-		err := c.DrawTo(view.target, render.RenderTargetClear{ClearColor: full, Color: render.Color(view.clear)}, func() error {
+		err := c.DrawToSize(view.target, render.RenderTargetClear{ClearColor: full, Color: render.Color(view.clear)}, widthValue, heightValue, func() error {
 			c.ResetProjectionMatrix()
 			c.ResetViewMatrix()
 			c.BindMaterial2D(nil)
+			viewport := renderViewport2DForSpace(c, world, true)
 			for i := range view.tiles {
 				tile := &view.tiles[i]
 				if !tile.dirty {
@@ -499,11 +548,14 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 				logical := view.tileRect(i)
 				dx, dy := float32(r.Min.X-logical.Min.X), float32(r.Min.Y-logical.Min.Y)
 				view.stats.RasterPixels += r.Dx() * r.Dy()
-				c.PushClipRect(float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()))
+				// Scissor in physical pixels. Round-tripping the edges through
+				// logical coordinates can overwrite a neighbouring tile.
+				view.scissor = render.Rect{X: int32(r.Min.X), Y: int32(r.Min.Y), Width: int32(r.Dx()), Height: int32(r.Dy())}
+				c.Device().Driver().SetScissor(&view.scissor)
 				if !full {
 					// Opaque output lets an ordinary opaque quad reset precisely the
 					// dirty pixels, including pixels uncovered by removals or moves.
-					model := mgl32.Translate3D(float32(r.Min.X), float32(r.Min.Y), 0).Mul4(mgl32.Scale3D(float32(r.Dx()), float32(r.Dy()), 1))
+					model := view.rectModel(r)
 					c.DrawShapeMatrices(model, mgl32.Ident3(), float32(r.Dx()), float32(r.Dy()), render.ShapeRoundedRect, view.clear, graphics.ColorRGBA{}, 0, 0, 1)
 				}
 				for j := int(tile.visible) - 1; j >= 0; j-- {
@@ -522,10 +574,10 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 					if item.texture != nil {
 						c.BindTexture(item.texture)
 					}
-					state.drawers2D[item.kind](c, item, renderViewport2D{clipFromLayer: mgl32.Ortho2D(0, widthValue, heightValue, 0), active: true})
+					state.drawers2D[item.kind](c, item, viewport)
 					view.stats.Submitted++
 				}
-				c.PopClipRect()
+				c.DrawFrame()
 			}
 			return nil
 		})
@@ -536,14 +588,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 		view.valid = true
 	}
 	view.commitTiles()
-	c.ResetProjectionMatrix()
-	c.ResetViewMatrix()
-	c.BindMaterial2D(nil)
-	c.BindTexture(view.texture)
-	textureMatrix := mgl32.Ident3()
-	if c.Device().Driver().RendererInfo().RenderTargetBottomLeft {
-		textureMatrix = mgl32.Translate2D(0, 1).Mul3(mgl32.Scale2D(1, -1))
-	}
+	textureMatrix := view.bind(c)
 	identity := true
 	for i := range view.tiles {
 		identity = identity && view.tiles[i].slot == i
@@ -553,9 +598,7 @@ func (view *compositor2D) draw(c *graphics.Canvas2D, world *ecs.World, state *Re
 	} else {
 		for i := range view.tiles {
 			r, source := view.tileRect(i), view.tileRect(view.tiles[i].slot)
-			uv := textureMatrix.Mul3(mgl32.Translate2D(float32(source.Min.X)/widthValue, float32(source.Min.Y)/heightValue)).Mul3(mgl32.Scale2D(float32(source.Dx())/widthValue, float32(source.Dy())/heightValue))
-			model := mgl32.Translate3D(float32(r.Min.X), float32(r.Min.Y), 0).Mul4(mgl32.Scale3D(float32(r.Dx()), float32(r.Dy()), 1))
-			c.DrawTintedMatrices(model, uv, graphics.White, 1, [4][4]float32{})
+			view.drawCachedRect(c, textureMatrix, r, source.Min, widthValue, heightValue, [4][4]float32{})
 		}
 	}
 	return true, nil
@@ -601,8 +644,6 @@ func (view *compositor2D) releaseTarget() error {
 		}
 	}
 	view.target, view.texture, view.valid, view.prepared = nil, nil, false, false
-	view.tree = nil
-	view.visiblePositions = view.visiblePositions[:0]
 	return nil
 }
 
@@ -621,4 +662,48 @@ func (camera *ExtractedCamera) matches2D(sceneID uint64, layers RenderLayers, ui
 		target = camera.defaultUI
 	}
 	return target == camera.Entity
+}
+
+func (view *compositor2D) rectModel(r image.Rectangle) mgl32.Mat4 {
+	sx, sy := view.scale[0], view.scale[1]
+	return mgl32.Mat4{
+		0: float32(r.Dx()) / sx, 5: float32(r.Dy()) / sy, 10: 1,
+		12: float32(r.Min.X) / sx, 13: float32(r.Min.Y) / sy, 15: 1,
+	}
+}
+
+func (view *compositor2D) drawCachedRect(c *graphics.Canvas2D, uv mgl32.Mat3, dst image.Rectangle, src image.Point, w, h float32, custom [4][4]float32) {
+	uv = subTexture2D(uv, float32(src.X)/w, float32(src.Y)/h, float32(dst.Dx())/w, float32(dst.Dy())/h)
+	c.DrawTintedMatrices(view.rectModel(dst), uv, graphics.White, 1, custom)
+}
+
+func (view *compositor2D) bind(c *graphics.Canvas2D) mgl32.Mat3 {
+	c.ResetProjectionMatrix()
+	c.ResetViewMatrix()
+	c.BindMaterial2D(nil)
+	c.BindTexture(view.texture)
+	textureMatrix := mgl32.Ident3()
+	if c.Device().Driver().RendererInfo().RenderTargetBottomLeft {
+		textureMatrix[4], textureMatrix[7] = -1, 1
+	}
+	return textureMatrix
+}
+
+func (view *compositor2D) ensureTarget(width, height int) error {
+	if view.target != nil {
+		w, h := view.target.Size()
+		if w == width && h == height {
+			return nil
+		}
+		if err := view.target.Dispose(); err != nil {
+			return err
+		}
+	}
+	var err error
+	view.target, err = render.NewRenderTarget(render.RenderTargetDescriptor{SingleSample: true, Width: width, Height: height})
+	if err != nil {
+		return err
+	}
+	view.texture, err = graphics.CreateTextureFromRenderTarget(view.target)
+	return err
 }

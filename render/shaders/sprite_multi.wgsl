@@ -59,5 +59,5 @@ struct Output {
     let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
     let clipCoverage = clamp(0.5 - distance / max(fwidth(distance), 0.0001), 0.0, 1.0);
     color.a *= select(1.0, clipCoverage, input.clipParams.y > 0.5);
-    return vec4<f32>(color.rgb * color.a, color.a);
+    return vec4<f32>(color.rgb * select(color.a, input.color.a, input.clipParams.y < -0.5), color.a);
 }

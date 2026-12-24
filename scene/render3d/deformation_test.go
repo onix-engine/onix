@@ -84,3 +84,42 @@ func TestInvalidDeformationDoesNotMutateBuffersAndReleasesQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestDeformationCacheTracksInputsAndScope(t *testing.T) {
+	w := ecs.NewWorld()
+	joints := w.NewSpawner1[scene.GlobalTransform]()
+	joint := joints.Spawn(scene.GlobalTransform{Matrix: mgl32.Translate3D(3, 0, 0)})
+	meshes := w.NewSpawner2[Deformation, scene.GlobalTransform]()
+	spawn := func() ecs.Entity {
+		return meshes.Spawn(Deformation{JointEntities: []ecs.Entity{joint}, InverseBind: []mgl32.Mat4{mgl32.Ident4()}}, scene.GlobalTransform{Matrix: mgl32.Ident4()})
+	}
+	first, second := spawn(), spawn()
+	var scope ecs.QueryScope
+	scope.Reset([]ecs.Entity{first})
+	w.SetQueryScope(&scope)
+	update := func(e ecs.Entity, want float32) {
+		if err := updateMeshDeformations3D(&ecs.SystemContext{World: w}); err != nil {
+			t.Fatal(err)
+		}
+		m := w.GetRef[Deformation](e).JointMatrices
+		if len(m) != 1 || m[0][12] != want {
+			t.Fatalf("joint matrices %v, want translation %g", m, want)
+		}
+	}
+	update(first, 3)
+	version, _ := w.ComponentValueRevision[Deformation]()
+	update(first, 3)
+	if v, _ := w.ComponentValueRevision[Deformation](); v != version {
+		t.Fatal("idle deformation marked the component dirty")
+	}
+	scope.Reset([]ecs.Entity{second})
+	update(second, 3)
+	w.GetMut[scene.GlobalTransform](joint).Matrix[12] = 5
+	update(second, 5)
+	w.GetMut[scene.GlobalTransform](second).Matrix[12] = 2
+	update(second, 3)
+	w.GetMut[Deformation](second).InverseBind[0][12] = 1
+	update(second, 4)
+	w.Despawn(joint)
+	update(second, 0)
+}

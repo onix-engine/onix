@@ -92,6 +92,6 @@ float4 sprite_fragment(FragmentInput_sprite_fragment fragmentinput_sprite_fragme
     color.w = (_e80 * ((input.clipParams.y > 0.5) ? clipCoverage : 1.0));
     float4 _e88 = color;
     float _e91 = color.w;
-    float _e94 = color.w;
-    return float4((_e88.xyz * _e91), _e94);
+    float _e101 = color.w;
+    return float4((_e88.xyz * ((input.clipParams.y < -0.5) ? input.color.w : _e91)), _e101);
 }

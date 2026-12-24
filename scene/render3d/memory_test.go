@@ -77,13 +77,42 @@ func memoryPreparationFixture(t testing.TB, count int) (*ecs.World, *renderView3
 	view.extracted = make([]extractedMesh3D, count)
 	for i := range view.extracted {
 		snapshot := state.appendSnapshot()
-		*snapshot = meshSnapshot3D{entity: ecs.Entity(i + 1), material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{AlphaMode: graphics.AlphaOpaque}}}
-		view.extracted[i] = extractedMesh3D{meshSnapshot3D: snapshot, vertices: []render.Vertex3D{{}}}
+		data := graphics.Material3DData{}
 		if i%2 == 0 {
-			view.extracted[i].material.AlphaMode = graphics.AlphaBlend
+			data.AlphaMode = graphics.AlphaBlend
 		}
+		*snapshot = meshSnapshot3D{entity: ecs.Entity(i + 1), materialSnapshot3D: state.captureMaterial(data)}
+		view.extracted[i] = extractedMesh3D{meshSnapshot3D: snapshot, vertices: []render.Vertex3D{{}}}
 	}
 	return w, view
+}
+
+func TestMaterialSnapshotsReleaseUnusedTexturesAndCapacity(t *testing.T) {
+	w, _ := memoryPreparationFixture(t, 0)
+	state := WorldFor(w)
+	texture := new(graphics.Texture)
+	for i := range 256 {
+		state.captureMaterial(graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{BaseColorTexture: texture}, Custom: [4][4]float32{{float32(i)}}})
+	}
+	if state.materialCount != 256 {
+		t.Fatal("distinct material parameters were merged")
+	}
+	ctx := &ecs.SystemContext{World: w}
+	for i := range reuse.RetentionFrames {
+		if err := extractRender3D(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			for _, slot := range state.materialSlots[:cap(state.materialSlots)] {
+				if slot != nil && slot.material.BaseColorTexture != nil {
+					t.Fatal("idle material slot retained a texture")
+				}
+			}
+		}
+	}
+	if cap(state.materialSlots) != 0 || state.recentMaterials != [2]*materialSnapshot3D{} {
+		t.Fatal("unused material slots retained peak storage")
+	}
 }
 
 func TestPreparedPhasesShareSnapshots(t *testing.T) {
@@ -255,6 +284,7 @@ func BenchmarkPreparedSnapshotMemory(b *testing.B) {
 				}
 			}
 			bytes := uintptr(cap(state.snapshotBlocks)) * unsafe.Sizeof([]meshSnapshot3D{})
+			bytes += uintptr(cap(state.materialSlots))*unsafe.Sizeof((*materialSnapshot3D)(nil)) + uintptr(len(state.materialSlots))*unsafe.Sizeof(materialSnapshot3D{})
 			for _, block := range state.snapshotBlocks {
 				bytes += uintptr(cap(block)) * unsafe.Sizeof(meshSnapshot3D{})
 			}

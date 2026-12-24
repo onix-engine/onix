@@ -23,9 +23,10 @@ func TestUIPaint2DRetainsFragmentsAndTracksDamage(t *testing.T) {
 	}
 	var part renderPart2D
 	found := false
-	for _, item := range tree.items {
+	for i := range tree.items {
+		item := &tree.items[i]
 		if item.entity == host && item.sortIndex == 2 {
-			part, found = item.part, true
+			part, found = renderPart2D(i), true
 			break
 		}
 	}
@@ -103,7 +104,7 @@ func TestRetainedPaintListTracksSlotDamageAndStructuralEdits(t *testing.T) {
 	if tree.stats.Extracted != 1 || tree.stats.Sorted || !tree.damageValid || len(tree.damage) != 1 {
 		t.Fatalf("sparse damage: %+v, %v", tree.stats, tree.damage)
 	}
-	item := tree.itemForPart(tree.damage[0].part)
+	item := tree.itemForPart(tree.damage[0])
 	if item.paintSlot != second || item.transform[12] != 15 || item.snapshot[Sprite2D]().Shape.Fill != graphics.White || *item.paint != preparePaintItem2D(item, canvas.Device()) {
 		t.Fatalf("wrong slot snapshot: %+v", item)
 	}

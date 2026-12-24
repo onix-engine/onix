@@ -7,7 +7,6 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/mgl32"
 )
 
@@ -38,7 +37,7 @@ func TestStreamRenderPhase2DExplicitViewsCullInCanvasSpace(t *testing.T) {
 }
 
 func buildRenderPhase2DBatchesInto(items []renderItem2D, batches []materialBatch2D) []materialBatch2D {
-	smallsort.SortFunc(items, compareRenderPhaseItem2D)
+	new(renderSnapshots2D).sortItems(items)
 
 	if len(items) == 0 {
 		return batches[:0]
@@ -87,7 +86,7 @@ func TestStreamRenderPhase2DPreservesMixedBatchBoundaries(t *testing.T) {
 	var orders []ecs.Entity
 	var begins []ecs.Entity
 	var sizes []int
-	smallsort.SortFunc(items, compareRenderPhaseItem2D)
+	new(renderSnapshots2D).sortItems(items)
 	drawRenderPhase2D(canvas, world, items, DrawViews2D{}, false, batched, func(batch renderBatch2D, _ renderViewport2D, begin bool) {
 		if begin {
 			begins = append(begins, items[batch.start].entity)
@@ -192,4 +191,29 @@ func BenchmarkRenderPhase2DTraversal(b *testing.B) {
 
 func drawRenderPhase2D(c *graphics.Canvas2D, world *ecs.World, items []renderItem2D, views DrawViews2D, cull bool, batched func(*renderItem2D) bool, draw func(renderBatch2D, renderViewport2D, bool)) {
 	drawRenderPhaseList2D(c, world, renderItemList2D{items: items, count: len(items)}, views, cull, batched, draw)
+}
+
+func TestRenderOrderReusesPermutationWithoutMovingPayloadsTwice(t *testing.T) {
+	var snapshots renderSnapshots2D
+	items := make([]renderItem2D, 257)
+	frame := func(step int) {
+		for i := range items {
+			items[i] = renderItem2D{entity: ecs.Entity(i + 1), sequence: uint32(i), sortIndex: (i * step) % len(items)}
+		}
+		snapshots.sortItems(items)
+		for i := range items {
+			item := &items[i]
+			if item.sortIndex != i || item.entity != ecs.Entity(item.sequence)+1 || int(item.sequence)*step%len(items) != i {
+				t.Fatalf("step %d position %d received entity %d, key %d", step, i, item.entity, item.sortIndex)
+			}
+		}
+	}
+	for _, step := range []int{1, 97, 97, 13, 1, 23} {
+		frame(step)
+	}
+	if n := testing.AllocsPerRun(50, func() { frame(23) }); n != 0 {
+		t.Fatalf("warm permutation allocated %v times", n)
+	}
+	items = items[:127]
+	frame(31)
 }

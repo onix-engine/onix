@@ -67,8 +67,7 @@ func (cache *renderTree2D) refreshTextures() {
 				continue
 			}
 			cache.recordItemDamage(position)
-			cache.paints[position] = preparePaintItem2D(item, cache.device)
-			item.paint = &cache.paints[position]
+			cache.updatePaint(item, cache.device)
 			cache.stats.PaintUpdated++
 		}
 		dependency.content, dependency.geometry = content, geometry

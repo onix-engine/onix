@@ -374,7 +374,11 @@ func drawShapeRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport re
 			return
 		}
 	}
-	c.DrawShapeMatrices(
+	var clip [4]float32
+	if item.clip.valid {
+		clip = [4]float32{item.clip.minX, item.clip.minY, item.clip.maxX, item.clip.maxY}
+	}
+	c.DrawClippedShapeMatrices(
 		model,
 		local,
 		item.width,
@@ -384,7 +388,7 @@ func drawShapeRenderItem2D(c *graphics.Canvas2D, item *renderItem2D, viewport re
 		shape.Border,
 		shape.Radius,
 		shape.BorderWidth,
-		sprite.Alpha,
+		sprite.Alpha, clip,
 	)
 }
 
@@ -434,7 +438,7 @@ func (item *renderItem2D) drawSprite(c *graphics.Canvas2D, base mgl32.Mat4) {
 		if item.texture.Trimmed() && item.texture.SourceWidth > 0 && item.texture.SourceHeight > 0 {
 			scaleX := item.width / float32(item.texture.SourceWidth)
 			scaleY := item.height / float32(item.texture.SourceHeight)
-			base = base.Mul4(mgl32.Translate3D(float32(item.texture.OffsetX)*scaleX, float32(item.texture.OffsetY)*scaleY, 0))
+			base = translateQuad2D(base, float32(item.texture.OffsetX)*scaleX, float32(item.texture.OffsetY)*scaleY)
 			width = float32(item.texture.Width) * scaleX
 			height = float32(item.texture.Height) * scaleY
 		}
@@ -458,10 +462,8 @@ func (item *renderItem2D) drawSprite(c *graphics.Canvas2D, base mgl32.Mat4) {
 	for y := range yCount {
 		for x := range xCount {
 			xSpan, ySpan := xSpans[x], ySpans[y]
-			model := base.Mul4(mgl32.Translate3D(xSpan.targetOffset, ySpan.targetOffset, 0))
-			texture := baseTexture.
-				Mul3(mgl32.Translate2D(xSpan.textureOffset, ySpan.textureOffset)).
-				Mul3(mgl32.Scale2D(xSpan.textureSize, ySpan.textureSize))
+			model := translateQuad2D(base, xSpan.targetOffset, ySpan.targetOffset)
+			texture := subTexture2D(baseTexture, xSpan.textureOffset, ySpan.textureOffset, xSpan.textureSize, ySpan.textureSize)
 			model, texture, ok := clippedQuad2D(model, texture, xSpan.targetSize, ySpan.targetSize, item.clip)
 			if ok {
 				c.DrawTintedMatrices(model, texture, sprite.Tint, sprite.Alpha, custom)
@@ -775,17 +777,13 @@ func (pass *textRenderPass2D) appendText(items []renderItem2D, entity ecs.Entity
 }
 
 func (pass *textRenderPass2D) appendTextLayers(items []renderItem2D, entity ecs.Entity, text *Text2D, base mgl32.Mat4, clip clipRect2D, width, height float32) []renderItem2D {
-	snapshot := pass.snapshots.addText(*text)
+	snapshot := pass.snapshots.addText(text)
 	info := renderEntityInfo2D(pass.world, entity, pass.ui, 0, pass.hierarchy)
-	start := len(items)
-	items = text.appendRenderItems(items, entity, base, clip, pass.ui, info.sortIndex, snapshot)
-	for i := start; i < len(items); i++ {
-		item := &items[i]
-		item.target = info.target
-		item.layers, item.scene, item.group = info.layers, info.scene, info.group
-		item.width, item.height = width, height
-	}
-	return items
+	return text.appendRenderItems(items, renderItem2D{
+		entity: entity, transform: base, clip: clip, ui: pass.ui, sortIndex: info.sortIndex,
+		target: info.target, layers: info.layers, scene: info.scene, group: info.group,
+		width: width, height: height,
+	}, snapshot)
 }
 
 func DrawScreenText2D(c *graphics.Canvas2D, text *Text2D, transform mgl32.Mat4, anchor Anchor) bool {
@@ -801,7 +799,7 @@ func DrawScreenText2D(c *graphics.Canvas2D, text *Text2D, transform mgl32.Mat4, 
 	base := quadBaseTransform(transform, anchor, width, height, true)
 	scratch := c.ScratchValue[standaloneTextScratchTag, standaloneTextScratch]()
 	scratch.text = text.paintSnapshot()
-	scratch.layers = text.appendRenderItems(scratch.layers[:0], 0, base, clipRect2D{}, true, 0, &scratch.text)
+	scratch.layers = text.appendRenderItems(scratch.layers[:0], renderItem2D{transform: base, ui: true}, &scratch.text)
 	drawStandaloneTextLayers(c, scratch.layers)
 	clear(scratch.layers)
 	scratch.layers = scratch.layers[:0]
@@ -1023,20 +1021,20 @@ func boundsFromBase2D(transform mgl32.Mat4, width, height float32) (float32, flo
 	if width <= 0 || height <= 0 {
 		return 0, 0, 0, 0, false
 	}
-	topLeft := transform.Mul4x1(mgl32.Vec4{0, 0, 0, 1})
-	topRight := transform.Mul4x1(mgl32.Vec4{width, 0, 0, 1})
-	bottomLeft := transform.Mul4x1(mgl32.Vec4{0, height, 0, 1})
-	bottomRight := transform.Mul4x1(mgl32.Vec4{width, height, 0, 1})
-
-	return min(topLeft.X(), topRight.X(), bottomLeft.X(), bottomRight.X()),
-		min(topLeft.Y(), topRight.Y(), bottomLeft.Y(), bottomRight.Y()),
-		max(topLeft.X(), topRight.X(), bottomLeft.X(), bottomRight.X()),
-		max(topLeft.Y(), topRight.Y(), bottomLeft.Y(), bottomRight.Y()),
-		true
+	x, y := transform[12], transform[13]
+	w, h := transform[0]*width, transform[5]*height
+	if transform[1] == 0 && transform[4] == 0 {
+		return min(x, x+w), min(y, y+h), max(x, x+w), max(y, y+h), true
+	}
+	// For each projected axis the two edges contribute independently.
+	dx, dy := transform[4]*height, transform[1]*width
+	return min(w, 0) + min(dx, 0) + x, min(dy, 0) + min(h, 0) + y,
+		max(w, 0) + max(dx, 0) + x, max(dy, 0) + max(h, 0) + y, true
 }
 
 type renderViewport2D struct {
 	clipFromLayer mgl32.Mat4
+	width, height float32
 	active        bool
 }
 
@@ -1045,6 +1043,8 @@ func renderViewport2DForSpace(c *graphics.Canvas2D, world *ecs.World, ui bool) r
 	if ui {
 		return renderViewport2D{
 			clipFromLayer: mgl32.Ortho2D(0, width, height, 0),
+			width:         width,
+			height:        height,
 			active:        width > 0 && height > 0,
 		}
 	}
@@ -1058,6 +1058,13 @@ func renderViewport2DForSpace(c *graphics.Canvas2D, world *ecs.World, ui bool) r
 func (v renderViewport2D) visible(transform mgl32.Mat4, width, height float32) bool {
 	if !v.active || width <= 0 || height <= 0 {
 		return false
+	}
+	// Canvas-space UI already has logical bounds. Avoid a full matrix
+	// product for axis-aligned quads with constant homogeneous W.
+	if v.width > 0 && transform[1] == 0 && transform[4] == 0 && transform[3] == 0 && transform[7] == 0 && transform[15] == 1 {
+		x, y := transform[12], transform[13]
+		return max(x, x+transform[0]*width) >= 0 && min(x, x+transform[0]*width) <= v.width &&
+			max(y, y+transform[5]*height) >= 0 && min(y, y+transform[5]*height) <= v.height
 	}
 	minX, minY, maxX, maxY, ok := boundsFromBase2D(v.clipFromLayer.Mul4(transform), width, height)
 	if !ok {
@@ -1086,12 +1093,12 @@ type renderItem2D struct {
 	layers     RenderLayers
 	scene      SceneLayer
 	material   renderMaterialKey
-	glyphStart int
 	sortIndex  int
 	group      uint64
 	entity     ecs.Entity
 	target     ecs.Entity
-	glyphEnd   int
+	glyphStart uint32
+	glyphEnd   uint32
 	transform  mgl32.Mat4
 	clip       clipRect2D
 	color      graphics.ColorRGBA
@@ -1101,7 +1108,6 @@ type renderItem2D struct {
 	sequence   uint32
 	localOrder uint32
 	paintSlot  uint32
-	part       renderPart2D
 	depth      float32
 	outlined   bool
 	lcdText    bool
@@ -1286,8 +1292,7 @@ func (t *Text2D) glyphLineRange() (int, int) {
 // Reuse line breaks, alignment and baselines when only the paint window changes.
 func (t *Text2D) rebuildGlyphWindow() {
 	value := t.layoutValue
-	rasterScale := normalizeTextRasterScale(t.rasterScale)
-	logicalScale := float32(rasterScale)
+	logicalScale := float32(normalizeTextRasterScale(t.rasterScale))
 	start, end := t.glyphLineRange()
 	records := 0
 	if start < end {
@@ -1300,12 +1305,7 @@ func (t *Text2D) rebuildGlyphWindow() {
 			}
 		}
 	}
-	t.glyphs = resetLayoutBuffer(t.glyphs, records)
-	if validOutlineWidth(t.OutlineWidth) {
-		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, records)
-	} else {
-		t.outlineGlyphs = nil
-	}
+	t.resetGlyphBuffers(records)
 	objectIndex := 0
 	if start < end {
 		objectIndex = sort.Search(len(t.layoutObjects), func(index int) bool {
@@ -1345,18 +1345,17 @@ func (t *Text2D) rebuildGlyphWindow() {
 			}
 			pen += t.cache.Kern(previous, character) / logicalScale
 			raster, reference := t.cache.GlyphWithReference(character)
-			logical := logicalTextGlyph(raster, rasterScale)
-			if logical.Visible() {
+			if raster.Visible() {
 				if validOutlineWidth(t.OutlineWidth) {
-					t.outlineGlyphs = append(t.outlineGlyphs, t.cache.OutlineWithReference(character, t.OutlineWidth*float32(rasterScale)))
+					t.outlineGlyphs = append(t.outlineGlyphs, t.cache.OutlineWithReference(character, t.OutlineWidth*logicalScale))
 				}
 				t.glyphs = append(t.glyphs, textGlyph2D{
 					raster: reference, logicalWidth: float32(raster.Width) / logicalScale, logicalHeight: float32(raster.Height) / logicalScale,
-					x: pen + logical.OffsetX + line.x, y: logical.OffsetY + line.baseline,
+					x: pen + raster.OffsetX/logicalScale + line.x, y: raster.OffsetY/logicalScale + line.baseline,
 					byteIndex: int32(byteIndex), line: int32(lineIndex),
 				})
 			}
-			pen += logical.Advance
+			pen += raster.Advance / logicalScale
 			previous, hasItem = character, true
 		}
 	}
@@ -1390,23 +1389,13 @@ func textRasterScale(c *graphics.Canvas2D) float64 {
 	return normalizeTextRasterScale(c.RasterScale())
 }
 
-func logicalTextGlyph(glyph onixtext.Glyph, rasterScale float64) onixtext.Glyph {
-	if rasterScale == 1 {
-		return glyph
+func (t *Text2D) resetGlyphBuffers(records int) {
+	t.glyphs = resetLayoutBuffer(t.glyphs, records)
+	if validOutlineWidth(t.OutlineWidth) {
+		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, records)
+	} else {
+		t.outlineGlyphs = nil
 	}
-	width := int32(math.Round(float64(glyph.Width) / rasterScale))
-	height := int32(math.Round(float64(glyph.Height) / rasterScale))
-	if glyph.Width > 0 {
-		width = max(width, 1)
-	}
-	if glyph.Height > 0 {
-		height = max(height, 1)
-	}
-	glyph.Width, glyph.Height = width, height
-	glyph.OffsetX /= float32(rasterScale)
-	glyph.OffsetY /= float32(rasterScale)
-	glyph.Advance /= float32(rasterScale)
-	return glyph
 }
 
 func (t *Text2D) ensureFace() bool {
@@ -1487,6 +1476,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	t.prelayoutActive = false
 	lineRevision := t.lineRevision()
 	rasterScale := normalizeTextRasterScale(t.rasterScale)
+	logicalScale := float32(rasterScale)
 	if t.Value != t.lastValue || t.LetterSpacing != t.lastLetterSpacing || t.LineHeight != t.lastLineHeight || t.TabWidth != t.lastTabWidth {
 		t.measurementValid = false
 	}
@@ -1518,12 +1508,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		t.TextAlignment == TextAlignLeft && t.lastTextAlignment == TextAlignLeft && t.WrapMode != TextWrapWords {
 		first, suffix, edited = t.editedLineRanges(layoutValue, rangeBuffer[:0])
 	}
-	t.glyphs = resetLayoutBuffer(t.glyphs, records)
-	if validOutlineWidth(t.OutlineWidth) {
-		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, records)
-	} else {
-		t.outlineGlyphs = nil
-	}
+	t.resetGlyphBuffers(records)
 	t.layoutObjects = resetLayoutBuffer(t.layoutObjects, len(objects))
 	if edited == nil {
 		t.lines = resetLayoutBuffer(t.lines, t.layoutLineSpan(layoutValue))
@@ -1634,7 +1619,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 				lineHasItem = true
 				continue
 			}
-			pen += t.cache.Kern(prev, r) / float32(rasterScale)
+			pen += t.cache.Kern(prev, r) / logicalScale
 			var rasterGlyph onixtext.Glyph
 			var reference onixtext.GlyphRef
 			if shapeGlyphs {
@@ -1642,25 +1627,23 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 			} else {
 				rasterGlyph = t.cache.GlyphMetrics(r)
 			}
-			g := logicalTextGlyph(rasterGlyph, rasterScale)
-			if g.Visible() {
-				logicalWidth := float32(rasterGlyph.Width) / float32(rasterScale)
-				if shapeGlyphs {
-					if validOutlineWidth(t.OutlineWidth) {
-						t.outlineGlyphs = append(t.outlineGlyphs, t.cache.OutlineWithReference(r, t.OutlineWidth*float32(rasterScale)))
-					}
-					t.glyphs = append(t.glyphs, textGlyph2D{
-						raster:        reference,
-						logicalWidth:  logicalWidth,
-						logicalHeight: float32(rasterGlyph.Height) / float32(rasterScale),
-						x:             pen + g.OffsetX,
-						y:             g.OffsetY,
-						byteIndex:     int32(byteIndex),
-						line:          int32(line),
-					})
+			// Visibility depends on the raster bitmap. Keep its fractional
+			// logical size and convert only the metrics used by the layout.
+			if shapeGlyphs && rasterGlyph.Visible() {
+				if validOutlineWidth(t.OutlineWidth) {
+					t.outlineGlyphs = append(t.outlineGlyphs, t.cache.OutlineWithReference(r, t.OutlineWidth*logicalScale))
 				}
+				t.glyphs = append(t.glyphs, textGlyph2D{
+					raster:        reference,
+					logicalWidth:  float32(rasterGlyph.Width) / logicalScale,
+					logicalHeight: float32(rasterGlyph.Height) / logicalScale,
+					x:             pen + rasterGlyph.OffsetX/logicalScale,
+					y:             rasterGlyph.OffsetY / logicalScale,
+					byteIndex:     int32(byteIndex),
+					line:          int32(line),
+				})
 			}
-			pen += g.Advance
+			pen += rasterGlyph.Advance / logicalScale
 			// Layout uses advances; bitmap padding and ink overhangs belong only
 			// to painting and must not change alignment at another raster scale.
 			lineVisualWidth = max(lineVisualWidth, pen)
@@ -1689,10 +1672,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 					count = ranges[end-1].end - ranges[start].start
 				}
 			}
-			t.glyphs = resetLayoutBuffer(t.glyphs, count)
-			if validOutlineWidth(t.OutlineWidth) {
-				t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, count)
-			}
+			t.resetGlyphBuffers(count)
 		}
 		for index, textRange := range ranges {
 			if index > 0 {
@@ -1710,9 +1690,10 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 				break
 			}
 		}
-		count := first + len(edited) + len(previousLines) - suffix
+		next := first + len(edited)
+		count := next + len(previousLines) - suffix
 		storage := slices.Grow(previousLines, max(0, count-len(previousLines)))[:count]
-		copy(storage[first+len(edited):], previousLines[suffix:])
+		copy(storage[next:], previousLines[suffix:])
 		t.lines = storage[:first]
 		reuseWidths = false
 		for _, row := range edited {
@@ -1722,10 +1703,11 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		t.lines = storage
 		wrapped := t.WrapWidth > 0 && (t.WrapMode == TextWrapTokens || t.WrapMode == TextWrapCharacters)
 		if wrapped {
-			t.wrapRangeCache = slices.Replace(t.wrapRangeCache, first, suffix, edited...)
+			// The loop below rebuilds any shifted suffix from the line records.
+			t.wrapRangeCache = slices.Grow(t.wrapRangeCache, max(0, next-suffix))[:count]
+			copy(t.wrapRangeCache[first:next], edited)
 		}
 		shift := layoutValue.Len() - t.lastValue.Len()
-		next := first + len(edited)
 		if next != suffix || shift != 0 {
 			for index := next; index < count; index++ {
 				row := &storage[index]
@@ -1889,12 +1871,7 @@ func (t *Text2D) buildPrelayout(withGlyphs bool) bool {
 		baseline: baseline, width: t.layoutWidth, height: t.layoutHeight, advance: t.layoutWidth, end: t.Value.Len(),
 	})
 	t.glyphLineHeight = t.layoutHeight
-	t.glyphs = resetLayoutBuffer(t.glyphs, len(t.Prelayout.Glyphs))
-	if validOutlineWidth(t.OutlineWidth) {
-		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, len(t.Prelayout.Glyphs))
-	} else {
-		t.outlineGlyphs = nil
-	}
+	t.resetGlyphBuffers(len(t.Prelayout.Glyphs))
 	if withGlyphs {
 		t.glyphs, t.outlineGlyphs = appendPrelayoutGlyphs(t.glyphs, t.outlineGlyphs, t.Prelayout, t.cache, rasterScale, t.Value, t.OutlineWidth)
 	}
@@ -1918,8 +1895,7 @@ func appendPrelayoutGlyphs(glyphs []textGlyph2D, outlines []onixtext.GlyphRef, l
 			cursor.Advance(size)
 		}
 		raster, reference := cache.GlyphWithReference(positioned.Rune)
-		logical := logicalTextGlyph(raster, rasterScale)
-		if !logical.Visible() {
+		if !raster.Visible() {
 			continue
 		}
 		if validOutlineWidth(outlineWidth) {
@@ -1927,8 +1903,8 @@ func appendPrelayoutGlyphs(glyphs []textGlyph2D, outlines []onixtext.GlyphRef, l
 		}
 		glyphs = append(glyphs, textGlyph2D{
 			raster: reference, logicalWidth: float32(raster.Width) / logicalScale, logicalHeight: float32(raster.Height) / logicalScale,
-			x: positioned.PenX - float32(layout.OriginX) + logical.OffsetX,
-			y: float32(positioned.Y-layout.OriginY) + logical.OffsetY, byteIndex: int32(currentByte),
+			x: positioned.PenX - float32(layout.OriginX) + raster.OffsetX/logicalScale,
+			y: float32(positioned.Y-layout.OriginY) + raster.OffsetY/logicalScale, byteIndex: int32(currentByte),
 		})
 	}
 	return glyphs, outlines
@@ -2356,7 +2332,7 @@ func fittingTextPrefixWithInlineObjects(face *font.ScaledFace, value string, val
 }
 
 func (t *textPaint2D) drawGlyph(c *graphics.Canvas2D, glyph onixtext.Glyph, base mgl32.Mat4, x, y float32, texture *graphics.Texture, clr graphics.ColorRGBA, clip clipRect2D) {
-	model := base.Mul4(mgl32.Translate3D(x, y, 0))
+	model := translateQuad2D(base, x, y)
 	textureWidth, textureHeight := float32(texture.Width), float32(texture.Height)
 	rasterScale := float32(normalizeTextRasterScale(t.rasterScale))
 	width := float32(glyph.Width) / rasterScale
@@ -2365,8 +2341,10 @@ func (t *textPaint2D) drawGlyph(c *graphics.Canvas2D, glyph onixtext.Glyph, base
 	// full bitmap range so pixel-center interpolation samples each coverage
 	// texel once; the padding prevents linear filtering from reaching the next
 	// atlas entry without shrinking the visible glyph at its own edges.
-	textureM := mgl32.Translate2D(float32(glyph.X)/textureWidth, float32(glyph.Y)/textureHeight).
-		Mul3(mgl32.Scale2D(float32(glyph.Width)/textureWidth, float32(glyph.Height)/textureHeight))
+	textureM := mgl32.Mat3{
+		0: float32(glyph.Width) / textureWidth, 4: float32(glyph.Height) / textureHeight,
+		6: float32(glyph.X) / textureWidth, 7: float32(glyph.Y) / textureHeight, 8: 1,
+	}
 	model, textureM, ok := clippedQuad2D(model, textureM, width, height, clip)
 	if ok {
 		custom := [4][4]float32{}
@@ -2482,9 +2460,29 @@ func textureMatrix(texture *graphics.Texture) mgl32.Mat3 {
 	if texture == nil {
 		return mgl32.Ident3()
 	}
-	return mgl32.Translate2D(texture.U, texture.V).
-		Mul3(mgl32.Scale2D(texture.MaxU, texture.MaxV)).
-		Mul3(mgl32.HomogRotate2D(mgl32.DegToRad(texture.Angle)))
+	uv := mgl32.Mat3{0: texture.MaxU, 4: texture.MaxV, 6: texture.U, 7: texture.V, 8: 1}
+	if texture.Angle != 0 {
+		uv = uv.Mul3(mgl32.HomogRotate2D(mgl32.DegToRad(texture.Angle)))
+	}
+	return uv
+}
+
+// A local XY translation changes only the last column, even for a rotated quad.
+func translateQuad2D(m mgl32.Mat4, x, y float32) mgl32.Mat4 {
+	for i := range 4 {
+		m[i+12] = m[i]*x + m[i+4]*y + m[i+12]
+	}
+	return m
+}
+
+// Apply the source rectangle in local UV space before atlas rotation or Y flip.
+func subTexture2D(uv mgl32.Mat3, x, y, width, height float32) mgl32.Mat3 {
+	for i := range 3 {
+		uv[i+6] = uv[i]*x + uv[i+3]*y + uv[i+6]
+		uv[i] *= width
+		uv[i+3] *= height
+	}
+	return uv
 }
 
 type clipRect2D struct {
@@ -2529,7 +2527,7 @@ func textRenderItemVisible2D(viewport renderViewport2D, item *renderItem2D) bool
 	}
 	if padding > 0 {
 		return viewport.visible(
-			item.transform.Mul4(mgl32.Translate3D(-padding, -padding, 0)),
+			translateQuad2D(item.transform, -padding, -padding),
 			item.width+padding*2,
 			item.height+padding*2,
 		)
@@ -2542,7 +2540,7 @@ func spineRenderItemVisible2D(viewport renderViewport2D, transform mgl32.Mat4, c
 	if !valid || width <= 0 || height <= 0 || clip.empty() {
 		return false
 	}
-	base := transform.Mul4(mgl32.Translate3D(minX, minY, 0))
+	base := translateQuad2D(transform, minX, minY)
 	if clip.valid && !clipIntersectsBounds2D(base, width, height, clip) {
 		return false
 	}
@@ -2561,7 +2559,7 @@ func clipRectFromLocal2D(transform mgl32.Mat4, clip ClipRect2D) clipRect2D {
 		return clipRect2D{valid: true}
 	}
 	minX, minY, maxX, maxY, ok := boundsFromBase2D(
-		transform.Mul4(mgl32.Translate3D(clip.X, clip.Y, 0)),
+		translateQuad2D(transform, clip.X, clip.Y),
 		clip.Width,
 		clip.Height,
 	)
@@ -2576,7 +2574,7 @@ func roundedClipFromLocal2D(transform mgl32.Mat4, clip RoundedClip2D) roundedCli
 		return roundedClip2D{}
 	}
 	minX, minY, maxX, maxY, ok := boundsFromBase2D(
-		transform.Mul4(mgl32.Translate3D(clip.X, clip.Y, 0)),
+		translateQuad2D(transform, clip.X, clip.Y),
 		clip.Width,
 		clip.Height,
 	)
@@ -2644,42 +2642,33 @@ func clippedQuad2D(transform mgl32.Mat4, texture mgl32.Mat3, width, height float
 	if width <= 0 || height <= 0 {
 		return mgl32.Ident4(), mgl32.Ident3(), false
 	}
-	if !clip.valid {
-		return transform.Mul4(mgl32.Scale3D(width, height, 1)), texture, true
-	}
-	if clip.maxX <= clip.minX || clip.maxY <= clip.minY {
-		return mgl32.Ident4(), mgl32.Ident3(), false
-	}
-
-	origin := transform.Mul4x1(mgl32.Vec4{0, 0, 0, 1})
-	xAxis := transform.Mul4x1(mgl32.Vec4{1, 0, 0, 1}).Sub(origin)
-	yAxis := transform.Mul4x1(mgl32.Vec4{0, 1, 0, 1}).Sub(origin)
-	const epsilon = 1e-5
-	if absFloat32(xAxis.Y()) > epsilon || absFloat32(yAxis.X()) > epsilon {
-		if !clipIntersectsBounds2D(transform, width, height, clip) {
+	if clip.valid {
+		if clip.maxX <= clip.minX || clip.maxY <= clip.minY {
 			return mgl32.Ident4(), mgl32.Ident3(), false
 		}
-		return transform.Mul4(mgl32.Scale3D(width, height, 1)), texture, true
+		// Preserve the rounding of the transformed unit axes at large offsets.
+		x, y := transform[12], transform[13]
+		const epsilon = 1e-5
+		if absFloat32(transform[1]+y-y) > epsilon || absFloat32(transform[4]+x-x) > epsilon {
+			if !clipIntersectsBounds2D(transform, width, height, clip) {
+				return mgl32.Ident4(), mgl32.Ident3(), false
+			}
+		} else {
+			x0, x1, okX := clippedAxisRange2D(x, transform[0]+x-x, width, clip.minX, clip.maxX)
+			y0, y1, okY := clippedAxisRange2D(y, transform[5]+y-y, height, clip.minY, clip.maxY)
+			if !okX || !okY {
+				return mgl32.Ident4(), mgl32.Ident3(), false
+			}
+			transform = translateQuad2D(transform, x0, y0)
+			texture = subTexture2D(texture, x0/width, y0/height, (x1-x0)/width, (y1-y0)/height)
+			width, height = x1-x0, y1-y0
+		}
 	}
-
-	localX0, localX1, ok := clippedAxisRange2D(origin.X(), xAxis.X(), width, clip.minX, clip.maxX)
-	if !ok {
-		return mgl32.Ident4(), mgl32.Ident3(), false
+	for i := range 4 {
+		transform[i] *= width
+		transform[i+4] *= height
 	}
-	localY0, localY1, ok := clippedAxisRange2D(origin.Y(), yAxis.Y(), height, clip.minY, clip.maxY)
-	if !ok {
-		return mgl32.Ident4(), mgl32.Ident3(), false
-	}
-
-	localW := localX1 - localX0
-	localH := localY1 - localY0
-	model := transform.
-		Mul4(mgl32.Translate3D(localX0, localY0, 0)).
-		Mul4(mgl32.Scale3D(localW, localH, 1))
-	texture = texture.
-		Mul3(mgl32.Translate2D(localX0/width, localY0/height)).
-		Mul3(mgl32.Scale2D(localW/width, localH/height))
-	return model, texture, true
+	return transform, texture, true
 }
 
 func clippedAxisRange2D(origin, scale, size, clipMin, clipMax float32) (float32, float32, bool) {
@@ -2761,7 +2750,7 @@ func quadBaseTransform(transform mgl32.Mat4, anchor Anchor, width, height float3
 	if screenSpace && x == 0 && y == 0 {
 		return transform
 	}
-	base := transform.Mul4(mgl32.Translate3D(x, y, 0))
+	base := translateQuad2D(transform, x, y)
 	if !screenSpace {
 		base = base.Mul4(mgl32.Scale3D(1, -1, 1))
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/text/piecetree"
@@ -152,7 +153,9 @@ func TestComposite2DScrollReusesPropertiesAndPixels(t *testing.T) {
 		}
 		incrementalFrame(t, world, canvas)
 	}
-	if allocations := testing.AllocsPerRun(20, func() {
+	tree := world.ScopeValue[renderTree2D, renderTree2D]()
+	storage := &tree.dirty[:1][0]
+	if allocations := testing.AllocsPerRun(reuse.RetentionFrames*2, func() {
 		for _, entity := range entities {
 			x := &world.GetMut[UIGlobalTransform](entity).Matrix[12]
 			*x += 128
@@ -164,6 +167,65 @@ func TestComposite2DScrollReusesPropertiesAndPixels(t *testing.T) {
 	}); allocations != 0 {
 		t.Fatalf("warmed scroll allocated %v times", allocations)
 	}
+	if &tree.dirty[:1][0] != storage {
+		t.Fatal("dense motion discarded an active dirty buffer")
+	}
+}
+
+func TestComposite2DDenseMotionSkipsPreparationAndRecovers(t *testing.T) {
+	world, canvas, driver, entities := incrementalRenderFixture(t, 1000, false)
+	canvas.Resize(1280, 128)
+	driver.viewport.Height = 128
+	state := RenderWorldFor(world)
+	incrementalFrame(t, world, canvas)
+	move := func(dx float32) {
+		for _, entity := range entities {
+			world.GetMut[UIGlobalTransform](entity).Matrix[12] += dx
+		}
+		// Independent movement prevents a shared scroll layer.
+		if dx == 1 {
+			world.GetMut[UIGlobalTransform](entities[0]).Matrix[12]++
+		}
+		driver.shapes = 0
+		incrementalFrame(t, world, canvas)
+	}
+	for range 2 {
+		move(1)
+		if !state.Composite2D.Direct || state.Composite2D.PreparedItems != len(entities) {
+			t.Fatalf("expected a failed attempt at reuse: %+v", state.Composite2D)
+		}
+	}
+	move(1)
+	if stats := state.Composite2D; !stats.Direct || stats.PreparedItems != 0 || stats.PreparedTiles != 0 || driver.shapes != len(entities) {
+		t.Fatalf("bypass prepared tiles or lost geometry: %+v, shapes=%d", stats, driver.shapes)
+	}
+	begins := driver.targetBegins
+	for range 12 {
+		move(1)
+	}
+	if driver.targetBegins != begins {
+		t.Fatal("probing sustained motion repainted the entire offscreen target")
+	}
+	incrementalFrame(t, world, canvas)
+	if stats := state.Composite2D; stats.Direct || stats.DirtyTiles != stats.Tiles || stats.PreparedItems != len(entities) {
+		t.Fatalf("quiet frame reused stale tiles: %+v", stats)
+	}
+	incrementalFrame(t, world, canvas)
+	if state.Composite2D.DirtyTiles != 0 {
+		t.Fatal("quiet frame did not restore pixel reuse")
+	}
+	// A change to tile-aligned motion must eventually be detected even
+	// without an intervening quiet frame.
+	move(1)
+	move(1)
+	for range 16 {
+		move(128)
+		move(-128)
+		if state.Composite2D.ReusedTiles != 0 {
+			return
+		}
+	}
+	t.Fatal("dense motion permanently disabled tile reuse")
 }
 
 func TestRetainedRender2DClipTextureAndDenseRecovery(t *testing.T) {
@@ -173,7 +235,7 @@ func TestRetainedRender2DClipTextureAndDenseRecovery(t *testing.T) {
 	transform := world.GetMut[UIGlobalTransform](entities[0])
 	transform.clip = clipRect2D{valid: true, minX: 0, minY: 0, maxX: 5, maxY: 5}
 	incrementalFrame(t, world, canvas)
-	if state.Items2D[0].paint.boundsRect(&state.Items2D[0]).Max.X != 5 || state.Composite2D.DirtyTiles != 1 {
+	if state.Items2D[0].paint.boundsRect(&state.Items2D[0], mgl32.Vec2{1, 1}).Max.X != 5 || state.Composite2D.DirtyTiles != 1 {
 		t.Fatal("clip-only damage missed", state.Composite2D)
 	}
 	texture := graphics.TextureFromImage(image.NewRGBA(image.Rect(0, 0, 2, 2)), graphics.TextureOptions{Usage: graphics.ResourceUsageDefault})
@@ -215,7 +277,7 @@ func TestRetainedRender2DClipTextureAndDenseRecovery(t *testing.T) {
 func TestComposite2DConservativeOpaqueBounds(t *testing.T) {
 	sprite := Sprite2D{Shape: RoundedRectShape2D(graphics.White, 0), Alpha: 1}
 	item := appendSprite2D(nil, 1, &renderEntity2DInfo{}, &sprite, nil, AnchorTopLeft, mgl32.Ident4(), clipRect2D{}, 256, 256, true, 0)[0]
-	if got := preparePaintItem2D(&item, nil).opaqueRect(&item); got != image.Rect(0, 0, 256, 256) {
+	if got := preparePaintItem2D(&item, nil).opaqueRect(&item, mgl32.Vec2{1, 1}); got != image.Rect(0, 0, 256, 256) {
 		t.Fatal("opaque rectangle not recognized", got)
 	}
 	for _, mutate := range []func(){
@@ -229,7 +291,7 @@ func TestComposite2DConservativeOpaqueBounds(t *testing.T) {
 		sprite.Shape, sprite.Alpha = RoundedRectShape2D(graphics.White, 0), 1
 		item.transform, item.clip = mgl32.Ident4(), clipRect2D{}
 		mutate()
-		if !preparePaintItem2D(&item, nil).opaqueRect(&item).Empty() {
+		if !preparePaintItem2D(&item, nil).opaqueRect(&item, mgl32.Vec2{1, 1}).Empty() {
 			t.Fatal("unsafe occlusion accepted")
 		}
 	}
@@ -237,18 +299,19 @@ func TestComposite2DConservativeOpaqueBounds(t *testing.T) {
 	item.transform = mgl32.Ident4()
 	item.clip = clipRect2D{valid: true, minX: .25, minY: .25, maxX: 127.75, maxY: 127.75}
 	paint := preparePaintItem2D(&item, nil)
-	if paint.opaqueRect(&item) != image.Rect(1, 1, 127, 127) {
-		t.Fatal("fractional clip expanded opaque coverage", paint.opaqueRect(&item))
+	if paint.opaqueRect(&item, mgl32.Vec2{1, 1}) != image.Rect(1, 1, 127, 127) {
+		t.Fatal("fractional clip expanded opaque coverage", paint.opaqueRect(&item, mgl32.Vec2{1, 1}))
 	}
+	item.clip.maxX = .75
+	if !paint.opaqueRect(&item, mgl32.Vec2{1, 1}).Empty() {
+		t.Fatal("subpixel clip claimed complete pixel coverage")
+	}
+	item.clip.maxX = 127.75
 	item.clip.hasRounded = true
-	if !paint.opaqueRect(&item).Empty() {
+	if !paint.opaqueRect(&item, mgl32.Vec2{1, 1}).Empty() {
 		t.Fatal("new rounded clip retained opaque coverage")
 	}
-	item.kind = renderItemTextLayer2D
-	item.content = &textPaint2D{rasterScale: 1.1}
-	if preparePaintItem2D(&item, nil).cacheable {
-		t.Fatal("unsafe glyph raster phase accepted")
-	}
+
 }
 
 func TestComposite2DReleasesViewportForSingleSmallItem(t *testing.T) {
@@ -272,7 +335,7 @@ func TestComposite2DReleasesViewportForSingleSmallItem(t *testing.T) {
 	}
 }
 
-func TestComposite2DScaledViewportKeepsDirectResolution(t *testing.T) {
+func TestComposite2DScaledViewportUsesPhysicalPixels(t *testing.T) {
 	world, canvas, driver, _ := incrementalRenderFixture(t, 2, false)
 	state := RenderWorldFor(world)
 	native := driver.viewport
@@ -289,14 +352,32 @@ func TestComposite2DScaledViewportKeepsDirectResolution(t *testing.T) {
 		driver.SetViewport(viewport)
 		driver.shapes, driver.sprites = 0, 0
 		incrementalFrame(t, world, canvas)
-		if !state.Composite2D.Direct || view.target != nil || driver.shapes != 2 || driver.sprites != 0 {
-			t.Fatalf("viewport %+v resampled a logical-size cache: %+v", viewport, state.Composite2D)
+		width, height := view.target.Size()
+		bytes := int64(viewport.Width) * int64(viewport.Height) * 4
+		if state.Composite2D.Direct || int32(width) != viewport.Width || int32(height) != viewport.Height || state.Composite2D.CacheBytes != bytes || !view.fixed {
+			t.Fatalf("viewport %+v did not cache at its physical size: %+v", viewport, state.Composite2D)
 		}
+		driver.shapes, driver.sprites = 0, 0
+		incrementalFrame(t, world, canvas)
+		if driver.shapes != 0 || driver.sprites != 1 || state.Composite2D.RasterPixels != 0 {
+			t.Fatal("scaled frame did not reuse pixels")
+		}
+		world.InsertResource(CompositeSettings2D{MaxCacheBytes: bytes - 1})
+		incrementalFrame(t, world, canvas)
+		if !state.Composite2D.Direct || view.target != nil || driver.shapes != 2 {
+			t.Fatal("scaled cache exceeded the budget")
+		}
+		world.RemoveResource[CompositeSettings2D]()
 	}
 	driver.SetViewport(native)
 	incrementalFrame(t, world, canvas)
 	if state.Composite2D.Direct || state.Composite2D.CacheBytes == 0 {
 		t.Fatal("returning to 1:1 did not restore the viewport cache")
+	}
+	canvas.SetRasterScale(1.1)
+	incrementalFrame(t, world, canvas)
+	if !view.fixed {
+		t.Fatal("fractional glyph phase must prevent slot translation")
 	}
 }
 
@@ -337,14 +418,14 @@ func TestComposite2DIneligibleOutputsAndReleasedText(t *testing.T) {
 	state := RenderWorldFor(world)
 	state.Cameras[0].Camera.ClearColor.A = .5
 	incrementalFrame(t, world, canvas)
-	if !state.Composite2D.Direct || state.Composite2D.CacheBytes != 0 {
-		t.Fatal("transparent output cached")
+	if state.Composite2D.Direct || state.Composite2D.CacheBytes == 0 || state.compositors2D[compositeViewKey2D{Camera: 1}].layer.end != 100 {
+		t.Fatal("transparent output was not isolated")
 	}
 	state.Cameras[0].Camera.ClearColor.A = 1
 	world.Insert(entities[0], Shader[graphics.Material2DShader]{Program: new(graphics.Material2DShader)})
 	incrementalFrame(t, world, canvas)
-	if !state.Composite2D.Direct || state.Composite2D.CacheBytes != 0 {
-		t.Fatal("custom shader cached")
+	if view := state.compositors2D[compositeViewKey2D{Camera: 1}]; view.layer.start != 1 || view.layer.end != 100 {
+		t.Fatal("custom shader entered the cached layer")
 	}
 	world.Remove[Shader[graphics.Material2DShader]](entities[0])
 	RegisterTextRenderer2D(world)
@@ -384,7 +465,20 @@ func TestComposite2DOnlyFirstCameraOwnsOpaqueBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	incrementalFrame(t, world, canvas)
-	if len(state.compositors2D) != 1 {
-		t.Fatal("later camera erased previous output with an opaque cache")
+	view := state.compositors2D[compositeViewKey2D{Camera: 2}]
+	if view.target != nil {
+		t.Fatal("single small overlay allocated a cache")
+	}
+	if err := world.Insert(entities[1], UITargetCamera{Entity: 2}); err != nil {
+		t.Fatal(err)
+	}
+	incrementalFrame(t, world, canvas)
+	if view.layer.end != 2 || view.target == nil || state.Composite2D.CacheBytes != 2*1280*720*4 {
+		t.Fatalf("later camera did not use a transparent layer: %+v", state.Composite2D)
+	}
+	state.Cameras = state.Cameras[:1]
+	incrementalFrame(t, world, canvas)
+	if view.target != nil || len(state.compositors2D) != 1 {
+		t.Fatal("retired overlay retained its target")
 	}
 }

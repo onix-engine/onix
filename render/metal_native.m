@@ -204,7 +204,7 @@ static const char *onix_metal_source =
 "  float distance=length(max(q,float2(0.0f)))+min(max(q.x,q.y),0.0f)-radius;\n"
 "  float clipCoverage=clamp(0.5f-distance/max(fwidth(distance),0.0001f),0.0f,1.0f);\n"
 "  color.a*=in.clipParams.y>0.5f ? clipCoverage : 1.0f;\n"
-"  return float4(color.rgb*color.a,color.a);\n"
+"  return float4(color.rgb*(in.clipParams.y < -0.5f ? in.color.a : color.a),color.a);\n"
 "}\n"
 "struct ShapeIn {\n"
 "  float3 position [[attribute(0)]];\n"

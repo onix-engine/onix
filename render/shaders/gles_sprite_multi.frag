@@ -31,5 +31,5 @@ void main() {
     if (coverage[slot] > 0.5) sampled = vec4(1.0, 1.0, 1.0, sampled.r);
     color = sampled * tint;
     if (clipParams.y > 0.5) color.a *= roundedClipCoverage(position2D, clipRect, clipParams.x);
-    color.rgb *= color.a;
+    color.rgb *= clipParams.y < -0.5 ? tint.a : color.a;
 }

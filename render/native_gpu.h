@@ -59,19 +59,12 @@ void onix_vk_set_mesh_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixG
     OnixGPUShader unlit, OnixGPUShader depth, OnixGPUShader basic);
 void onix_vk_set_picking_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment);
 
-OnixGPUDriver *onix_dx_create(
-    OnixGPUSurface surface,
-    OnixGPUShader sprite_vertex,
-	OnixGPUShader sprite_fragment,
-	OnixGPUShader shape_vertex,
-	OnixGPUShader shape_fragment,
-	OnixGPUShader mesh_vertex,
-	OnixGPUShader mesh_fragment,
-	OnixGPUShader mesh_unlit_fragment,
-	OnixGPUShader mesh_depth_fragment,
-	OnixGPUShader mesh_basic_fragment,
-	OnixGPUShader picking_vertex,
-	OnixGPUShader picking_fragment);
+OnixGPUDriver *onix_dx_create(OnixGPUSurface surface, OnixGPUShader sprite_vertex, OnixGPUShader sprite_fragment,
+    OnixGPUShader shape_vertex, OnixGPUShader shape_fragment);
+int onix_dx_set_mesh_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment,
+    OnixGPUShader unlit, OnixGPUShader depth, OnixGPUShader basic);
+int onix_dx_set_picking_shaders(OnixGPUDriver *driver, OnixGPUShader vertex, OnixGPUShader fragment);
+
 void onix_gpu_destroy(OnixGPUDriver *driver);
 int onix_gpu_resize(OnixGPUDriver *driver, uint32_t width, uint32_t height);
 

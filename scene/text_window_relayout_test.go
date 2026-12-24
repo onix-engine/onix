@@ -133,7 +133,8 @@ func TestTextEditedHardLinesMatchFullLayout(t *testing.T) {
 			full.OutlineWidth, full.LetterSpacing, full.TabWidth = text.OutlineWidth, text.LetterSpacing, text.TabWidth
 			full.glyphBand = text.glyphBand
 			if !text.ensureLayout() || !full.ensureLayout() || text.layoutWidth != full.layoutWidth || text.layoutHeight != full.layoutHeight ||
-				!slices.Equal(text.lines, full.lines) || !slices.Equal(text.glyphs, full.glyphs) || !slices.Equal(text.outlineGlyphs, full.outlineGlyphs) {
+				!slices.Equal(text.lines, full.lines) || !slices.Equal(text.wrapRangeCache, full.wrapRangeCache) ||
+				!slices.Equal(text.glyphs, full.glyphs) || !slices.Equal(text.outlineGlyphs, full.outlineGlyphs) {
 				t.Fatalf("layout mismatch for mode %v after edit: %q", mode, value)
 			}
 		}

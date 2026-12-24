@@ -24,22 +24,3 @@ var glesPickingFragment string
 
 //go:embed shaders/gles_shape.frag
 var glesShapeFragment string
-
-//go:embed shaders/gles_mesh.compact.vert
-var glesMeshVertex string
-
-//go:embed shaders/gles_mesh.frag
-var glesMeshFragment string
-
-//go:embed shaders/gles_mesh_unlit.frag
-var glesMeshUnlitFragment string
-
-//go:embed shaders/gles_mesh_depth.frag
-var glesMeshDepthFragment string
-
-//go:embed shaders/gles_mesh_basic.frag
-var glesMeshBasicFragment string
-
-func glMeshFragment(variant int) string {
-	return [meshVariantCount]string{glesMeshFragment, glesMeshUnlitFragment, glesMeshDepthFragment, glesMeshBasicFragment}[variant]
-}

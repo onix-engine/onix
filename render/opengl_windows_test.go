@@ -21,7 +21,13 @@ func TestOpenGLNativeRendering(t *testing.T) {
 	root := t.TempDir()
 	binary := filepath.Join(root, "opengl_test.exe")
 	var args []string
-	for index, source := range []string{spriteMultiVertexGLSL, spriteMultiFragmentGLSL, glesSpriteVertex, glesSpriteFragment, glesShapeVertex, glesShapeFragment, glesMeshVertex, glesMeshFragment, glesMeshVertex, glesMeshUnlitFragment, glesMeshVertex, glesMeshDepthFragment, glesMeshVertex, glesMeshBasicFragment, glesPickingVertex, glesPickingFragment} {
+	mesh := meshSources.load(packedMeshShaders)
+	sources := []string{spriteMultiVertexGLSL, spriteMultiFragmentGLSL, glesSpriteVertex, glesSpriteFragment, glesShapeVertex, glesShapeFragment}
+	for variant := range meshVariantCount {
+		sources = append(sources, mesh[meshVertexIndex], mesh[variant])
+	}
+	sources = append(sources, glesPickingVertex, glesPickingFragment)
+	for index, source := range sources {
 		name := filepath.Join(root, string(rune('a'+index))+".glsl")
 		if err := os.WriteFile(name, []byte(platformGLShaderSource(source)), 0600); err != nil {
 			t.Fatal(err)

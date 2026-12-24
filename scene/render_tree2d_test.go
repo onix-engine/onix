@@ -20,7 +20,8 @@ func TestRenderTree2DRetainsIdentityAndReparents(t *testing.T) {
 	}
 	identity := child.id
 	state := RenderWorldFor(world)
-	if len(state.Cameras) == 0 || len(cache.visiblePositions(world, state.Cameras[0])) != 2 {
+	view := state.compositors2D[compositeViewKey2D{Camera: 1}]
+	if view == nil || len(view.visiblePositions) != 2 {
 		t.Fatal("render tree did not retain camera visibility metadata")
 	}
 
@@ -70,10 +71,12 @@ func TestRenderTree2DCameraRoutesMixedNodeInPaintOrder(t *testing.T) {
 	if len(tree.items) != 3 || !tree.nodes[entities[0]].mixedCamera {
 		t.Fatal("fixture did not produce world and UI parts for the same node")
 	}
+	view := compositor2D{tree: tree}
 	for _, entity := range []ecs.Entity{camera.Entity, 2} {
 		camera.Entity = entity
-		want := slices.Clone(visibleRenderItems2D(world, tree.items, camera))
-		if actual := tree.visiblePositions(world, camera); !slices.Equal(actual, want) {
+		want := visibleRenderItems2D(world, tree.items, camera)
+		view.selectLayer(&camera, true)
+		if actual := view.visiblePositions; !slices.Equal(actual, want) {
 			t.Fatalf("camera %d selected positions %v, want %v", entity, actual, want)
 		}
 	}

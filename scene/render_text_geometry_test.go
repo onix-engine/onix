@@ -29,7 +29,7 @@ func TestText2DInkOffsetAffectsPaintOnly(t *testing.T) {
 		t.Fatal("ink offset changed caret geometry")
 	}
 	paint := text.paintSnapshot()
-	items := text.appendRenderItems(nil, 1, mgl32.Ident4(), clipRect2D{}, true, 0, &paint)
+	items := text.appendRenderItems(nil, renderItem2D{entity: 1, transform: mgl32.Ident4(), ui: true}, &paint)
 	if len(items) == 0 || items[0].transform[13] != -2 {
 		t.Fatalf("paint offset=%v, want -2", items)
 	}

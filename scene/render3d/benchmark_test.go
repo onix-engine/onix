@@ -59,13 +59,13 @@ func BenchmarkRender3DPreparedFrame(b *testing.B) {
 }
 
 func BenchmarkMeshDeformationUpdate(b *testing.B) {
-	for _, active := range []bool{false, true} {
-		b.Run(fmt.Sprint(active), func(b *testing.B) {
+	for _, mode := range []string{"empty", "static", "moving"} {
+		b.Run(mode, func(b *testing.B) {
 			world := ecs.NewWorld()
 			Register(world)
 			var joints []ecs.Entity
 			var inverse []mgl32.Mat4
-			if active {
+			if mode != "empty" {
 				spawner := world.NewSpawner1[scene.GlobalTransform]()
 				for i := range 8 {
 					joints = append(joints, spawner.Spawn(scene.GlobalTransform{Matrix: mgl32.Translate3D(float32(i), 0, 0)}))
@@ -85,6 +85,9 @@ func BenchmarkMeshDeformationUpdate(b *testing.B) {
 			update()
 			b.ReportAllocs()
 			for b.Loop() {
+				if mode == "moving" {
+					world.GetMut[scene.GlobalTransform](joints[0]).Matrix[12]++
+				}
 				update()
 			}
 		})

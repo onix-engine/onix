@@ -5,13 +5,13 @@ import (
 	"errors"
 	"math"
 	"reflect"
-	"slices"
 	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
@@ -47,7 +47,28 @@ func UpdateDeformationsSystem(name string) ecs.SystemConfig {
 	return ecs.SystemConfig{Name: name, System: updateMeshDeformations3D}
 }
 
+// A system can run in different query scopes. A changed owner, joint,
+// binding, hierarchy or inherited activity invalidates the previous result.
+type deformationRevision3D struct {
+	scope                   *ecs.QueryScope
+	scopeVersion, structure uint64
+	transforms, bindings    uint64
+	parents, activity       uint64
+}
+
 func updateMeshDeformations3D(context *ecs.SystemContext) error {
+	world := context.World
+	cached := world.FrameValue[deformationRevision3D, deformationRevision3D]()
+	var next deformationRevision3D
+	next.scope, next.scopeVersion = world.QueryScopeKey()
+	next.structure = world.StructureVersion()
+	next.transforms, _ = world.ComponentValueRevision[scene.GlobalTransform]()
+	next.parents, _ = world.ComponentValueRevision[scene.Parent]()
+	next.activity, _ = world.ComponentValueRevision[scene.Activity]()
+	next.bindings, _ = world.ComponentValueRevision[Deformation]()
+	if next == *cached {
+		return nil
+	}
 	var hierarchy *scene.Hierarchy
 	for entity, access := range context.World.Query[Deformation]().All {
 		deformation := access.Ref()
@@ -82,6 +103,8 @@ func updateMeshDeformations3D(context *ecs.SystemContext) error {
 			deformation.NodeMatrices = deformationMatrices(context.World, meshFromWorld, deformation.NodeEntities, deformation.NodeInverseBind, deformation.NodeMatrices)
 		}
 	}
+	next.bindings, _ = world.ComponentValueRevision[Deformation]()
+	*cached = next
 	return nil
 }
 
@@ -123,25 +146,26 @@ type extractedMesh3D struct {
 }
 
 type meshSnapshot3D struct {
-	deformation                    *Deformation
-	mesh                           *graphics.Mesh
+	*materialSnapshot3D
+	deformation                         *Deformation
+	mesh                                *graphics.Mesh
+	entity                              ecs.Entity
+	transform                           mgl32.Mat4
+	meshHandle                          render.MeshHandle
+	meshPrepared                        uint64
+	meshKey, firstIndex, indexCount     uint32
+	noReflection, noShadow, noOcclusion bool
+}
+
+type materialSnapshot3D struct {
 	material                       graphics.Material3DData
-	entity                         ecs.Entity
 	surfaceTextures                [render.MeshSurfaceTextureSlots]render.TextureHandle
-	transform                      mgl32.Mat4
+	prepared                       uint64
 	normalTextureHandle            render.TextureHandle
-	shaderHandle                   render.MeshShaderHandle
 	textureHandle                  render.TextureHandle
 	metallicRoughnessTextureHandle render.TextureHandle
-	meshHandle                     render.MeshHandle
-	meshKey                        uint32
+	shaderHandle                   render.MeshShaderHandle
 	surfaceTextureFlags            uint32
-	firstIndex                     uint32
-	indexCount                     uint32
-	noReflection                   bool
-	noShadow                       bool
-	noOcclusion                    bool
-	prepared                       uint64
 }
 
 type extractedMeshCandidate3D struct {
@@ -152,7 +176,7 @@ type extractedMeshCandidate3D struct {
 	scene                               uint64
 	entity                              ecs.Entity
 	transform                           mgl32.Mat4
-	cpuBounds                           graphics.BoundingSphere
+	cpuBounds, localBounds, worldBounds graphics.BoundingSphere
 	cpuReady                            bool
 	customShader                        bool
 	noShadow, noOcclusion, noReflection bool
@@ -267,10 +291,15 @@ type World struct {
 	meshKeys          map[*graphics.Mesh]uint32
 	white             *graphics.Texture
 	fxaaMesh          *graphics.Mesh
+	recentMaterials   [2]*materialSnapshot3D
+	materials         []material3DReader
 	lights            []extractedLight3D
 	viewOrder         []ecs.Entity
 	snapshotBlocks    [][]meshSnapshot3D
-	materials         []material3DReader
+	materialSlots     []*materialSnapshot3D
+	materialCount     int
+	materialRetention reuse.Retention
+	candidateRevision uint64
 	meshKeyRetention  reuse.MapRetention
 	snapshotRetention reuse.Retention
 	previousSnapshots int
@@ -340,6 +369,7 @@ func (state *World) Dispose() error {
 	}
 	clear(state.views)
 	state.snapshotBlocks = nil
+	state.materialSlots, state.recentMaterials, state.materialCount = nil, [2]*materialSnapshot3D{}, 0
 	state.snapshotCount, state.previousSnapshots = 0, 0
 	state.meshKeys = nil
 	state.viewOrder = state.viewOrder[:0]
@@ -378,12 +408,15 @@ func (state *World) materialFor(world *ecs.World, entity ecs.Entity, slot int) g
 	if state != nil {
 		readers = state.materials
 	}
-	result := graphics.NewStandardMaterial(graphics.White).Material3D()
+	var result graphics.Material3DData
+	var found bool
 	for index := len(readers) - 1; index >= 0; index-- {
-		if value, ok := readers[index](world, entity, slot); ok {
-			result = value
+		if result, found = readers[index](world, entity, slot); found {
 			break
 		}
+	}
+	if !found {
+		result = graphics.NewStandardMaterial(graphics.White).Material3D()
 	}
 	if shader, ok := world.Get[scene.Shader[graphics.MeshShader]](entity); ok {
 		result.Shader, result.Custom = shader.Program, shader.Custom
@@ -450,6 +483,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 	state.viewOrder = state.viewOrder[:0]
 	state.extraction++
 	state.previousSnapshots, state.snapshotCount = state.snapshotCount, 0
+	state.materialCount, state.recentMaterials = 0, [2]*materialSnapshot3D{}
 	state.meshKeys = state.meshKeyRetention.Trim(state.meshKeys, 64)
 	clear(state.meshKeys)
 	if state.meshKeys == nil {
@@ -513,6 +547,15 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 	state.extractLocalLights[AreaLight](world)
 
 	meshScratch := world.FrameScratch[extractedMeshes3DScratch, extractedMeshCandidate3D]()
+	// A structural change invalidates marker components and table rows.
+	// Layer and parent writes can also change inherited routing in place.
+	revision := world.StructureVersion()
+	for _, t := range [...]ecs.ComponentType{ecs.Type[scene.SceneLayer](), ecs.Type[scene.RenderLayers](), ecs.Type[scene.Parent]()} {
+		value, _ := t.ValueRevision(world)
+		revision += value
+	}
+	reuseCandidates := state.candidateRevision == revision
+	state.candidateRevision = 0
 	var deformationErr error
 	for entity, access := range world.Query2[Mesh, scene.GlobalTransform]().All {
 		mesh := access.A.Get()
@@ -524,7 +567,21 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		if visibility, ok := world.Get[scene.Visibility](entity); ok && !visibility.Visible {
 			continue
 		}
-		deformation := world.GetMut[Deformation](entity)
+		// Check the row identity even with unchanged revisions: query scopes
+		// and visibility can change the compacted order.
+		if n := len(meshScratch.Values); reuseCandidates && n < cap(meshScratch.Values) {
+			prev := &meshScratch.Values[:n+1][n]
+			if prev.entity == entity && prev.mesh == mesh.Mesh && prev.deformation == nil {
+				prev.first, prev.count = -1, max(1, len(mesh.Mesh.Submeshes))
+				if prev.transform != transform.Matrix || prev.localBounds != mesh.Mesh.Bounds {
+					prev.transform, prev.localBounds = transform.Matrix, mesh.Mesh.Bounds
+					prev.worldBounds = worldSphere3D(&prev.transform, prev.localBounds)
+				}
+				meshScratch.Values = meshScratch.Values[:n+1]
+				continue
+			}
+		}
+		deformation := world.GetRef[Deformation](entity)
 		customShader := false
 		deformed := deformation != nil && (len(mesh.Mesh.Skin) != 0 || len(mesh.Mesh.MorphTargets) != 0)
 		if deformed {
@@ -544,10 +601,12 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		meshScratch.Values = append(meshScratch.Values, extractedMeshCandidate3D{
 			entity: entity, scene: scene.LayerForEntity(world, entity).ID,
 			mesh: mesh.Mesh, layers: scene.LayersForEntity(world, entity), deformation: deformation,
-			transform: transform.Matrix, customShader: customShader, first: -1, count: max(1, len(mesh.Mesh.Submeshes)),
+			transform: transform.Matrix, localBounds: mesh.Mesh.Bounds, worldBounds: worldSphere3D(&transform.Matrix, mesh.Mesh.Bounds),
+			customShader: customShader, first: -1, count: max(1, len(mesh.Mesh.Submeshes)),
 			noShadow: noShadow, noOcclusion: noOcclusion, noReflection: noReflection,
 		})
 	}
+	state.candidateRevision = revision
 	meshScratch.ReleaseUnused()
 	for _, camera := range cameras {
 		if camera.Pipeline != scene.CameraPipeline3D {
@@ -593,18 +652,21 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 			if !camera.RenderLayers.Intersects(base.layers) {
 				continue
 			}
-			bounds := base.mesh.Bounds
+			bounds := base.worldBounds
 			var vertices []render.Vertex3D
 			if deformation := base.deformation; deformation != nil && (len(base.mesh.Skin) != 0 || len(base.mesh.MorphTargets) != 0) {
 				needsCPU := !gpuDeformation || base.customShader
 				if needsCPU {
 					if !base.cpuReady {
+						// CPU fallback is the only extraction path that writes geometry.
+						deformation = world.GetMut[Deformation](base.entity)
 						deformation.vertices, deformationErr = base.mesh.DeformVertices(deformation.vertices, deformation.MorphWeights, deformation.JointMatrices)
 						if deformationErr != nil {
 							break
 						}
 						base.cpuVertices = deformation.vertices
-						base.cpuBounds = meshVertexBounds3D(base.cpuVertices)
+						base.localBounds = meshVertexBounds3D(base.cpuVertices)
+						base.cpuBounds = worldSphere3D(&base.transform, base.localBounds)
 						base.cpuReady = true
 					}
 					vertices = base.cpuVertices
@@ -613,14 +675,21 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 			}
 			gpuDeformed := base.deformation != nil && len(vertices) == 0 && (len(base.mesh.Skin) != 0 || len(base.mesh.MorphTargets) != 0)
 			for partIndex := 0; partIndex < base.count; partIndex++ {
-				transform := base.partTransform(partIndex)
-				position := transform.Mul4x1(bounds.Center.Vec4(1)).Vec3()
-				scale := max(transform.Col(0).Vec3().Len(), transform.Col(1).Vec3().Len(), transform.Col(2).Vec3().Len())
-				visible := gpuDeformed || view.frustum.containsSphere(position, bounds.Radius*scale)
+				sphere := bounds
+				if base.deformation != nil && len(base.deformation.NodeMatrices) != 0 && len(base.mesh.Submeshes) != 0 && base.mesh.Submeshes[partIndex].Node >= 0 {
+					transform := base.partTransform(partIndex)
+					local := base.mesh.Bounds
+					if len(vertices) != 0 {
+						local = base.localBounds
+					}
+					sphere = worldSphere3D(&transform, local)
+				}
+				position := sphere.Center
+				visible := gpuDeformed || view.frustum.containsSphere(position, sphere.Radius)
 				var shadows uint32
 				if view.shadowActive && !base.noShadow {
 					for index, shadow := range view.shadow.views[:view.shadow.count] {
-						if gpuDeformed || shadow.frustum.containsSphere(position, bounds.Radius*scale) {
+						if gpuDeformed || shadow.frustum.containsSphere(position, sphere.Radius) {
 							shadows |= 1 << index
 						}
 					}
@@ -637,7 +706,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 				if visible {
 					view.extracted = append(view.extracted, item)
 				}
-				material := snapshot.material
+				material := &snapshot.material
 				if shadows != 0 && material.AlphaMode != graphics.AlphaBlend && !material.Surface.Unlit && material.Shader == nil {
 					for index, shadow := range view.shadow.views[:view.shadow.count] {
 						if shadows&(1<<index) != 0 {
@@ -691,7 +760,8 @@ func prepareRenderResources3D(context *ecs.SystemContext) (err error) {
 		clear(shaderHandles)
 		clear(textureHandles)
 	}()
-	whiteHandle, err := prepareRenderResource3D(textureHandles, state.white, graphics.DeviceFor(context.World))
+	device := graphics.DeviceFor(context.World)
+	whiteHandle, err := prepareRenderResource3D(textureHandles, state.white, device)
 	if err != nil {
 		return err
 	}
@@ -709,55 +779,58 @@ func prepareRenderResources3D(context *ecs.SystemContext) (err error) {
 			opaqueCount := 0
 			for index := range view.extracted {
 				item := &view.extracted[index]
-				if len(item.vertices) == 0 {
-					item.meshHandle, err = prepareRenderResource3D(meshHandles, item.mesh, graphics.DeviceFor(context.World))
-					if err != nil {
-						return errutil.Wrap("ecs: prepare 3D mesh: ", err)
-					}
-				}
-				if item.prepared != state.preparation {
-					material := item.material
-					item.surfaceTextureFlags = 0
-					for slot, texture := range material.Surface.Textures() {
-						item.surfaceTextures[slot] = render.TextureHandle{}
+				slot := item.materialSnapshot3D
+				if slot.prepared != state.preparation {
+					material := &slot.material
+					slot.surfaceTextureFlags = 0
+					for textureIndex, texture := range material.Surface.Textures() {
+						slot.surfaceTextures[textureIndex] = render.TextureHandle{}
 						if texture != nil {
-							item.surfaceTextureFlags |= render.MeshSurfaceTextureFlag(slot)
-							item.surfaceTextures[slot], err = prepareRenderResource3D(textureHandles, texture, graphics.DeviceFor(context.World))
+							slot.surfaceTextureFlags |= render.MeshSurfaceTextureFlag(textureIndex)
+							slot.surfaceTextures[textureIndex], err = prepareRenderResource3D(textureHandles, texture, device)
 							if err != nil {
 								return errutil.Wrap("ecs: prepare surface texture: ", err)
 							}
 						}
 					}
 					if material.Shader != nil {
-						item.shaderHandle, err = prepareRenderResource3D(shaderHandles, material.Shader, graphics.DeviceFor(context.World))
+						slot.shaderHandle, err = prepareRenderResource3D(shaderHandles, material.Shader, device)
 						if err != nil {
 							return errutil.Wrap("ecs: prepare 3D material shader: ", err)
 						}
 					} else {
-						item.shaderHandle = render.MeshShaderHandle{}
+						slot.shaderHandle = render.MeshShaderHandle{}
 					}
-					item.textureHandle = whiteHandle
+					slot.textureHandle = whiteHandle
 					if material.BaseColorTexture != nil {
-						item.textureHandle, err = prepareRenderResource3D(textureHandles, material.BaseColorTexture, graphics.DeviceFor(context.World))
+						slot.textureHandle, err = prepareRenderResource3D(textureHandles, material.BaseColorTexture, device)
 						if err != nil {
 							return errutil.Wrap("ecs: prepare 3D material texture: ", err)
 						}
 					}
-					item.normalTextureHandle = render.TextureHandle{}
+					slot.normalTextureHandle = render.TextureHandle{}
 					if material.NormalTexture != nil {
-						item.normalTextureHandle, err = prepareRenderResource3D(textureHandles, material.NormalTexture, graphics.DeviceFor(context.World))
+						slot.normalTextureHandle, err = prepareRenderResource3D(textureHandles, material.NormalTexture, device)
 						if err != nil {
 							return errutil.Wrap("ecs: prepare 3D normal texture: ", err)
 						}
 					}
-					item.metallicRoughnessTextureHandle = render.TextureHandle{}
+					slot.metallicRoughnessTextureHandle = render.TextureHandle{}
 					if material.MetallicRoughnessTexture != nil {
-						item.metallicRoughnessTextureHandle, err = prepareRenderResource3D(textureHandles, material.MetallicRoughnessTexture, graphics.DeviceFor(context.World))
+						slot.metallicRoughnessTextureHandle, err = prepareRenderResource3D(textureHandles, material.MetallicRoughnessTexture, device)
 						if err != nil {
 							return errutil.Wrap("ecs: prepare 3D metallic roughness texture: ", err)
 						}
 					}
-					item.prepared = state.preparation
+					slot.prepared = state.preparation
+				}
+				// A CPU picking view can visit the shared snapshot before a GPU view.
+				if len(item.vertices) == 0 && item.meshPrepared != state.preparation {
+					item.meshHandle, err = prepareRenderResource3D(meshHandles, item.mesh, device)
+					if err != nil {
+						return errutil.Wrap("ecs: prepare 3D mesh: ", err)
+					}
+					item.meshPrepared = state.preparation
 				}
 				// Partition prepared snapshots in place. The two phases borrow
 				// disjoint ranges instead of retaining duplicate material records.
@@ -781,8 +854,8 @@ func sortRenderPhases3D(context *ecs.SystemContext) error {
 	state := WorldFor(context.World)
 	for _, entity := range state.viewOrder {
 		view := state.views[entity]
-		slices.SortFunc(view.opaque.items, compareOpaque3D)
-		slices.SortFunc(view.transparent.items, func(a, b extractedMesh3D) int {
+		smallsort.SortFunc(view.opaque.items, compareOpaque3D)
+		smallsort.SortFunc(view.transparent.items, func(a, b extractedMesh3D) int {
 			if a.distance > b.distance {
 				return -1
 			}
@@ -946,7 +1019,7 @@ func render3DView(c *graphics.Canvas2D, state *World, view *renderView3D) error 
 func (view *renderView3D) appendPhase(items []extractedMesh3D, picking bool) {
 	pass := view.lighting.Params[1]
 	for _, item := range items {
-		material := item.material
+		material := &item.material
 		if pass == render.MeshPassOcclusionDepth && (item.noOcclusion || material.Surface.Unlit || material.Shader != nil || material.AlphaMode == graphics.AlphaBlend) {
 			continue
 		}
@@ -957,10 +1030,11 @@ func (view *renderView3D) appendPhase(items []extractedMesh3D, picking bool) {
 			continue
 		}
 		shader := item.shaderHandle
+		customShader := material.Shader != nil
 		if pass == render.MeshPassReflectionCapture || pass == render.MeshPassReflectionDepth || pass == render.MeshPassReflectionOcclusion {
 			// Custom stages cannot encode radiance or depth. Their standard
 			// geometry blocks rays, with an invalid color for IBL fallback.
-			material.Shader = nil
+			customShader = false
 			shader = render.MeshShaderHandle{}
 		}
 		uv := [4]float32{1, 1, 0, 0}
@@ -995,8 +1069,8 @@ func (view *renderView3D) appendPhase(items []extractedMesh3D, picking bool) {
 			materialMode += 4096
 		}
 		custom := material.Custom
-		if material.Shader == nil {
-			s := material.Surface
+		if !customShader {
+			s := &material.Surface
 			sinRotation, cosRotation := float64(0), float64(1)
 			if s.AnisotropyStrength > 0 {
 				sinRotation, cosRotation = math.Sincos(float64(s.AnisotropyRotation))
@@ -1080,6 +1154,17 @@ func (view *renderView3D) appendPhase(items []extractedMesh3D, picking bool) {
 	}
 }
 
+func worldSphere3D(transform *mgl32.Mat4, local graphics.BoundingSphere) graphics.BoundingSphere {
+	// Only the longest basis vector contributes to the radius.
+	var squared float32
+	for i := 0; i < 12; i += 4 {
+		x, y, z := transform[i], transform[i+1], transform[i+2]
+		squared = max(squared, x*x+y*y+z*z)
+	}
+	scale := float32(math.Sqrt(float64(squared)))
+	return graphics.BoundingSphere{Center: transform.Mul4x1(local.Center.Vec4(1)).Vec3(), Radius: local.Radius * scale}
+}
+
 func meshVertexBounds3D(vertices []render.Vertex3D) graphics.BoundingSphere {
 	if len(vertices) == 0 {
 		return graphics.BoundingSphere{}
@@ -1141,7 +1226,39 @@ func (state *World) appendSnapshot() *meshSnapshot3D {
 	state.snapshotCount++
 	return snapshot
 }
+
+// Two recent values also cover alternating material slots. Keep the cache
+// frame-local: a caller may edit a material pointer without an ECS write.
+func (state *World) captureMaterial(value graphics.Material3DData) *materialSnapshot3D {
+	for _, m := range state.recentMaterials {
+		if m != nil && m.material == value {
+			return m
+		}
+	}
+	i := state.materialCount
+	if i == len(state.materialSlots) {
+		if i < cap(state.materialSlots) {
+			state.materialSlots = state.materialSlots[:i+1]
+		} else {
+			state.materialSlots = append(state.materialSlots, nil)
+		}
+	}
+	m := state.materialSlots[i]
+	if m == nil {
+		m = new(materialSnapshot3D)
+		state.materialSlots[i] = m
+	}
+	m.material = value
+	state.recentMaterials[i&1] = m
+	state.materialCount++
+	return m
+}
+
 func (state *World) releaseSnapshots() {
+	for _, slot := range state.materialSlots[state.materialCount:] {
+		*slot = materialSnapshot3D{}
+	}
+	state.materialSlots = state.materialRetention.Trim(state.materialSlots[:state.materialCount], 2)
 	for i := state.snapshotCount; i < state.previousSnapshots; i++ {
 		*state.snapshotAt(i) = meshSnapshot3D{}
 	}
@@ -1178,7 +1295,7 @@ func (state *World) captureMesh(world *ecs.World, base *extractedMeshCandidate3D
 		}
 		*state.appendSnapshot() = meshSnapshot3D{
 			entity: base.entity, mesh: base.mesh, meshKey: meshKey,
-			material: state.materialFor(world, base.entity, slot), transform: base.partTransform(index),
+			materialSnapshot3D: state.captureMaterial(state.materialFor(world, base.entity, slot)), transform: base.partTransform(index),
 			deformation: base.deformation, firstIndex: part.FirstIndex, indexCount: part.IndexCount,
 			noShadow: base.noShadow, noOcclusion: base.noOcclusion, noReflection: base.noReflection,
 		}

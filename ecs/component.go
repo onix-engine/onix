@@ -277,10 +277,16 @@ func (c *columnState) ranges(kind filterKind) []tickRange {
 func (world *World) registerComponent[T any]() componentID {
 	id := world.identifyComponent(reflect.TypeFor[T]())
 	if info := &world.componentInfos[id]; info.newColumn == nil {
-		info.newColumn = newTypedColumn[T]
-		info.removeValue = removeValue[T]
+		info.bindStorage(newTypedColumn[T], removeValue[T])
 	}
 	return id
+}
+
+// Share both write barriers across component types on first registration.
+//
+//go:noinline
+func (info *componentInfo) bindStorage(create func() *columnState, remove func(*columnState, int, *columnState)) {
+	info.newColumn, info.removeValue = create, remove
 }
 
 func newTypedColumn[T any]() *columnState {

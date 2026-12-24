@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+func TestDirectX2DExecutableOmits3DShaders(t *testing.T) {
+	check2DExecutable(t, "Win32", directXShapeFragment,
+		readShader(t, "directx_mesh.vert.cso"), []byte(packedMeshShaders), directXPickingVertex, directXPickingFragment)
+}
+
 func TestDirectXNativeRendering(t *testing.T) {
 	for _, compiler := range []string{"gcc", "g++"} {
 		if _, err := exec.LookPath(compiler); err != nil {

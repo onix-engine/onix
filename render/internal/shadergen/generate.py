@@ -110,3 +110,5 @@ with tempfile.TemporaryDirectory(prefix='onix-shader-') as temporary:
 
     for module in sorted(shaders.glob('vulkan_*.spv')):
         subprocess.run([optimizer, '--strip-debug', str(module), '-o', str(module)], check=True)
+
+    subprocess.run(['go', 'run', './internal/shadergen/pack.go'], cwd=root, check=True)

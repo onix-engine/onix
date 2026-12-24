@@ -6,7 +6,6 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/mgl32"
 )
 
@@ -59,7 +58,7 @@ func TestRenderBatchesDoNotCombineSeparateScenes(t *testing.T) {
 		{scene: SceneLayer{ID: 2, Order: 2}, entity: 1},
 		{scene: SceneLayer{ID: 1, Order: 1}, entity: 10},
 	}
-	smallsort.SortFunc(items, compareRenderPhaseItem2D)
+	new(renderSnapshots2D).sortItems(items)
 	batches := 0
 	drawRenderPhase2D(graphics.NewCanvas2D(nil, 320, 180), w, items, DrawViews2D{}, false, func(*renderItem2D) bool { return true }, func(batch renderBatch2D, _ renderViewport2D, begin bool) {
 		if !begin || batch.end-batch.start != 1 {

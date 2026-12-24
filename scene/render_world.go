@@ -73,7 +73,7 @@ type RenderWorld struct {
 	registry2D            uint64
 	cameraRegistry        uint64
 	compositeFrame2D      uint64
-	compositeAllowed2D    bool
+	opaqueBackground2D    bool
 }
 
 type compositeViewKey2D struct {
@@ -134,7 +134,8 @@ func (state *RenderWorld) RegisterMaterial2D[T graphics.Material2D]() {
 		for entity := range world.QueryEntities(ecs.Type[MeshMaterial2D[T]]()).All {
 			if node := cache.nodes[entity]; node != nil && node.dirty == 0 {
 				material := material2DForEntity(world, entity)
-				for position := range node.positions {
+				for index := range node.positionCount() {
+					position := node.positionAt(index)
 					if cache.items[position].materialData() != material {
 						cache.mark(entity, renderNodeDirtyContent2D)
 						break

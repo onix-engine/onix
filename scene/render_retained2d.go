@@ -1,7 +1,6 @@
 package scene
 
 import (
-	"image"
 	"math"
 	"math/bits"
 	"slices"
@@ -20,7 +19,7 @@ type retainedEntity2D struct {
 	text                  *textPaint2D
 	snapshots             *renderSnapshots2D
 	sourceText            *textPaint2D
-	extra                 []int
+	extra                 []uint32
 	nineSlices            []NineSlice2D
 	sprites               []Sprite2D
 	texts                 []textPaint2D
@@ -138,12 +137,11 @@ func (tree *renderTree2D) rebuildLinks(hierarchy *Hierarchy) {
 	}
 }
 
-// A part identifies one output of a render node. Parts are assigned by node
-// when the tree rebuilds. They retain their slots through sparse updates.
+// Sparse edits preserve painter order. A part is its position until rebuild.
 type renderPart2D uint32
 
 func (tree *renderTree2D) itemForPart(part renderPart2D) *renderItem2D {
-	return &tree.items[tree.partPositions[part]]
+	return &tree.items[part]
 }
 
 func (node *retainedEntity2D) captureProperties(world *ecs.World, entity ecs.Entity, items []renderItem2D, paintLists bool) {
@@ -170,8 +168,13 @@ func (node *retainedEntity2D) captureProperties(world *ecs.World, entity ecs.Ent
 			node.paintList = nil
 		}
 	}
-	for position := range node.positions {
+	var bindings snapshotBindings2D
+	for index := range node.positionCount() {
+		position := node.positionAt(index)
 		item := &items[position]
+		if len(node.extra) != 0 {
+			bindings.bind(node, item)
+		}
 		if paintListsEnabled2D && item.paintSlot != 0 {
 			node.paintList.record(item, position)
 		}
@@ -187,44 +190,6 @@ func (node *retainedEntity2D) captureProperties(world *ecs.World, entity ecs.Ent
 func sameRenderCamera2D(a, b *renderItem2D) bool {
 	return a.ui == b.ui && a.target == b.target && a.scene.ID == b.scene.ID &&
 		a.layers.empty == b.layers.empty && slices.Equal(a.layers.blocks, b.layers.blocks)
-}
-
-type cameraRenderPositions2DScratch struct{}
-
-func (tree *renderTree2D) visiblePositions(world *ecs.World, camera ExtractedCamera) []uint32 {
-	visible := world.FrameScratch[visibleRenderItems2DScratch, uint32]()
-	visible.Values = tree.appendVisiblePositions(world, camera, visible.Values)
-	visible.ReleaseUnused()
-	return visible.Values
-}
-
-func (tree *renderTree2D) appendVisiblePositions(world *ecs.World, camera ExtractedCamera, dst []uint32) []uint32 {
-	// Nodes can emit parts that interleave with other nodes in painter order.
-	// Resolve routing per node, then use a bitset to emit in that order.
-	mask := world.FrameScratch[cameraRenderPositions2DScratch, uint64]()
-	mask.Values = reuse.Resize(mask.Values, (len(tree.items)+63)/64)
-	clear(mask.Values)
-	for _, node := range tree.nodes {
-		if node.first < 0 {
-			continue
-		}
-		if !node.mixedCamera && !tree.items[node.first].visibleIn(&camera) {
-			continue
-		}
-		for position := range node.positions {
-			if !node.mixedCamera || tree.items[position].visibleIn(&camera) {
-				mask.Values[position/64] |= uint64(1) << (position % 64)
-			}
-		}
-	}
-	for index, word := range mask.Values {
-		for word != 0 {
-			position := index*64 + bits.TrailingZeros64(word)
-			dst = append(dst, uint32(position))
-			word &= word - 1
-		}
-	}
-	return dst
 }
 
 func (node *retainedEntity2D) reset() {
@@ -248,25 +213,23 @@ func (node *retainedEntity2D) snapshotStorage() *renderSnapshots2D {
 	return node.snapshots
 }
 
-func (node *retainedEntity2D) snapshot(item renderItem2D) renderItem2D {
-	if item.snapshot[Sprite2D]() != nil {
-		sprite := *item.snapshot[Sprite2D]()
+func (node *retainedEntity2D) snapshot(item *renderItem2D) {
+	if source := item.snapshot[Sprite2D](); source != nil {
+		sprite := *source
 		if sprite.Slice != nil {
 			node.nineSlices = append(node.nineSlices, *sprite.Slice)
 			sprite.Slice = &node.nineSlices[len(node.nineSlices)-1]
 		}
 		node.sprites = append(node.sprites, sprite)
 		item.content = &node.sprites[len(node.sprites)-1]
-	}
-	if item.snapshot[textPaint2D]() != nil {
-		if node.sourceText != item.snapshot[textPaint2D]() {
-			node.sourceText = item.snapshot[textPaint2D]()
-			node.texts = append(node.texts, *item.snapshot[textPaint2D]())
+	} else if text := item.snapshot[textPaint2D](); text != nil {
+		if node.sourceText != text {
+			node.sourceText = text
+			node.texts = append(node.texts, *text)
 			node.text = &node.texts[len(node.texts)-1]
 		}
 		item.content = node.text
-	}
-	if effectSnapshots2D {
+	} else if effectSnapshots2D {
 		switch value := item.content.(type) {
 		case *ParticleEmitter2D:
 			item.content = node.snapshotStorage().addEmitter(*value)
@@ -279,7 +242,6 @@ func (node *retainedEntity2D) snapshot(item renderItem2D) renderItem2D {
 	if item.material2D != nil {
 		item.material2D = node.snapshotStorage().addMaterial(*item.material2D)
 	}
-	return item
 }
 
 // A single output needs no position allocation. Multi-part entities keep only
@@ -295,18 +257,7 @@ func (node *retainedEntity2D) positionAt(index int) int {
 	if index == 0 {
 		return node.first
 	}
-	return node.extra[index-1]
-}
-
-func (node *retainedEntity2D) positions(yield func(int) bool) {
-	if node.first < 0 || !yield(node.first) {
-		return
-	}
-	for _, position := range node.extra {
-		if !yield(position) {
-			return
-		}
-	}
+	return int(node.extra[index-1])
 }
 
 func (node *retainedEntity2D) releaseUnused() {
@@ -317,11 +268,11 @@ func (node *retainedEntity2D) releaseUnused() {
 	}
 }
 
-func (cache *renderTree2D) snapshot(node *retainedEntity2D, position int, item renderItem2D, device *render.Device) renderItem2D {
-	item = node.snapshot(item)
-	cache.paints[position] = preparePaintItem2D(&item, device)
+func (cache *renderTree2D) snapshot(node *retainedEntity2D, position int, device *render.Device) {
+	item := &cache.items[position]
+	node.snapshot(item)
 	item.paint = &cache.paints[position]
-	return item
+	cache.updatePaint(item, device)
 }
 
 type renderInput2D struct {
@@ -510,10 +461,9 @@ type renderTree2D struct {
 	damageFlags         []bool
 	dirty               []ecs.Entity
 	freeNodes           []*retainedEntity2D
-	partPositions       []uint32
 	hierarchyMarks      []uint64
 	hierarchyQueue      []ecs.Entity
-	damage              []renderDamage2D
+	damage              []renderPart2D
 	items               []renderItem2D
 	nodeBlocks          [][]retainedEntity2D
 	scope               ecs.QueryScope
@@ -521,9 +471,9 @@ type renderTree2D struct {
 	mutationVersion     uint64
 	hierarchyRetention  [2]reuse.Retention
 	stats               RenderPreparation2D
+	scroll              scrollMotion2D
 	textureMapRetention reuse.MapRetention
 	nodeMapRetention    reuse.MapRetention
-	partRetention       reuse.Retention
 	flagRetention       reuse.Retention
 	nodeRetention       reuse.Retention
 	damageRetention     reuse.Retention
@@ -550,27 +500,29 @@ type renderTree2D struct {
 	missing         bool
 	initialized     bool
 	damageValid     bool
+	worldMotion     bool
 	directFrames    uint8
 }
 
-type renderDamage2D struct {
-	previous image.Rectangle
-	part     renderPart2D
+// A second, clean extraction can discard the journal before a camera draws
+// the new generation. An empty journal cannot explain a generation change.
+func (cache *renderTree2D) hasDamageJournal() bool {
+	return cache.damageValid && len(cache.damage) != 0
 }
 
 func (cache *renderTree2D) recordDamage(node *retainedEntity2D) {
 	if cache.damageValid {
-		for position := range node.positions {
+		for index := range node.positionCount() {
+			position := node.positionAt(index)
 			cache.recordItemDamage(position)
 		}
 	}
 }
 
 func (cache *renderTree2D) recordItemDamage(position int) {
-	item := &cache.items[position]
-	if cache.damageValid && !cache.damageFlags[item.part] {
-		cache.damageFlags[item.part] = true
-		cache.damage = append(cache.damage, renderDamage2D{part: item.part, previous: item.paint.boundsRect(item)})
+	if cache.damageValid && !cache.damageFlags[position] {
+		cache.damageFlags[position] = true
+		cache.damage = append(cache.damage, renderPart2D(position))
 	}
 }
 
@@ -600,7 +552,7 @@ func (node *retainedEntity2D) readTransform(world *ecs.World, entity ecs.Entity,
 	return true
 }
 
-func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.World, entity ecs.Entity, items []renderItem2D) bool {
+func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.World, entity ecs.Entity, tree *renderTree2D) bool {
 	if !node.properties {
 		return false
 	}
@@ -618,9 +570,27 @@ func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.
 	if !finitePaintBounds2D(matrix[12], matrix[13], dx, dy) {
 		return false
 	}
-	// Fractional movement must rebuild glyph raster phases and exact bounds.
+	items := tree.items
+	// A single quad can take its exact position from the entity. Adding
+	// fractional deltas would accumulate rounding errors at tile edges.
 	if dx != float32(math.Trunc(float64(dx))) || dy != float32(math.Trunc(float64(dy))) {
-		return false
+		if node.positionCount() != 1 {
+			return false
+		}
+		item := &items[node.first]
+		if item.kind != renderItemShape2D && item.kind != renderItemSprite2D || item.transform != node.matrix {
+			return false
+		}
+		if item.paint.cacheable && item.paint.fringe != 0 {
+			x0, y0, x1, y1, _ := BoundsInSpace2D(matrix, item.anchor, item.width, item.height, item.ui)
+			if !finitePaintBounds2D(x0, y0, x1, y1) {
+				return false
+			}
+			item.paint.rawBounds = [4]float32{x0, y0, x1, y1}
+		}
+		item.transform, item.clip = matrix, clip
+		node.matrix, node.dirty = matrix, 0
+		return true
 	}
 	if node.text != nil {
 		if text := world.GetRef[Text2D](entity); text != nil {
@@ -633,17 +603,11 @@ func (node *retainedEntity2D) updateProperties(c *graphics.Canvas2D, world *ecs.
 			return false
 		}
 	}
-	for position := range node.positions {
+	for index := range node.positionCount() {
+		position := node.positionAt(index)
 		item := &items[position]
-		item.transform[12] += dx
-		item.transform[13] += dy
+		item.translate(dx, dy)
 		item.clip = clip
-		if item.paint.cacheable {
-			item.paint.rawBounds[0] += dx
-			item.paint.rawBounds[2] += dx
-			item.paint.rawBounds[1] += dy
-			item.paint.rawBounds[3] += dy
-		}
 	}
 	node.matrix = matrix
 	node.dirty = 0
@@ -686,8 +650,9 @@ func (cache *renderTree2D) syncInputs(world *ecs.World, state *RenderWorld) (cha
 
 func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld) []renderItem2D {
 	cache.stats = RenderPreparation2D{}
+	cache.worldMotion = false
 	for _, change := range cache.damage {
-		cache.damageFlags[change.part] = false
+		cache.damageFlags[change] = false
 	}
 	cache.damageRetention.Record(len(cache.damage))
 	cache.damage, cache.damageValid = cache.damage[:0], false
@@ -739,6 +704,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		if !cache.direct && !cache.missing && len(cache.dirty) == 0 && changes.mask == 0 {
 			cache.stats.Reused = len(cache.items)
 			if cache.stats.PaintUpdated != 0 {
+				cache.finishScroll()
 				cache.generation++
 			}
 			return cache.items
@@ -757,6 +723,14 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 			i := bits.TrailingZeros64(mask)
 			input := inputs[i]
 			changed := cache.changes.ChangedEntities(input.component)
+			// A uniform UI translation needs neither per-node dirty flags nor
+			// a second pass over the changed rows.
+			if propertiesOnly && !cache.direct && !cache.missing && cache.stats.PaintUpdated == 0 &&
+				changes.mask == 1<<i && input.component == ecs.Type[UIGlobalTransform]() &&
+				(changes.writes >= minScrollItems2D || len(cache.items) > len(cache.nodes)) && cache.moveSurface(world, changed) {
+				cache.capture(c, world, state)
+				return cache.items
+			}
 			if i < inheritedRenderInputs2D {
 				for entity := range changed.Unscoped().All {
 					cache.enqueueHierarchy(entity)
@@ -773,6 +747,7 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		if hierarchyChanged {
 			cache.markHierarchyChanges(world)
 		}
+		cache.finishScroll()
 		// Consume slot journals before deciding density by ECS entity count.
 		// One surface can own thousands of independently retained items.
 		if paintListsEnabled2D && changes.dirty&renderNodeDirtyPaintList2D != 0 && !cache.direct && !cache.missing && state.patchPaintLists2D != nil {
@@ -789,39 +764,43 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		// Dense changes use the sequential collector path; sparse changes reuse
 		// the retained order and touch only matching rows in the ECS tables.
 		full = cache.direct || cache.missing || !propertiesOnly && cache.dirtyNodes > len(cache.nodes)/4
-		cache.damageValid = !full && len(cache.dirty)+cache.stats.PaintUpdated <= max(16, len(cache.nodes)/8)
+		cache.damageValid = cache.damageValid && !full && len(cache.dirty)+cache.stats.PaintUpdated <= max(16, len(cache.nodes)/8)
 		if !full && propertiesOnly {
-			updated := 0
+			// Keep only nodes that need fresh geometry or glyph raster phases.
+			pending := cache.dirty[:0]
+			cache.worldMotion = cache.stats.PaintUpdated == 0
 			for _, entity := range cache.dirty {
 				node := cache.nodes[entity]
 				cache.recordDamage(node)
-				if !node.updateProperties(c, world, entity, cache.items) {
-					full = true
-					break
+				if !node.updateProperties(c, world, entity, cache) {
+					pending = append(pending, entity)
+					continue
 				}
-				updated += node.positionCount()
+				cache.worldMotion = cache.worldMotion && !node.ui
+				cache.stats.PropertiesUpdated += node.positionCount()
 			}
-			if !full {
-				cache.stats.Reused, cache.stats.PropertiesUpdated = len(cache.items), updated
-				cache.capture(c, world, state)
-				if updated != 0 || cache.stats.PaintUpdated != 0 {
-					cache.generation++
-				}
-				return cache.items
+			if len(pending) != 0 {
+				cache.worldMotion = false
 			}
+			cache.dirty = pending
+			full = len(pending) > max(16, len(cache.nodes)/4)
 		}
 	}
 	routingChanged := false
-	if !full {
+	if !full && len(cache.dirty) != 0 {
 		cache.scope.Reset(cache.dirty)
 		previous := world.SetQueryScope(&cache.scope)
 		items := collectRenderSnapshots2D(c, world, true, 0)
 		world.SetQueryScope(previous)
 		for _, entity := range cache.dirty {
-			cache.recordDamage(cache.nodes[entity])
-			cache.nodes[entity].reset()
+			node := cache.nodes[entity]
+			if !propertiesOnly {
+				cache.recordDamage(node)
+			}
+			node.reset()
 		}
-		for _, item := range items {
+		for i := range items {
+			item := &items[i]
 			node := cache.nodes[item.entity]
 			if node == nil || node.count >= node.positionCount() {
 				full = true
@@ -830,31 +809,35 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 			position := node.positionAt(node.count)
 			// Sequence only breaks ties between parts emitted by the same entity.
 			item.sequence = cache.items[position].sequence
-			item.part = cache.items[position].part
 			if item.renderSortKey() != cache.items[position].renderSortKey() {
 				full = true
 				break
 			}
-			routingChanged = routingChanged || !sameRenderCamera2D(&item, &cache.items[position])
+			routingChanged = routingChanged || !sameRenderCamera2D(item, &cache.items[position])
 			previousTexture := cache.items[position].texture
-			cache.items[position] = cache.snapshot(node, position, item, c.Device())
+			cache.items[position] = *item
+			cache.snapshot(node, position, c.Device())
 			cache.replaceTexture(position, previousTexture)
 			node.count++
 		}
 		for _, entity := range cache.dirty {
 			node := cache.nodes[entity]
 			full = full || node.count != node.positionCount()
+			if full {
+				node.releaseUnused()
+				continue
+			}
 			node.dirty = 0
 			cache.releaseNode(entity, node)
 			node.captureProperties(world, entity, cache.items, state.patchPaintLists2D != nil)
 		}
 		if !full {
 			cache.stats.Extracted += len(items)
-			cache.stats.Reused = len(cache.items) - cache.stats.Extracted
 		}
 		clear(items) // Do not retain borrowed component pointers in frame scratch.
 	}
 	if full {
+		cache.scroll = scrollMotion2D{}
 		cache.damageValid = false
 		previousLen := len(cache.items)
 		cache.items = collectRenderSnapshotsInto2D(c, world, cache.items[:0], true)
@@ -875,18 +858,19 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 			node.first = -1
 			node.extra = node.extra[:0]
 		}
-		for i, item := range cache.items {
-			node := cache.nodes[item.entity]
+		for i := range cache.items {
+			entity := cache.items[i].entity
+			node := cache.nodes[entity]
 			if node == nil {
 				node = cache.allocateNode()
-				cache.nodes[item.entity] = node
+				cache.nodes[entity] = node
 			}
-			cache.items[i] = cache.snapshot(node, i, item, c.Device())
+			cache.snapshot(node, i, c.Device())
 			cache.trackTexture(i)
 			if node.first < 0 {
 				node.first = i
 			} else {
-				node.extra = append(node.extra, i)
+				node.extra = append(node.extra, uint32(i))
 			}
 		}
 		for texture, dependency := range cache.textures {
@@ -899,17 +883,10 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 		cache.dirty = cache.dirty[:0]
 		cache.dirtyNodes = 0
 		state.pollDynamicInputs(world, cache)
-		cache.partPositions = reuse.Resize(cache.partPositions, len(items))
-		part := renderPart2D(0)
 		for entity, node := range cache.nodes {
 			node.dirty = 0
 			cache.releaseNode(entity, node)
 			node.captureProperties(world, entity, cache.items, state.patchPaintLists2D != nil)
-			for position := range node.positions {
-				cache.items[position].part = part
-				cache.partPositions[part] = uint32(position)
-				part++
-			}
 			if node.positionCount() == 0 && node.dynamic == 0 {
 				delete(cache.nodes, entity)
 				*node = retainedEntity2D{first: -1}
@@ -917,13 +894,15 @@ func (cache *renderTree2D) extract(c *graphics.Canvas2D, world *ecs.World, state
 			}
 		}
 		cache.rebuildLinks(HierarchyFor(world))
-		cache.stats.Extracted, cache.stats.Sorted = len(items), true
+		cache.stats = RenderPreparation2D{Extracted: len(items), Sorted: true}
+	} else {
+		cache.stats.Reused = len(cache.items) - cache.stats.Extracted
 	}
 	cache.capture(c, world, state)
 	if full || routingChanged {
 		cache.routingRevision++
 	}
-	if full || cache.stats.Extracted != 0 || cache.stats.PaintUpdated != 0 {
+	if full || cache.stats.Extracted != 0 || cache.stats.PaintUpdated != 0 || cache.stats.PropertiesUpdated != 0 {
 		cache.generation++
 	}
 	cache.direct = false
@@ -943,6 +922,7 @@ func (cache *renderTree2D) extractDirect(c *graphics.Canvas2D, world *ecs.World,
 	}
 	cache.capture(c, world, state)
 	cache.generation++
+	cache.scroll = scrollMotion2D{}
 	cache.direct = true
 	if cache.directFrames < reuse.RetentionFrames {
 		cache.directFrames++
@@ -954,7 +934,7 @@ func (cache *renderTree2D) extractDirect(c *graphics.Canvas2D, world *ecs.World,
 		cache.nodes, cache.textures = nil, nil
 		cache.nestedRetention, cache.textureRetention = nil, nil
 		cache.nodeBlocks, cache.freeNodes = nil, nil
-		cache.items, cache.paints, cache.partPositions, cache.damageFlags = nil, nil, nil, nil
+		cache.items, cache.paints, cache.damageFlags = nil, nil, nil
 		cache.dirty, cache.damage = nil, nil
 		cache.scope.Reset(nil)
 	}
@@ -980,7 +960,6 @@ func (cache *renderTree2D) trim(world *ecs.World, state *RenderWorld) {
 	cache.nodes = cache.nodeMapRetention.Trim(cache.nodes, 64)
 	cache.textures = cache.textureMapRetention.Trim(cache.textures, 16)
 	cache.items = cache.itemRetention.Trim(cache.items, 64)
-	cache.partPositions = cache.partRetention.Trim(cache.partPositions, 64)
 	previous := cap(cache.paints)
 	cache.paints = cache.paintRetention.Trim(cache.paints, 64)
 	if cap(cache.paints) != previous {
@@ -990,7 +969,8 @@ func (cache *renderTree2D) trim(world *ecs.World, state *RenderWorld) {
 	}
 	cache.damageFlags = cache.flagRetention.Trim(cache.damageFlags, 64)
 	cache.damage = cache.damageRetention.Trim(cache.damage, 16)
-	cache.dirtyRetention.Record(len(cache.dirty))
+	// Property updates compact the dirty list before the next frame.
+	cache.dirtyRetention.Record(max(len(cache.dirty), cache.dirtyNodes))
 	previous = cap(cache.dirty)
 	cache.dirty = cache.dirtyRetention.Trim(cache.dirty[:0], 16)
 	if cap(cache.dirty) != previous {

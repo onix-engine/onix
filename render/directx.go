@@ -27,20 +27,8 @@ var directXShapeVertex []byte
 //go:embed shaders/directx_shape.frag.cso
 var directXShapeFragment []byte
 
-//go:embed shaders/directx_mesh.vert.cso
-var nativeMeshVertex []byte
-
-//go:embed shaders/directx_mesh.frag.cso
-var nativeMeshFragment []byte
-
-//go:embed shaders/directx_mesh_unlit.frag.cso
-var directXMeshUnlitFragment []byte
-
-//go:embed shaders/directx_mesh_depth.frag.cso
-var directXMeshDepthFragment []byte
-
-//go:embed shaders/directx_mesh_basic.frag.cso
-var directXMeshBasicFragment []byte
+//go:embed shaders/directx_mesh.flate
+var packedMeshShaders string
 
 //go:embed shaders/directx_picking.vert.cso
 var directXPickingVertex []byte
@@ -50,15 +38,18 @@ var directXPickingFragment []byte
 
 func createNativeGPU(surface C.OnixGPUSurface) *C.OnixGPUDriver {
 	return C.onix_dx_create(surface, nativeGPUShader(directXSpriteMultiVertex), nativeGPUShader(directXSpriteMultiFragment),
-		nativeGPUShader(directXShapeVertex), nativeGPUShader(directXShapeFragment),
-		nativeGPUShader(nativeMeshVertex), nativeGPUShader(nativeMeshFragment), nativeGPUShader(directXMeshUnlitFragment),
-		nativeGPUShader(directXMeshDepthFragment), nativeGPUShader(directXMeshBasicFragment),
-		nativeGPUShader(directXPickingVertex), nativeGPUShader(directXPickingFragment))
+		nativeGPUShader(directXShapeVertex), nativeGPUShader(directXShapeFragment))
 }
 
-// DirectX creates these programs with the device.
-func (*nativeGPUDriver) bindMeshShaders()    {}
-func (*nativeGPUDriver) bindPickingShaders() {}
+func (d *nativeGPUDriver) bindMeshShaders() bool {
+	shaders := meshBytecode.load(packedMeshShaders)
+	return C.onix_dx_set_mesh_shaders(d.native, nativeGPUShader(shaders[meshVertexIndex]), nativeGPUShader(shaders[meshVariantFull]),
+		nativeGPUShader(shaders[meshVariantUnlit]), nativeGPUShader(shaders[meshVariantDepth]), nativeGPUShader(shaders[meshVariantBasic])) != 0
+}
+
+func (d *nativeGPUDriver) bindPickingShaders() bool {
+	return C.onix_dx_set_picking_shaders(d.native, nativeGPUShader(directXPickingVertex), nativeGPUShader(directXPickingFragment)) != 0
+}
 
 func NewDirectXDriver(surface NativeSurface) (Driver, error) { return newNativeGPUDriver(surface) }
 func loadNativePipelineCache(native *C.OnixGPUDriver)        {}

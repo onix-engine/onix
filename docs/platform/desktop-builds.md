@@ -47,10 +47,13 @@ OpenGL ES with `onix_opengl`. The Metal backend requires a Metal 3 GPU with
 Tier 2 argument buffers on macOS 13.3+ or iOS 16+. Built-in and project shaders
 target Metal Shading Language 3.0.
 
-DirectX builtin shaders embed precompiled DXBC. After editing their WGSL sources,
-regenerate HLSL with `go run ./render/internal/hlslgen`, then compile the bytecode
-on Windows with `go run ./render/internal/dxbcgen`. Custom shaders compile from
-their packaged HLSL when loaded.
+DirectX embeds precompiled DXBC. The driver creates mesh and picking programs
+independently on first use, so 2D-only applications can omit both shader sets.
+After editing the WGSL sources, regenerate HLSL with
+`go run ./render/internal/hlslgen`, then compile the bytecode on Windows with
+`go run ./render/internal/dxbcgen`. Run `go generate ./render`
+after changing any built-in mesh shader source or bytecode to refresh the
+lossless shader packs. Custom shaders compile from their packaged HLSL when loaded.
 
 ## Application icon
 

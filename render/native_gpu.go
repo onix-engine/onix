@@ -33,12 +33,16 @@ import "C"
 
 import (
 	"errors"
+	"runtime"
 	"unsafe"
 )
 
+var meshBytecode meshShaderPack[[]byte]
+
 type nativeGPUDriver struct {
-	native     *C.OnixGPUDriver
-	deviceName string
+	meshShaderPins runtime.Pinner
+	native         *C.OnixGPUDriver
+	deviceName     string
 	nativeDrawState
 	driverStatistics
 	spritePush C.OnixGPUSpritePush
@@ -441,7 +445,12 @@ func (d *nativeGPUDriver) DrawMeshPicking(batch MeshBatch3D) error {
 		vertices = (*C.OnixNativeVertex3D)(unsafe.Pointer(&batch.Vertices[0]))
 		indices = (*C.uint32_t)(unsafe.Pointer(&batch.Indices[0]))
 	}
-	d.bindPickingShaders()
+	if !d.pickingShadersBound {
+		if !d.bindPickingShaders() {
+			return nativeGPUError("create picking shaders")
+		}
+		d.pickingShadersBound = true
+	}
 	if C.onix_gpu_draw_mesh_picking(
 		d.native,
 		&push,
@@ -483,7 +492,12 @@ func (d *nativeGPUDriver) DrawMeshes(batch MeshBatch3D) error {
 	lighting := d.lighting3D[:]
 	copy(lighting[:16], batch.ViewProjection[:])
 	writeMeshSceneUniforms(lighting, &batch)
-	d.bindMeshShaders()
+	if !d.meshShadersBound {
+		if !d.bindMeshShaders() {
+			return nativeGPUError("create mesh shaders")
+		}
+		d.meshShadersBound = true
+	}
 	if C.onix_gpu_draw_meshes(
 		d.native,
 		&push,
@@ -501,7 +515,8 @@ func (d *nativeGPUDriver) DrawMeshes(batch MeshBatch3D) error {
 }
 
 func (d *nativeGPUDriver) CreateMeshShader(descriptor ShaderDescriptor) (MeshShaderHandle, error) {
-	return createNativeGPUShader(descriptor, nativeMeshVertex, nativeMeshFragment, "mesh", &d.shaders, func(vertex, fragment C.OnixGPUShader) C.uint32_t {
+	shaders := meshBytecode.load(packedMeshShaders)
+	return createNativeGPUShader(descriptor, shaders[meshVertexIndex], shaders[meshVariantFull], "mesh", &d.shaders, func(vertex, fragment C.OnixGPUShader) C.uint32_t {
 		return C.onix_gpu_create_mesh_shader(d.native, vertex, fragment)
 	})
 }
@@ -550,6 +565,9 @@ func (d *nativeGPUDriver) Destroy() {
 	if d.native != nil {
 		saveNativePipelineCache(d.native)
 		C.onix_gpu_destroy(d.native)
+		if CompiledBackend == BackendVulkan && d.meshShadersBound {
+			d.meshShaderPins.Unpin()
+		}
 		d.native = nil
 		d.nativeDrawState = nativeDrawState{}
 	}

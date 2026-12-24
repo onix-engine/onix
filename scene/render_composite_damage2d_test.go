@@ -114,7 +114,7 @@ func TestComposite2DSparseWorkAndSkippedGenerations(t *testing.T) {
 	}
 	for _, view := range state.compositors2D {
 		tree := world.ScopeValue[renderTree2D, renderTree2D]()
-		if part := tree.items[tree.nodes[entities[0]].first].part; !slices.Contains(view.tiles[4].candidates, part) {
+		if part := renderPart2D(tree.nodes[entities[0]].first); !slices.Contains(view.tiles[4].candidates, part) {
 			t.Fatal("earlier movement was lost after a skipped generation")
 		}
 	}
@@ -129,7 +129,7 @@ func TestComposite2DRetargetRemovesAndRestoresTreePart(t *testing.T) {
 	incrementalFrame(t, world, canvas)
 	state := RenderWorldFor(world)
 	tree := world.ScopeValue[renderTree2D, renderTree2D]()
-	part := tree.items[tree.nodes[entity].first].part
+	part := renderPart2D(tree.nodes[entity].first)
 	view := state.compositors2D[compositeViewKey2D{Camera: 1}]
 	originalHash := view.tiles[0].hash
 

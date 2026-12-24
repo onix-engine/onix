@@ -11,6 +11,7 @@ type renderSnapshot2D interface {
 type renderSnapshots2DScratch struct{}
 
 type renderSnapshots2D struct {
+	order               []uint32
 	materials           []graphics.Material2DData
 	sprites             []Sprite2D
 	emitters            []ParticleEmitter2D
@@ -32,12 +33,12 @@ type renderSnapshots2D struct {
 }
 
 func (s *renderSnapshots2D) capacity() int {
-	return cap(s.materials) + cap(s.sprites) + cap(s.emitters) + cap(s.tilemaps) + cap(s.texts) + cap(s.spines) +
+	return cap(s.order) + cap(s.materials) + cap(s.sprites) + cap(s.emitters) + cap(s.tilemaps) + cap(s.texts) + cap(s.spines) +
 		cap(s.nineSlices) + cap(s.particles) + cap(s.particleAppearances)
 }
 
 func (s *renderSnapshots2D) length() int {
-	return len(s.materials) + len(s.sprites) + len(s.emitters) + len(s.tilemaps) + len(s.texts) + len(s.spines) +
+	return len(s.order) + len(s.materials) + len(s.sprites) + len(s.emitters) + len(s.tilemaps) + len(s.texts) + len(s.spines) +
 		len(s.nineSlices) + len(s.particles) + len(s.particleAppearances)
 }
 
@@ -131,7 +132,7 @@ type tilemapSnapshot2D struct {
 	value  Tilemap2D
 }
 
-func (s *renderSnapshots2D) addText(value Text2D) *textPaint2D {
+func (s *renderSnapshots2D) addText(value *Text2D) *textPaint2D {
 	s.texts = append(s.texts, value.paintSnapshot())
 	return &s.texts[len(s.texts)-1]
 }

@@ -21,7 +21,7 @@ func TestShapeCoverageQuadPreservesContourAndClipping(t *testing.T) {
 		} {
 			model := affineFromMat4(transform.Mul4(mgl32.Scale3D(170, 44, 1)))
 			for _, local := range [][6]float32{{1, 0, 0, 0, 1, 0}, {.75, 0, .25, 0, .5, 0}, {.5, 0, .25, 0, .5, .25}} {
-				padded, coords := c.shapeCoverageQuad(model, local)
+				padded, coords := c.shapeCoverageQuad(model, local, [4]float32{})
 				// Solve where the old corners lie in the expanded geometry. Their
 				// original screen positions must still map to the same shape points.
 				for _, point := range [][2]float32{{0, 0}, {1, 0}, {1, 1}, {0, 1}} {
@@ -61,7 +61,7 @@ func TestShapeCoverageSubmissionAllocations(t *testing.T) {
 	}
 	for _, model := range [][6]float32{{}, {1, 2, 0, 2, 4, 0}} {
 		local := [6]float32{1, 0, 0, 0, 1, 0}
-		got, coords := c.shapeCoverageQuad(model, local)
+		got, coords := c.shapeCoverageQuad(model, local, [4]float32{})
 		if got != model || coords != local {
 			t.Fatal("singular shape produced a fringe", got, coords)
 		}

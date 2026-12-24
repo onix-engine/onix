@@ -16,10 +16,11 @@ func TestSparseMaterialSnapshotsOwnValuesAcrossGrowthAndCompaction(t *testing.T)
 	items := make([]renderItem2D, 128)
 	for i := range items {
 		material := graphics.Material2DData{Custom: [4][4]float32{{float32(i/2 + 1)}}}
-		items[i] = node.snapshot(renderItem2D{material2D: &material})
+		items[i].material2D = &material
+		node.snapshot(&items[i])
 		material.Custom[0][0] = -1
 		if i > 0 {
-			node.extra = append(node.extra, i)
+			node.extra = append(node.extra, uint32(i))
 		}
 	}
 	if len(node.snapshots.materials) != len(items)/2 || items[0].material2D != items[1].material2D {
@@ -38,7 +39,9 @@ func TestSparseMaterialSnapshotsOwnValuesAcrossGrowthAndCompaction(t *testing.T)
 		}
 	}
 	var ordinary retainedEntity2D
-	if item := ordinary.snapshot(renderItem2D{}); item.material2D != nil || ordinary.snapshots != nil {
+	var item renderItem2D
+	ordinary.snapshot(&item)
+	if item.material2D != nil || ordinary.snapshots != nil {
 		t.Fatal("default material allocated optional storage")
 	}
 }
@@ -77,7 +80,8 @@ func TestRetainedNestedStorageShrinksWhileEntitySurvives(t *testing.T) {
 	if cap(node.sprites) > 6 || cap(node.extra) > 12 || cap(node.snapshots.particles) > 4 || cap(node.snapshots.particleAppearances) > 4 || cap(node.snapshots.tilemaps[0].value.Tiles) > 4 {
 		t.Fatal("surviving entity retained nested peak capacity")
 	}
-	for position := range node.positions {
+	for index := range node.positionCount() {
+		position := node.positionAt(index)
 		item := &cache.items[position]
 		if item.snapshot[ParticleEmitter2D]() != nil && (len(item.snapshot[ParticleEmitter2D]().particles) != 2 || item.snapshot[ParticleEmitter2D]().particles[0].x != 17 || &item.snapshot[ParticleEmitter2D]().particles[0] != &node.snapshots.particles[0]) {
 			t.Fatal("particle snapshot lost its contents or retained old backing storage")
@@ -139,4 +143,35 @@ func TestTransformOutputStorageSizes(t *testing.T) {
 		t.Fatalf("Spine2D retains per-instance geometry: %d bytes", size)
 	}
 	t.Logf("transform/UI/Spine2D record sizes: %d/%d/%d bytes", unsafe.Sizeof(transformNode{}), unsafe.Sizeof(uiTransformNode{}), unsafe.Sizeof(Spine2D{}))
+}
+
+func TestRetainedPaintStorageSizes(t *testing.T) {
+	item, paint, box := unsafe.Sizeof(renderItem2D{}), unsafe.Sizeof(paintItem2D{}), unsafe.Sizeof(uiBoxPaintSlot2D{})
+	if item > 336 || paint > 32 || box > 88 {
+		t.Fatalf("2D item/paint/shape slot sizes: %d/%d/%d bytes", item, paint, box)
+	}
+}
+
+func TestRetainedMultipartBindsFinalStorageAfterGrowth(t *testing.T) {
+	w, c, _, _ := incrementalRenderFixture(t, 0, false)
+	spawn := w.NewSpawner2[UIGlobalTransform, Visibility]()
+	e := spawn.Spawn(UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true})
+	f := make([]UIShapeFragment2D, 2048)
+	for i := range f {
+		f[i] = UIShapeFragment2D{X: float32(i), Width: 2, Height: 2, Shape: RoundedRectShape2D(graphics.White, 0)}
+	}
+	for _, count := range []int{17, 2048, 23} {
+		SetUIShapeFragments2D(w, e, f[:count])
+		incrementalFrame(t, w, c)
+		tree := w.ScopeValue[renderTree2D, renderTree2D]()
+		node := tree.nodes[e]
+		if len(node.sprites) != count {
+			t.Fatalf("sprite count %d, want %d", len(node.sprites), count)
+		}
+		for i := range node.sprites {
+			if item := &tree.items[node.positionAt(i)]; item.snapshot[Sprite2D]() != &node.sprites[i] {
+				t.Fatalf("part %d of %d holds an old backing array", i, count)
+			}
+		}
+	}
 }

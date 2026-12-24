@@ -3,7 +3,6 @@ package scene
 import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
-	"github.com/onix-engine/onix/mgl32"
 )
 
 // UIImageMode controls how a UI image is fitted into its node.
@@ -85,7 +84,7 @@ func (snapshots *renderSnapshots2D) appendUIShapeLayer2D[L uiShapeLayer](world *
 		for _, rect := range uiVisualRects(world, entity, []TextRangeRect2D{{Width: width, Height: height}}) {
 			local := matrix
 			if rect.X != 0 || rect.Y != 0 {
-				local = matrix.Mul4(mgl32.Translate3D(rect.X, rect.Y, 0))
+				local = translateQuad2D(matrix, rect.X, rect.Y)
 			}
 			if !renderItemWithinClip2D(local, anchor, rect.Width, rect.Height, true, clip) {
 				continue
@@ -117,12 +116,12 @@ func appendUIImageLayer2D(c *graphics.Canvas2D, world *ecs.World, snapshots *ren
 			}
 			matrix := transform.renderMatrix2D()
 			if rect.X != 0 || rect.Y != 0 {
-				matrix = matrix.Mul4(mgl32.Translate3D(rect.X, rect.Y, 0))
+				matrix = translateQuad2D(matrix, rect.X, rect.Y)
 			}
 			if image.Mode == UIImageAuto && naturalWidth > 0 && naturalHeight > 0 {
 				scale := min(width/naturalWidth, height/naturalHeight)
 				drawWidth, drawHeight := naturalWidth*scale, naturalHeight*scale
-				matrix = matrix.Mul4(mgl32.Translate3D((width-drawWidth)*0.5, (height-drawHeight)*0.5, 0))
+				matrix = translateQuad2D(matrix, (width-drawWidth)*0.5, (height-drawHeight)*0.5)
 				width, height = drawWidth, drawHeight
 			}
 			clip := transform.renderClip2D()

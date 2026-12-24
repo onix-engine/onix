@@ -6,7 +6,6 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/reuse"
-	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -195,7 +194,7 @@ func collectRenderSnapshotsInto2D(c *graphics.Canvas2D, world *ecs.World, items 
 			items = collect(c, world, snapshots, hierarchy, items)
 		}
 	}
-	smallsort.SortFunc(items, compareRenderPhaseItem2D)
+	snapshots.sortItems(items)
 	snapshots.releaseUnused()
 	world.FrameValue[renderSnapshots2DScratch, reuse.Retention]().Record(snapshots.length())
 	return items
@@ -234,7 +233,7 @@ func renderCameras(context *ecs.SystemContext) error {
 		if renderCamera == nil && state.camera2DLayer == nil {
 			continue
 		}
-		state.compositeAllowed2D = !swapchainStarted
+		state.opaqueBackground2D = !swapchainStarted && renderCamera == nil && camera.Pipeline == CameraPipeline2D && camera.Camera.Clear && camera.Camera.ClearColor.A == 1
 		if camera.Target == nil && !swapchainStarted && camera.Camera.Clear {
 			c.ClearColor(camera.Camera.ClearColor)
 		}
@@ -260,7 +259,8 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 		state.activeCamera2D = camera
 	}
 	cache := world.ScopeValue[renderTree2D, renderTree2D]()
-	if state.compositeAllowed2D && cache.initialized && !cache.direct && state.cameraRenderers[camera.Pipeline] == nil && cache.shouldComposite(c) {
+	var items []uint32
+	if camera.Target == nil && cache.initialized && !cache.direct && cache.shouldComposite(c) {
 		budget := int64(defaultCompositeBudget2D)
 		if settings, ok := world.GetResource[CompositeSettings2D](); ok && settings.MaxCacheBytes != 0 {
 			budget = settings.MaxCacheBytes
@@ -277,7 +277,8 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 		view.seen = state.compositeFrame2D
 		for otherKey, other := range state.compositors2D {
 			if otherKey != key && other.target != nil {
-				budget -= int64(other.width) * int64(other.height) * 4
+				w, h := other.target.Size()
+				budget -= int64(w) * int64(h) * 4
 			}
 		}
 		drawn, err := view.draw(c, world, state, *camera, cache, budget)
@@ -295,15 +296,19 @@ func render2DLayer(c *graphics.Canvas2D, world *ecs.World, state *RenderWorld, c
 			state.activeCamera2D = nil
 			return err
 		}
+		// Direct frames can reuse the compositor's ordered camera selection.
+		if view.tree == cache && view.routingRevision == cache.routingRevision {
+			items = view.visiblePositions
+		}
 	}
 	state.Composite2D.Direct = true
-	var items []uint32
 	drawItems := state.Items2D
 	if cache.initialized && !cache.direct {
+		cache.finishScroll()
 		drawItems = cache.items
-		items = cache.visiblePositions(world, *camera)
-	} else {
-		items = visibleRenderItems2D(world, state.Items2D, *camera)
+	}
+	if items == nil {
+		items = visibleRenderItems2D(world, drawItems, *camera)
 	}
 	if camera.Pipeline == CameraPipeline2D || len(items) > 0 {
 		drawRenderItemList2D(c, world, renderItemList2D{items: drawItems, indices: items, count: len(items)}, DrawViews2D{}, true)

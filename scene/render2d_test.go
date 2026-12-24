@@ -353,12 +353,51 @@ func TestText2DOutlineUsesExpandedGlyphLayerBehindFill(t *testing.T) {
 		t.Fatalf("outline glyph was not expanded: fill=%+v outline=%+v", glyph.raster, outline)
 	}
 	paint := text.paintSnapshot()
-	items := text.appendRenderItems(nil, 7, mgl32.Ident4(), clipRect2D{}, true, 3, &paint)
+	items := text.appendRenderItems(nil, renderItem2D{entity: 7, transform: mgl32.Ident4(), ui: true, sortIndex: 3}, &paint)
 	if len(items) != 2 || !items[0].outlined || items[1].outlined {
 		t.Fatalf("outline and fill render layers = %+v", items)
 	}
 	if items[0].color != text.OutlineColor || items[0].sequence >= items[1].sequence {
 		t.Fatalf("outline layer order/color is invalid: %+v", items)
+	}
+}
+
+func TestText2DShadowOutlineAndFillShareRunGeometry(t *testing.T) {
+	text := NewText2D("A界BC")
+	text.Font = notosanssc.NotoSansSCRegular
+	text.rasterScale = 1.5
+	text.ShadowX, text.ShadowY, text.ShadowColor = 3, 4, graphics.Black
+	text.OutlineWidth = 1
+	text.Spans = []TextSpan2D{
+		{Start: 1, End: 4, Color: graphics.ColorFromRGBA(240, 10, 10, 255)},
+		{Start: 4, End: 5, Color: graphics.ColorRGBA{}},
+	}
+	if !text.ensureLayout() {
+		t.Fatal("text layout failed")
+	}
+	paint := text.paintSnapshot()
+	base := renderItem2D{entity: 7, transform: mgl32.Ident4(), width: 80, height: 24, ui: true, sortIndex: 3}
+	items := text.appendRenderItems(nil, base, &paint)
+	want := [][2]int{{0, 4}, {0, 4}, {0, 1}, {1, 2}, {3, 4}}
+	if len(items) != len(want) {
+		t.Fatalf("got %d runs, want %d", len(items), len(want))
+	}
+	for i, item := range items {
+		transform := base.transform
+		if i == 0 {
+			transform = translateQuad2D(transform, text.ShadowX, text.ShadowY)
+		}
+		if int(item.glyphStart) != want[i][0] || int(item.glyphEnd) != want[i][1] || item.sequence != uint32(i) ||
+			item.transform != transform || item.outlined != (i == 1) || item.lcdText != (i >= 2) ||
+			item.width != base.width || item.height != base.height || item.content != &paint {
+			t.Fatalf("unexpected text run %d: %+v", i, item)
+		}
+	}
+	if items[3].color != text.Spans[0].Color || items[4].color != text.Color {
+		t.Fatal("fill colors did not follow UTF-8 span boundaries")
+	}
+	if n := testing.AllocsPerRun(100, func() { items = text.appendRenderItems(items[:0], base, &paint) }); n != 0 {
+		t.Fatalf("warm text runs allocated %g times", n)
 	}
 }
 
@@ -747,7 +786,7 @@ func TestText2DRenderItemsSkipTransparentColorRuns(t *testing.T) {
 		t.Fatal("expected transparent text layout")
 	}
 	paint := text.paintSnapshot()
-	if items := text.appendRenderItems(nil, 1, mgl32.Ident4(), clipRect2D{}, true, 0, &paint); len(items) != 0 {
+	if items := text.appendRenderItems(nil, renderItem2D{entity: 1, transform: mgl32.Ident4(), ui: true}, &paint); len(items) != 0 {
 		t.Fatalf("transparent text render items = %d, want 0", len(items))
 	}
 }
@@ -1335,6 +1374,29 @@ func TestDrawRenderPhase2DBatchesUsesWorldAndCameraViews(t *testing.T) {
 	assertMat4Near(t, ctx.ViewMatrix(), globalTransform.Matrix.Inv())
 }
 
+func TestQuadBoundsAndScaleMatchTransformedCorners(t *testing.T) {
+	const width, height = 37.5, 11.25
+	for _, matrix := range []mgl32.Mat4{
+		mgl32.Translate3D(-12, 19, 1).Mul4(mgl32.Scale3D(-2, -3, 1)),
+		mgl32.Translate3D(15, -45, 0).Mul4(mgl32.HomogRotate3DZ(.43)),
+		{1, -.2, 0, 0, .7, -1, 0, 0, 0, 0, 1, 0, -21, 12, 0, 1},
+	} {
+		x0, y0, x1, y1, ok := boundsFromBase2D(matrix, width, height)
+		loX, loY, hiX, hiY := matrix[12], matrix[13], matrix[12], matrix[13]
+		for _, corner := range []mgl32.Vec4{{width, 0, 0, 1}, {0, height, 0, 1}, {width, height, 0, 1}} {
+			p := matrix.Mul4x1(corner)
+			loX, loY, hiX, hiY = min(loX, p.X()), min(loY, p.Y()), max(hiX, p.X()), max(hiY, p.Y())
+		}
+		if !ok || x0 != loX || y0 != loY || x1 != hiX || y1 != hiY {
+			t.Fatalf("bounds differ from transformed corners for %v", matrix)
+		}
+		model, _, ok := clippedQuad2D(matrix, mgl32.Ident3(), width, height, clipRect2D{})
+		if !ok || model != matrix.Mul4(mgl32.Scale3D(width, height, 1)) {
+			t.Fatalf("unclipped quad scale changed for %v", matrix)
+		}
+	}
+}
+
 func TestBounds2DUsesBevyCenterAndTopLeftAnchors(t *testing.T) {
 	x0, y0, x1, y1, ok := BoundsInSpace2D(mgl32.Translate3D(10, 20, 0), AnchorCenter, 100, 40, false)
 	if !ok || x0 != -40 || y0 != 0 || x1 != 60 || y1 != 40 {
@@ -1423,6 +1485,18 @@ func TestClippedQuad2DCropsModelAndTexture(t *testing.T) {
 	if !nearFloat32(texTopLeft.X(), 0.2) || !nearFloat32(texTopLeft.Y(), 0.2) ||
 		!nearFloat32(texBottomRight.X(), 0.7) || !nearFloat32(texBottomRight.Y(), 0.8) {
 		t.Fatalf("unexpected clipped texture bounds: %v -> %v", texTopLeft, texBottomRight)
+	}
+}
+
+func TestClippedQuad2DFlippedAxesAndRotatedAtlas(t *testing.T) {
+	base := mgl32.Translate3D(80, 12, 0).Mul4(mgl32.Scale3D(-2, .5, 1))
+	uv := mgl32.Translate2D(.7, .1).Mul3(mgl32.Scale2D(.2, .3)).Mul3(mgl32.HomogRotate2D(.72))
+	clip := clipRect2D{minX: 10, minY: 16, maxX: 76, maxY: 28, valid: true}
+	model, atlas, ok := clippedQuad2D(base, uv, 40, 50, clip)
+	wantModel := base.Mul4(mgl32.Translate3D(2, 8, 0)).Mul4(mgl32.Scale3D(33, 24, 1))
+	wantAtlas := uv.Mul3(mgl32.Translate2D(2.0/40, 8.0/50)).Mul3(mgl32.Scale2D(33.0/40, 24.0/50))
+	if !ok || model != wantModel || atlas != wantAtlas {
+		t.Fatalf("clipping changed the flipped model or atlas coordinates: %v %v", model, atlas)
 	}
 }
 

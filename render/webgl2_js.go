@@ -3,12 +3,34 @@
 package render
 
 import (
+	_ "embed"
 	"errors"
 	"slices"
 	"strconv"
 	"syscall/js"
 	"unsafe"
 )
+
+// Web builds compress the whole Wasm module, including these sources.
+//
+//go:embed shaders/gles_mesh.compact.vert
+var glesMeshVertex string
+
+//go:embed shaders/gles_mesh.frag
+var glesMeshFragment string
+
+//go:embed shaders/gles_mesh_unlit.frag
+var glesMeshUnlitFragment string
+
+//go:embed shaders/gles_mesh_depth.frag
+var glesMeshDepthFragment string
+
+//go:embed shaders/gles_mesh_basic.frag
+var glesMeshBasicFragment string
+
+func glMeshFragment(variant int) string {
+	return [meshVariantCount]string{glesMeshFragment, glesMeshUnlitFragment, glesMeshDepthFragment, glesMeshBasicFragment}[variant]
+}
 
 const (
 	webGLArrayBuffer         = 0x8892

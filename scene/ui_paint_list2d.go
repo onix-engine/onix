@@ -32,9 +32,18 @@ type UIBoxPaint2D struct {
 }
 
 type uiBoxPaintSlot2D struct {
-	text    textPaint2D
-	box     UIBoxPaint2D
-	changed uiPaintChange2D
+	text                *uiPaintText2D
+	Stack               int
+	Shape               Shape2D
+	X, Y, Width, Height float32
+	Order               uint32
+	changed             uiPaintChange2D
+}
+
+// Shape-only slots carry neither a glyph layout nor a raster cache.
+type uiPaintText2D struct {
+	paint textPaint2D
+	run   UIStaticText2D
 }
 
 // UIPaintList2D stores paint on its surface entity. Slots are addressed by the
@@ -70,7 +79,9 @@ func (list *UIPaintList2D) invalidateSlots() {
 // Capacity reports the capacity of the slot table, free list, and glyph runs.
 func (list *UIPaintList2D) Capacity() (boxes, free, glyphs int) {
 	for i := range list.boxes {
-		glyphs += cap(list.boxes[i].text.glyphs)
+		if text := list.boxes[i].text; text != nil {
+			glyphs += cap(text.paint.glyphs)
+		}
 	}
 	return cap(list.boxes), cap(list.free), glyphs
 }
@@ -80,8 +91,15 @@ func (list *UIPaintList2D) Len() int { return len(list.boxes) - len(list.free) }
 // Boxes iterates live paint slots. The layout glyph slices are borrowed for the visit.
 func (list *UIPaintList2D) Boxes(yield func(UIBoxPaint2D) bool) {
 	for i := range list.boxes {
-		box := &list.boxes[i].box
-		if (box.Shape.Kind != 0 || box.Text.Font != nil) && !yield(*box) {
+		slot := &list.boxes[i]
+		if slot.Shape.Kind == 0 && slot.text == nil {
+			continue
+		}
+		box := UIBoxPaint2D{Stack: slot.Stack, Order: slot.Order, Shape: slot.Shape, X: slot.X, Y: slot.Y, Width: slot.Width, Height: slot.Height}
+		if slot.text != nil {
+			box.Text = slot.text.run
+		}
+		if !yield(box) {
 			return
 		}
 	}
@@ -111,7 +129,7 @@ func (list *UIPaintList2D) Compact() []uint32 {
 	boxes := make([]uiBoxPaintSlot2D, 0, live)
 	for i := range list.boxes {
 		slot := &list.boxes[i]
-		if slot.box.Shape.Kind != 0 || slot.box.Text.Font != nil {
+		if slot.Shape.Kind != 0 || slot.text != nil {
 			boxes = append(boxes, *slot)
 			relocated[i+1] = uint32(len(boxes))
 		}
@@ -134,43 +152,50 @@ func (list *UIPaintList2D) SetBox(id uint32, box UIBoxPaint2D) uint32 {
 		}
 	}
 	slot := &list.boxes[id-1]
-	old, next := &slot.box.Text, &box.Text
-	layoutChanged := old.Font != next.Font || old.FontSize != next.FontSize || old.DPI != next.DPI ||
-		old.Layout.Revision != next.Layout.Revision || old.Layout.OriginX != next.Layout.OriginX || old.Layout.OriginY != next.Layout.OriginY
+	var changed uiPaintChange2D
+	if !created && (slot.Stack != box.Stack || slot.Order != box.Order) {
+		list.invalidateSlots()
+		created = true
+	}
+	if slot.Shape != box.Shape || slot.X != box.X || slot.Y != box.Y || slot.Width != box.Width || slot.Height != box.Height {
+		changed |= uiShapeChanged
+	}
+	next := &box.Text
 	if next.Font == nil {
-		slot.text = textPaint2D{}
-	} else if layoutChanged {
-		slot.text.cache = nil
-	}
-	if !created {
-		prev := &slot.box
-		if prev.Stack != box.Stack || prev.Order != box.Order {
-			list.invalidateSlots()
-		} else {
-			var changed uiPaintChange2D
-			if prev.Shape != box.Shape || prev.X != box.X || prev.Y != box.Y || prev.Width != box.Width || prev.Height != box.Height {
-				changed |= uiShapeChanged
-			}
-			if layoutChanged || old.Color != next.Color || old.LCD != next.LCD || old.X != next.X || old.Y != next.Y ||
-				old.Layout.Width != next.Layout.Width || old.Layout.Height != next.Layout.Height {
-				changed |= uiTextChanged
-			}
-			if changed != 0 {
-				if slot.changed == 0 {
-					list.dirty = append(list.dirty, id)
-				}
-				slot.changed |= changed
-				list.revision++
-			}
+		if slot.text != nil {
+			slot.text = nil
+			changed |= uiTextChanged
 		}
+	} else {
+		if slot.text == nil {
+			slot.text = new(uiPaintText2D)
+		}
+		old := &slot.text.run
+		if old.Font != next.Font || old.FontSize != next.FontSize || old.DPI != next.DPI ||
+			old.Layout.Revision != next.Layout.Revision || old.Layout.OriginX != next.Layout.OriginX || old.Layout.OriginY != next.Layout.OriginY {
+			slot.text.paint.cache = nil
+			changed |= uiTextChanged
+		} else if old.Color != next.Color || old.LCD != next.LCD || old.X != next.X || old.Y != next.Y ||
+			old.Layout.Width != next.Layout.Width || old.Layout.Height != next.Layout.Height {
+			changed |= uiTextChanged
+		}
+		*old = *next
 	}
-	slot.box = box
+	if !created && changed != 0 {
+		if slot.changed == 0 {
+			list.dirty = append(list.dirty, id)
+		}
+		slot.changed |= changed
+		list.revision++
+	}
+	slot.Stack, slot.Order, slot.Shape = box.Stack, box.Order, box.Shape
+	slot.X, slot.Y, slot.Width, slot.Height = box.X, box.Y, box.Width, box.Height
 	return id
 }
 
 // SetOrder updates the stacking position and document order of a slot.
 func (list *UIPaintList2D) SetOrder(id uint32, stack int, order uint32) {
-	box := &list.boxes[id-1].box
+	box := &list.boxes[id-1]
 	if box.Stack != stack || box.Order != order {
 		list.invalidateSlots()
 		box.Stack, box.Order = stack, order
@@ -197,8 +222,7 @@ func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *re
 		}
 		info := renderEntityInfo2D(world, entity, true, 0, hierarchy)
 		for i := range list.boxes {
-			slot := &list.boxes[i]
-			box := &slot.box
+			box := &list.boxes[i]
 			if box.Shape.Kind != 0 {
 				transform := matrix.Mul4(mgl32.Translate3D(box.X, box.Y, 0))
 				sprite := snapshots.addSprite(Sprite2D{Shape: box.Shape, Width: box.Width, Height: box.Height, Alpha: 1})
@@ -206,9 +230,10 @@ func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *re
 				item := &items[len(items)-1]
 				item.localOrder, item.paintSlot = box.Order, uint32(i+1)
 			}
-			if text := &box.Text; textRegistered && text.Font != nil && text.Color.A > 0 {
+			if box.text != nil && textRegistered && box.text.run.Color.A > 0 {
+				text := &box.text.run
 				transform := matrix.Mul4(mgl32.Translate3D(text.X, text.Y, 0))
-				items = slot.appendText(items, snapshots, entity, info, transform, clip, scale, uint32(i+1))
+				items = box.appendText(items, snapshots, entity, info, transform, clip, scale, uint32(i+1))
 			}
 		}
 	}
@@ -216,8 +241,8 @@ func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *re
 }
 
 func (slot *uiBoxPaintSlot2D) appendText(items []renderItem2D, snapshots *renderSnapshots2D, entity ecs.Entity, info renderEntity2DInfo, transform mgl32.Mat4, clip clipRect2D, scale float64, slotID uint32) []renderItem2D {
-	run := &slot.box.Text
-	paint := &slot.text
+	run := &slot.text.run
+	paint := &slot.text.paint
 	if paint.cache == nil || paint.rasterScale != scale {
 		paint.cache = run.Font.GlyphCache(run.FontSize*scale, run.DPI)
 		paint.rasterScale = scale
@@ -230,16 +255,12 @@ func (slot *uiBoxPaintSlot2D) appendText(items []renderItem2D, snapshots *render
 		snapshots.texts = append(snapshots.texts, *paint)
 		paint = &snapshots.texts[len(snapshots.texts)-1]
 	}
-	draw := Text2D{cache: paint.cache, glyphs: paint.glyphs, Color: run.Color}
-	start := len(items)
-	items = draw.appendStyledTextRuns(items, entity, transform, clip, true, slot.box.Stack+2, paint)
-	for i := start; i < len(items); i++ {
-		item := &items[i]
-		item.layers, item.target, item.scene, item.group = info.layers, info.target, info.scene, info.group
-		item.width, item.height = run.Layout.Width, run.Layout.Height
-		item.localOrder, item.paintSlot = slot.box.Order, slotID
+	item := renderItem2D{
+		entity: entity, transform: transform, clip: clip, ui: true, sortIndex: slot.Stack + 2,
+		layers: info.layers, target: info.target, scene: info.scene, group: info.group,
+		width: run.Layout.Width, height: run.Layout.Height, localOrder: slot.Order, paintSlot: slotID,
 	}
-	return items
+	return paint.appendRuns(items, &item, run.Color, nil, true)
 }
 
 // Positions are one-based. Atlas runs of a slot have the same sort key and
@@ -311,9 +332,8 @@ func (cache *renderTree2D) patchPaintList(c *graphics.Canvas2D, world *ecs.World
 	info := renderEntityInfo2D(world, entity, true, 0, frameRenderHierarchy2DCachePtr(world))
 	updated := 0
 	for _, id := range list.dirty {
-		slot, positions := &list.boxes[id-1], index.slots[id-1]
-		box := &slot.box
-		if slot.changed&uiShapeChanged != 0 {
+		box, positions := &list.boxes[id-1], index.slots[id-1]
+		if box.changed&uiShapeChanged != 0 {
 			if (positions.shape != 0) != (box.Shape.Kind != 0) {
 				return false
 			}
@@ -329,17 +349,17 @@ func (cache *renderTree2D) patchPaintList(c *graphics.Canvas2D, world *ecs.World
 				sprite.Shape, sprite.Width, sprite.Height = box.Shape, box.Width, box.Height
 				item.width, item.height = box.Width, box.Height
 				item.transform = transform
-				*item.paint = preparePaintItem2D(item, c.Device())
+				cache.updatePaint(item, c.Device())
 				updated++
 			}
 		}
-		if slot.changed&uiTextChanged != 0 {
+		if box.changed&uiTextChanged != 0 {
 			scratch := world.FrameScratch[paintListTextRunsScratch, renderItem2D]()
-			run := &box.Text
-			if run.Font != nil && run.Color.A > 0 && RenderWorldFor(world).collectors2D[renderCollectorText2D] != nil {
+			if box.text != nil && box.text.run.Color.A > 0 && RenderWorldFor(world).collectors2D[renderCollectorText2D] != nil {
+				run := &box.text.run
 				transform := matrix.Mul4(mgl32.Translate3D(run.X, run.Y, 0))
 				snapshots := renderSnapshots2D{borrow: true}
-				scratch.Values = slot.appendText(scratch.Values, &snapshots, entity, info, transform, clip, textRasterScale(c), id)
+				scratch.Values = box.appendText(scratch.Values, &snapshots, entity, info, transform, clip, textRasterScale(c), id)
 			}
 			matches := len(scratch.Values) == int(positions.runs)
 			if matches {
@@ -352,11 +372,11 @@ func (cache *renderTree2D) patchPaintList(c *graphics.Canvas2D, world *ecs.World
 					}
 					cache.recordItemDamage(position)
 					paint := item.snapshot[textPaint2D]()
-					*paint = slot.text
-					next.content, next.paint, next.part, next.sequence = paint, item.paint, item.part, item.sequence
+					*paint = box.text.paint
+					next.content, next.paint, next.sequence = paint, item.paint, item.sequence
 					previousTexture := item.texture
 					*item = next
-					*item.paint = preparePaintItem2D(item, c.Device())
+					cache.updatePaint(item, c.Device())
 					cache.replaceTexture(position, previousTexture)
 					updated++
 				}

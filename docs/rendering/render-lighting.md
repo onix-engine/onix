@@ -530,6 +530,15 @@ environment := render3d.Environment{
 python3 render/internal/shadergen/generate.py
 ```
 
+For native OpenGL, Vulkan and DirectX, the generator packs the shared mesh
+vertex shader and four fragment variants together. Each process unpacks the
+selected backend's mesh shaders once on first use. Web builds retain source
+text for whole-module compression.
+
+After rebuilding DirectX bytecode or editing a generated mesh shader directly,
+run `go generate ./render` to refresh the packs. `TestPackedMeshShaders` compares
+each unpacked shader with its original bytes.
+
 ```sh
 GOMAXPROCS=2 GOMEMLIMIT=512MiB LP_NUM_THREADS=2 \
   go test -p 1 -parallel 1 -timeout 90s ./graphics ./ecs ./render

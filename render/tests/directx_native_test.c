@@ -253,8 +253,7 @@ int main(void) {
         load_shader("shaders/directx_picking.frag.cso")};
     OnixGPUDriver *d = onix_dx_create(
         (OnixGPUSurface){.kind = ONIX_GPU_SURFACE_WIN32, .window = (uintptr_t)window, .width = 16, .height = 16},
-        shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8],
-        shaders[9], shaders[10]);
+        shaders[0], shaders[1], shaders[2], shaders[3]);
     require(d != NULL, "create driver and compile builtin shaders");
     float clear[] = {0, 0, 0, 0};
     require(onix_gpu_begin_frame(d, clear), "begin frame");
@@ -272,14 +271,21 @@ int main(void) {
     check_sprites(d);
     check_streams(d);
     check_mipmap_updates(d);
+    require(!d->mesh[0].vertex && !d->picking.vertex, "2D draws leave 3D shaders unloaded");
+    const uint32_t bad_code[] = {0};
+    OnixGPUShader invalid = {bad_code, sizeof(bad_code)};
+    require(!onix_dx_set_mesh_shaders(d, shaders[4], shaders[5], invalid, shaders[7], shaders[8]),
+            "reject invalid mesh variant");
+    require(!d->mesh[0].vertex && !d->mesh[0].fragment && !d->mesh[0].layout, "release partial mesh programs");
+    require(onix_dx_set_mesh_shaders(d, shaders[4], shaders[5], shaders[6], shaders[7], shaders[8]), "load mesh variants");
     check_mesh_winding(d);
+    require(!d->picking.vertex && onix_dx_set_picking_shaders(d, shaders[9], shaders[10]), "load picking shaders");
     check_picking(d);
     require(onix_gpu_present(d), "present");
     onix_gpu_destroy(d);
     d = onix_dx_create(
         (OnixGPUSurface){.kind = ONIX_GPU_SURFACE_WIN32, .window = (uintptr_t)window, .width = 16, .height = 16, .transparent = 1},
-        shaders[0], shaders[1], shaders[2], shaders[3], shaders[4], shaders[5], shaders[6], shaders[7], shaders[8],
-        shaders[9], shaders[10]);
+        shaders[0], shaders[1], shaders[2], shaders[3]);
     require(d != NULL, "create transparent composition");
     onix_gpu_set_corner_radius(d, 4);
     require(onix_gpu_resize(d, 32, 32) && onix_gpu_begin_frame(d, clear) && onix_gpu_present(d), "resize and present transparent window");

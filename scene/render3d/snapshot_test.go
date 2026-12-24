@@ -178,3 +178,54 @@ func TestSharedSnapshotIncludesShadowCasterOutsideCamera(t *testing.T) {
 		t.Fatalf("shadow-only caster appeared %d times, want once per camera", casters)
 	}
 }
+
+func TestSharedMaterialAndCandidateInvalidation(t *testing.T) {
+	w, _ := memoryPreparationFixture(t, 0)
+	cameras := w.NewSpawner4[scene.Camera, Camera, scene.Projection, scene.GlobalTransform]()
+	cam := cameras.Spawn(scene.NewCamera(), Camera{}, scene.PerspectiveProjection3D(), scene.GlobalTransform{Matrix: mgl32.Ident4()})
+	mesh := graphics.CubeMesh(1)
+	t.Cleanup(func() { _ = mesh.Dispose() })
+	material := graphics.NewStandardMaterial(graphics.White)
+	meshes := w.NewSpawner4[Mesh, Material[graphics.StandardMaterial], scene.GlobalTransform, scene.RenderLayers]()
+	spawn := func() ecs.Entity {
+		return meshes.Spawn(Mesh{Mesh: mesh}, Material[graphics.StandardMaterial]{Material: material}, scene.GlobalTransform{Matrix: mgl32.Translate3D(0, 0, -5)}, scene.RenderLayer(0))
+	}
+	first := spawn()
+	spawn()
+	frame := func(count int) []extractedMesh3D {
+		ctx := &ecs.SystemContext{World: w}
+		if err := scene.ExtractCameras(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractRender3D(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepareRenderResources3D(ctx); err != nil {
+			t.Fatal(err)
+		}
+		items := WorldFor(w).views[cam].extracted
+		if len(items) != count {
+			t.Fatalf("got %d meshes, want %d", len(items), count)
+		}
+		return items
+	}
+	items := frame(2)
+	if items[0].materialSnapshot3D != items[1].materialSnapshot3D {
+		t.Fatal("identical materials were duplicated")
+	}
+	material.BaseColor = graphics.Black
+	if items[0].material.BaseColor != graphics.White {
+		t.Fatal("snapshot borrowed an editable material")
+	}
+	if frame(2)[0].material.BaseColor != graphics.Black {
+		t.Fatal("external material change was ignored")
+	}
+	w.GetMut[scene.GlobalTransform](first).Matrix[12] = 200
+	frame(1)
+	w.GetMut[scene.GlobalTransform](first).Matrix[12] = 0
+	frame(2)
+	*w.GetMut[scene.RenderLayers](first) = scene.RenderLayersNone()
+	frame(1)
+	mesh.Bounds.Center[0] = 200
+	frame(0)
+}

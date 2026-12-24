@@ -31,7 +31,7 @@ func (view *compositor2D) damageTile(index int) {
 		for _, position := range tile.visibleItems() {
 			coverage := &view.coverage[position]
 			coverage.visible--
-			if coverage.visible == 0 && coverage.present {
+			if coverage.visible == 0 && !coverage.bounds.Empty() {
 				view.occluded++
 			}
 		}
@@ -43,31 +43,28 @@ func (view *compositor2D) damageTile(index int) {
 
 // Stable render parts let a sparse frame edit just the old/new spatial
 // bins. Keeping occluded candidates allows a moved cover to reveal its content.
-func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamera, damage []renderDamage2D) bool {
+func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamera, damage []renderPart2D) bool {
 	view.damageTiles = view.damageTiles[:0]
 	screen := image.Rect(0, 0, view.width, view.height)
 	compare := func(a, b renderPart2D) int {
-		return cmp.Compare(tree.partPositions[b], tree.partPositions[a])
+		return cmp.Compare(b, a)
 	}
-	for _, change := range damage {
-		item := tree.itemForPart(change.part)
-		coverage := &view.coverage[change.part]
-		var previous image.Rectangle
-		if coverage.present {
-			previous = change.previous.Intersect(screen)
-		}
+	for _, part := range damage {
+		item := tree.itemForPart(part)
+		coverage := &view.coverage[part]
+		previous := coverage.bounds
 		var next image.Rectangle
 		if item.visibleIn(&camera) {
 			if item.paint == nil || !item.paint.cacheable {
 				return false
 			}
-			next = item.paint.boundsRect(item).Intersect(screen)
+			next = item.paint.boundsRect(item, view.scale).Intersect(screen)
 		}
-		if coverage.present && coverage.visible == 0 {
+		if !coverage.bounds.Empty() && coverage.visible == 0 {
 			view.occluded--
 		}
-		coverage.present = !next.Empty()
-		if coverage.present && coverage.visible == 0 {
+		coverage.bounds = next
+		if !coverage.bounds.Empty() && coverage.visible == 0 {
 			view.occluded++
 		}
 		for index := range view.tileIndices(previous) {
@@ -76,7 +73,7 @@ func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamer
 				continue
 			}
 			tile := &view.tiles[index]
-			if position, found := slices.BinarySearchFunc(tile.candidates, change.part, compare); found {
+			if position, found := slices.BinarySearchFunc(tile.candidates, part, compare); found {
 				tile.candidates = slices.Delete(tile.candidates, position, position+1)
 			}
 		}
@@ -86,8 +83,10 @@ func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamer
 				continue
 			}
 			tile := &view.tiles[index]
-			position, _ := slices.BinarySearchFunc(tile.candidates, change.part, compare)
-			tile.candidates = slices.Insert(tile.candidates, position, change.part)
+			position, _ := slices.BinarySearchFunc(tile.candidates, part, compare)
+			tile.candidates = append(tile.candidates, 0)
+			copy(tile.candidates[position+1:], tile.candidates[position:])
+			tile.candidates[position] = part
 		}
 	}
 	for _, index := range view.damageTiles {
@@ -104,8 +103,8 @@ func (view *compositor2D) updateDamage(tree *renderTree2D, camera ExtractedCamer
 			}
 			coverage.visible++
 			tile.visible++
-			tile.hash = paintMix2D(tile.hash, item.paint.tileHash(item, rect))
-			if rect.In(item.paint.opaqueRect(item)) {
+			tile.hash = paintMix2D(tile.hash, view.tileHash(item, rect))
+			if rect.In(item.paint.opaqueRect(item, view.scale)) {
 				tile.covered = true
 				break
 			}

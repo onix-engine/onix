@@ -32,10 +32,12 @@ func TestPrepareRenderResourcesQueuesMainViewsAndDiscardsFailure(t *testing.T) {
 	graphics.BindFrame(world, graphics.NewCanvas2D(device, 320, 200))
 	Register(world)
 	state := WorldFor(world)
-	item := extractedMesh3D{meshSnapshot3D: &meshSnapshot3D{material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{AlphaMode: graphics.AlphaOpaque}}}, vertices: []render.Vertex3D{{}}}
+	item := extractedMesh3D{meshSnapshot3D: &meshSnapshot3D{materialSnapshot3D: &materialSnapshot3D{material: graphics.Material3DData{StandardMaterial: graphics.StandardMaterial{AlphaMode: graphics.AlphaOpaque}}}}, vertices: []render.Vertex3D{{}}}
 	opaque, masked, blend := item, item, item
 	maskedData, blendData := *item.meshSnapshot3D, *item.meshSnapshot3D
 	masked.meshSnapshot3D, blend.meshSnapshot3D = &maskedData, &blendData
+	masked.materialSnapshot3D = &materialSnapshot3D{}
+	blend.materialSnapshot3D = &materialSnapshot3D{}
 	masked.material.AlphaMode = graphics.AlphaMask
 	blend.material.AlphaMode = graphics.AlphaBlend
 	main := state.viewFor(1)
@@ -48,6 +50,7 @@ func TestPrepareRenderResourcesQueuesMainViewsAndDiscardsFailure(t *testing.T) {
 	bad := item
 	badData := *item.meshSnapshot3D
 	bad.meshSnapshot3D = &badData
+	bad.materialSnapshot3D = &materialSnapshot3D{}
 	bad.material.BaseColorTexture = graphics.CreateTextureByColor(graphics.Black)
 	picking.extracted = append(picking.extracted, bad)
 	state.viewOrder = []ecs.Entity{1, 2}

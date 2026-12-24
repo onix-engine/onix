@@ -24,6 +24,7 @@ type Canvas2D struct {
 	draws             []render.SpriteDraw
 	clipStack         []clipRect
 	targetClips       []clipRect
+	shapeScale        [2]float64
 	shapeRetention    reuse.Retention
 	drawRetention     reuse.Retention
 	instanceRetention reuse.Retention
@@ -253,16 +254,32 @@ func (c *Canvas2D) DrawShapeMatrices(
 	fill, border ColorRGBA,
 	radius, borderWidth, alpha float32,
 ) {
+	c.DrawClippedShapeMatrices(modelMatrix, localMatrix, width, height, kind, fill, border, radius, borderWidth, alpha, [4]float32{})
+}
+
+// DrawClippedShapeMatrices limits the antialias fringe of an already clipped
+// quad to [minX, minY, maxX, maxY] in UI coordinates. Zero means no clip.
+func (c *Canvas2D) DrawClippedShapeMatrices(
+	modelMatrix mgl32.Mat4,
+	localMatrix mgl32.Mat3,
+	width, height float32,
+	kind render.ShapeKind,
+	fill, border ColorRGBA,
+	radius, borderWidth, alpha float32, clip [4]float32,
+) {
 	if c == nil || width <= 0 || height <= 0 || kind == 0 || alpha <= 0 || (fill.A <= 0 && border.A <= 0) {
 		return
 	}
 	if len(c.instances) > 0 {
 		c.DrawFrame()
 	}
-	model := multiplyAffine(affineFromMat4(c.viewMatrix), affineFromMat4(modelMatrix))
+	model := affineFromMat4(modelMatrix)
+	if c.viewMatrix != mgl32.Ident4() {
+		model = multiplyAffine(affineFromMat4(c.viewMatrix), model)
+	}
 	local := affineFromMat3(localMatrix)
 	if kind == render.ShapeRoundedRect {
-		model, local = c.shapeCoverageQuad(model, local)
+		model, local = c.shapeCoverageQuad(model, local, clip)
 	}
 	c.shapes = append(c.shapes, render.ShapeInstance2D{
 		Model:      model,
@@ -347,6 +364,7 @@ func (c *Canvas2D) resetDrawBatch() {
 	c.draws = c.draws[:0]
 	c.drawStart = 0
 	c.shapes = c.shapes[:0]
+	c.shapeScale = [2]float64{}
 	clear(c.retained)
 	c.retained = c.retained[:0]
 }
@@ -368,7 +386,17 @@ func (c *Canvas2D) DrawMeshes(batch render.MeshBatch3D) error {
 
 // DrawTo renders a logical 2D canvas into a target without starting another
 // frame. Pending batches are flushed on both sides of the target boundary.
-func (c *Canvas2D) DrawTo(target *render.RenderTarget, clear render.RenderTargetClear, draw func() error) (resultErr error) {
+func (c *Canvas2D) DrawTo(target *render.RenderTarget, clear render.RenderTargetClear, draw func() error) error {
+	if target == nil {
+		return nil
+	}
+	w, h := target.Size()
+	return c.DrawToSize(target, clear, float32(w), float32(h), draw)
+}
+
+// DrawToSize keeps the requested logical coordinates while rasterizing at the
+// target's actual resolution. Text uses the canvas' existing raster scale.
+func (c *Canvas2D) DrawToSize(target *render.RenderTarget, clear render.RenderTargetClear, logicalWidth, logicalHeight float32, draw func() error) (resultErr error) {
 	if c == nil || target == nil {
 		return nil
 	}
@@ -385,8 +413,7 @@ func (c *Canvas2D) DrawTo(target *render.RenderTarget, clear render.RenderTarget
 	width, height := c.width, c.height
 	view, projection, projected := c.viewMatrix, c.projection, c.projected
 	clips, blend, clearColor := c.clipStack, c.blend, c.clearColor
-	w, h := target.Size()
-	c.width, c.height = float32(w), float32(h)
+	c.width, c.height = logicalWidth, logicalHeight
 	c.viewMatrix, c.projected, c.clipStack = mgl32.Ident4(), false, c.targetClips[:0]
 	driver.SetScissor(nil)
 	defer func() {

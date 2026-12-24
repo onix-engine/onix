@@ -106,6 +106,13 @@ func cachedValue[Tag, T any](values map[reflect.Type]any) *T {
 	return value
 }
 
+// Keep the map insertion and write barrier shared across scratch buffers.
+//
+//go:noinline
+func (world *World) storeScratch(key reflect.Type, value any) {
+	world.frameScratch[key] = value
+}
+
 // FrameScratch borrows reusable storage until the next call with the same
 // types or World.Maintain. Maintenance clears idle references and trims peaks.
 func (world *World) FrameScratch[Tag, T any]() *Scratch[T] {
@@ -123,7 +130,7 @@ func (world *World) FrameScratch[Tag, T any]() *Scratch[T] {
 		return scratch
 	}
 	owner := &sliceScratch[T]{used: true}
-	world.frameScratch[key] = owner
+	world.storeScratch(key, owner)
 	return &owner.scratch
 }
 
@@ -147,6 +154,6 @@ func (world *World) FrameScratchMap[Tag any, K comparable, V any]() map[K]V {
 		return scratch.values
 	}
 	scratch := &mapScratch[K, V]{values: make(map[K]V), used: true}
-	world.frameScratch[key] = scratch
+	world.storeScratch(key, scratch)
 	return scratch.values
 }

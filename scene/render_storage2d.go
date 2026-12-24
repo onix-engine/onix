@@ -55,13 +55,6 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 	node.nineSlices = reuse.Compact(node.nineSlices, 4)
 	node.texts = reuse.Compact(node.texts, 2)
 	node.extra = reuse.Compact(node.extra, 4)
-	slice := 0
-	for i := range node.sprites {
-		if node.sprites[i].Slice != nil {
-			node.sprites[i].Slice = &node.nineSlices[slice]
-			slice++
-		}
-	}
 	if s := node.snapshots; s != nil {
 		s.materials = reuse.Compact(s.materials, 1)
 		if effectSnapshots2D {
@@ -70,59 +63,66 @@ func (node *retainedEntity2D) compact(items []renderItem2D) {
 			s.spines = reuse.Compact(s.spines, 1)
 			s.particles = reuse.Compact(s.particles, 4)
 			s.particleAppearances = reuse.Compact(s.particleAppearances, 4)
-			particle, appearance := 0, 0
-			for i := range s.emitters {
-				e := &s.emitters[i]
-				e.particles = s.particles[particle : particle+len(e.particles)]
-				e.Appearances = s.particleAppearances[appearance : appearance+len(e.Appearances)]
-				particle += len(e.particles)
-				appearance += len(e.Appearances)
-			}
 			for i := range s.tilemaps {
 				s.tilemaps[i].value.Tiles = reuse.Compact(s.tilemaps[i].value.Tiles, 4)
 			}
 		}
 	}
-	// Extraction may have grown an owner's arrays between parts. Rebind by
-	// emission order, including references to earlier backing arrays.
-	sprite, text, emitter, tilemap, spine := 0, -1, 0, 0, 0
-	var previousText *textPaint2D
-	var previousMaterial *graphics.Material2DData
-	material := -1
-	for position := range node.positions {
-		item := &items[position]
-		if item.material2D != nil {
-			if item.material2D != previousMaterial {
-				previousMaterial = item.material2D
-				material++
-			}
-			item.material2D = &node.snapshots.materials[material]
+	var bindings snapshotBindings2D
+	for index := range node.positionCount() {
+		bindings.bind(node, &items[node.positionAt(index)])
+	}
+}
+
+// Appends can move the owner's storage while earlier items still point at
+// previous allocations. Bind by emission order once all arrays are final.
+type snapshotBindings2D struct {
+	previousText                                  *textPaint2D
+	previousMaterial                              *graphics.Material2DData
+	sprite, text, nine, material                  int
+	emitter, particle, appearance, tilemap, spine int
+}
+
+func (b *snapshotBindings2D) bind(node *retainedEntity2D, item *renderItem2D) {
+	s := node.snapshots
+	if item.material2D != nil {
+		if item.material2D != b.previousMaterial {
+			b.previousMaterial = item.material2D
+			b.material++
 		}
-		if item.snapshot[Sprite2D]() != nil {
-			item.content = &node.sprites[sprite]
-			sprite++
+		item.material2D = &s.materials[b.material-1]
+	}
+	if item.snapshot[Sprite2D]() != nil {
+		sprite := &node.sprites[b.sprite]
+		if sprite.Slice != nil {
+			sprite.Slice = &node.nineSlices[b.nine]
+			b.nine++
 		}
-		if item.snapshot[textPaint2D]() != nil {
-			if item.snapshot[textPaint2D]() != previousText {
-				previousText = item.snapshot[textPaint2D]()
-				text++
-			}
-			item.content = &node.texts[text]
-			node.text = item.snapshot[textPaint2D]()
+		item.content = sprite
+		b.sprite++
+	} else if text := item.snapshot[textPaint2D](); text != nil {
+		if text != b.previousText {
+			b.previousText = text
+			b.text++
 		}
-		if !effectSnapshots2D {
-			continue
-		}
+		node.text = &node.texts[b.text-1]
+		item.content = node.text
+	} else if effectSnapshots2D {
 		switch item.content.(type) {
 		case *ParticleEmitter2D:
-			item.content = &node.snapshots.emitters[emitter]
-			emitter++
+			e := &s.emitters[b.emitter]
+			e.particles = s.particles[b.particle : b.particle+len(e.particles)]
+			e.Appearances = s.particleAppearances[b.appearance : b.appearance+len(e.Appearances)]
+			b.particle += len(e.particles)
+			b.appearance += len(e.Appearances)
+			item.content = e
+			b.emitter++
 		case *Tilemap2D:
-			item.content = &node.snapshots.tilemaps[tilemap].value
-			tilemap++
+			item.content = &s.tilemaps[b.tilemap].value
+			b.tilemap++
 		case *Spine2D:
-			item.content = &node.snapshots.spines[spine]
-			spine++
+			item.content = &s.spines[b.spine]
+			b.spine++
 		}
 	}
 }
