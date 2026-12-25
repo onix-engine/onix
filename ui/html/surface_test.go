@@ -256,11 +256,42 @@ func TestHTMLNodeEventChangesReuseVisualTree(t *testing.T) {
 	if clicks != 1 {
 		t.Fatalf("removed click callback still fired: %d", clicks)
 	}
-	for entity, _ := range world.Query[htmlNodeEventTarget]().All {
-		child, childOK := world.Get[htmlChild](entity)
-		if childOK && child.Owner == owner {
+	for entity, access := range world.Query[htmlChild]().All {
+		if child := access.Ref(); child.Owner == owner && child.role == htmlRoleEvent {
 			t.Errorf("stale event target %d remained after callback removal", entity)
 		}
+	}
+}
+
+func TestHTMLEventCleanupPreservesCompositeInput(t *testing.T) {
+	world, owner := incrementalHTMLFixture(t, `<div id="group" style="opacity:.5;background:red;width:80px;height:40px"><div style="background:blue;width:10px;height:10px"></div></div><div id="empty" style="width:30px;height:20px"></div>`)
+	group := incrementalHTMLNode(t, world, owner, "group")
+	empty := incrementalHTMLNode(t, world, owner, "empty")
+	target := htmlCullRole(world, owner, group, htmlRoleCompositeTarget)
+	if target == 0 {
+		t.Fatal("missing composite input target")
+	}
+	clicks := 0
+	group.OnClick(func(*PointerEvent) { clicks++ })
+	empty.OnClick(func(*PointerEvent) { t.Error("unexpected empty box click") })
+	incrementalSync(t, world)
+	temporary := htmlCullRole(world, owner, empty, htmlRoleEvent)
+	if temporary == 0 {
+		t.Fatal("missing event-only target")
+	}
+	empty.OnClick(nil)
+	incrementalSync(t, world)
+	if world.IsAlive(temporary) || !world.IsAlive(target) {
+		t.Fatal("event cleanup must remove only the event-only target")
+	}
+	scene.DispatchInputEvent(world, scene.InputEvent{Entity: target, Kind: scene.InputEventTap})
+	if clicks != 1 {
+		t.Fatalf("composite clicks = %d, want 1", clicks)
+	}
+	group.OnClick(nil)
+	incrementalSync(t, world)
+	if !world.IsAlive(target) || !world.Has[scene.InputTarget2D](target) {
+		t.Fatal("removing the last callback removed the composite hit area")
 	}
 }
 

@@ -192,7 +192,7 @@ func TestHTMLCSSOpacityAnimationReusesCompositeTexture(t *testing.T) {
  </style><div id="group"><div id="child"></div></div>`)
 	visual := htmlAnimationVisual(t, world, owner, "group")
 	initial, _ := world.Get[scene.Sprite2D](visual)
-	if !world.Has[htmlOpacitySurface](visual) || initial.Alpha != 0 || initial.Texture == nil {
+	if !world.GetRef[htmlChild](visual).composite || initial.Alpha != 0 || initial.Texture == nil {
 		t.Fatalf("opacity group = %+v", initial)
 	}
 	htmlAnimationStep(t, world, clock, 500*time.Millisecond)

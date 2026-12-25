@@ -26,7 +26,10 @@ func htmlPaintListIsolated(computed *style.ComputedStyle) bool {
 func emitHTMLPaintListBox(world *ecs.World, owner ecs.Entity, state *htmlRenderState, rendered *htmlBoxRendering, window htmlPaintWindow, regular, bold *onixtext.Font, dpi float64, stack int, passThrough bool) bool {
 	box := rendered.Box
 	computed := box.Style
-	if !htmlPassivePaint(computed, passThrough) || window.clipX || window.clipY || window.unbounded || window.noPaintList || htmlOverflowClipsStyle(computed) ||
+	// The static list shares one surface transform. External bindings switch
+	// the surface to entities, independently of each box's scroll window.
+	if len(state.NodeOffsets) != 0 || len(state.NodeScrolls) != 0 ||
+		!htmlPassivePaint(computed, passThrough) || window.clipX || window.clipY || window.unbounded || window.noPaintList || htmlOverflowClipsStyle(computed) ||
 		box.Node == nil || box.Node.Type != uinode.ElementNode || box.Node.Namespace != uinode.HTML || box.Node.Data == "img" ||
 		len(box.Children) != 0 || len(box.ImageFragments) != 0 || len(box.ControlFragments) != 0 || len(box.InlineBackgrounds) != 0 ||
 		len(box.TextFragments) > 1 || htmlPropagatesCanvasBackground(box) ||

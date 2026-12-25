@@ -85,3 +85,21 @@ func BenchmarkHTMLHoverStyleReuse(b *testing.B) {
 		update()
 	}
 }
+
+func BenchmarkHTMLTextPopulation(b *testing.B) {
+	for _, tc := range []struct{ name, source string }{
+		{"paragraph", "<div>" + strings.Repeat("long text 中文排版 ", 100) + "</div>"},
+		{"controls", strings.Repeat("<button>Open file</button>", 80)},
+		{"table", "<table>" + strings.Repeat("<tr><td>Name</td><td>Some text</td><td>中文</td></tr>", 40) + "</table>"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			world, owner := incrementalHTMLFixture(b, tc.source)
+			count := len(world.GetRef[htmlRenderState](owner).Children)
+			b.ReportAllocs()
+			for b.Loop() {
+				world, owner = incrementalHTMLFixture(b, tc.source)
+			}
+			b.ReportMetric(float64(count), "entities/op")
+		})
+	}
+}

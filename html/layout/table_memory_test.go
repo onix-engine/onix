@@ -91,3 +91,29 @@ func TestTableMeasurementCacheReleasesChangedWidthsAndRemovedRows(t *testing.T) 
 	}
 	assertRetainedMatchesFull(t, got, want)
 }
+
+func TestTableResizeReusesMeasurements(t *testing.T) {
+	root, styles, face := retainedFixture(t, `<table style="width:100%;table-layout:fixed;border-spacing:0"><tr><td style="width:100px">A</td><td>B</td></tr><tr><td id="left">C</td><td id="right">D</td></tr></table>`)
+	defer face.Close()
+	var cache Cache
+	resize := func(width float64) {
+		if _, err := cache.Update(root, styles, face, face, width, 200, nil, nil, false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resize(200)
+	left, right := cache.nodes[retainedNode(root, "left")], cache.nodes[retainedNode(root, "right")]
+	if left.reflow.measurement != right.reflow.measurement {
+		t.Fatal("equal columns did not share their measurement")
+	}
+	resize(240)
+	if left.reflow.measurement == right.reflow.measurement || left.BorderBox().Width != 100 || right.BorderBox().Width != 140 {
+		t.Fatal("resizing one column changed the other column's measurement")
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		resize(250)
+		resize(240)
+	}); n != 0 {
+		t.Fatalf("resizing warm table columns allocated %g times", n)
+	}
+}

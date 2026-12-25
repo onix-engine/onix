@@ -155,12 +155,10 @@ func TestHTMLOverflowCreatesHierarchyClipForDescendants(t *testing.T) {
 	var clip ecs.Entity
 	var clipRect scene.ClipRect2D
 	var contentParent ecs.Entity
-	for entity, access := range world.Query3[htmlChild, htmlOverflowClip, scene.ClipRect2D]().All {
-		child := access.A.Get()
-		rect := access.C.Get()
-
-		if child.Owner == owner && child.Node == viewport.node {
-			clip, clipRect = entity, rect
+	for entity, access := range world.Query2[htmlChild, scene.ClipRect2D]().All {
+		child := access.A.Ref()
+		if child.Owner == owner && child.Node == viewport.node && child.role == htmlRoleOverflow {
+			clip, clipRect = entity, access.B.Get()
 			break
 		}
 	}

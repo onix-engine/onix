@@ -263,14 +263,14 @@ func testHTMLBrowserFixture(t *testing.T, fixture, baseline string) {
 		t.Fatal(err)
 	}
 	state, _ := world.Get[htmlRenderState](owner)
-	for e, access := range world.Query2[htmlChild, scene.Sprite2D]().All {
+	for _, access := range world.Query2[htmlChild, scene.Sprite2D]().All {
 		c := access.A.Get()
 		s := access.B.Get()
 
 		if c.Node != nil {
 			if id, _ := c.Node.Attr("id"); id == "opacity" {
 				alpha := s.Alpha
-				if world.Has[htmlOpacitySurface](e) {
+				if c.composite {
 					raster := state.Textures.rasters[c.Node]
 					alpha *= float32(raster.image.RGBAAt(raster.image.Rect.Dx()/2, raster.image.Rect.Dy()/2).A) / 255
 				}
@@ -335,7 +335,10 @@ func TestHTMLCanvasBackgroundMutation(t *testing.T) {
 	incrementalHTMLNode(t, world, owner, "body").SetAttribute("style", "background:blue")
 	incrementalSync(t, world)
 	found := false
-	for _, access := range world.Query2[htmlCanvasSurface, scene.Sprite2D]().All {
+	for _, access := range world.Query2[htmlChild, scene.Sprite2D]().All {
+		if access.A.Ref().role != htmlRoleCanvas {
+			continue
+		}
 		s := access.B.Get()
 
 		found = true
@@ -366,7 +369,7 @@ func TestHTMLLeafOpacityMutation(t *testing.T) {
 	incrementalSync(t, world)
 	found := false
 	state, _ := world.Get[htmlRenderState](owner)
-	for entity, access := range world.Query2[htmlChild, scene.Sprite2D]().All {
+	for _, access := range world.Query2[htmlChild, scene.Sprite2D]().All {
 		c := access.A.Get()
 		s := access.B.Get()
 
@@ -374,7 +377,7 @@ func TestHTMLLeafOpacityMutation(t *testing.T) {
 			if id, _ := c.Node.Attr("id"); id == "target" {
 				found = true
 				alpha := s.Alpha
-				if world.Has[htmlOpacitySurface](entity) {
+				if c.composite {
 					alpha *= float32(state.Textures.rasters[c.Node].image.RGBAAt(10, 10).A) / 255
 				}
 				if math.Abs(float64(alpha)-0.25) > 1.0/255 {

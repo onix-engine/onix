@@ -331,6 +331,17 @@ func layoutText(options TextLayoutOptions) ([]TextFragment, []ImageFragment, []C
 				nextFragment++
 			}
 		}
+		// The line pass already counted the text fragments. Grow once before
+		// writing them, retaining the glyph storage in the spare slots.
+		if nextFragment > cap(fragments) {
+			if cap(fragments) < 256 {
+				fragments = slices.Grow(fragments, nextFragment-len(fragments))
+			} else {
+				next := make([]TextFragment, nextFragment, max(nextFragment, cap(fragments)+cap(fragments)/2))
+				copy(next, fragments[:cap(fragments)])
+				fragments = next[:len(fragments)]
+			}
+		}
 		// New fragments share one line allocation. Bound each view's capacity
 		// so appending to one fragment cannot overwrite its neighbor's glyphs.
 		var lineGlyphs []GlyphFragment
@@ -386,14 +397,10 @@ func layoutText(options TextLayoutOptions) ([]TextFragment, []ImageFragment, []C
 					Line:          line,
 					Rect:          Rect{X: cursorX, Y: top, Width: item.Width, Height: item.Ascent + item.Descent},
 				}
-				if len(fragments) < cap(fragments) {
-					previous := fragments[:cap(fragments)][len(fragments)]
-					fragment.Glyphs = previous.Glyphs[:0]
-					if len(item.Ellipsis) != 0 {
-						fragment.Text = ellipsisRunText(item.Glyphs, previous.Text)
-					}
-				} else if len(item.Ellipsis) != 0 {
-					fragment.Text = ellipsisRunText(item.Glyphs, "")
+				previous := fragments[:cap(fragments)][len(fragments)]
+				fragment.Glyphs = previous.Glyphs[:0]
+				if len(item.Ellipsis) != 0 {
+					fragment.Text = ellipsisRunText(item.Glyphs, previous.Text)
 				}
 				if needed := len(item.Glyphs) + len(item.Ellipsis); cap(fragment.Glyphs) < needed {
 					fragment.Glyphs = lineGlyphs[:0:needed]

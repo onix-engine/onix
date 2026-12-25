@@ -35,6 +35,22 @@ func htmlCullScroll(t testing.TB, world *ecs.World, owner ecs.Entity, id string,
 	incrementalSync(t, world)
 }
 
+func TestHTMLTextReservationRespectsScrollWindow(t *testing.T) {
+	world, owner := incrementalHTMLFixture(t, `<div id="scroll" style="width:140px;height:80px;overflow:auto">`+strings.Repeat("text ", 2000)+`</div>`)
+	node := incrementalHTMLNode(t, world, owner, "scroll")
+	for _, offset := range []float32{0, -600, 0} {
+		htmlCullScroll(t, world, owner, "scroll", 0, offset)
+		state := world.GetRef[htmlRenderState](owner)
+		group := state.EntityGroups[htmlRenderIdentity{Node: node.node.Children[0], Role: htmlRoleText, Context: owner}]
+		if group == nil || len(group.Bindings) == 0 {
+			t.Fatal("visible text has no rendered entities")
+		}
+		if cap(group.Bindings) >= 2000 || cap(state.Children) >= 2000 {
+			t.Fatal("clipped text reserved storage for the entire document")
+		}
+	}
+}
+
 func TestHTMLPaintCullSurfacesAndScrollBuffer(t *testing.T) {
 	var source strings.Builder
 	source.WriteString(`<div id="scroll" style="width:180px;height:100px;overflow:auto;background:#fff">`)
@@ -382,6 +398,72 @@ func TestHTMLPaintCullNewOffsetBindingRestoresPaint(t *testing.T) {
 	if htmlCullRole(world, owner, target, htmlRoleSurface) == 0 {
 		t.Fatal("new offset binding left moved paint unmounted")
 	}
+}
+
+func TestHTMLPaintCullOffsetOnInlineText(t *testing.T) {
+	world, owner := incrementalHTMLFixture(t, `<div style="height:80px;overflow:auto"><div style="height:1000px"></div><div><span id="target">Text</span></div><div id="sibling" style="background:red;height:20px"></div></div>`)
+	target := incrementalHTMLNode(t, world, owner, "target")
+	sibling := incrementalHTMLNode(t, world, owner, "sibling")
+	text := Node{world: world, owner: owner, node: target.node.Children[0]}
+	if htmlCullRole(world, owner, text, htmlRoleText) != 0 {
+		t.Fatal("initial inline text was not culled")
+	}
+	// A simultaneous style mutation must not consume the new binding.
+	sibling.SetAttribute("style", "background:blue;height:20px")
+	SetNodeOffset(world, owner, "target", 0, -1000)
+	incrementalSync(t, world)
+	if htmlCullRole(world, owner, text, htmlRoleText) == 0 || htmlCullRole(world, owner, sibling, htmlRoleSurface) != 0 {
+		t.Fatal("offset should mount the inline text while leaving the next row culled")
+	}
+}
+
+func htmlOffsetListFixture(tb testing.TB) (*ecs.World, ecs.Entity) {
+	return incrementalHTMLFixture(tb, `<div style="width:14px;height:16px"><span id="dot" style="position:absolute;background:red;width:2px;height:2px"></span></div><div id="list" style="height:80px;overflow:auto">`+
+		strings.Repeat(`<div style="height:20px;background:blue">Row</div>`, 1000)+`<div id="last" style="height:20px;background:red">End</div></div>`)
+}
+
+func TestHTMLOffsetPreservesUnrelatedScrollCulling(t *testing.T) {
+	world, owner := htmlOffsetListFixture(t)
+	last := incrementalHTMLNode(t, world, owner, "last")
+	before := len(world.GetRef[htmlRenderState](owner).Children)
+	SetNodeOffset(world, owner, "dot", 4, 1)
+	incrementalSync(t, world)
+	stats := world.GetRef[htmlRenderState](owner).SyncStats
+	if stats.Layouts != 0 || stats.Styled != 0 || stats.ReconciledBoxes != 1 {
+		t.Fatalf("moving a sibling updated more than its own box: %+v", stats)
+	}
+	if after := len(world.GetRef[htmlRenderState](owner).Children); after != before {
+		t.Fatalf("moving a sibling changed the number of mounted children from %d to %d", before, after)
+	}
+	for _, offset := range []float32{0, -19940, 0} {
+		htmlCullScroll(t, world, owner, "list", 0, offset)
+		if painted := htmlCullRole(world, owner, last, htmlRoleSurface) != 0; painted != (offset != 0) {
+			t.Fatalf("last row painted=%t at scroll offset %g", painted, offset)
+		}
+	}
+}
+
+func TestHTMLExternalScrollPreservesOtherScrollWindows(t *testing.T) {
+	world, owner := incrementalHTMLFixture(t, `<div id="external" style="height:80px;overflow:auto"><div style="height:800px"></div><div id="target" style="height:20px;background:red"></div></div><div style="height:80px;overflow:auto"><div style="height:800px"></div><div id="other" style="height:20px;background:blue"></div></div>`)
+	target := incrementalHTMLNode(t, world, owner, "target")
+	other := incrementalHTMLNode(t, world, owner, "other")
+	SetNodeScroll(world, owner, "external", htmlBindingArea(world, 0, -800), 0, 0)
+	incrementalSync(t, world)
+	if htmlCullRole(world, owner, target, htmlRoleSurface) == 0 || htmlCullRole(world, owner, other, htmlRoleSurface) != 0 {
+		t.Fatal("external scroll binding should only expose its own content")
+	}
+}
+
+func BenchmarkHTMLPaintCullOffset(b *testing.B) {
+	var count int
+	b.ReportAllocs()
+	for b.Loop() {
+		world, owner := htmlOffsetListFixture(b)
+		SetNodeOffset(world, owner, "dot", 4, 1)
+		incrementalSync(b, world)
+		count = len(world.GetRef[htmlRenderState](owner).Children)
+	}
+	b.ReportMetric(float64(count), "entities/op")
 }
 
 func BenchmarkHTMLPaintCullBufferedScroll(b *testing.B) {

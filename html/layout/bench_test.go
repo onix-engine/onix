@@ -162,3 +162,22 @@ func BenchmarkPlaceholderSegments(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkTableColumnResize(b *testing.B) {
+	const row = "<tr><td>one</td><td>two</td><td>three</td><td>four</td></tr>"
+	root, styles, face := buildBenchDocument(b, "<table>"+strings.Repeat(row, 32)+"</table>", "table{width:100%;table-layout:fixed}td{padding:2px}", 640, 480)
+	var cache Cache
+	width := 640
+	resize := func() {
+		width = 1320 - width
+		if _, err := cache.Update(root, styles, face, face, float64(width), 480, nil, nil, false, false); err != nil {
+			b.Fatal(err)
+		}
+	}
+	resize()
+	resize()
+	b.ReportAllocs()
+	for b.Loop() {
+		resize()
+	}
+}

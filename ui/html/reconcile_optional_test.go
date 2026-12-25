@@ -31,14 +31,11 @@ func TestHTMLReconcileOptionalComponents(t *testing.T) {
 	trackOptionalForTest(&writer, editableSlot, &removed)
 	trackOptionalForTest(&writer, editableNodeSlot, &removed)
 	trackOptionalForTest(&writer, controlTextSlot, &removed)
-	trackOptionalForTest(&writer, controlTextNodeSlot, &removed)
 	trackOptionalForTest(&writer, scrollSlot, &removed)
 	trackOptionalForTest(&writer, scrollbarSlot, &removed)
 	trackOptionalForTest(&writer, clipExemptSlot, &removed)
 	trackOptionalForTest(&writer, materialShaderSlot, &removed)
-	trackOptionalForTest(&writer, elementSurfaceSlot, &removed)
-	trackOptionalForTest(&writer, opacitySurfaceSlot, &removed)
-	if writer.optional != 0xffff {
+	if writer.optional != 1<<len(htmlOptionalTypes)-1 {
 		t.Fatalf("component mask %#x", writer.optional)
 	}
 	writer.oldOptional = writer.optional
@@ -47,18 +44,18 @@ func TestHTMLReconcileOptionalComponents(t *testing.T) {
 	if len(removed) != 0 || world.StructureVersion() != before {
 		t.Fatalf("retained components triggered cleanup %v", removed)
 	}
-	writer.optional = 0x5555
+	writer.optional &= 0x5555
 	writer.removeMissingHTML()
 	if world.StructureVersion() != before+1 {
 		t.Fatal("removing multiple optional components must migrate the entity once")
 	}
-	if !slices.Equal(removed, []int{1, 3, 5, 7, 9, 11, 13, 15}) {
+	if !slices.Equal(removed, []int{1, 3, 5, 7, 9, 11}) {
 		t.Fatalf("removed slots %v", removed)
 	}
 	removed = removed[:0]
 	writer.oldOptional, writer.optional = writer.optional, 0
 	writer.removeMissingHTML()
-	if !slices.Equal(removed, []int{0, 2, 4, 6, 8, 10, 12, 14}) {
+	if !slices.Equal(removed, []int{0, 2, 4, 6, 8, 10, 12}) {
 		t.Fatalf("remaining slots %v", removed)
 	}
 	if size, ok := world.Get[scene.Size2D](entity); !ok || size.Width != 17 {

@@ -67,7 +67,7 @@ func applyHTMLAnimatedPaint(world *ecs.World, state *htmlRenderState, entity ecs
 		}
 	}
 	sprite := world.GetRef[scene.Sprite2D](entity)
-	if sprite == nil || world.Has[htmlOpacitySurface](entity) {
+	if sprite == nil || child.composite {
 		return
 	}
 	fill, border := sprite.Shape.Fill, sprite.Shape.Border

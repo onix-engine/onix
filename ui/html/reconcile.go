@@ -2,12 +2,12 @@ package html
 
 import (
 	"math/bits"
+	"slices"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
-	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	"github.com/onix-engine/onix/ui/internal/textfield"
@@ -30,6 +30,7 @@ const (
 	htmlRoleControl
 	htmlRoleFocusable
 	htmlRoleEvent
+	htmlRoleCompositeTarget
 	htmlRoleCheckbox
 	htmlRoleIndicator
 	htmlRoleControlVisual
@@ -55,6 +56,7 @@ type htmlEntityBinding struct {
 type htmlEntityGroup struct {
 	Box               *htmlBoxRendering
 	Bindings          []htmlEntityBinding
+	first             [1]htmlEntityBinding
 	TrackedGeneration uint64
 	Generation        uint64
 	Used              int
@@ -63,19 +65,22 @@ type htmlEntityGroup struct {
 type htmlNodeRendering struct {
 	Box        *htmlBoxRendering
 	Entities   []ecs.Entity
+	first      [1]ecs.Entity
 	Generation uint64
 }
 
 type htmlPaintSpawners struct {
-	surfaces    ecs.Spawner12[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Sprite2D, scene.Size2D, htmlChild, htmlElementSurface, scene.InputTarget2D, scene.InputState2D]
+	surfaces    ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Sprite2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]
 	texts       ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]
+	labels      ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputBlocker2D, ControlText]
 	initialized bool
+	labelsReady bool
 }
 
 func htmlPaintSpawnersFor(world *ecs.World) *htmlPaintSpawners {
 	spawners := world.FrameValue[htmlPaintSpawners, htmlPaintSpawners]()
 	if !spawners.initialized {
-		spawners.surfaces = world.NewSpawner12[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Sprite2D, scene.Size2D, htmlChild, htmlElementSurface, scene.InputTarget2D, scene.InputState2D]()
+		spawners.surfaces = world.NewSpawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Sprite2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]()
 		spawners.texts = world.NewSpawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]()
 		spawners.initialized = true
 	}
@@ -90,15 +95,45 @@ type htmlEntityWriter struct {
 	bundle      ecs.Bundle
 	slot        int
 	capacity    int
+	owner       ecs.Entity
 	entity      ecs.Entity
 	optional    uint16
 	oldOptional uint16
 	role        htmlRenderRole
+	composite   bool
+}
+
+// A plain text node can emit hundreds of visual entities from one box.
+// Only size new, unclipped runs. A scrollport may paint just a few lines.
+func (writer *htmlEntityWriter) reserveText(spawners *htmlPaintSpawners) {
+	active := writer.state.EmittingBox
+	if active == nil || len(writer.group.Bindings) != 0 {
+		return
+	}
+	fragments := active.Box.TextFragments
+	if len(fragments) < 16 || fragments[0].Node != writer.node || fragments[len(fragments)-1].Node != writer.node {
+		return
+	}
+	window := active.paintClip().contents
+	if !window.unbounded && (window.clipX || window.clipY) {
+		return
+	}
+	// Collapsed spaces still participate in layout but do not emit text.
+	n := 0
+	for i := range fragments {
+		f := &fragments[i]
+		if f.Node == writer.node && (f.Text != " " && f.Text != "" || htmlPreservesWhitespace(f.Style)) {
+			n++
+		}
+	}
+	spawners.texts.Reserve(n)
+	writer.group.Bindings = slices.Grow(writer.group.Bindings, n)
+	writer.state.Children = slices.Grow(writer.state.Children, n)
 }
 
 func beginHTMLEntity(world *ecs.World, owner ecs.Entity, node *uinode.Node, role htmlRenderRole, variant string, context ecs.Entity, capacity int) htmlEntityWriter {
 	state := world.GetMut[htmlRenderState](owner)
-	writer := htmlEntityWriter{world: world, state: state, node: node, role: role, capacity: capacity}
+	writer := htmlEntityWriter{world: world, state: state, node: node, owner: owner, role: role, capacity: capacity}
 	if state.EntityGroups == nil {
 		state.EntityGroups = make(map[htmlRenderIdentity]*htmlEntityGroup)
 	}
@@ -111,6 +146,7 @@ func beginHTMLEntity(world *ecs.World, owner ecs.Entity, node *uinode.Node, role
 			state.PaintCullGroups = state.PaintCullGroups[:n-1]
 		} else {
 			group = &htmlEntityGroup{}
+			group.Bindings = group.first[:0]
 		}
 		state.EntityGroups[key] = group
 	}
@@ -177,22 +213,19 @@ func (state *htmlRenderState) finishScrollBindings(world *ecs.World) {
 type htmlComponentSlot[T any] uint8
 
 const (
-	spriteSlot          htmlComponentSlot[scene.Sprite2D]                          = iota
-	spriteLayersSlot    htmlComponentSlot[scene.SpriteLayers2D]                    = iota
-	clipRectSlot        htmlComponentSlot[scene.ClipRect2D]                        = iota
-	inputTargetSlot     htmlComponentSlot[scene.InputTarget2D]                     = iota
-	inputBlockerSlot    htmlComponentSlot[scene.InputBlocker2D]                    = iota
-	focusableSlot       htmlComponentSlot[Focusable]                               = iota
-	editableSlot        htmlComponentSlot[Editable]                                = iota
-	editableNodeSlot    htmlComponentSlot[htmlEditableNodeRef]                     = iota
-	controlTextSlot     htmlComponentSlot[ControlText]                             = iota
-	controlTextNodeSlot htmlComponentSlot[htmlControlTextNode]                     = iota
-	scrollSlot          htmlComponentSlot[scene.UIScroll]                          = iota
-	scrollbarSlot       htmlComponentSlot[ScrollbarPart]                           = iota
-	clipExemptSlot      htmlComponentSlot[scene.ClipExempt2D]                      = iota
-	materialShaderSlot  htmlComponentSlot[scene.Shader[graphics.Material2DShader]] = iota
-	elementSurfaceSlot  htmlComponentSlot[htmlElementSurface]                      = iota
-	opacitySurfaceSlot  htmlComponentSlot[htmlOpacitySurface]                      = iota
+	spriteSlot         htmlComponentSlot[scene.Sprite2D]                          = iota
+	spriteLayersSlot   htmlComponentSlot[scene.SpriteLayers2D]                    = iota
+	clipRectSlot       htmlComponentSlot[scene.ClipRect2D]                        = iota
+	inputTargetSlot    htmlComponentSlot[scene.InputTarget2D]                     = iota
+	inputBlockerSlot   htmlComponentSlot[scene.InputBlocker2D]                    = iota
+	focusableSlot      htmlComponentSlot[Focusable]                               = iota
+	editableSlot       htmlComponentSlot[Editable]                                = iota
+	editableNodeSlot   htmlComponentSlot[htmlEditableNodeRef]                     = iota
+	controlTextSlot    htmlComponentSlot[ControlText]                             = iota
+	scrollSlot         htmlComponentSlot[scene.UIScroll]                          = iota
+	scrollbarSlot      htmlComponentSlot[ScrollbarPart]                           = iota
+	clipExemptSlot     htmlComponentSlot[scene.ClipExempt2D]                      = iota
+	materialShaderSlot htmlComponentSlot[scene.Shader[graphics.Material2DShader]] = iota
 )
 
 func (slot htmlComponentSlot[T]) mask() uint16 { return 1 << slot }
@@ -296,45 +329,42 @@ func (writer *htmlEntityWriter) putScroll(next scene.UIScroll) {
 	writer.putOptional(scrollSlot, next)
 }
 
-func (writer *htmlEntityWriter) putChild(next htmlChild) {
-	if old := writer.world.GetRef[htmlChild](writer.entity); old != nil {
-		// External offsets and scroll parents are replayed after emission.
-		next.transformOffset = old.transformOffset
-	}
-	writer.putHTML(next)
+// Placement is written from layout on each emission. Reapply external offsets
+// and CSS transforms to this fresh local position, including on retained rows.
+func (writer *htmlEntityWriter) child() htmlChild {
+	return htmlChild{Owner: writer.owner, Node: writer.node, role: writer.role, composite: writer.composite}
 }
 
-func (writer *htmlEntityWriter) putText(next scene.Text2D) {
-	if old, ok := writer.world.Get[scene.Text2D](writer.entity); ok {
-		// Keep the widget's wrapping settings and the retained text caches.
-		old.Value, old.Font, old.FontSize, old.DPI = next.Value, next.Font, next.FontSize, next.DPI
-		old.MaxWidth, old.LineHeight, old.Color = next.MaxWidth, next.LineHeight, next.Color
-		old.Alpha, old.LCD = next.Alpha, next.LCD
-		old.TabWidth = next.TabWidth
-		old.Prelayout = next.Prelayout
-		next = old
+func (writer *htmlEntityWriter) putText(next *scene.Text2D) {
+	old := writer.world.GetMut[scene.Text2D](writer.entity)
+	if old == nil {
+		writer.putHTML(*next)
+		return
 	}
-	writer.putHTML(next)
+	// Update only layout-owned fields. The widget keeps its wrapping settings
+	// and the renderer keeps its glyph and layout caches in place.
+	old.Value, old.Font, old.FontSize, old.DPI = next.Value, next.Font, next.FontSize, next.DPI
+	old.MaxWidth, old.LineHeight, old.Color = next.MaxWidth, next.LineHeight, next.Color
+	old.Alpha, old.LCD = next.Alpha, next.LCD
+	old.TabWidth = next.TabWidth
+	old.Prelayout = next.Prelayout
 }
 
 // Resolve the ECS type only when its component is removed.
 var htmlOptionalTypes = [...]func() ecs.ComponentType{
-	spriteSlot:          ecs.Type[scene.Sprite2D],
-	spriteLayersSlot:    ecs.Type[scene.SpriteLayers2D],
-	clipRectSlot:        ecs.Type[scene.ClipRect2D],
-	inputTargetSlot:     ecs.Type[scene.InputTarget2D],
-	inputBlockerSlot:    ecs.Type[scene.InputBlocker2D],
-	focusableSlot:       ecs.Type[Focusable],
-	editableSlot:        ecs.Type[Editable],
-	editableNodeSlot:    ecs.Type[htmlEditableNodeRef],
-	controlTextSlot:     ecs.Type[ControlText],
-	controlTextNodeSlot: ecs.Type[htmlControlTextNode],
-	scrollSlot:          ecs.Type[scene.UIScroll],
-	scrollbarSlot:       ecs.Type[ScrollbarPart],
-	clipExemptSlot:      ecs.Type[scene.ClipExempt2D],
-	materialShaderSlot:  ecs.Type[scene.Shader[graphics.Material2DShader]],
-	elementSurfaceSlot:  ecs.Type[htmlElementSurface],
-	opacitySurfaceSlot:  ecs.Type[htmlOpacitySurface],
+	spriteSlot:         ecs.Type[scene.Sprite2D],
+	spriteLayersSlot:   ecs.Type[scene.SpriteLayers2D],
+	clipRectSlot:       ecs.Type[scene.ClipRect2D],
+	inputTargetSlot:    ecs.Type[scene.InputTarget2D],
+	inputBlockerSlot:   ecs.Type[scene.InputBlocker2D],
+	focusableSlot:      ecs.Type[Focusable],
+	editableSlot:       ecs.Type[Editable],
+	editableNodeSlot:   ecs.Type[htmlEditableNodeRef],
+	controlTextSlot:    ecs.Type[ControlText],
+	scrollSlot:         ecs.Type[scene.UIScroll],
+	scrollbarSlot:      ecs.Type[ScrollbarPart],
+	clipExemptSlot:     ecs.Type[scene.ClipExempt2D],
+	materialShaderSlot: ecs.Type[scene.Shader[graphics.Material2DShader]],
 }
 
 func (writer *htmlEntityWriter) removeMissingHTML() {
@@ -366,6 +396,7 @@ func (writer *htmlEntityWriter) removeMissingHTML() {
 }
 
 func (writer *htmlEntityWriter) finish() ecs.Entity {
+	writer.putHTML(writer.child())
 	if writer.entity == 0 {
 		return writer.finishSpawn(writer.world.Spawn(writer.bundle))
 	}
@@ -388,7 +419,7 @@ func (writer *htmlEntityWriter) bind(fresh bool) ecs.Entity {
 		writer.group.Bindings[writer.slot] = binding
 	}
 	state := writer.state
-	if sprite, ok := writer.world.Get[scene.Sprite2D](writer.entity); ok {
+	if sprite := writer.world.GetRef[scene.Sprite2D](writer.entity); sprite != nil {
 		state.Textures.bind(writer.entity, sprite.Texture)
 	} else {
 		state.Textures.bind(writer.entity, nil)
@@ -404,6 +435,7 @@ func (writer *htmlEntityWriter) bind(fresh bool) ecs.Entity {
 			state.PaintCullNodes = state.PaintCullNodes[:n-1]
 		} else {
 			rendered = &htmlNodeRendering{}
+			rendered.Entities = rendered.first[:0]
 		}
 		state.RenderNodes[writer.node] = rendered
 	}
@@ -420,11 +452,11 @@ func (writer *htmlEntityWriter) bind(fresh bool) ecs.Entity {
 	if state.Reconciling || fresh {
 		rendered.Entities = append(rendered.Entities, writer.entity)
 	}
-	if child := writer.world.GetMut[htmlChild](writer.entity); child != nil {
-		child.transformOffset = mgl32.Vec2{}
-		child.role = writer.role
+	if computed := state.Styles[writer.node]; computed != nil {
+		syncHTMLPointerEvents(writer.world, writer.entity, writer.node, computed, state.Key.PassThrough)
+		syncHTMLCSSVisibility(writer.world, writer.entity, writer.role == htmlRoleOverflow || writer.composite, computed)
+		syncHTMLNodeTransform(writer.world, state, writer.entity, writer.node, computed)
 	}
-	markHTMLChildNode(writer.world, writer.entity, writer.node)
 	return writer.entity
 }
 

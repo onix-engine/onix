@@ -344,10 +344,6 @@ type ControlText struct {
 // face for text, line height and CSS tab-size as the native widget.
 type ControlTextFont struct{ Font *onixtext.Font }
 
-type htmlControlTextNode struct {
-	Node *uinode.Node
-}
-
 // ControlVisualKind identifies generated form-control visuals whose
 // geometry and style are supplied by the UI runtime.
 type ControlVisualKind uint8
@@ -1185,7 +1181,7 @@ func syncHTMLRenderedStyles(world *ecs.World, owner ecs.Entity, state *htmlRende
 			current.Wrap = htmlTextareaWrap(computed)
 		}
 		syncHTMLPointerEvents(world, entity, child.Node, computed, state.Key.PassThrough)
-		syncHTMLCSSVisibility(world, entity, computed)
+		syncHTMLCSSVisibility(world, entity, child.role == htmlRoleOverflow || child.composite, computed)
 		if child.role == htmlRoleSurface || child.role == htmlRoleBorderList {
 			if paint := world.GetRef[scene.UIPaint2D](entity); paint != nil {
 				colors := [...]style.Value{computed.BorderColor.Top, computed.BorderColor.Right, computed.BorderColor.Bottom, computed.BorderColor.Left}
@@ -1213,13 +1209,14 @@ func syncHTMLRenderedStyles(world *ecs.World, owner ecs.Entity, state *htmlRende
 				} else {
 					state.requestVisual()
 				}
-			} else if world.Has[htmlCanvasSurface](entity) {
+			} else if child.role == htmlRoleCanvas {
 				sprite.Shape.Fill = htmlColor(computed.BackgroundColor)
 				if texture := htmlGradientTextureFor(state, computed.Background.Image, sprite.Width, sprite.Height); texture != nil {
 					sprite.Texture, sprite.Tint, sprite.Shape = texture, graphics.White, scene.Shape2D{}
 					sprite.Tint.A = 1 // Coverage already includes the authored shadow alpha.
 				}
-			} else if world.Has[htmlElementSurface](entity) || world.Has[Control](entity) {
+			} else if child.role == htmlRoleControl || child.role == htmlRoleInlineBackground ||
+				child.role == htmlRoleSurface && !child.composite {
 				if htmlNeedsRasterPaint(computed) {
 					if texture := htmlPaintTextureFor(state, child.Node, computed, sprite.Width, sprite.Height); texture != nil {
 						sprite.Texture, sprite.Tint, sprite.Shape = texture, graphics.White, scene.Shape2D{}
@@ -1234,7 +1231,7 @@ func syncHTMLRenderedStyles(world *ecs.World, owner ecs.Entity, state *htmlRende
 						sprite.Texture = nil
 					}
 				}
-			} else if world.Has[htmlTextDecoration](entity) {
+			} else if child.role == htmlRoleDecoration {
 				sprite.Shape.Fill = htmlColor(computed.Color)
 			}
 			state.Textures.bind(entity, sprite.Texture)
@@ -1339,11 +1336,8 @@ type htmlChild struct {
 	transformOffset mgl32.Vec2
 	scrollOrigin    mgl32.Vec2
 	role            htmlRenderRole
+	composite       bool
 }
-
-type htmlElementSurface struct{}
-type htmlCanvasSurface struct{}
-type htmlOpacitySurface struct{}
 
 // HTML root backgrounds, or the first body's background when the root is
 // transparent, paint the canvas rather than the element's content-height box.
@@ -1360,13 +1354,6 @@ func htmlPropagatesCanvasBackground(box *layout.Box) bool {
 	return box.Node.Data == "body" && box.Parent.Node.Data == "html" && box.Parent.Style.BackgroundColor.Color.A == 0 && box.Parent.Style.Background.Image == ""
 }
 
-type htmlTextDecoration struct{}
-type htmlNodeEventTarget struct{}
-
-// htmlOverflowClip marks the invisible UI container used to project CSS
-// overflow clipping onto the retained ECS hierarchy.
-type htmlOverflowClip struct{}
-
 // ScrollContent links a generated HTML subtree to a UIScroll viewport.
 // X and Y preserve the subtree's unscrolled local origin while the UI runtime
 // applies the current UIScroll offset after input handling.
@@ -1382,22 +1369,6 @@ type htmlNodeOffset struct {
 	node   *uinode.Node
 	ID     string
 	Offset mgl32.Vec2
-}
-
-func markHTMLChildNode(world *ecs.World, entity ecs.Entity, node *uinode.Node) {
-	if world == nil || entity == 0 || node == nil {
-		return
-	}
-	if child := world.GetMut[htmlChild](entity); child != nil {
-		child.Node = node
-		if state := world.GetMut[htmlRenderState](child.Owner); state != nil {
-			if computed, ok := state.Styles.Get(node); ok {
-				syncHTMLPointerEvents(world, entity, child.Node, computed, state.Key.PassThrough)
-				syncHTMLCSSVisibility(world, entity, computed)
-				syncHTMLNodeTransform(world, state, entity, node, computed)
-			}
-		}
-	}
 }
 
 // syncHTMLPointerEvents excludes only this element from hit testing. Descendants
@@ -1448,7 +1419,7 @@ func SetNodeOffset(world *ecs.World, owner ecs.Entity, id string, x, y float32) 
 	} else {
 		state.NodeOffsets = append(state.NodeOffsets, htmlNodeOffset{node: target, ID: id, Offset: offset})
 		if len(state.PaintCullOffsets) != 0 {
-			state.Revision++
+			state.PendingBindings = true
 		}
 		full = prepareHTMLNodeBindings(world, state) || full
 	}
@@ -1489,7 +1460,7 @@ func SetNodeScroll(world *ecs.World, owner ecs.Entity, id string, area ecs.Entit
 	} else {
 		state.NodeScrolls = append(state.NodeScrolls, binding)
 		if len(state.PaintCullOffsets) != 0 {
-			state.Revision++
+			state.PendingBindings = true
 		}
 	}
 	// Suppressing a generated CSS clip changes the retained parent topology.
@@ -1905,10 +1876,10 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 	resizeSync := state.Rendered && !state.pending() && state.Key.Revision == key.Revision && state.Key.EventRevision == key.EventRevision &&
 		state.Stylesheet != nil && state.StylesheetKey == stylesheetKey && state.ImageProviderChanged == imageProviderChanged && htmlViewportOnlyChanged(state.Key, key) &&
 		!style.HasContainerQueries(state.Stylesheet) && !style.ViewportAffectsStyles(state.Root, state.Stylesheet, state.Viewport, viewport)
-	mutationSync := !state.PendingLayout && state.Rendered && len(state.Mutations) != 0 && sameHTMLRenderEnvironment(state.Key, key) && state.ImageProviderChanged == imageProviderChanged
-	visualSync := state.PendingVisual && !state.PendingLayout && state.Rendered && sameHTMLRenderEnvironment(state.Key, key) && state.ImageProviderChanged == imageProviderChanged
-	needsLayout := !visualSync
-	if mutationSync {
+	reusable := !state.PendingLayout && state.Rendered && sameHTMLRenderEnvironment(state.Key, key) && state.ImageProviderChanged == imageProviderChanged
+	mutationSync := reusable && (len(state.Mutations) != 0 || state.PendingBindings)
+	needsLayout := !(reusable && (state.PendingVisual || state.PendingBindings))
+	if mutationSync && len(state.Mutations) != 0 {
 		forceLayout := prepareHTMLMutationRoots(state)
 		state.StyleChanges = state.StyleChanges[:0]
 		impact, visited, err := state.StyleCache.RecomputeSubtrees(state.Root, state.Stylesheet, state.Viewport, &state.Input, state.Styles, state.MutationRoots, &state.StyleChanges)
@@ -1951,7 +1922,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 		clear(state.RestyleNodes)
 		state.RestyleNodes = state.RestyleNodes[:0]
 		needsLayout = forceLayout || impact == style.ChangeRebuild
-		if !needsLayout && impact < style.ChangeVisual && !state.PendingVisual {
+		if !needsLayout && impact < style.ChangeVisual && !state.pending() {
 			for _, change := range state.StyleChanges {
 				if rendered := state.RenderNodes[change.Node]; rendered != nil {
 					syncHTMLRenderedStyles(world, owner, state, state.Styles, rendered.Entities)
@@ -2028,6 +1999,7 @@ func renderHTML(world *ecs.World, owner ecs.Entity, value Surface) (Layout, erro
 		needsLayout = needsLayout || containerLayout
 	}
 
+	state.updatePaintBindingRoots()
 	visible := htmlVisible(world, owner)
 	partial := (mutationSync || resizeSync) && !state.PendingVisual && reconcileHTMLPartial(world, owner, state, needsLayout, fontValue, value.BoldFont, dpi, value.StackIndex, value.PassThrough, visible)
 	if !partial {
@@ -2192,16 +2164,11 @@ func cleanupHTMLNodeEventTargets(world *ecs.World, state *htmlRenderState) {
 	}
 	children := state.Children[:0]
 	for _, entity := range state.Children {
-		if world.Has[htmlNodeEventTarget](entity) {
-			child, ok := world.Get[htmlChild](entity)
-			binding := state.NodeEvents[child.Node]
-			if !ok || !binding.handlesPointer() {
-				if ok {
-					delete(state.EventTargets, child.Node)
-				}
-				world.Despawn(entity)
-				continue
-			}
+		child := world.GetRef[htmlChild](entity)
+		if child != nil && child.role == htmlRoleEvent && !state.NodeEvents[child.Node].handlesPointer() {
+			delete(state.EventTargets, child.Node)
+			world.Despawn(entity)
+			continue
 		}
 		children = append(children, entity)
 	}
@@ -2249,7 +2216,7 @@ func setHTMLChildrenVisible(world *ecs.World, state *htmlRenderState, children [
 	for _, child := range children {
 		rendered, _ := world.Get[htmlChild](child)
 		computed := state.Styles[rendered.Node]
-		nodeVisible := visible && (htmlStyleVisible(computed) || world.Has[htmlOverflowClip](child) || world.Has[htmlOpacitySurface](child))
+		nodeVisible := visible && (htmlStyleVisible(computed) || rendered.role == htmlRoleOverflow || rendered.composite)
 		if visibility := world.GetMut[scene.Visibility](child); visibility != nil {
 			if htmlfeatures.Forms && rendered.role == htmlRoleCheckbox {
 				visibility.Visible = nodeVisible && htmlCheckboxVisible(rendered.Node, computed)
@@ -2324,7 +2291,6 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 				flattened = true
 			} else if entity := spawnHTMLFlattenedOpacitySurface(world, owner, state, box, baseStack, visible); entity != 0 {
 				flattened = true
-				markHTMLChildNode(world, entity, box.Node)
 				state.Children = append(state.Children, entity)
 			}
 			rendered.CompositeRoot = flattened
@@ -2338,8 +2304,6 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		color := htmlColor(box.Style.BackgroundColor)
 		if color.A > 0 || isHTMLLinearGradient(box.Style.Background.Image) || box.Style.AnimatedPaint&style.AnimatedBackgroundColor != 0 {
 			entity := spawnHTMLSurface(world, owner, box.Node, htmlRoleCanvas, 0, 0, float32(state.Viewport.Width), float32(state.Viewport.Height), scene.RoundedRectShape2D(color, 0), stackIndex-1, visible)
-			_ = world.Insert(entity, htmlCanvasSurface{})
-			markHTMLChildNode(world, entity, box.Node)
 			state.Children = append(state.Children, entity)
 		}
 	}
@@ -2376,7 +2340,6 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		if box.Node.Data == "img" && paintVisible && outer.contains(box.BorderBox()) {
 			fragment := layout.ImageFragment{Node: box.Node, Rect: box.BorderBox(), Style: box.Style}
 			if entity, ok := spawnHTMLImage(world, owner, fragment, baseStack, visible); ok {
-				markHTMLChildNode(world, entity, box.Node)
 				if control != 0 {
 					attachHTMLImageToControl(world, entity, control, controlRect)
 				}
@@ -2393,7 +2356,6 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 			}
 			surface, ok := spawnHTMLBoxSurface(world, owner, state, box, outer, baseStack, receiver, passThrough, visible)
 			if ok {
-				markHTMLChildNode(world, surface, box.Node)
 				linkHTMLFocusOwner(world, surface, focusOwner)
 				state.Children = append(state.Children, surface)
 			}
@@ -2414,7 +2376,7 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		fragment := htmlEditableControlTextFragment(world, control, box.Node, controlRect, box.Content, box.Style, textFace)
 		// Editable text stays above its selection layer (baseStack+1) so the
 		// highlight never paints over the glyphs.
-		spawnHTMLTextVisuals(world, owner, state, control, control, 0, controlRect, fragment, fontValue, boldFont, dpi, baseStack+2, passThrough, visible)
+		spawnHTMLTextVisuals(world, owner, state, control, 0, controlRect, fragment, fontValue, boldFont, dpi, baseStack+2, passThrough, visible)
 	} else if htmlfeatures.TextEditing && !suppressPaint && !flattened && spawnHTMLEditableText(world, owner, state, focusOwner, box, fontValue, boldFont, dpi, baseStack+2, passThrough, visible) {
 	} else if !suppressPaint && !flattened && (control == 0 || !element.HasInputType(box.Node, "checkbox")) {
 		spawnHTMLInlineBackgrounds(world, owner, state, box, window, control, controlRect, baseStack+1, visible)
@@ -2427,11 +2389,7 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 			if control == 0 {
 				fragmentFocusOwner = ensureHTMLFragmentFocusable(world, owner, state, &memo, fragment.Node, fragment.Rect, focusOwner, baseStack, passThrough, visible)
 			}
-			receiver := control
-			if fragmentFocusOwner != 0 {
-				receiver = 0
-			}
-			spawnHTMLTextVisuals(world, owner, state, control, receiver, fragmentFocusOwner, controlRect, fragment, fontValue, boldFont, dpi, baseStack+2, passThrough, visible)
+			spawnHTMLTextVisuals(world, owner, state, control, fragmentFocusOwner, controlRect, fragment, fontValue, boldFont, dpi, baseStack+2, passThrough, visible)
 		}
 	}
 	var memo htmlFocusableMemo
@@ -2440,7 +2398,6 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 			continue
 		}
 		if entity, ok := spawnHTMLImage(world, owner, fragment, baseStack+1, visible); ok {
-			markHTMLChildNode(world, entity, fragment.Node)
 			fragmentFocusOwner := focusOwner
 			if control == 0 {
 				fragmentFocusOwner = ensureHTMLFragmentFocusable(world, owner, state, &memo, fragment.Node, fragment.Rect, focusOwner, baseStack, passThrough, visible)
@@ -2471,10 +2428,10 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 				textFace = textFont.Face
 			}
 			textFragment := htmlEditableControlTextFragment(world, entity, fragment.Node, fragment.Rect, fragment.Content, fragment.Style, textFace)
-			spawnHTMLTextVisuals(world, owner, state, entity, entity, 0, fragment.Rect, textFragment, fontValue, boldFont, dpi, controlStack+2, passThrough, visible)
+			spawnHTMLTextVisuals(world, owner, state, entity, 0, fragment.Rect, textFragment, fontValue, boldFont, dpi, controlStack+2, passThrough, visible)
 		} else if !element.HasInputType(fragment.Node, "checkbox") {
 			for _, textFragment := range fragment.TextFragments {
-				spawnHTMLTextVisuals(world, owner, state, entity, entity, 0, fragment.Rect, textFragment, fontValue, boldFont, dpi, controlStack+1, passThrough, visible)
+				spawnHTMLTextVisuals(world, owner, state, entity, 0, fragment.Rect, textFragment, fontValue, boldFont, dpi, controlStack+1, passThrough, visible)
 			}
 		}
 		for _, imageFragment := range fragment.ImageFragments {
@@ -2489,13 +2446,13 @@ func htmlSpawnBoxesPaint(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 	if suppressPaint || flattened {
 		if focusable, ok := htmlFocusableFromNode(owner, box.Node); ok {
 			focusOwner = ensureHTMLFocusable(world, owner, state, box.Node, box.BorderBox(), focusable, baseStack, passThrough, visible)
-		} else if entity := spawnHTMLNodeInputTarget(world, owner, box.Node, box.BorderBox(), baseStack, passThrough, visible, "composite"); entity != 0 {
+		} else if entity := spawnHTMLNodeInputTarget(world, owner, box.Node, box.BorderBox(), baseStack, passThrough, visible, htmlRoleCompositeTarget); entity != 0 {
 			state.Children = append(state.Children, entity)
 		}
 		var memo htmlFocusableMemo
 		for _, fragment := range box.TextFragments {
 			fragmentFocusOwner := ensureHTMLFragmentFocusable(world, owner, state, &memo, fragment.Node, fragment.Rect, focusOwner, baseStack, passThrough, visible)
-			if entity := spawnHTMLNodeInputTarget(world, owner, fragment.Node, fragment.Rect, baseStack+1, passThrough, visible, "composite"); entity != 0 {
+			if entity := spawnHTMLNodeInputTarget(world, owner, fragment.Node, fragment.Rect, baseStack+1, passThrough, visible, htmlRoleCompositeTarget); entity != 0 {
 				linkHTMLFocusOwner(world, entity, fragmentFocusOwner)
 				state.Children = append(state.Children, entity)
 			}
@@ -2558,7 +2515,7 @@ func bindHTMLBoxNodeEvents(world *ecs.World, owner ecs.Entity, state *htmlRender
 	if entity == 0 {
 		// Keep the transparent target below descendant controls while
 		// remaining above the node's own background surface.
-		entity = spawnHTMLNodeEventTarget(world, owner, box.Node, rect, stackIndex-1, passThrough, visible)
+		entity = spawnHTMLNodeInputTarget(world, owner, box.Node, rect, stackIndex-1, passThrough, visible, htmlRoleEvent)
 		if entity != 0 {
 			state.Children = append(state.Children, entity)
 			if state.EventTargets == nil {
@@ -2619,28 +2576,17 @@ func htmlNodeInputEntity(world *ecs.World, state *htmlRenderState, node *uinode.
 	return 0
 }
 
-func spawnHTMLNodeEventTarget(world *ecs.World, owner ecs.Entity, node *uinode.Node, rect layout.Rect, stackIndex int, passThrough, visible bool) ecs.Entity {
-	entity := spawnHTMLNodeInputTarget(world, owner, node, rect, stackIndex, passThrough, visible, "")
-	if entity != 0 {
-		_ = world.Insert(entity, htmlNodeEventTarget{})
-	}
-	return entity
-}
-
-func spawnHTMLNodeInputTarget(world *ecs.World, owner ecs.Entity, node *uinode.Node, rect layout.Rect, stackIndex int, passThrough, visible bool, variant string) ecs.Entity {
+func spawnHTMLNodeInputTarget(world *ecs.World, owner ecs.Entity, node *uinode.Node, rect layout.Rect, stackIndex int, passThrough, visible bool, role htmlRenderRole) ecs.Entity {
 	if world == nil || owner == 0 || node == nil || rect.Width <= 0 || rect.Height <= 0 {
 		return 0
 	}
 	width, height := float32(rect.Width), float32(rect.Height)
-	bundle := beginHTMLEntity(world, owner, node, htmlRoleEvent, variant, 0, 11)
+	bundle := beginHTMLEntity(world, owner, node, role, "", 0, 10)
 	bundle.putPlacement(owner, float32(rect.X), float32(rect.Y), stackIndex, visible)
 	(&bundle).putHTML(scene.Size2D{Width: width, Height: height})
 	bundle.putOptional(inputTargetSlot, scene.InputTarget2D{Width: width, Height: height, PassThrough: passThrough})
 	bundle.ensureComponent[scene.InputState2D]()
-	bundle.putChild(htmlChild{Owner: owner, Node: node})
-	entity := bundle.finish()
-	markHTMLChildNode(world, entity, node)
-	return entity
+	return bundle.finish()
 }
 
 func installHTMLNodeEventHandler(world *ecs.World, entity ecs.Entity) {
@@ -2757,10 +2703,7 @@ func spawnHTMLFocusable(world *ecs.World, owner ecs.Entity, node *uinode.Node, r
 		bundle.putOptional(editableSlot, Editable{Owner: owner, ID: focusable.ID})
 		bundle.putOptional(editableNodeSlot, htmlEditableNodeRef{Node: node})
 	}
-	bundle.putChild(htmlChild{Owner: owner, Node: node})
-	entity := bundle.finish()
-	markHTMLChildNode(world, entity, node)
-	return entity
+	return bundle.finish()
 }
 
 // htmlFocusableAncestorNode walks a fragment node's ancestor chain for the
@@ -2896,7 +2839,6 @@ func spawnHTMLSelectIndicator(world *ecs.World, owner, control ecs.Entity, rect 
 	(&bundle).putHTML(image)
 	(&bundle).putHTML(scene.Size2D{Width: width, Height: height})
 	bundle.putOptional(inputBlockerSlot, scene.InputBlocker2D{Width: width, Height: height, Receiver: control, PassThrough: passThrough})
-	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
 
@@ -2924,7 +2866,6 @@ func spawnHTMLCheckboxMark(world *ecs.World, owner, control ecs.Entity, rect lay
 	bundle.putPlacement(control, (width-markSize)*0.5, (height-markSize)*0.5, stackIndex, visible && htmlCheckboxVisible(node, computed))
 	bundle.putOptional(spriteSlot, sprite)
 	(&bundle).putHTML(scene.Size2D{Width: markSize, Height: markSize})
-	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
 
@@ -3339,8 +3280,6 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 			DisableContentDrag:    true,
 		})
 	}
-	(&bundle).putHTML(htmlOverflowClip{})
-	bundle.putChild(htmlChild{Owner: owner, Node: box.Node})
 	entity := bundle.finish()
 	rendered := state.BoxRenderings[box.Node]
 	binding := rendered.Overflow
@@ -3473,9 +3412,7 @@ func emitHTMLScrollbarPart(world *ecs.World, owner ecs.Entity, node *uinode.Node
 			(&bundle).putHTML(rounded)
 		}
 	}
-	bundle.putChild(htmlChild{Owner: owner, Node: node})
-	entity := bundle.finish()
-	return entity
+	return bundle.finish()
 }
 
 func htmlScrollbarVariant(axis, kind uint8) string {
@@ -3670,13 +3607,12 @@ func spawnHTMLBoxSurface(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 	var entity ecs.Entity
 	if writer.entity == 0 {
 		spawners := htmlPaintSpawnersFor(world)
-		writer.optional = spriteSlot.mask() | inputTargetSlot.mask() | elementSurfaceSlot.mask()
+		writer.optional = spriteSlot.mask() | inputTargetSlot.mask()
 		entity = writer.finishSpawn(spawners.surfaces.Spawn(scene.UITransformFromXY(float32(rect.X), float32(rect.Y)), scene.UIGlobalTransform{},
 			scene.Visibility{Visible: visible}, scene.AnchorTopLeft, scene.UIStackIndex(stackIndex), scene.Parent{Entity: owner},
-			sprite, scene.Size2D{Width: sprite.Width, Height: sprite.Height}, htmlChild{Owner: owner}, htmlElementSurface{}, target, scene.InputState2D{}))
+			sprite, scene.Size2D{Width: sprite.Width, Height: sprite.Height}, writer.child(), target, scene.InputState2D{}))
 	} else {
 		putHTMLSurface(&writer, owner, float32(rect.X), float32(rect.Y), sprite, stackIndex, visible)
-		writer.putOptional(elementSurfaceSlot, htmlElementSurface{})
 		writer.putOptional(inputTargetSlot, target)
 		writer.ensureComponent[scene.InputState2D]()
 		entity = writer.finish()
@@ -3781,7 +3717,6 @@ func spawnHTMLBoxShadows(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		} else {
 			world.Discard(entity, ecs.Type[scene.Shader[graphics.Material2DShader]]())
 		}
-		markHTMLChildNode(world, entity, box.Node)
 		state.Children = append(state.Children, entity)
 	}
 }
@@ -3915,8 +3850,7 @@ func spawnHTMLFlattenedOpacitySurface(world *ecs.World, owner ecs.Entity, state 
 		})
 	}
 	(&bundle).putHTML(scene.Size2D{Width: sprite.Width, Height: sprite.Height})
-	bundle.putOptional(opacitySurfaceSlot, htmlOpacitySurface{})
-	bundle.putChild(htmlChild{Owner: owner, Node: box.Node})
+	bundle.composite = true
 	entity := bundle.finish()
 	scene.SetUIShapeFragments2D(world, entity, nil)
 	return entity
@@ -4128,7 +4062,6 @@ func putHTMLSurface(writer *htmlEntityWriter, owner ecs.Entity, x, y float32, sp
 	writer.putPlacement(owner, x, y, stackIndex, visible)
 	writer.putOptional(spriteSlot, sprite)
 	writer.putHTML(scene.Size2D{Width: sprite.Width, Height: sprite.Height})
-	writer.putChild(htmlChild{Owner: owner})
 }
 
 // htmlGradientTexture rasterizes the supported CSS linear-gradient image into
@@ -4308,7 +4241,6 @@ func emitHTMLControl(world *ecs.World, owner ecs.Entity, state *htmlRenderState,
 	if entity == 0 {
 		return 0
 	}
-	markHTMLChildNode(world, entity, node)
 	state.Children = append(state.Children, entity)
 	htmlSpawnControlVisuals(world, owner, state, entity, node, stackIndex)
 	if element.HasInputType(node, "checkbox") && htmlUsesNativeAppearance(computed) {
@@ -4373,7 +4305,6 @@ func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rec
 	if hasFocusable {
 		bundle.putOptional(focusableSlot, focusable)
 	}
-	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
 
@@ -4395,10 +4326,8 @@ func htmlSpawnControlVisuals(world *ecs.World, owner ecs.Entity, state *htmlRend
 		return
 	}
 	selection := spawnHTMLControlVisual(world, owner, control, ControlVisual{Control: control, Selection: true}, stackIndex+1)
-	markHTMLChildNode(world, selection, node)
 	state.Children = append(state.Children, selection)
 	entity := spawnHTMLControlVisual(world, owner, control, ControlVisual{Control: control}, stackIndex+3)
-	markHTMLChildNode(world, entity, node)
 	state.Children = append(state.Children, entity)
 	if node.Data != "textarea" {
 		return
@@ -4410,7 +4339,6 @@ func htmlSpawnControlVisuals(world *ecs.World, owner ecs.Entity, state *htmlRend
 		ControlVisualScrollThumbVertical,
 	} {
 		entity := spawnHTMLControlVisual(world, owner, control, ControlVisual{Control: control, Kind: kind}, stackIndex+3)
-		markHTMLChildNode(world, entity, node)
 		state.Children = append(state.Children, entity)
 	}
 }
@@ -4420,10 +4348,8 @@ func htmlSpawnEditableVisuals(world *ecs.World, owner ecs.Entity, state *htmlRen
 		return
 	}
 	selection := spawnHTMLEditableVisual(world, owner, editable, EditableVisual{Editable: editable, Selection: true}, stackIndex+1)
-	markHTMLChildNode(world, selection, node)
 	state.Children = append(state.Children, selection)
 	entity := spawnHTMLEditableVisual(world, owner, editable, EditableVisual{Editable: editable}, stackIndex+3)
-	markHTMLChildNode(world, entity, node)
 	state.Children = append(state.Children, entity)
 }
 
@@ -4439,7 +4365,6 @@ func spawnHTMLEditableVisual(world *ecs.World, owner, editable ecs.Entity, visua
 	(&bundle).putHTML(scene.NewUIImage2D(nil))
 	(&bundle).putHTML(scene.NewUIShape2D[scene.UIBorder](scene.Shape2D{}))
 	(&bundle).putHTML(visual)
-	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
 
@@ -4455,7 +4380,6 @@ func spawnHTMLControlVisual(world *ecs.World, owner, control ecs.Entity, visual 
 	(&bundle).putHTML(scene.NewUIImage2D(nil))
 	(&bundle).putHTML(scene.NewUIShape2D[scene.UIBorder](scene.Shape2D{}))
 	(&bundle).putHTML(visual)
-	bundle.putChild(htmlChild{Owner: owner})
 	return bundle.finish()
 }
 
@@ -4659,7 +4583,7 @@ func spawnHTMLEditableText(world *ecs.World, owner ecs.Entity, state *htmlRender
 		return true
 	}
 	fragment := layout.TextFragment{Node: ref.Node, Rect: box.Content, Style: box.Style, Text: field.Value}
-	entity := spawnHTMLText(world, owner, state, 0, 0, editable, layout.Rect{}, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
+	entity := spawnHTMLText(world, owner, state, 0, editable, layout.Rect{}, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
 	if entity != 0 {
 		scene.SetUIShapeFragments2D(world, entity, nil)
 		_ = world.Insert(entity, EditableText{Editable: editable})
@@ -4732,10 +4656,7 @@ func spawnHTMLImage(world *ecs.World, owner ecs.Entity, fragment layout.ImageFra
 	(&bundle).putHTML(scene.Size2D{Width: width, Height: height})
 	bundle.putOptional(inputTargetSlot, scene.InputTarget2D{Width: width, Height: height})
 	bundle.ensureComponent[scene.InputState2D]()
-	bundle.putChild(htmlChild{Owner: owner})
-	entity := bundle.finish()
-	markHTMLChildNode(world, entity, fragment.Node)
-	return entity, true
+	return bundle.finish(), true
 }
 
 func htmlObjectPosition(value style.Value, origin string, free float32) float32 {
@@ -4765,7 +4686,7 @@ func htmlTextPaint(styles style.Map, node *uinode.Node) (bool, float32) {
 	return false, 1
 }
 
-func spawnHTMLText(world *ecs.World, owner ecs.Entity, state *htmlRenderState, control, receiver, focusOwner ecs.Entity, controlRect layout.Rect, fragment layout.TextFragment, regular, boldFont *onixtext.Font, dpi float64, stackIndex int, passThrough, visible bool) ecs.Entity {
+func spawnHTMLText(world *ecs.World, owner ecs.Entity, state *htmlRenderState, control, focusOwner ecs.Entity, controlRect layout.Rect, fragment layout.TextFragment, regular, boldFont *onixtext.Font, dpi float64, stackIndex int, passThrough, visible bool) ecs.Entity {
 	fontValue := htmlFontForControl(world, control, regular, boldFont, fragment.Style)
 	editable := world.Has[Editable](focusOwner)
 	if fontValue == nil || control == 0 && !editable && strings.TrimSpace(fragment.Text) == "" && !htmlPreservesWhitespace(fragment.Style) {
@@ -4815,40 +4736,49 @@ func spawnHTMLText(world *ecs.World, owner ecs.Entity, state *htmlRenderState, c
 		selectClip = scene.ClipRect2D{Y: -float32(y), Width: float32(max(min(fragment.Rect.Width, right-x), 0)), Height: float32(controlRect.Height)}
 	}
 	bundle := beginHTMLEntity(world, owner, fragment.Node, htmlRoleText, "", parent, capacity)
-	if bundle.entity == 0 && control == 0 && receiver == 0 && focusOwner == 0 {
-		width, height := float32(fragment.Rect.Width), float32(fragment.Rect.Height)
+	width, height := float32(fragment.Rect.Width), float32(fragment.Rect.Height)
+	size := scene.Size2D{Width: width, Height: height}
+	if bundle.entity == 0 && control == 0 && focusOwner == 0 {
 		spawners := htmlPaintSpawnersFor(world)
+		bundle.reserveText(spawners)
 		bundle.optional = inputTargetSlot.mask()
 		return bundle.finishSpawn(spawners.texts.Spawn(scene.UITransformFromXY(float32(x), float32(y)), scene.UIGlobalTransform{},
 			scene.Visibility{Visible: visible}, scene.AnchorTopLeft, scene.UIStackIndex(stackIndex), scene.Parent{Entity: owner},
-			text, scene.Size2D{Width: width, Height: height}, htmlChild{Owner: owner},
+			text, size, bundle.child(),
 			scene.InputTarget2D{Width: width, Height: height, PassThrough: passThrough}, scene.InputState2D{}))
 	}
+	blocker := scene.InputBlocker2D{Width: width, Height: height, Receiver: control, PassThrough: passThrough}
+	label := ControlText{Control: control, Content: scene.TextRangeRect2D{X: float32(x), Y: float32(y), Width: width, Height: height}}
+	if bundle.entity == 0 && control != 0 && focusOwner == 0 && !selectLabel {
+		spawners := htmlPaintSpawnersFor(world)
+		if !spawners.labelsReady {
+			spawners.labels = world.NewSpawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputBlocker2D, ControlText]()
+			spawners.labelsReady = true
+		}
+		bundle.optional = inputBlockerSlot.mask() | controlTextSlot.mask()
+		return bundle.finishSpawn(spawners.labels.Spawn(scene.UITransformFromXY(float32(x), float32(y)), scene.UIGlobalTransform{},
+			scene.Visibility{Visible: visible}, scene.AnchorTopLeft, scene.UIStackIndex(stackIndex), scene.Parent{Entity: parent},
+			text, size, bundle.child(), blocker, label))
+	}
 	bundle.putPlacement(parent, float32(x), float32(y), stackIndex, visible)
-	bundle.putText(text)
+	bundle.putText(&text)
 	if selectLabel {
 		bundle.putOptional(clipRectSlot, selectClip)
 	}
-	(&bundle).putHTML(scene.Size2D{Width: float32(fragment.Rect.Width), Height: float32(fragment.Rect.Height)})
-	if receiver != 0 {
-		bundle.putOptional(inputBlockerSlot, scene.InputBlocker2D{Width: float32(fragment.Rect.Width), Height: float32(fragment.Rect.Height), Receiver: receiver, PassThrough: passThrough})
+	bundle.putHTML(size)
+	if control != 0 && focusOwner == 0 {
+		bundle.putOptional(inputBlockerSlot, blocker)
 	} else {
-		bundle.putOptional(inputTargetSlot, scene.InputTarget2D{Width: float32(fragment.Rect.Width), Height: float32(fragment.Rect.Height), PassThrough: passThrough})
+		bundle.putOptional(inputTargetSlot, scene.InputTarget2D{Width: width, Height: height, PassThrough: passThrough})
 		bundle.ensureComponent[scene.InputState2D]()
 	}
-	bundle.putChild(htmlChild{Owner: owner})
 	if focusOwner != 0 {
 		(&bundle).putHTML(FocusOwner{Entity: focusOwner})
 	}
 	if control != 0 {
-		bundle.putOptional(controlTextSlot, ControlText{Control: control, Content: scene.TextRangeRect2D{
-			X: float32(x), Y: float32(y), Width: float32(fragment.Rect.Width), Height: float32(fragment.Rect.Height),
-		}})
-		bundle.putOptional(controlTextNodeSlot, htmlControlTextNode{Node: fragment.Node})
+		bundle.putOptional(controlTextSlot, label)
 	}
-	entity := bundle.finish()
-	markHTMLChildNode(world, entity, fragment.Node)
-	return entity
+	return bundle.finish()
 }
 
 func htmlTextTabWidth(text *scene.Text2D, computed *style.ComputedStyle) float32 {
@@ -4873,14 +4803,14 @@ func htmlTextTabWidth(text *scene.Text2D, computed *style.ComputedStyle) float32
 	return 0
 }
 
-func spawnHTMLTextVisuals(world *ecs.World, owner ecs.Entity, state *htmlRenderState, control, receiver, focusOwner ecs.Entity, controlRect layout.Rect, fragment layout.TextFragment, fontValue, boldFont *onixtext.Font, dpi float64, stackIndex int, passThrough, visible bool) {
+func spawnHTMLTextVisuals(world *ecs.World, owner ecs.Entity, state *htmlRenderState, control, focusOwner ecs.Entity, controlRect layout.Rect, fragment layout.TextFragment, fontValue, boldFont *onixtext.Font, dpi float64, stackIndex int, passThrough, visible bool) {
 	if control != 0 && htmlStyleVisible(fragment.Style) && !htmlStyleVisible(state.Styles[htmlEntityNode(world, control)]) {
-		control, receiver = 0, 0
+		control = 0
 	}
 	if control == 0 && !htmlStyleVisible(fragment.Style) {
 		return
 	}
-	text := spawnHTMLText(world, owner, state, control, receiver, focusOwner, controlRect, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
+	text := spawnHTMLText(world, owner, state, control, focusOwner, controlRect, fragment, fontValue, boldFont, dpi, stackIndex, passThrough, visible)
 	if text == 0 {
 		return
 	}
@@ -4916,11 +4846,10 @@ func emitHTMLTextDecoration(world *ecs.World, owner, text, control ecs.Entity, c
 	entity := spawnHTMLSurface(world, owner, fragment.Node, htmlRoleDecoration,
 		float32(fragment.Rect.X-controlRect.X), float32(fragment.Rect.Y+offset-controlRect.Y),
 		float32(fragment.Rect.Width), float32(thickness), shape, stackIndex, visible)
-	_ = world.Insert(entity, htmlTextDecoration{})
 	if parent := world.GetMut[scene.Parent](entity); parent != nil {
 		parent.Entity = control
 	}
-	markHTMLChildNode(world, entity, fragment.Node)
+	applyHTMLAnimatedVisual(world, world.GetMut[htmlRenderState](owner), entity, fragment.Node)
 	return entity
 }
 

@@ -69,7 +69,7 @@ func TestHTMLBorderFragmentsRetireOnOpacityComposite(t *testing.T) {
 	}
 	node.SetAttribute("style", "width:120px;height:40px;background:red;border-left:2px solid blue;opacity:.5")
 	incrementalSync(t, world)
-	if current := htmlAnimationRole(t, world, owner, "card", htmlRoleSurface); current != surface || !world.Has[htmlOpacitySurface](current) {
+	if current := htmlAnimationRole(t, world, owner, "card", htmlRoleSurface); current != surface || !world.GetRef[htmlChild](current).composite {
 		t.Fatal("expected the opacity group to reuse the surface")
 	}
 	if paint := world.GetRef[scene.UIPaint2D](surface); paint != nil && len(paint.Fragments()) != 0 {

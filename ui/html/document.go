@@ -51,6 +51,8 @@ func loadHTMLDocument(world *ecs.World, owner ecs.Entity, state *htmlRenderState
 	clear(state.EventTargets)
 	clear(state.DetachedFields)
 	state.PaintCullDisabled, state.PaintCullOffsets = false, nil
+	state.PaintBindingRoots = nil
+	state.PendingBindings = false
 	clear(state.InheritedClips[:])
 	state.NextInheritedClip = 0
 	state.Revision++

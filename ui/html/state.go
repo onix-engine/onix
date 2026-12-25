@@ -76,6 +76,7 @@ type htmlPaintState struct {
 	EmittingBox       *htmlBoxRendering
 	StickyBindings    map[*uinode.Node]*htmlStickyBinding
 	PaintCullOffsets  map[*uinode.Node]mgl32.Vec2
+	PaintBindingRoots map[*layout.Box]struct{}
 	OverflowExtents   map[*layout.Box]htmlOverflowExtent
 	RenderNodes       map[*uinode.Node]*htmlNodeRendering
 	EntityGroups      map[htmlRenderIdentity]*htmlEntityGroup
@@ -135,6 +136,7 @@ type htmlUpdateState struct {
 	ImageProviderChanged     ecs.Tick
 	PendingLayout            bool
 	PendingVisual            bool
+	PendingBindings          bool
 	Visible, VisibilityKnown bool
 	Rendered                 bool
 	LayoutDirty              bool
@@ -190,7 +192,9 @@ func (state *htmlRenderState) fallback(reason FallbackReason) bool {
 }
 func (state *htmlUpdateState) requestLayout() { state.PendingLayout = true }
 func (state *htmlUpdateState) requestVisual() { state.PendingVisual = true }
-func (state *htmlUpdateState) pending() bool  { return state.PendingLayout || state.PendingVisual }
+func (state *htmlUpdateState) pending() bool {
+	return state.PendingLayout || state.PendingVisual || state.PendingBindings
+}
 func (state *htmlRenderState) beginSync(key htmlRenderKey, imageTick ecs.Tick) {
 	state.SyncStats = htmlSyncStats{}
 	state.Diagnostics = SyncDiagnostics{Fallback: FallbackRetained}
@@ -214,7 +218,7 @@ func (state *htmlRenderState) beginSync(key htmlRenderKey, imageTick ecs.Tick) {
 // their pending inputs so the next sync retries them.
 func (state *htmlRenderState) commitSync(key htmlRenderKey, imageTick ecs.Tick, path SyncPath) {
 	state.Key, state.Rendered, state.ImageProviderChanged = key, true, imageTick
-	state.PendingLayout, state.PendingVisual = false, false
+	state.PendingLayout, state.PendingVisual, state.PendingBindings = false, false, false
 	if path == SyncFull || path == SyncPartial {
 		state.LayoutDirty = false
 	}

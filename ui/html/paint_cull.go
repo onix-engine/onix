@@ -113,9 +113,31 @@ func htmlPaintStyleMoves(value *style.ComputedStyle) bool {
 		value.TransformTranslateCrossX != 0 || value.TransformTranslateCrossY != 0 || value.TransitionFor(0).Enabled || len(value.Animations()) != 0)
 }
 
+// Offsets and external scrolling can move a subtree without a layout pass.
+// Inline nodes share their containing box's paint window. Resolve the owner
+// after layout, since a restyle can change which nodes generate boxes.
+func (state *htmlRenderState) updatePaintBindingRoots() {
+	clear(state.PaintBindingRoots)
+	for node := range state.NodeBindingLocals {
+		for current := node; current != nil; current = current.Parent {
+			if box := state.LayoutCache.BoxForNode(current); box != nil {
+				if state.PaintBindingRoots == nil {
+					state.PaintBindingRoots = make(map[*layout.Box]struct{})
+				}
+				state.PaintBindingRoots[box] = struct{}{}
+				break
+			}
+			if computed := state.Styles[current]; computed != nil && computed.Display == style.Keyword("none") {
+				break
+			}
+		}
+	}
+}
+
 func htmlPaintWindowForBox(state *htmlRenderState, box *layout.Box, window htmlPaintWindow) htmlPaintWindow {
 	window.noPaintList = window.noPaintList || htmlPaintListIsolated(box.Style)
-	if box.Style.Position == style.Keyword("sticky") || htmlPaintStyleMoves(box.Style) || len(state.NodeOffsets) != 0 || len(state.NodeScrolls) != 0 {
+	_, bound := state.PaintBindingRoots[box]
+	if box.Style.Position == style.Keyword("sticky") || htmlPaintStyleMoves(box.Style) || bound {
 		window.unbounded = true
 	}
 	return window

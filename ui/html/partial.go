@@ -251,6 +251,17 @@ func reconcileHTMLPartial(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 	if structure && !prepareHTMLStructure(state, state.LayoutCache.Root) {
 		return state.fallback(FallbackStructure)
 	}
+	// A first offset or external scroll can expose previously culled paint
+	// without changing layout. Refresh only newly movable subtrees.
+	if state.PendingBindings {
+		for box := range state.PaintBindingRoots {
+			rendered := state.BoxRenderings[box.Node]
+			if rendered != nil && !rendered.paintClip().outer.unbounded &&
+				(!queueHTMLBox(state, box) || !queueHTMLContextDescendants(state, rendered)) {
+				return state.fallback(FallbackContext)
+			}
+		}
+	}
 	if needsLayout {
 		for _, box := range state.LayoutCache.Changed {
 			if !queueHTMLLayoutBox(state, box) {

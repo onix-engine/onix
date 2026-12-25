@@ -1,6 +1,10 @@
 package html
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/onix-engine/onix/scene"
+)
 
 func TestHTMLRetainedInputContextOwnershipChanges(t *testing.T) {
 	source := func(tabindex string) string {
@@ -50,8 +54,8 @@ func TestHTMLRetainedEffectsAllocateOnlyWhenNeeded(t *testing.T) {
 		surface := htmlCullRole(world, owner, item, htmlRoleSurface)
 		// A single background applies opacity directly without compositing.
 		composite := effect == "filter:blur(2px)"
-		if surface == 0 || world.Has[htmlOpacitySurface](surface) != composite || world.Has[htmlElementSurface](surface) == composite {
-			t.Fatal("reused surface retained the wrong ordinary/composite marker")
+		if surface == 0 || world.GetRef[htmlChild](surface).composite != composite || world.Has[scene.InputTarget2D](surface) == composite {
+			t.Fatal("reused surface has the wrong composite or input state")
 		}
 		rendered := state.BoxRenderings[item.node]
 		if storage == nil {

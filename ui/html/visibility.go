@@ -13,12 +13,12 @@ func htmlStyleVisible(computed *style.ComputedStyle) bool {
 
 // Clips and composited groups carry descendants whose visibility can override
 // the ancestor's. Only the element's own primitives inherit its hidden state.
-func syncHTMLCSSVisibility(world *ecs.World, entity ecs.Entity, computed *style.ComputedStyle) {
+func syncHTMLCSSVisibility(world *ecs.World, entity ecs.Entity, hasDescendants bool, computed *style.ComputedStyle) {
 	visible := htmlStyleVisible(computed)
 	if scroll := world.GetMut[scene.UIScroll](entity); scroll != nil {
 		scroll.DisableInput = !visible
 	}
-	if visible || world.Has[htmlOverflowClip](entity) || world.Has[htmlOpacitySurface](entity) {
+	if visible || hasDescendants {
 		return
 	}
 	if visibility := world.GetMut[scene.Visibility](entity); visibility != nil {

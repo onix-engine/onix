@@ -289,6 +289,15 @@ func layoutTableCell(box *Box, containing, absolute Rect, face *font.Face, style
 	// Fragments retain this style. Share equal measurements across cells and
 	// refresh once per table pass, including styles changed in place.
 	if !measure.used {
+		// Column resizing changes the key, but the cell can keep its storage
+		// if no other cell has claimed that measurement in this pass.
+		if prev := box.reflow.measurement; measure.value == nil && prev != nil {
+			oldKey := tableMeasureKey{source: original, width: prev.Width.LengthPx}
+			if old := measured[oldKey]; !old.used && old.value == prev {
+				delete(measured, oldKey)
+				measure.value = prev
+			}
+		}
 		if measure.value == nil {
 			measure.value = new(style.ComputedStyle)
 		}
