@@ -12,6 +12,7 @@ const (
 	inputPickCameras2D inputPickChange2D = 1 << iota
 	inputPickTargets2D
 	inputPickTransforms2D
+	inputPickSprites2D
 )
 
 type inputPickInput2D struct {
@@ -36,7 +37,7 @@ var inputPickInputs2D = [...]inputPickInput2D{
 	pickInput2D[RenderLayers](inputPickCameras2D | inputPickTargets2D),
 	pickInput2D[UITargetCamera](inputPickTargets2D), pickInput2D[PainterGroup2D](inputPickTargets2D),
 	pickInput2D[UIStackIndex](inputPickTargets2D), pickInput2D[RenderOrder2D](inputPickTargets2D),
-	pickInput2D[Anchor](inputPickTargets2D), pickInput2D[Sprite2D](inputPickTargets2D), pickInput2D[SpriteLayers2D](inputPickTargets2D),
+	pickInput2D[Anchor](inputPickTargets2D), pickInput2D[Sprite2D](inputPickSprites2D), pickInput2D[SpriteLayers2D](inputPickSprites2D),
 }
 
 // Each execution scope owns its pick snapshot. Value revisions ignore row
@@ -54,9 +55,10 @@ type inputPickCache2D struct {
 	scopeVersion     uint64
 	pipelineRevision uint64
 
-	generation  uint64
-	lastRun     ecs.Tick
-	initialized bool
+	generation   uint64
+	lastRun      ecs.Tick
+	initialized  bool
+	spriteBounds bool
 }
 
 func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Entity) bool {
@@ -69,7 +71,7 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 	for i, input := range inputPickInputs2D {
 		version, membership := input.component.ValueRevision(world)
 		versions[i] = version
-		if cache.versions[i] != version {
+		if cache.versions[i] != version && (input.change != inputPickSprites2D || cache.spriteBounds) {
 			changes |= input.change
 		}
 		if i < len(members) {
@@ -77,7 +79,7 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 			transformWrites += version - cache.versions[i]
 		}
 	}
-	if cache.transformMembers != members {
+	if cache.transformMembers != members || changes&inputPickSprites2D != 0 {
 		changes |= inputPickTargets2D
 	}
 	_, scopeVersion := world.QueryScopeKey()
@@ -122,7 +124,7 @@ func (cache *inputPickCache2D) refresh(world *ecs.World, entity, camera ecs.Enti
 	}
 	if changes&inputPickTargets2D != 0 {
 		previous := cache.targets
-		cache.targets.collect(world, &lookup)
+		cache.spriteBounds = cache.targets.collect(world, &lookup)
 		clearSnapshotTail(cache.targets, len(previous))
 	} else if camera != 0 && entity != 0 {
 		lookup.find(cache.targets)

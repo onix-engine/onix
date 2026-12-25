@@ -38,7 +38,7 @@ func TestInputEventUsesCompactLayout(t *testing.T) {
 	}
 }
 
-func spawnInputCameraForTest(t *testing.T, world *ecs.World, width, height int) ecs.Entity {
+func spawnInputCameraForTest(t testing.TB, world *ecs.World, width, height int) ecs.Entity {
 	t.Helper()
 	entity := SpawnCamera2D(world)
 	camera := world.GetMut[Camera](entity)

@@ -513,49 +513,51 @@ func inputEventPath2D(world *ecs.World, entity ecs.Entity) []ecs.Entity {
 	return path.Values[start:]
 }
 
-func (list *inputPickList2D) collect(world *ecs.World, capture *inputCaptureLookup2D) {
+func (list *inputPickList2D) collect(world *ecs.World, capture *inputCaptureLookup2D) (spriteBounds bool) {
 	targets := (*list)[:0]
 	hierarchy := frameRenderHierarchy2DCachePtr(world)
-	targets = hierarchy.collectInput2D[InputTarget2D, GlobalTransform](world, targets, false, capture)
-	targets = hierarchy.collectInput2D[InputTarget2D, UIGlobalTransform](world, targets, true, capture)
-	targets = hierarchy.collectInput2D[InputBlocker2D, GlobalTransform](world, targets, false, capture)
-	targets = hierarchy.collectInput2D[InputBlocker2D, UIGlobalTransform](world, targets, true, capture)
+	targets = hierarchy.collectInput2D[InputTarget2D, GlobalTransform](world, targets, false, capture, &spriteBounds)
+	targets = hierarchy.collectInput2D[InputTarget2D, UIGlobalTransform](world, targets, true, capture, &spriteBounds)
+	targets = hierarchy.collectInput2D[InputBlocker2D, GlobalTransform](world, targets, false, capture, &spriteBounds)
+	targets = hierarchy.collectInput2D[InputBlocker2D, UIGlobalTransform](world, targets, true, capture, &spriteBounds)
 	*list = targets
 	sort.Sort(list)
+	return spriteBounds
 }
 
 type inputPickSource2D interface {
-	pickBounds(*ecs.World, ecs.Entity) (ecs.Entity, float32, float32)
+	pickBounds(ecs.Entity) (receiver ecs.Entity, width, height float32, sprite bool)
 }
 
-func (target InputTarget2D) pickBounds(world *ecs.World, entity ecs.Entity) (ecs.Entity, float32, float32) {
+func (target InputTarget2D) pickBounds(entity ecs.Entity) (ecs.Entity, float32, float32, bool) {
 	if target.PassThrough || target.InputFilter == InputFilterIgnore || target.Disabled && !target.AllowDisabledInput {
-		return 0, 0, 0
+		return 0, 0, 0, false
 	}
 	receiver := target.Receiver
 	if receiver == 0 {
 		receiver = entity
 	}
-	width, height := target.Width, target.Height
-	if width <= 0 || height <= 0 {
-		width, height = inputSpriteDimensions2D(world, entity)
-	}
-	return receiver, width, height
+	return receiver, target.Width, target.Height, target.Width <= 0 || target.Height <= 0
 }
 
-func (blocker InputBlocker2D) pickBounds(*ecs.World, ecs.Entity) (ecs.Entity, float32, float32) {
+func (blocker InputBlocker2D) pickBounds(ecs.Entity) (ecs.Entity, float32, float32, bool) {
 	if blocker.PassThrough {
-		return 0, 0, 0
+		return 0, 0, 0, false
 	}
-	return blocker.Receiver, blocker.Width, blocker.Height
+	return blocker.Receiver, blocker.Width, blocker.Height, false
 }
 
-func (cache *renderHierarchy2DCache) collectInput2D[S inputPickSource2D, T renderGlobalTransform2D](world *ecs.World, targets []inputPickTarget2D, ui bool, capture *inputCaptureLookup2D) []inputPickTarget2D {
+func (cache *renderHierarchy2DCache) collectInput2D[S inputPickSource2D, T renderGlobalTransform2D](world *ecs.World, targets []inputPickTarget2D, ui bool, capture *inputCaptureLookup2D, spriteBounds *bool) []inputPickTarget2D {
 	for entity, access := range world.Query3[S, T, Visibility]().All {
 		if !access.C.Ref().Visible || !cache.hierarchy.IsActive(entity) {
 			continue
 		}
-		receiver, width, height := access.A.Get().pickBounds(world, entity)
+		receiver, width, height, sprite := access.A.Get().pickBounds(entity)
+		if sprite {
+			// Even a missing sprite may supply the bounds on a subsequent frame.
+			*spriteBounds = true
+			width, height = inputSpriteDimensions2D(world, entity)
+		}
 		if width <= 0 || height <= 0 {
 			continue
 		}
@@ -659,13 +661,18 @@ func inputTargetContains2D(target *inputPickTarget2D, x, y float32) bool {
 	if !target.clip.containsPoint(x, y) {
 		return false
 	}
-	inverse := target.inverse
-	local := mgl32.Vec4{inverse[0]*x + inverse[3]*y + inverse[6], inverse[1]*x + inverse[4]*y + inverse[7], 0, inverse[2]*x + inverse[5]*y + inverse[8]}
-	if local.W() == 0 {
+	inverse := &target.inverse
+	w := inverse[2]*x + inverse[5]*y + inverse[8]
+	if w == 0 {
 		return false
 	}
-	local = local.Mul(1 / local.W())
-	return local.X() >= 0 && local.X() <= 1 && local.Y() >= 0 && local.Y() <= 1
+	scale := 1 / w
+	localX := (inverse[0]*x + inverse[3]*y + inverse[6]) * scale
+	if !(localX >= 0 && localX <= 1) {
+		return false
+	}
+	localY := (inverse[1]*x + inverse[4]*y + inverse[7]) * scale
+	return localY >= 0 && localY <= 1
 }
 
 func inputSpriteDimensions2D(world *ecs.World, entity ecs.Entity) (float32, float32) {

@@ -1552,6 +1552,95 @@ func TestDrawScreenLCDTextDoesNotAllocateAfterWarmup(t *testing.T) {
 	}
 }
 
+func TestTextPaintWindowKeepsCrossingSpans(t *testing.T) {
+	text := NewText2D("A界BC")
+	text.Font, text.Color = notosanssc.NotoSansSCRegular, graphics.White
+	if !text.ensureLayout() || len(text.glyphs) != 4 {
+		t.Fatal("missing glyphs")
+	}
+	const offset = 10000
+	for i := range text.glyphs {
+		text.glyphs[i].byteIndex += offset
+	}
+	for i := range offset / 2 {
+		text.Spans = append(text.Spans, TextSpan2D{Start: 2 * i, End: 2*i + 1, Color: graphics.White})
+	}
+	text.Spans = append(text.Spans, TextSpan2D{Start: offset - 1, End: offset + 4, Color: graphics.Black})
+	for i := range offset {
+		text.Spans = append(text.Spans, TextSpan2D{Start: offset + 10 + i, End: offset + 11 + i, Color: graphics.Black})
+	}
+	paint := text.paintSnapshot()
+	items := text.appendRenderItems(nil, renderItem2D{}, &paint)
+	if len(items) != 2 || items[0].color != graphics.Black || items[0].glyphEnd != 2 || items[1].color != graphics.White || cap(items) > len(text.glyphs) {
+		t.Fatalf("incorrect visible runs or document-sized reservation: %d items, capacity %d", len(items), cap(items))
+	}
+}
+
+func TestTextPaintBoundsMergedRunStorage(t *testing.T) {
+	text := NewText2D(strings.Repeat("a", 8192))
+	text.Font = notosanssc.NotoSansSCRegular
+	text.WrapMode = TextWrapNone
+	if !text.ensureLayout() {
+		t.Fatal("missing text layout")
+	}
+	text.Spans = make([]TextSpan2D, len(text.glyphs))
+	for i := range text.Spans {
+		text.Spans[i] = TextSpan2D{Start: i, End: i + 1, Color: graphics.Black}
+	}
+	paint := text.paintSnapshot()
+	items := text.appendRenderItems(nil, renderItem2D{}, &paint)
+	if len(items) != 1 || cap(items) >= len(text.Spans) {
+		t.Fatalf("merged %d spans into %d runs with capacity %d", len(text.Spans), len(items), cap(items))
+	}
+}
+
+func BenchmarkTextPaintWindow(b *testing.B) {
+	const line = "one two zip end\n"
+	const lines = 10000
+	text := NewText2D(strings.Repeat(line, lines))
+	text.Color = graphics.White
+	text.Font = notosanssc.NotoSansSCRegular
+	text.WrapMode = TextWrapNone
+	text.Spans = make([]TextSpan2D, lines*4)
+	for i := range text.Spans {
+		text.Spans[i] = TextSpan2D{Start: 4 * i, End: 4*i + 4, Color: [2]graphics.ColorRGBA{graphics.White, graphics.Black}[i%2]}
+	}
+	if !text.ensureMeasuredLayout() {
+		b.Fatal("missing text metrics")
+	}
+	for _, top := range []int{0, lines - 40} {
+		text.setGlyphBand(textGlyphBand{top: text.lines[top].y, bottom: text.lines[top+39].y + text.lines[top+39].height, valid: true})
+		if !text.ensureLayout() || len(text.glyphs) == 0 || len(text.glyphs) > 2000 {
+			b.Fatalf("unexpected glyph window of %d", len(text.glyphs))
+		}
+		paint := text.paintSnapshot()
+		name := "start"
+		if top > 0 {
+			name = "end"
+		}
+		for _, reuse := range []bool{false, true} {
+			mode := "fresh"
+			if reuse {
+				mode = "reused"
+			}
+			b.Run(name+"/"+mode, func(b *testing.B) {
+				items := text.appendRenderItems(nil, renderItem2D{}, &paint)
+				if len(items) < 100 {
+					b.Fatalf("missing colored runs: %d", len(items))
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					if !reuse {
+						items = nil
+					}
+					items = text.appendRenderItems(items[:0], renderItem2D{}, &paint)
+				}
+				b.ReportMetric(float64(len(items)), "runs/op")
+			})
+		}
+	}
+}
+
 func BenchmarkText2DWindowedScroll(b *testing.B) {
 	text := NewText2D(strings.Repeat("The quick brown fox jumps over the lazy dog\n", 400))
 	text.Font = notosanssc.NotoSansSCRegular

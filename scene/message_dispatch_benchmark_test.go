@@ -70,6 +70,48 @@ func BenchmarkDispatchInputSamePosition1000(b *testing.B) {
 	}
 }
 
+func BenchmarkDispatchPointerGrid(b *testing.B) {
+	for _, mode := range []string{"move", "repaint", "resize"} {
+		b.Run(mode, func(b *testing.B) {
+			world := ecs.NewWorld()
+			state := input.NewState()
+			world.InsertResource(state)
+			spawnInputCameraForTest(b, world, 1440, 900)
+			spawner := world.NewSpawner5[InputTarget2D, UIGlobalTransform, Visibility, Anchor, Sprite2D]()
+			var button ecs.Entity
+			for i := range 1000 {
+				x, y := float32(i%20)*70, float32(i/20)*18
+				button = spawner.Spawn(InputTarget2D{Width: 65, Height: 16}, UIGlobalTransform{Matrix: mgl32.Translate3D(x, y, 0)}, Visibility{Visible: true}, AnchorTopLeft, Sprite2D{Alpha: 1})
+			}
+			ctx := &ecs.SystemContext{World: world}
+			frame := 0
+			step := func() {
+				state.EndFrame()
+				frame++
+				state.MoveMouse(float64(20+frame%1400), float64(5+frame%890))
+				switch mode {
+				case "repaint":
+					world.GetMut[Sprite2D](button).Alpha = float32(frame % 2)
+				case "resize":
+					world.GetMut[InputTarget2D](button).Width = 64 + float32(frame%2)
+				}
+				if err := dispatchInputEvents2D(ctx); err != nil {
+					b.Fatal(err)
+				}
+				world.AdvanceMessages()
+			}
+			step()
+			if len(world.ScopeValue[inputPickCache2D, inputPickCache2D]().targets) != 1000 {
+				b.Fatal("missing hit targets")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				step()
+			}
+		})
+	}
+}
+
 func BenchmarkDispatchInputDrag1000(b *testing.B) {
 	world := ecs.NewWorld()
 	state := input.NewState()

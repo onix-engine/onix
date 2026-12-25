@@ -88,6 +88,50 @@ func TestInputPickCacheScopes(t *testing.T) {
 	}
 }
 
+func TestInputPickCacheSpriteBounds(t *testing.T) {
+	world := ecs.NewWorld()
+	spawnInputCameraForTest(t, world, 200, 100)
+	spawn := world.NewSpawner3[InputTarget2D, UIGlobalTransform, Visibility]()
+	button := spawn.Spawn(InputTarget2D{Width: 30, Height: 15}, UIGlobalTransform{Matrix: mgl32.Ident4()}, Visibility{Visible: true})
+	cache := world.ScopeValue[inputPickCache2D, inputPickCache2D]()
+	check := func(width float32, changed bool) {
+		t.Helper()
+		if cache.refresh(world, 0, 0) != changed {
+			t.Fatalf("expected cache change=%v at width %g", changed, width)
+		}
+		if width == 0 && len(cache.targets) != 0 || width > 0 && (len(cache.targets) != 1 || cache.targets[0].width != width) {
+			t.Fatalf("expected width %g, targets=%v", width, cache.targets)
+		}
+	}
+	check(30, true)
+	if err := world.Insert(button, Sprite2D{Width: 50, Height: 20, Alpha: 1}); err != nil {
+		t.Fatal(err)
+	}
+	check(30, false)
+	world.GetMut[Sprite2D](button).Alpha = .5
+	check(30, false)
+	world.GetMut[InputTarget2D](button).Height = 0
+	check(50, true)
+	world.GetMut[Sprite2D](button).Width = 60
+	check(60, true)
+	world.Remove[Sprite2D](button)
+	check(0, true)
+	if err := world.Insert(button, SpriteLayers2D{Layers: []SpriteLayer2D{{Visible: true, Sprite: Sprite2D{Width: 70, Height: 40, Alpha: 1}}}}); err != nil {
+		t.Fatal(err)
+	}
+	check(70, true)
+	world.GetMut[InputTarget2D](button).Height = 15
+	check(30, true)
+	world.GetMut[SpriteLayers2D](button).Layers[0].Visible = false
+	check(30, false)
+	if n := testing.AllocsPerRun(100, func() {
+		world.GetMut[InputTarget2D](button).Width++
+		cache.refresh(world, 0, 0)
+	}); n != 0 {
+		t.Fatalf("warm target collection allocated %g times", n)
+	}
+}
+
 func TestPreparedInputGeometryMatchesInversePicking(t *testing.T) {
 	skew := mgl32.Ident4()
 	skew[4], skew[1] = .6, -.3

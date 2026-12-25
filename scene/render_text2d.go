@@ -2,6 +2,8 @@ package scene
 
 import (
 	"math"
+	"slices"
+	"sort"
 
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
@@ -62,6 +64,22 @@ func (t *Text2D) appendRenderItems(dst []renderItem2D, item renderItem2D, paint 
 func (paint *textPaint2D) appendRuns(dst []renderItem2D, item *renderItem2D, color graphics.ColorRGBA, spans []TextSpan2D, fill bool) []renderItem2D {
 	item.kind, item.content = renderItemTextLayer2D, paint
 	item.depth = item.transform[14]
+	// A scrolled editor retains spans for the whole document but shapes only
+	// the visible glyph band. Seek to that band before the linear color walk.
+	if len(spans) != 0 && len(paint.glyphs) != 0 {
+		first := int(paint.glyphs[0].byteIndex)
+		if spans[0].End <= first {
+			spans = spans[sort.Search(len(spans), func(i int) bool { return spans[i].End > first }):]
+		}
+		if len(spans) >= 16 && cap(dst) == len(dst) {
+			last := int(paint.glyphs[len(paint.glyphs)-1].byteIndex)
+			// A full layout can have many spans that coalesce into one run.
+			// Bound speculative storage and let append handle larger batches.
+			limit := min(len(spans), len(paint.glyphs), 1024)
+			count := sort.Search(limit, func(i int) bool { return spans[i].Start > last })
+			dst = slices.Grow(dst, count)
+		}
+	}
 	atlasAt := func(index int) int32 {
 		if item.outlined {
 			return paint.outlineGlyphs[index].Glyph().Atlas
