@@ -1,5 +1,7 @@
 const Go = require('./runtime/wasm_exec');
 
+__WEBGL_HELPERS__
+
 const go = new Go();
 const fileSystem = wx.getFileSystemManager();
 const textEncoder = require('./runtime/text_encoder');

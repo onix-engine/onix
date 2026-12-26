@@ -11,11 +11,11 @@ import (
 
 // Count distinct typed array views at the GL boundary, separately from their
 // backing ArrayBuffers. Reusing a buffer alone does not eliminate view objects.
-func newWebGLUploadDriver() (webGL2Driver, js.Value) {
+func newWebGLUploadDriver() (*webGL2Driver, js.Value) {
 	mock := js.Global().Get("Function").New(`
 		const views = new WeakSet();
 		const buffers = new WeakSet();
-		const stats = { views: 0, buffers: 0 };
+		const stats = { views: 0, buffers: 0, uploads: 0 };
 		function observe(data) {
 			if (!ArrayBuffer.isView(data)) return;
 			if (!views.has(data)) { views.add(data); stats.views++; }
@@ -28,6 +28,7 @@ func newWebGLUploadDriver() (webGL2Driver, js.Value) {
 			bufferSubData(_, offset, data) { observe(data); },
 			enable() {}, disable() {}, useProgram() {},
 			depthMask() {}, activeTexture() {}, bindTexture() {},
+			texSubImage2D() { stats.uploads++; },
 			vertexAttribPointer() {},
 			getUniformLocation(_, name) { return name; },
 			uniform1i() {}, uniform4f() {},
@@ -37,7 +38,7 @@ func newWebGLUploadDriver() (webGL2Driver, js.Value) {
 		};
 		return { gl, stats };
 	`).Invoke()
-	d := webGL2Driver{gl: mock.Get("gl"), surfaceTarget: &webGLRenderTarget{}}
+	d := &webGL2Driver{gl: mock.Get("gl"), surfaceTarget: &webGLRenderTarget{}}
 	d.programs[PipelineShape] = webGLProgram{value: webGLObject(), projectionSet: true}
 	d.shapeGeometry[0] = webGLGeometry{vao: webGLObject(), instanceBuffer: webGLObject()}
 	return d, mock.Get("stats")
@@ -187,7 +188,7 @@ func assertWebGLUploadBytes(t *testing.T, call js.Value, want []byte) {
 func TestWebGLBufferUploadsKeepExactPayloadAndReuseArray(t *testing.T) {
 	d, _ := newWebGLUploadDriver()
 	d.instanceData = js.Global().Get("Uint8Array").New(8192)
-	calls := captureWebGLUploads(&d)
+	calls := captureWebGLUploads(d)
 	shapes := []ShapeInstance2D{{Kind: 1}, {Kind: 2}}
 	for _, instances := range [][]ShapeInstance2D{shapes, shapes[:1]} {
 		if err := d.DrawShapes(ShapeBatch{Instances: instances}); err != nil {
@@ -218,7 +219,7 @@ func TestWebGLBufferUploadsKeepExactPayloadAndReuseArray(t *testing.T) {
 
 func TestWebGLDynamicMeshUniformsShareOneArrayWithCorrectRanges(t *testing.T) {
 	d, _ := newWebGLUploadDriver()
-	calls := captureWebGLUploads(&d)
+	calls := captureWebGLUploads(d)
 	d.programs[PipelineMesh] = webGLProgram{value: webGLObject(), uniforms: make(map[string]js.Value), projectionSet: true}
 	d.meshBuiltins[meshVariantBasic-1] = d.programs[PipelineMesh]
 	d.meshGeometry = webGLMeshGeometry{vao: webGLObject(), vertexBuffer: webGLObject(), indexBuffer: webGLObject(), instanceBuffer: webGLObject()}
@@ -295,7 +296,7 @@ func TestWebGLDynamicMeshUniformsShareOneArrayWithCorrectRanges(t *testing.T) {
 
 func TestWebGLCompressedTextureRangesAndReadbackReuse(t *testing.T) {
 	d, _ := newWebGLUploadDriver()
-	calls := captureWebGLUploads(&d)
+	calls := captureWebGLUploads(d)
 	d.compressedFormats[TextureFormatASTC4x4] = true
 	descriptor := TextureDescriptor{Width: 8, Height: 8, Levels: 4, Format: TextureFormatASTC4x4}
 	pixels := make([]byte, descriptor.Format.ChainSize(8, 8, 4))

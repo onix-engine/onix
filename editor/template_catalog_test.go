@@ -129,6 +129,11 @@ globalThis.WXWebAssembly = {
       run() {
         assert.deepEqual(globalThis.__onixCatalogData, catalog);
         assert.deepEqual(globalThis.__onixPackageData["base.dat"], new Uint8Array(256).fill(42));
+        const batch = globalThis.__onixTextureBatch({}, []);
+        const mesh = globalThis.__onixMeshDraw({}, [], 192);
+        assert.equal(typeof batch, "function");
+        assert.equal(typeof mesh.draw, "function");
+        assert.equal(typeof mesh.reset, "function");
         started = true;
       }
     }}};
@@ -139,7 +144,7 @@ process.on("beforeExit", () => assert.ok(started, "WeChat entry did not start Go
 `
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd := exec.CommandContext(ctx, node, "--disallow-code-generation-from-strings", "-e", script)
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(catalog)
 	if output, err := cmd.CombinedOutput(); err != nil {

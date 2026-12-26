@@ -96,7 +96,9 @@ func TestWebGLMeshHelperBindsChangedSlotsAndPreservesInstanceOffsets(t *testing.
 	d := webGL2Driver{gl: webGLObject("activeTexture", active, "bindTexture", bind, "vertexAttribPointer", attribute, "drawElementsInstanced", draw)}
 	texture := d.insertTexture(webGLTexture{value: webGLObject()})
 	other := d.insertTexture(webGLTexture{value: webGLObject()})
-	d.ensureMeshDrawHelper()
+	if err := d.ensureMeshDrawHelper(); err != nil {
+		t.Fatal(err)
+	}
 	d.meshDrawReset.Invoke()
 	for slot := range 16 {
 		d.meshCommand[slot] = texture.ID()

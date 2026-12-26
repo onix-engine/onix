@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/onix-engine/onix/internal/webgljs"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
@@ -1539,6 +1540,9 @@ func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
 		"__WASM_FILENAME__":        wasmArtifactFilename(options),
 	}
 	backend, _ := render.ResolveBackend(string(options.Platform), options.Backend)
+	if options.Platform == BuildPlatformWeChat {
+		vars["__WEBGL_HELPERS__"] = webgljs.WeChat
+	}
 	vars["__WEB_RENDERER_SCRIPT__"] = ""
 	vars["__WEB_RENDERER_CHECK__"] = ""
 	if backend == render.BackendWebGPU {

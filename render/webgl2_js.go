@@ -598,7 +598,7 @@ func (d *webGL2Driver) UpdateTextures(updates []TextureUpdate) error {
 		if err != nil {
 			return err
 		}
-		if length != 0 {
+		if length != 0 && d.ensureTextureBatchHelper() {
 			return d.updateTexturesBatch(updates, length)
 		}
 	}
@@ -677,14 +677,24 @@ func (d *webGL2Driver) prepareTextureBatch(updates []TextureUpdate) (int, error)
 	return offset, nil
 }
 
+// A custom or older loader can omit the factory. Use direct uploads in that case.
+func (d *webGL2Driver) ensureTextureBatchHelper() bool {
+	if d.textureBatchCall.Type() == js.TypeFunction {
+		return true
+	}
+	factory := webGLTextureBatchFactory()
+	if factory.Type() != js.TypeFunction {
+		return false
+	}
+	d.textureBatchCall = factory.Invoke(d.gl, d.meshTextureTable)
+	return d.textureBatchCall.Type() == js.TypeFunction
+}
+
 // Small region batches cross the Go/JS boundary once for their pixels and
 // once for the command list. WebGL still uploads each region in source order.
 func (d *webGL2Driver) updateTexturesBatch(updates []TextureUpdate, length int) error {
 	d.textureBatchPix = packTexturePixels(d.textureBatchPix, updates, length)
 	d.textureBatchUsed = max(d.textureBatchUsed, length)
-	if !d.textureBatchCall.Truthy() {
-		d.textureBatchCall = js.Global().Get("Function").New("gl", "textures", webGLTextureBatchHelper).Invoke(d.gl, d.meshTextureTable)
-	}
 	commands := copyBytesToJS(&d.textureCommandsJS, &d.textureCommandRetention, sliceBytes(d.textureCommands))
 	pixels := copyBytesToJS(&d.textureData, &d.textureDataRetention, d.textureBatchPix)
 	d.textureBatchCall.Invoke(commands, pixels, len(updates))
@@ -692,25 +702,6 @@ func (d *webGL2Driver) updateTexturesBatch(updates []TextureUpdate, length int) 
 	d.recordTextureUploadStatistics(len(updates), uint64(length))
 	return nil
 }
-
-const webGLTextureBatchHelper = `
-const mipmaps = new Set();
-return (commandBytes, pixels, count) => {
- const commands = new Uint32Array(commandBytes.buffer, commandBytes.byteOffset, count*8);
- let bound = null;
- mipmaps.clear();
- gl.activeTexture(0x84c0);
- for (let i=0; i<count; i++) {
-  const at=i*8, texture=textures[commands[at]];
-  if (bound !== texture) { gl.bindTexture(0x0de1, texture); bound=texture; }
-  gl.texSubImage2D(0x0de1, 0, commands[at+1], commands[at+2], commands[at+3], commands[at+4], commands[at+5], 0x1401, pixels, commands[at+6]);
-  if (commands[at+7]) mipmaps.add(texture);
- }
- for (const texture of mipmaps) {
-  if (bound !== texture) { gl.bindTexture(0x0de1, texture); bound=texture; }
-  gl.generateMipmap(0x0de1);
- }
-};`
 
 func (d *webGL2Driver) DestroyTexture(handle TextureHandle) error {
 	texture, ok := d.textures.Get(handle)
@@ -1088,6 +1079,9 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 	if err != nil {
 		return err
 	}
+	if err := d.ensureMeshDrawHelper(); err != nil {
+		return err
+	}
 	if !d.activeTarget.Valid() {
 		d.surfaceDepthAge = 0
 		if err := d.ensureSurfaceDepth(true); err != nil {
@@ -1102,7 +1096,6 @@ func (d *webGL2Driver) DrawMeshes(batch MeshBatch3D) error {
 
 	d.uploadMeshBatch(&batch)
 
-	d.ensureMeshDrawHelper()
 	d.meshDrawReset.Invoke()
 	transparent := false
 	blendMode := MeshBlendMode(^uint32(0))
@@ -1860,30 +1853,20 @@ func (d *webGL2Driver) setMeshSamplers(program *webGLProgram) {
 	program.meshSamplersSet = true
 }
 
-func (d *webGL2Driver) ensureMeshDrawHelper() {
-	if d.meshDrawHelper.Truthy() {
-		return
+func (d *webGL2Driver) ensureMeshDrawHelper() error {
+	if d.meshDrawHelper.Type() == js.TypeFunction {
+		return nil
+	}
+	factory := webGLMeshDrawFactory()
+	if factory.Type() != js.TypeFunction {
+		return errors.New("render: missing WebGL2 mesh draw factory; rebuild the JavaScript loader")
+	}
+	helper := factory.Invoke(d.gl, d.meshTextureTable, int(unsafe.Sizeof(Instance3D{})))
+	if helper.Type() != js.TypeObject || helper.Get("draw").Type() != js.TypeFunction || helper.Get("reset").Type() != js.TypeFunction {
+		return errors.New("render: invalid WebGL2 mesh draw helper")
 	}
 	d.meshCommandBytes = js.Global().Get("Uint8Array").New(len(d.meshCommand) * 4)
 	d.meshCommandData = js.Global().Get("Uint32Array").New(d.meshCommandBytes.Get("buffer"))
-	helper := js.Global().Get("Function").New("gl", "textures", "stride", webGLMeshDrawHelper).Invoke(d.gl, d.meshTextureTable, int(unsafe.Sizeof(Instance3D{})))
 	d.meshDrawHelper, d.meshDrawReset = helper.Get("draw"), helper.Get("reset")
+	return nil
 }
-
-const webGLMeshDrawHelper = `
-const bound = new Array(16);
-return {
- reset() { bound.fill(null); },
- draw(command) {
-  for (let slot=0; slot<16; slot++) {
-   const texture=textures[command[slot]];
-   if (bound[slot] !== texture) {
-    gl.activeTexture(0x84c0+slot); gl.bindTexture(0x0de1, texture); bound[slot]=texture;
-   }
-  }
-  gl.activeTexture(0x84c0);
-  const base=command[16]*stride;
-  for (let attribute=3; attribute<=14; attribute++) gl.vertexAttribPointer(attribute,4,0x1406,false,stride,base+(attribute-3)*16);
-  gl.drawElementsInstanced(0x0004,command[18],command[20] === 2 ? 0x1403 : 0x1405,command[17]*command[20],command[19]);
- }
-};`
