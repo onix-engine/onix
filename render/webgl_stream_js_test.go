@@ -48,8 +48,13 @@ func TestWebGLInstanceStorageRetention(t *testing.T) {
 				prior = gl.Get("storage")
 			}
 		}
-		if prior.Index(0).Int() != frame || gl.Get("stores").Int()-stores != 900 {
-			t.Fatal("orphaning failed to preserve prior draws")
+		allocated := gl.Get("stores").Int() - stores
+		if webGLOrphanInstances {
+			if prior.Index(0).Int() != frame || allocated != 900 {
+				t.Fatal("orphaning failed to preserve prior draws")
+			}
+		} else if allocated != 0 || prior.Index(0).Int() != (frame+899)%251 {
+			t.Fatal("steady uploads failed to reuse the instance buffer")
 		}
 		if geometry.instanceBytes != 1024 {
 			t.Fatal("steady batches grew retained capacity")
@@ -63,7 +68,7 @@ func TestWebGLInstanceStorageRetention(t *testing.T) {
 	if geometry.instanceBytes != 1024 || gl.Get("storage").Get("byteLength").Int() != 1024 {
 		t.Fatal("idle view retained actual GPU storage at its peak")
 	}
-	t.Log("1 MiB -> 1 KiB GPU capacity, largest-batch tracking, idle release and 900 interleaved orphaned uploads passed")
+	t.Log("1 MiB -> 1 KiB GPU capacity, largest-batch tracking, idle release and 900 interleaved uploads passed")
 }
 
 func TestBrowserWebGLStreamPixels(t *testing.T) {

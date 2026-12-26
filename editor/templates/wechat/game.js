@@ -54,24 +54,83 @@ const decodeCatalog = (data) => {
   if (offset !== data.length) throw new Error("resource catalog has trailing data");
   return packages;
 };
-const catalogData = new Uint8Array(fileSystem.readFileSync("resources/catalog.bin"));
-const catalog = decodeCatalog(catalogData);
-const packages = new Map(catalog.map((item) => [item.name, item]));
-const required = new Set();
-const add = (name) => {
-  if (required.has(name)) return;
-  const item = packages.get(name);
-  if (!item) throw new Error(`resource package not found: ${name}`);
-  item.dependencies.forEach(add);
-  required.add(name);
+const loadResources = () => {
+  const catalogData = new Uint8Array(fileSystem.readFileSync("resources/catalog.bin"));
+  const catalog = decodeCatalog(catalogData);
+  const packages = new Map(catalog.map((item) => [item.name, item]));
+  const required = new Set();
+  const add = (name) => {
+    if (required.has(name)) return;
+    const item = packages.get(name);
+    if (!item) throw new Error(`resource package not found: ${name}`);
+    item.dependencies.forEach(add);
+    required.add(name);
+  };
+  catalog.filter((item) => item.required).forEach((item) => add(item.name));
+  globalThis.__onixCatalogData = catalogData;
+  globalThis.__onixPackageData = {};
+  required.forEach((name) => {
+    const item = packages.get(name);
+    globalThis.__onixPackageData[item.file] = new Uint8Array(fileSystem.readFileSync(`resources/${item.file}`));
+  });
 };
-catalog.filter((item) => item.required).forEach((item) => add(item.name));
-globalThis.__onixCatalogData = catalogData;
-globalThis.__onixPackageData = {};
-required.forEach((name) => {
-  const item = packages.get(name);
-  globalThis.__onixPackageData[item.file] = new Uint8Array(fileSystem.readFileSync(`resources/${item.file}`));
-});
-WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject)
-  .then(result => go.run(result.instance))
-  .catch(err => console.error("Failed to start Onix", err));
+
+const bootTime = Date.now();
+let stage = "launch";
+let memory;
+function report(event) {
+  console.log("[Onix]", event, stage, Date.now() - bootTime, "ms",
+    "wasm MiB", memory ? memory.buffer.byteLength / 1048576 : 0);
+}
+if (typeof wx.onMemoryWarning === "function") {
+  wx.onMemoryWarning(() => report("memory warning"));
+}
+
+async function start() {
+  const cover = require("./runtime/launch")(__WECHAT_WINDOW__);
+  const mode = typeof GameGlobal === "undefined" ? {} : GameGlobal;
+  console.log("[Onix] boot", "iOS high performance", !!mode.isIOSHighPerformanceMode,
+    "plus", !!mode.isIOSHighPerformanceModePlus);
+  let instance;
+  try {
+    await cover.present();
+    stage = "resources";
+    const [result] = await Promise.all([
+      WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject),
+      Promise.resolve().then(() => {
+        loadResources();
+        stage = "instantiate";
+        cover.draw(0.45);
+      })
+    ]);
+    instance = result.instance;
+    memory = instance.exports.mem;
+    stage = "preallocation";
+    report("instantiated");
+    // Grow once before Go creates its typed views. Repeated small growth
+    // during asset decoding can leave old backing stores pending collection.
+    const pages = __WECHAT_INITIAL_MIB__ * 16 - memory.buffer.byteLength / 65536;
+    if (pages > 0 && typeof memory.grow === "function") {
+      try {
+        memory.grow(pages);
+      } catch (err) {
+        console.warn("[Onix] Wasm preallocation unavailable", err);
+      }
+    }
+    cover.draw(0.8);
+    await cover.present();
+  } finally {
+    cover.release();
+  }
+  // GOMEMLIMIT is a soft Go GC target. Wasm and GPU memory can exceed it.
+  const limit = __WECHAT_GC_MIB__;
+  if (limit > 0) go.env.GOMEMLIMIT = limit + "MiB";
+  stage = "Go startup";
+  report("start");
+  const running = go.run(instance);
+  stage = go.exited ? "exited" : "event loop";
+  report("Go returned control");
+  return running;
+}
+
+start().catch(err => console.error("Failed to start Onix", err));

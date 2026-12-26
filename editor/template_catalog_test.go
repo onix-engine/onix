@@ -40,7 +40,7 @@ func TestTemplateCatalogDecoders(t *testing.T) {
 		end  string
 	}{
 		{"templates/web/index.html", "const loadResources ="},
-		{"templates/wechat/game.js", "const catalogData ="},
+		{"templates/wechat/game.js", "const loadResources ="},
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			source, err := buildTemplates.ReadFile(test.path)
@@ -109,10 +109,26 @@ func TestWeChatReleaseEntry(t *testing.T) {
 	const script = `
 const assert = require("node:assert/strict");
 const catalog = new Uint8Array(require("node:fs").readFileSync(0));
+const gl = {
+  clearColor() {}, clear() {}, enable() {}, disable() {}, scissor() {},
+  flush() { paints++; }
+};
+const canvas = {
+  getContext(type, attrs) {
+    assert.equal(type, "webgl2");
+    assert.deepEqual(attrs, {alpha:false, antialias:false, premultipliedAlpha:true, depth:false});
+    return gl;
+  }
+};
+let paints = 0, presented = 0, compiling = false, warning;
+globalThis.requestAnimationFrame = cb => setImmediate(() => { presented = paints; cb(); });
 globalThis.wx = {
-  getPerformance: () => performance,
+  getWindowInfo: () => ({windowWidth: 375, windowHeight: 800, pixelRatio: 3}),
+  createCanvas: () => canvas,
+  onMemoryWarning(cb) { warning = cb; },
   getFileSystemManager: () => ({
     readFileSync(path) {
+      assert.ok(presented && compiling, "read resources before presenting or starting compilation");
       if (path === "resources/catalog.bin") return catalog.buffer;
       assert.equal(path, "resources/base.dat");
       return new Uint8Array(256).fill(42).buffer;
@@ -122,11 +138,33 @@ globalThis.wx = {
 let started = false;
 globalThis.WXWebAssembly = {
   async instantiate(path, imports) {
+    assert.ok(presented, "compiled before presenting");
+    compiling = true;
     assert.equal(path, "resources/main.wasm.br");
     assert.equal(typeof imports.gojs["runtime.wasmExit"], "function");
+    const limited = process.argv[1] === "limited";
+    const mem = new WebAssembly.Memory({initial: 1, maximum: limited ? 1 : 1536});
     return {instance: {exports: {
-      mem: new WebAssembly.Memory({initial: 1}),
+      mem,
       run() {
+        assert.ok(presented >= 2);
+        assert.equal(globalThis.__onixWeChatSurface.canvas, canvas);
+        assert.equal(globalThis.__onixWeChatSurface.gl, gl);
+        assert.deepEqual([canvas.width,canvas.height], [750,1600]);
+        assert.equal(mem.buffer.byteLength, limited ? 65536 : 96 * 1048576);
+        assert.ok(Buffer.from(mem.buffer,4096,512).includes("GOMEMLIMIT=72MiB"));
+        warning();
+        // Go's monotonic clock must work even with no wx performance API.
+        const view = new DataView(mem.buffer);
+        const tick = () => {
+          imports.gojs["runtime.nanotime1"](0);
+          return view.getBigInt64(8, true);
+        };
+        const now = Date.now;
+        const first = tick();
+        Date.now = () => now() - 10000;
+        assert.equal(tick(), first);
+        Date.now = now;
         assert.deepEqual(globalThis.__onixCatalogData, catalog);
         assert.deepEqual(globalThis.__onixPackageData["base.dat"], new Uint8Array(256).fill(42));
         const batch = globalThis.__onixTextureBatch({}, []);
@@ -144,10 +182,12 @@ process.on("beforeExit", () => assert.ok(started, "WeChat entry did not start Go
 `
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--disallow-code-generation-from-strings", "-e", script)
-	cmd.Dir = dir
-	cmd.Stdin = bytes.NewReader(catalog)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("WeChat entry failed: %v\n%s", err, output)
+	for _, mode := range []string{"default", "limited"} {
+		cmd := exec.CommandContext(ctx, node, "--disallow-code-generation-from-strings", "-e", script, mode)
+		cmd.Dir = dir
+		cmd.Stdin = bytes.NewReader(catalog)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("WeChat entry %s failed: %v\n%s", mode, err, output)
+		}
 	}
 }

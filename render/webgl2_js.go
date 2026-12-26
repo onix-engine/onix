@@ -1666,8 +1666,7 @@ func (d *webGL2Driver) bindTexture(texture js.Value) {
 	d.boundTexture = texture
 }
 
-// Instance storage is orphaned per batch so browsers can preserve busy GPU
-// ranges. Measure the largest batch, including batches before the last draw.
+// Measure the largest batch, including batches before the last draw.
 func (d *webGL2Driver) beginInstanceUploads(geometry *webGLGeometry) {
 	if capacity := geometry.retention.trimCapacity(geometry.instanceBytes, geometry.instanceUsed, 1024); capacity != 0 {
 		geometry.instanceBytes = nextBufferCapacity(capacity)
@@ -1680,11 +1679,15 @@ func (d *webGL2Driver) beginInstanceUploads(geometry *webGLGeometry) {
 func (d *webGL2Driver) uploadInstances(geometry *webGLGeometry, data js.Value, byteLength int) {
 	geometry.instanceUsed = max(geometry.instanceUsed, byteLength)
 	d.bindArrayBuffer(geometry.instanceBuffer)
-	if byteLength > geometry.instanceBytes {
+	grow := byteLength > geometry.instanceBytes
+	if grow {
 		geometry.instanceBytes = nextBufferCapacity(byteLength)
 	}
-	// Orphaning avoids waiting for draws that still consume the previous storage.
-	d.gl.Call("bufferData", webGLArrayBuffer, geometry.instanceBytes, webGLDynamicDraw)
+	// Browser drivers can orphan busy storage. On WeChat only resize when
+	// necessary and use ordered sub-data writes for subsequent batches.
+	if grow || webGLOrphanInstances {
+		d.gl.Call("bufferData", webGLArrayBuffer, geometry.instanceBytes, webGLDynamicDraw)
+	}
 	d.gl.Call("bufferSubData", webGLArrayBuffer, 0, data, 0, byteLength)
 }
 

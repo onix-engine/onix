@@ -57,14 +57,22 @@ func NewContext(width, height int, _ string, options Options) *Context {
 	surfaceScale := min(c.devicePixelRatio, c.options.MaxDevicePixelRatio) * c.options.RenderScale
 	c.Width = max(1, int(math.Round(float64(c.logicalWidth)*surfaceScale)))
 	c.Height = max(1, int(math.Round(float64(c.logicalHeight)*surfaceScale)))
-	c.canvas = c.wx.Call("createCanvas")
-	// Initialize WebGL2 context.
-	attr := c.Get("Object").New()
-	attr.Set("alpha", c.options.Transparent)
-	attr.Set("premultipliedAlpha", true)
-	attr.Set("depth", false)
-	attr.Set("antialias", c.options.Antialias)
-	driver, err := render.NewWebGL2Driver(c.canvas.Call("getContext", "webgl2", attr))
+	// Only the first wx.createCanvas() is displayed. Adopt the launcher's
+	// context and leave its frame intact until the game draws its first one.
+	var gl js.Value
+	if surface := c.Get("__onixWeChatSurface"); surface.Truthy() {
+		c.canvas, gl = surface.Get("canvas"), surface.Get("gl")
+		c.Delete("__onixWeChatSurface")
+	} else {
+		c.canvas = c.wx.Call("createCanvas")
+		attr := c.Get("Object").New()
+		attr.Set("alpha", c.options.Transparent)
+		attr.Set("premultipliedAlpha", true)
+		attr.Set("depth", false)
+		attr.Set("antialias", c.options.Antialias)
+		gl = c.canvas.Call("getContext", "webgl2", attr)
+	}
+	driver, err := render.NewWebGL2Driver(gl)
 	if err != nil {
 		panic(err)
 	}
@@ -81,8 +89,12 @@ func NewContext(width, height int, _ string, options Options) *Context {
 
 func (c *Context) Init() {
 	c.RequestFrame()
-	c.canvas.Set("width", c.Width)
-	c.canvas.Set("height", c.Height)
+	if !c.canvas.Get("width").Equal(js.ValueOf(c.Width)) {
+		c.canvas.Set("width", c.Width)
+	}
+	if !c.canvas.Get("height").Equal(js.ValueOf(c.Height)) {
+		c.canvas.Set("height", c.Height)
+	}
 	c.adjustViewport()
 }
 

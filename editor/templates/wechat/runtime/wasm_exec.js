@@ -211,7 +211,9 @@
 				return decoder.decode(new DataView(this._inst.exports.mem.buffer, saddr, len));
 			}
 
-			const timeOrigin = Date.now() - wx.getPerformance().now();
+			// wx.getPerformance().now() can be in microseconds on devices and
+			// milliseconds in other hosts. Keep Go's clock in one timebase.
+			let lastTime = Date.now();
 			this.importObject = {
 				gojs: {
 					// Go's SP does not change as long as no Go code is running. Some operations (e.g. calls, getters and setters)
@@ -250,7 +252,8 @@
 					// func nanotime1() int64
 					"runtime.nanotime1": (sp) => {
 						sp >>>= 0;
-						setInt64(sp + 8, (timeOrigin + wx.getPerformance().now()) * 1000000);
+						lastTime = Math.max(lastTime, Date.now());
+						setInt64(sp + 8, lastTime * 1000000);
 					},
 
 					// func walltime() (sec int64, nsec int32)

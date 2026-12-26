@@ -8,6 +8,8 @@ import (
 	"github.com/onix-engine/onix/internal/webgljs"
 )
 
+const webGLOrphanInstances = true
+
 func webGLTextureBatchFactory() js.Value {
 	return js.Global().Get("Function").New("gl", "textures", webgljs.TextureBatch)
 }

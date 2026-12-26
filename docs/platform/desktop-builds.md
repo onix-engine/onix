@@ -63,6 +63,21 @@ Set App Icon in Project Settings to a PNG or SVG relative to the project's
 ICO, ICNS or PNG packaging on Windows, macOS, Android, iOS and WeChat. Linux and
 Web retain SVG. Web additionally generates an Apple touch PNG.
 
+## WeChat Mini Game startup
+
+The launcher draws the app icon and a progress bar on the project's clear
+color before loading packages and WebAssembly. It passes the visible canvas
+and its WebGL 2 context to the game. Deploy the entire `dist/wechat/` folder
+together so the launcher, runtime and game agree on the canvas handoff.
+
+`editor.DefaultBuildOptions` sets `WeChatInitialMemoryMiB` to 96 and
+`WeChatMemoryLimitMiB` to 72. The first setting requests a single Wasm
+memory growth before Go starts. If the host rejects it, startup continues
+with the original memory. The second sets Go's soft GC target. Set either
+field to zero to disable that hint. Filter the console for `[Onix]` to see
+startup stages, elapsed time and Wasm memory on memory warnings. The reported
+size excludes host and GPU allocations.
+
 ## Linux
 
 Portable output is `<AppName>-linux-<arch>.tar.gz`, containing the executable and

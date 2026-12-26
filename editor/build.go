@@ -123,6 +123,11 @@ type BuildOptions struct {
 	WebTitle          string
 	WeChatAppID       string
 	AndroidMinSDK     int
+
+	// WeChatInitialMemoryMiB preallocates Wasm linear memory before Go starts.
+	// WeChatMemoryLimitMiB sets the Go GC soft limit. Zero disables each hint.
+	WeChatInitialMemoryMiB int
+	WeChatMemoryLimitMiB   int
 }
 
 // BuildProgress reports completed work within build phases. Indeterminate
@@ -161,6 +166,9 @@ func DefaultBuildOptions(projectDir string) BuildOptions {
 		AndroidMinSDK:     defaultAndroidAPI,
 		WebTitle:          name,
 		WeChatAppID:       "touristappid",
+
+		WeChatInitialMemoryMiB: 96,
+		WeChatMemoryLimitMiB:   72,
 	}
 }
 
@@ -680,10 +688,11 @@ func (build *moduleBuild) buildWASMContent(root string, layout projectBuildLayou
 	webDir := filepath.Dir(layout.ResourceDir)
 	vars := wasmTemplateVars(options, icon.vector != nil && layout.Platform != BuildPlatformWeChat)
 	if layout.Platform == BuildPlatformWeChat {
-		if err := copyTemplateDir("templates/wechat", webDir, vars, true); err != nil {
+		if err := writeWeChatIconAssets(webDir, icon); err != nil {
 			return "", err
 		}
-		if err := writeWeChatIconAssets(webDir, icon); err != nil {
+		vars["__WECHAT_WINDOW__"] = weChatWindowJSON(build.inputs.Spec)
+		if err := copyTemplateDir("templates/wechat", webDir, vars, true); err != nil {
 			return "", err
 		}
 		return webDir, nil
@@ -1527,6 +1536,18 @@ func rewriteProjectGoFile(path, packageName string) ([]byte, bool, error) {
 	return buf.Bytes(), hasMain, nil
 }
 
+// The first canvas is the only visible one. Its context attributes are fixed
+// before Go starts, so use the same window settings as OpenProjectWindow.
+func weChatWindowJSON(spec project.ProjectSpec) string {
+	w := spec.Window
+	bg, err := project.ParseColor(spec.ClearColor, 1)
+	if err != nil {
+		bg, _ = project.ParseColor("#202531", 1)
+	}
+	return fmt.Sprintf(`{"alpha":%t,"antialias":%t,"scale":%g,"maxDPR":%g,"background":[%g,%g,%g]}`,
+		w.Transparent, w.Antialias != nil && *w.Antialias, w.RenderScale, w.MaxDevicePixelRatio, bg.R, bg.G, bg.B)
+}
+
 func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
 	vars := map[string]string{
 		"__WEB_FAVICON_TYPE__":     "image/png",
@@ -1542,6 +1563,9 @@ func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
 	backend, _ := render.ResolveBackend(string(options.Platform), options.Backend)
 	if options.Platform == BuildPlatformWeChat {
 		vars["__WEBGL_HELPERS__"] = webgljs.WeChat
+		vars["__WECHAT_WINDOW__"] = weChatWindowJSON(project.ProjectSpec{})
+		vars["__WECHAT_INITIAL_MIB__"] = strconv.Itoa(options.WeChatInitialMemoryMiB)
+		vars["__WECHAT_GC_MIB__"] = strconv.Itoa(options.WeChatMemoryLimitMiB)
 	}
 	vars["__WEB_RENDERER_SCRIPT__"] = ""
 	vars["__WEB_RENDERER_CHECK__"] = ""
