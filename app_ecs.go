@@ -119,6 +119,7 @@ func (app *App) Step() (bool, error) {
 		app.renderRequested.Store(true)
 	}
 	app.takeWakeDeadline(now)
+	frameStart := beginFrameStats()
 	if err := app.runMainFrame(now); err != nil {
 		return false, err
 	}
@@ -138,12 +139,14 @@ func (app *App) Step() (bool, error) {
 	if caretOnly && app.presentIdleCaret() {
 		return false, nil
 	}
+	renderStart := beginFrameStats()
 	if err := app.renderFrame(); err != nil {
 		app.discardCaretFrames()
 		app.renderRequested.Store(true)
 		return false, err
 	}
 	app.scheduleIdleBufferTrim(now)
+	endFrameStats(frameStart, renderStart)
 	return true, nil
 }
 
@@ -160,7 +163,12 @@ func (app *App) runMainFrame(now time.Time) error {
 		return err
 	}
 	fixedTime.Accumulate(frameTime.Delta, DefaultMaxFrameDelta)
-	for fixedTime.Expend() {
+	// Spread recovery across callbacks, retaining unspent ticks. Bound the
+	// backlog even when the device cannot keep up for several seconds.
+	if wechatFrameLoop {
+		fixedTime.Overstep = min(fixedTime.Overstep, max(DefaultMaxFrameDelta, fixedTime.Timestep))
+	}
+	for steps := 0; (!wechatFrameLoop || steps < 4) && fixedTime.Expend(); steps++ {
 		clock.Set(fixedTime.Delta, fixedTime.Elapsed, fixedTime.Frame)
 		if err := app.runFixedMain(); err != nil {
 			return err

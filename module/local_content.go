@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
@@ -102,6 +103,27 @@ func (c *Content) Insert[T any](e ecs.Entity, value T) error {
 	}
 	return c.context.insertPrivate(e, value)
 }
+
+// FrameFraction returns the fractional progress toward the next simulation tick.
+// During catch-up presentation stops at the latest simulated state.
+func (c *Content) FrameFraction() float32 {
+	if c == nil || !c.context.live {
+		return 0
+	}
+	clock, _ := c.context.runtime.world.GetResource[*scene.FixedTime]()
+	return min(1, max(0, clock.OverstepFraction()))
+}
+
+// RasterScale returns the canvas scale used for text rasterization.
+func (c *Content) RasterScale() float64 {
+	if c != nil && c.context.live {
+		if canvas := graphics.CanvasFor(c.context.runtime.world); canvas != nil {
+			return canvas.RasterScale()
+		}
+	}
+	return 1
+}
+
 func (c *Content) Resource[T any]() (T, bool) {
 	var zero T
 	if c == nil || !c.context.live {

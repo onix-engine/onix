@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"image"
 	"math"
+	"slices"
 
 	"github.com/onix-engine/onix/internal/smallsort"
 )
@@ -122,21 +123,50 @@ func (f *Face) rasterizeOutlineGlyph(glyphID uint16, pixelsPerEm float64, phaseX
 	if !bounds.Empty() {
 		scratch := acquireGlyphRasterScratch()
 		scaledContours := scratch.scaleOutline(outline.Contours, scale, bounds, shiftX, shiftY, 1)
-		paintCoverage(img, scaledContours)
+		scratch.paintCoverage(img, scaledContours)
 		releaseGlyphRasterScratch(scratch)
 	}
 	return &GlyphBitmap{Image: img, Bounds: bounds, Advance: float64(metrics.AdvanceWidth) * scale, Scale: scale}, nil
 }
 
-func paintCoverage(img *image.Alpha, contours []OutlineContour) {
+// Edges enter the active list at the first sample in [minY, maxY).
+// Preserve the original direction for the exact intersection arithmetic.
+type coverageEdge struct {
+	a, b      OutlinePoint
+	next, end int
+}
+
+const scanlines = 16
+
+func (s *glyphRasterScratch) binEdges(contours []OutlineContour, height int) {
+	n := height * scanlines
+	s.starts = slices.Grow(s.starts[:0], n)[:n]
+	clear(s.starts)
+	s.edges = s.edges[:0]
+	for _, contour := range contours {
+		for i, j := 0, len(contour)-1; i < len(contour); j, i = i, i+1 {
+			a, b := contour[i], contour[j]
+			first := max(0, int(math.Ceil(min(a.Y, b.Y)*scanlines-0.5)))
+			end := min(n, int(math.Ceil(max(a.Y, b.Y)*scanlines-0.5)))
+			if first >= end {
+				continue
+			}
+			s.edges = append(s.edges, coverageEdge{a: a, b: b, next: s.starts[first], end: end})
+			s.starts[first] = len(s.edges)
+		}
+	}
+}
+
+func (s *glyphRasterScratch) paintCoverage(img *image.Alpha, contours []OutlineContour) {
 	if img == nil || img.Bounds().Empty() {
 		return
 	}
 	// Integrate horizontal span coverage instead of counting four x samples.
 	// Sixteen vertical scanlines bound the remaining curve-integration error
 	// while retaining all 256 alpha values even for thin vertical stems.
-	const scanlines = 16
 	width, height := img.Bounds().Dx(), img.Bounds().Dy()
+	s.binEdges(contours, height)
+	active := 0
 	var local [256]coverageIntersection
 	intersections := local[:0]
 	var localCoverage [256]float64
@@ -148,8 +178,30 @@ func paintCoverage(img *image.Alpha, contours []OutlineContour) {
 	for y := range height {
 		clear(coverage)
 		for sample := range scanlines {
-			var winding int
-			intersections, winding = coverageIntersections(intersections[:0], float64(y)+(float64(sample)+0.5)/scanlines, contours)
+			line := y*scanlines + sample
+			sampleY := (float64(line) + 0.5) / scanlines
+			for next := s.starts[line]; next != 0; {
+				edge := &s.edges[next-1]
+				next, edge.next, active = edge.next, active, next
+			}
+			intersections = intersections[:0]
+			winding := 0
+			for link := &active; *link != 0; {
+				edge := &s.edges[*link-1]
+				if line >= edge.end {
+					*link = edge.next
+					continue
+				}
+				a, b := edge.a, edge.b
+				delta := 1
+				if a.Y > b.Y {
+					delta = -1
+				}
+				x := a.X + (sampleY-a.Y)*(b.X-a.X)/(b.Y-a.Y)
+				intersections = append(intersections, coverageIntersection{x: x, winding: delta})
+				winding += delta
+				link = &edge.next
+			}
 			smallsort.SortFunc(intersections, func(a, b coverageIntersection) int { return cmp.Compare(a.x, b.x) })
 			previous := 0.0
 			for _, crossing := range intersections {
@@ -168,32 +220,9 @@ func paintCoverage(img *image.Alpha, contours []OutlineContour) {
 			row[x] = uint8(math.Round(min(1, value/scanlines) * 255))
 		}
 	}
-
 }
 
 type coverageIntersection struct {
 	x       float64
 	winding int
-}
-
-func coverageIntersections(dst []coverageIntersection, y float64, contours []OutlineContour) ([]coverageIntersection, int) {
-	winding := 0
-	for _, contour := range contours {
-		for i, j := 0, len(contour)-1; i < len(contour); j, i = i, i+1 {
-			p0, p1 := contour[i], contour[j]
-			delta := 0
-			switch {
-			case p0.Y <= y && p1.Y > y:
-				delta = 1
-			case p0.Y > y && p1.Y <= y:
-				delta = -1
-			default:
-				continue
-			}
-			x := p0.X + (y-p0.Y)*(p1.X-p0.X)/(p1.Y-p0.Y)
-			dst = append(dst, coverageIntersection{x: x, winding: delta})
-			winding += delta
-		}
-	}
-	return dst, winding
 }

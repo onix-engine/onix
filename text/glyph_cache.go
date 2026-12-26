@@ -874,6 +874,14 @@ func glyphBitmapWithPadding(mask image.Image, maskp image.Point, dr image.Rectan
 	width := dr.Dx() + padding*2
 	height := dr.Dy() + padding*2
 	bitmap := image.NewAlpha(image.Rect(0, 0, width, height))
+	if src, ok := mask.(*image.Alpha); ok && (image.Rectangle{Min: maskp, Max: maskp.Add(dr.Size())}).In(src.Bounds()) {
+		for y := range dr.Dy() {
+			from := src.PixOffset(maskp.X, maskp.Y+y)
+			to := bitmap.PixOffset(padding, padding+y)
+			copy(bitmap.Pix[to:to+dr.Dx()], src.Pix[from:from+dr.Dx()])
+		}
+		return bitmap
+	}
 	for y := 0; y < dr.Dy(); y++ {
 		for x := 0; x < dr.Dx(); x++ {
 			_, _, _, a := mask.At(maskp.X+x, maskp.Y+y).RGBA()

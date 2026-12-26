@@ -4,8 +4,10 @@ import (
 	"errors"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/ui"
 )
@@ -23,6 +25,26 @@ func boundaryContent(t testing.TB) (*Runtime, *Content, *Content) {
 	s, err := r.Manager().StartEntry()
 	must(t, err)
 	return r, s.modules[0].Content(), s.modules[1].Content()
+}
+
+func TestContentFramePresentation(t *testing.T) {
+	r, a, _ := boundaryContent(t)
+	clock := scene.NewFixedTime(10 * time.Millisecond)
+	r.world.InsertResource(clock)
+	clock.Accumulate(5*time.Millisecond, 0)
+	if a.FrameFraction() != 0.5 {
+		t.Fatal("missing fractional tick")
+	}
+	clock.Accumulate(20*time.Millisecond, 0)
+	if a.FrameFraction() != 1 || clock.Overstep != 25*time.Millisecond {
+		t.Fatal("incorrect catch-up fraction")
+	}
+	canvas := graphics.NewCanvas2D(nil, 320, 240)
+	canvas.SetRasterScale(2.5)
+	graphics.BindFrame(r.world, canvas)
+	if a.RasterScale() != 2.5 {
+		t.Fatalf("scale %v", a.RasterScale())
+	}
 }
 
 func TestProceduralDescendantsFollowPrivateLifetime(t *testing.T) {

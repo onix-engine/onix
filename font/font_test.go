@@ -440,6 +440,6 @@ func BenchmarkPaintCoverage(b *testing.B) {
 	b.SetBytes(int64(len(img.Pix)))
 	b.ResetTimer()
 	for range b.N {
-		paintCoverage(img, contours)
+		scratch.paintCoverage(img, contours)
 	}
 }

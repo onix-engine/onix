@@ -5,9 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"image"
 	"runtime"
 	"testing"
 )
+
+func paintCoverage(img *image.Alpha, contours []OutlineContour) {
+	var scratch glyphRasterScratch
+	scratch.paintCoverage(img, contours)
+}
 
 func TestGlyphRasterizationRecordedPixels(t *testing.T) {
 	face, err := Load("../testdata/fonts/Noto_Sans_SC/static/NotoSansSC-Regular.ttf")

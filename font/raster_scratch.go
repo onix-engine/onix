@@ -16,6 +16,8 @@ type glyphRasterScratch struct {
 	contours []OutlineContour
 	mask     []byte
 	expanded []contourPoint
+	edges    []coverageEdge
+	starts   []int
 }
 
 const glyphRasterScratchByteLimit = 1 << 20
@@ -27,7 +29,8 @@ func acquireGlyphRasterScratch() *glyphRasterScratch {
 }
 
 func releaseGlyphRasterScratch(scratch *glyphRasterScratch) {
-	if cap(scratch.points)*16+cap(scratch.contours)*24+cap(scratch.mask)+cap(scratch.expanded)*24 > glyphRasterScratchByteLimit {
+	if cap(scratch.points)*16+cap(scratch.contours)*24+cap(scratch.mask)+cap(scratch.expanded)*24+
+		cap(scratch.edges)*48+cap(scratch.starts)*8 > glyphRasterScratchByteLimit {
 		*scratch = glyphRasterScratch{}
 	}
 	glyphRasterScratchPool.Put(scratch)

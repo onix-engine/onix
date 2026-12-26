@@ -22,6 +22,9 @@ func (t SpriteLayerTransform2D) LocalMatrix() mgl32.Mat4 {
 	if scaleZ == 0 {
 		scaleZ = 1
 	}
+	if t.Rotation == 0 && t.RotationX == 0 && t.RotationY == 0 {
+		return mgl32.Mat4{0: scaleX, 5: scaleY, 10: scaleZ, 12: t.X, 13: t.Y, 14: t.Z, 15: 1}
+	}
 	return mgl32.Translate3D(t.X, t.Y, t.Z).
 		Mul4(mgl32.HomogRotate3DZ(t.Rotation)).
 		Mul4(mgl32.HomogRotate3DY(t.RotationY)).
@@ -59,6 +62,14 @@ func (a *SpriteLayers2D) LayerMatrix(index int) mgl32.Mat4 {
 		return a.matrices[index]
 	}
 	return a.Layers[index].Transform.LocalMatrix()
+}
+
+// InvalidateMatrix marks a single layer after an in-place transform change.
+// Use InvalidateMatrices when changing the number of layers.
+func (a *SpriteLayers2D) InvalidateMatrix(index int) {
+	if a != nil && index >= 0 && index < len(a.matrixDirty) {
+		a.matrixDirty[index] = true
+	}
 }
 
 func (a *SpriteLayers2D) InvalidateMatrices() {

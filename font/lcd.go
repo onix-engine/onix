@@ -39,7 +39,7 @@ func (f *ScaledFace) GlyphLCD(r rune, phaseX uint8) (image.Rectangle, *image.RGB
 	length := stride * bounds.Dy()
 	scratch.mask = slices.Grow(scratch.mask[:0], length)[:length]
 	mask := image.Alpha{Pix: scratch.mask, Stride: stride, Rect: image.Rect(0, 0, stride, bounds.Dy())}
-	paintCoverage(&mask, contours)
+	scratch.paintCoverage(&mask, contours)
 	bitmap := filterLCD(mask.Pix, stride, bounds.Dy())
 	releaseGlyphRasterScratch(scratch)
 	bounds.Min.X--

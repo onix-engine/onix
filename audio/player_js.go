@@ -7,6 +7,8 @@ import (
 	"syscall/js"
 	"time"
 	"unsafe"
+
+	"github.com/onix-engine/onix/internal/framestats"
 )
 
 var webDevice struct {
@@ -178,7 +180,7 @@ func (p *webPlayer) initializeLocked(context js.Value) {
 	if p.context.Truthy() {
 		return
 	}
-	p.context = context
+	start := framestats.StartUpload()
 	frames := len(p.samples) / outputChannels
 	p.buffer = context.Call("createBuffer", outputChannels, frames, outputSampleRate)
 	channelSamples := make([]float32, frames)
@@ -193,6 +195,12 @@ func (p *webPlayer) initializeLocked(context js.Value) {
 		}
 		p.buffer.Call("copyToChannel", array, channel, 0)
 	}
+	p.attachBuffer(context)
+	framestats.EndUpload(start)
+}
+
+func (p *webPlayer) attachBuffer(context js.Value) {
+	p.context = context
 	p.gain = context.Call("createGain")
 	p.gain.Get("gain").Set("value", p.volume)
 	p.gain.Call("connect", context.Get("destination"))

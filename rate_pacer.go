@@ -51,7 +51,13 @@ func (p *ratePacer) steps(now time.Time) (int, bool) {
 		p.next = now.Add(p.interval)
 		return 1, true
 	}
-	deadline := now.Add(min(p.interval/16, ratePacerTolerance))
+	tolerance := min(p.interval/16, ratePacerTolerance)
+	if wechatFrameLoop {
+		// Accept ordinary RAF jitter without also accepting the intervening
+		// callbacks on a 120 Hz display.
+		tolerance = min(p.interval/4, 4*time.Millisecond)
+	}
+	deadline := now.Add(tolerance)
 	if deadline.Before(p.next) {
 		return 0, false
 	}
