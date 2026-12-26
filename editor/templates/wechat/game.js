@@ -1,3 +1,4 @@
+const bootTime = Date.now();
 const Go = require('./runtime/wasm_exec');
 
 __WEBGL_HELPERS__
@@ -75,9 +76,23 @@ const loadResources = () => {
   });
 };
 
-const bootTime = Date.now();
 let stage = "launch";
 let memory;
+let lastMark = bootTime;
+globalThis.__onixStartup = (name) => {
+  const now = Date.now();
+  console.log("[Onix]", name, now - lastMark, "ms", "total", now - bootTime, "ms");
+  lastMark = now;
+  if (name === "first frame") {
+    if (globalThis.__onixStartupImages) {
+      const unused = Object.keys(globalThis.__onixStartupImages).length;
+      if (unused) console.log("[Onix] unused startup images", unused);
+    }
+    delete globalThis.__onixStartup;
+    delete globalThis.__onixStartupImages;
+    stage = "event loop";
+  }
+};
 function report(event) {
   console.log("[Onix]", event, stage, Date.now() - bootTime, "ms",
     "wasm MiB", memory ? memory.buffer.byteLength / 1048576 : 0);
@@ -95,14 +110,19 @@ async function start() {
   try {
     await cover.present();
     stage = "resources";
-    const [result] = await Promise.all([
-      WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject),
+    const [result, images] = await Promise.all([
+      WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject).then(result => {
+        console.log("[Onix] Wasm ready", Date.now() - bootTime, "ms");
+        return result;
+      }),
       Promise.resolve().then(() => {
         loadResources();
-        stage = "instantiate";
+        stage = "instantiate and decode";
         cover.draw(0.45);
+        return require("./runtime/images")(__WECHAT_IMAGES__, fileSystem);
       })
     ]);
+    globalThis.__onixStartupImages = images;
     instance = result.instance;
     memory = instance.exports.mem;
     stage = "preallocation";
@@ -127,8 +147,9 @@ async function start() {
   if (limit > 0) go.env.GOMEMLIMIT = limit + "MiB";
   stage = "Go startup";
   report("start");
+  lastMark = Date.now();
   const running = go.run(instance);
-  stage = go.exited ? "exited" : "event loop";
+  stage = go.exited ? "exited" : "waiting for first frame";
   report("Go returned control");
   return running;
 }

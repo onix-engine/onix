@@ -68,6 +68,7 @@ func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.
 			if err != nil {
 				return 0, err
 			}
+			store.BindStartupImages(r.world)
 			shared = &privateResources{store: store}
 			r.contentResources[c.definition.ID] = shared
 		}

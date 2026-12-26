@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/startup"
 )
 
 func jsInputPosition(c *Context, event js.Value) (float64, float64) {
@@ -94,6 +95,7 @@ func (c *Context) LoopGame(frame func() (bool, error)) error {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
+	first := true
 	callback := js.FuncOf(func(js.Value, []js.Value) interface{} {
 		go func() {
 			c.ActivateRender()
@@ -101,6 +103,10 @@ func (c *Context) LoopGame(frame func() (bool, error)) error {
 			err = frameErr
 			if err == nil && rendered {
 				err = c.Device.Present()
+				if first && err == nil {
+					first = false
+					startup.Mark("first frame")
+				}
 			}
 			c.animationFrameChan <- struct{}{}
 		}()

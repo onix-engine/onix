@@ -894,18 +894,16 @@ func dilateGlyphBitmap(bitmap image.Image, width float32) {
 	if w == 0 || h == 0 {
 		return
 	}
-	var readAlpha func(x, y int) uint8
-	var writeAlpha func(x, y int, value uint8)
+	var pixels []byte
+	var stride int
+	step := 1
 	switch value := bitmap.(type) {
 	case *image.Alpha:
-		readAlpha = func(x, y int) uint8 { return value.Pix[value.PixOffset(bounds.Min.X+x, bounds.Min.Y+y)] }
-		writeAlpha = func(x, y int, alpha uint8) { value.Pix[value.PixOffset(bounds.Min.X+x, bounds.Min.Y+y)] = alpha }
+		pixels, stride = value.Pix, value.Stride
 	case *image.Gray:
-		readAlpha = func(x, y int) uint8 { return value.Pix[value.PixOffset(bounds.Min.X+x, bounds.Min.Y+y)] }
-		writeAlpha = func(x, y int, alpha uint8) { value.Pix[value.PixOffset(bounds.Min.X+x, bounds.Min.Y+y)] = alpha }
+		pixels, stride = value.Pix, value.Stride
 	case *image.RGBA:
-		readAlpha = func(x, y int) uint8 { return value.Pix[value.PixOffset(bounds.Min.X+x, bounds.Min.Y+y)+3] }
-		writeAlpha = func(x, y int, alpha uint8) { value.Pix[value.PixOffset(bounds.Min.X+x, bounds.Min.Y+y)+3] = alpha }
+		pixels, stride, step = value.Pix[3:], value.Stride, 4
 	default:
 		return
 	}
@@ -917,8 +915,12 @@ func dilateGlyphBitmap(bitmap image.Image, width float32) {
 		source = make([]uint8, size)
 	}
 	for y := range h {
+		if step == 1 {
+			copy(source[y*w:(y+1)*w], pixels[y*stride:y*stride+w])
+			continue
+		}
 		for x := range w {
-			source[y*w+x] = readAlpha(x, y)
+			source[y*w+x] = pixels[y*stride+x*step]
 		}
 	}
 	radius := max(w, h)
@@ -940,21 +942,38 @@ func dilateGlyphBitmap(bitmap image.Image, width float32) {
 	}
 	for y := range h {
 		for x := range w {
-			alpha := source[y*w+x]
+			i := y*w + x
+			alpha := source[i]
 			if alpha == 0 {
 				continue
 			}
+			// A neighbor of equal or greater opacity dominates every sample
+			// towards it because radial coverage decreases with distance.
+			// Interior pixels therefore need no kernel work at all.
+			left, right := max(-radius, -x), min(radius, w-1-x)
+			top, bottom := max(-radius, -y), min(radius, h-1-y)
+			if left < 0 && source[i-1] >= alpha {
+				left = 0
+			}
+			if right > 0 && source[i+1] >= alpha {
+				right = 0
+			}
+			if top < 0 && source[i-w] >= alpha {
+				top = 0
+			}
+			if bottom > 0 && source[i+w] >= alpha {
+				bottom = 0
+			}
+			if left == right && top == bottom {
+				continue
+			}
+			base := y*stride + x*step
 			for _, sample := range kernel {
-				targetY := y + sample.y
-				if targetY < 0 || targetY >= h {
+				if sample.y < top || sample.y > bottom || sample.x < left || sample.x > right {
 					continue
 				}
-				targetX := x + sample.x
-				if targetX < 0 || targetX >= w {
-					continue
-				}
-				value := uint8(float32(alpha) * sample.coverage)
-				writeAlpha(targetX, targetY, max(readAlpha(targetX, targetY), value))
+				index := base + sample.y*stride + sample.x*step
+				pixels[index] = max(pixels[index], uint8(float32(alpha)*sample.coverage))
 			}
 		}
 	}

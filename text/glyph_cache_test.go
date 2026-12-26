@@ -81,6 +81,37 @@ func TestDilateGlyphBitmapMatchesPointKernel(t *testing.T) {
 	}
 }
 
+func TestDilateDenseGlyphSubImage(t *testing.T) {
+	for _, width := range []float32{0.125, 1, 2.5, 6.5, 14.3} {
+		rect := image.Rect(7, 9, 50, 40)
+		alpha := image.NewAlpha(image.Rect(2, 4, 57, 45)).SubImage(rect).(*image.Alpha)
+		gray := image.NewGray(image.Rect(2, 4, 57, 45)).SubImage(rect).(*image.Gray)
+		want := image.NewRGBA(rect.Sub(rect.Min))
+		for y := range rect.Dy() {
+			for x := range rect.Dx() {
+				v := uint8(min((x*73+y*97)%451, 255))
+				if x > 8 && x < 34 && y > 4 && y < 25 {
+					v = 128
+				}
+				alpha.Pix[y*alpha.Stride+x] = v
+				gray.Pix[y*gray.Stride+x] = v
+				want.Pix[want.PixOffset(x, y)+3] = v
+			}
+		}
+		dilateGlyphBitmapByPointKernel(want, width)
+		dilateGlyphBitmap(alpha, width)
+		dilateGlyphBitmap(gray, width)
+		for y := range rect.Dy() {
+			for x := range rect.Dx() {
+				v := want.Pix[want.PixOffset(x, y)+3]
+				if alpha.Pix[y*alpha.Stride+x] != v || gray.Pix[y*gray.Stride+x] != v {
+					t.Fatalf("width %v: coverage differs at %d,%d", width, x, y)
+				}
+			}
+		}
+	}
+}
+
 func dilateGlyphBitmapByPointKernel(bitmap *image.RGBA, width float32) {
 	bounds := bitmap.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()

@@ -11,6 +11,7 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/reuse"
+	"github.com/onix-engine/onix/internal/startup"
 	"github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
@@ -339,6 +340,7 @@ func (r *Runtime) mount(p *project.CompiledScene) (*Scene, error) {
 			if err := r.installContent(c); err != nil {
 				return fail(err)
 			}
+			startup.Mark("module resources")
 		}
 		c.installing = true
 		if install != nil {
@@ -348,6 +350,9 @@ func (r *Runtime) mount(p *project.CompiledScene) (*Scene, error) {
 			}
 		}
 		c.installing = false
+		if i >= 0 {
+			startup.Mark("module install")
+		}
 		s.hasEnter = s.hasEnter || c.enter != nil
 		s.hasResume = s.hasResume || c.resume != nil
 	}

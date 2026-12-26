@@ -17,6 +17,34 @@ func init() {
 	}
 }
 
+func TestWeChatImageUpload(t *testing.T) {
+	gl := js.Global().Get("Function").New(`return {
+		deleted: 0, mipmaps: 0, createTexture() {return {}},
+		deleteTexture(){this.deleted++}, bindTexture(){}, texParameteri(){},
+		texImage2D(...args) {
+			if(this.fail) throw Error("unsupported source");
+			this.valid = args.length === 6 && args[5].width === 32;
+		},
+		generateMipmap(){this.mipmaps++}, getError(){return this.error || 0}
+	}`).Invoke()
+	d := webGL2Driver{gl: gl}
+	desc := TextureDescriptor{Width: 32, Height: 32, Filter: TextureFilterLinearMipmapLinear}
+	image := webGLObject("width", 32, "height", 32)
+	gl.Set("fail", true)
+	if d.CreateImageTexture(desc, image).Valid() || gl.Get("deleted").Int() != 1 {
+		t.Fatal("exception leaked a native texture")
+	}
+	gl.Set("fail", false)
+	gl.Set("error", 1282)
+	if d.CreateImageTexture(desc, image).Valid() || gl.Get("deleted").Int() != 2 {
+		t.Fatal("GL error leaked a native texture")
+	}
+	gl.Set("error", 0)
+	if !d.CreateImageTexture(desc, image).Valid() || !gl.Get("valid").Bool() || gl.Get("mipmaps").Int() != 2 {
+		t.Fatal("image upload failed after fallback")
+	}
+}
+
 func TestWeChatWebGLStaticFactories(t *testing.T) {
 	global := js.Global()
 	check := func(t *testing.T, batch bool) {

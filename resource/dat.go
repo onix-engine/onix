@@ -754,6 +754,10 @@ func (b *Blob) ContentID() ContentID {
 	return b.Info().ContentID
 }
 
+// PackageOffset is the byte offset of a packed blob in its .dat file.
+// Build tools can use this with Size to request a native file slice.
+func (b *Blob) PackageOffset() int64 { return b.offset }
+
 func (b *Blob) Bytes() ([]byte, error) {
 	if b == nil || b.closed.Load() || b.source == nil {
 		return nil, iofs.ErrClosed

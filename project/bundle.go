@@ -205,6 +205,7 @@ type TextShadow struct {
 }
 
 type Resources struct {
+	startupImages
 	videos        optionalResourceStore
 	modModels     optionalResourceStore
 	fontDecoder   FontDecoder
@@ -381,6 +382,9 @@ func (r *Resources) textureFromPath(path string, options graphics.TextureOptions
 		data, err := blob.Bytes()
 		if err != nil {
 			return nil, err
+		}
+		if texture := r.startupTexture(key); texture != nil {
+			return texture, nil
 		}
 		return r.imageDecoder.DecodeImage(data, path, options)
 	}, (*graphics.Texture).Dispose)

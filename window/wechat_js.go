@@ -8,6 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/onix-engine/onix/input"
+	"github.com/onix-engine/onix/internal/startup"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -39,6 +40,7 @@ type Context struct {
 func (c *Context) NativeHandle() uintptr { return 0 }
 
 func NewContext(width, height int, _ string, options Options) *Context {
+	startup.Mark("Go and project initialization")
 	c := &Context{
 		Value:              js.Global(),
 		wx:                 js.Global().Get("wx"),
@@ -84,6 +86,7 @@ func NewContext(width, height int, _ string, options Options) *Context {
 	c.initTextInput()
 	// Request first animation frame.
 	c.animationFrameChan <- struct{}{}
+	startup.Mark("WebGL initialization")
 	return c
 }
 

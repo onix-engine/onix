@@ -78,6 +78,20 @@ field to zero to disable that hint. Filter the console for `[Onix]` to see
 startup stages, elapsed time and Wasm memory on memory warnings. The reported
 size excludes host and GPU allocations.
 
+For large static WebP textures needed on the first screen, set
+`BuildOptions.WeChatStartupImages` to their packed paths, such as
+`resources/game/art/board.webp`. Keep this list small. The launcher decodes
+these files concurrently with Wasm compilation, using byte ranges in the
+existing required packages. GPU-only module sprites can upload the resulting
+images directly. Missing host support, invalid dimensions, a 1.2 second
+timeout or an unsuccessful upload leaves the regular Go decoder available.
+CPU-readable textures still use the configured decoder.
+
+In the console, `native WebP` reports how many images decoded successfully.
+The `total` value on `first frame` measures elapsed time from the game entry
+point through the first successful present. The preceding stage times separate
+Go and project initialization, WebGL setup, resource loading and module setup.
+
 ## Linux
 
 Portable output is `<AppName>-linux-<arch>.tar.gz`, containing the executable and

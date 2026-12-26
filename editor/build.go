@@ -122,7 +122,10 @@ type BuildOptions struct {
 	AndroidNDK        string
 	WebTitle          string
 	WeChatAppID       string
-	AndroidMinSDK     int
+	// WeChatStartupImages lists packed paths of WebP textures needed at launch.
+	// Other images and unavailable native decoders use the regular Go decoder.
+	WeChatStartupImages []string
+	AndroidMinSDK       int
 
 	// WeChatInitialMemoryMiB preallocates Wasm linear memory before Go starts.
 	// WeChatMemoryLimitMiB sets the Go GC soft limit. Zero disables each hint.
@@ -692,6 +695,11 @@ func (build *moduleBuild) buildWASMContent(root string, layout projectBuildLayou
 			return "", err
 		}
 		vars["__WECHAT_WINDOW__"] = weChatWindowJSON(build.inputs.Spec)
+		images, err := weChatImageManifest(layout.ResourceDir, options.WeChatStartupImages)
+		if err != nil {
+			return "", err
+		}
+		vars["__WECHAT_IMAGES__"] = images
 		if err := copyTemplateDir("templates/wechat", webDir, vars, true); err != nil {
 			return "", err
 		}
@@ -1564,6 +1572,7 @@ func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
 	if options.Platform == BuildPlatformWeChat {
 		vars["__WEBGL_HELPERS__"] = webgljs.WeChat
 		vars["__WECHAT_WINDOW__"] = weChatWindowJSON(project.ProjectSpec{})
+		vars["__WECHAT_IMAGES__"] = "[]"
 		vars["__WECHAT_INITIAL_MIB__"] = strconv.Itoa(options.WeChatInitialMemoryMiB)
 		vars["__WECHAT_GC_MIB__"] = strconv.Itoa(options.WeChatMemoryLimitMiB)
 	}
