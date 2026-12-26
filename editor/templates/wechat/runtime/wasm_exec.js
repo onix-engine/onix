@@ -95,7 +95,7 @@
 	const encoder = new textEncoder.TextEncoder();
 	const decoder = new textEncoder.TextDecoder();
 
-	globalThis.Go = class {
+	module.exports = class Go {
 		constructor() {
 			this.argv = ["js"];
 			this.env = {};
@@ -213,10 +213,6 @@
 
 			const timeOrigin = Date.now() - wx.getPerformance().now();
 			this.importObject = {
-				_gotest: {
-					add: (a, b) => a + b,
-					callExport: testCallExport,
-				},
 				gojs: {
 					// Go's SP does not change as long as no Go code is running. Some operations (e.g. calls, getters and setters)
 					// may synchronously trigger a Go event handler. This makes Go code get executed in the middle of the imported
@@ -467,9 +463,6 @@
 		}
 
 		async run(instance) {
-			if (!(instance instanceof WXWebAssembly.Instance)) {
-			//	throw new Error("Go.run: WXWebAssembly.Draw expected");
-			}
 			this._inst = instance;
 			this.mem = new DataView(this._inst.exports.mem.buffer);
 			this._values = [ // JS values that Go currently has references to, indexed by reference id

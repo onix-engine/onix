@@ -85,3 +85,64 @@ assert.throws(() => decodeCatalog(new Uint8Array([...data, 0])), /trailing data/
 		})
 	}
 }
+
+func TestWeChatReleaseEntry(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is required to execute the WeChat entry point")
+	}
+	dir := t.TempDir()
+	options := DefaultBuildOptions(dir)
+	options.Platform, options.Mode = BuildPlatformWeChat, BuildModeRelease
+	if err := copyTemplateDir("templates/wechat", dir, wasmTemplateVars(options, false), true); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := resource.MarshalCatalog(resource.Catalog{
+		Version: resource.CatalogVersion,
+		Packages: []resource.PackageInfo{
+			{Name: "base", File: "base.dat", Required: true, Size: 256, SHA256: [32]byte{1}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const script = `
+const assert = require("node:assert/strict");
+const catalog = new Uint8Array(require("node:fs").readFileSync(0));
+globalThis.wx = {
+  getPerformance: () => performance,
+  getFileSystemManager: () => ({
+    readFileSync(path) {
+      if (path === "resources/catalog.bin") return catalog.buffer;
+      assert.equal(path, "resources/base.dat");
+      return new Uint8Array(256).fill(42).buffer;
+    }
+  })
+};
+let started = false;
+globalThis.WXWebAssembly = {
+  async instantiate(path, imports) {
+    assert.equal(path, "resources/main.wasm.br");
+    assert.equal(typeof imports.gojs["runtime.wasmExit"], "function");
+    return {instance: {exports: {
+      mem: new WebAssembly.Memory({initial: 1}),
+      run() {
+        assert.deepEqual(globalThis.__onixCatalogData, catalog);
+        assert.deepEqual(globalThis.__onixPackageData["base.dat"], new Uint8Array(256).fill(42));
+        started = true;
+      }
+    }}};
+  }
+};
+require("./game.js");
+process.on("beforeExit", () => assert.ok(started, "WeChat entry did not start Go"));
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd.Dir = dir
+	cmd.Stdin = bytes.NewReader(catalog)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("WeChat entry failed: %v\n%s", err, output)
+	}
+}

@@ -1,4 +1,4 @@
-import 'runtime/wasm_exec';
+const Go = require('./runtime/wasm_exec');
 
 const go = new Go();
 const fileSystem = wx.getFileSystemManager();
@@ -60,7 +60,7 @@ const add = (name) => {
   if (required.has(name)) return;
   const item = packages.get(name);
   if (!item) throw new Error(`resource package not found: ${name}`);
-  item.dependencies?.forEach(add);
+  item.dependencies.forEach(add);
   required.add(name);
 };
 catalog.filter((item) => item.required).forEach((item) => add(item.name));
@@ -70,8 +70,6 @@ required.forEach((name) => {
   const item = packages.get(name);
   globalThis.__onixPackageData[item.file] = new Uint8Array(fileSystem.readFileSync(`resources/${item.file}`));
 });
-WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject).then(result => {
-  go.run(result.instance);
-}).catch(err => {
-  console.log(err)
-});
+WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject)
+  .then(result => go.run(result.instance))
+  .catch(err => console.error("Failed to start Onix", err));

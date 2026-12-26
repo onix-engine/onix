@@ -33,7 +33,7 @@ Choose a target in **Build Project** or pass its ID to the CLI with `-platform`.
 | iOS (`ios`) | ARM64 static library (`libonix.a`) and Swift host files | **Metal** | Build on macOS, add the generated files to an Xcode target, then archive and sign the app in Xcode. |
 | HarmonyOS (`harmonyos`) | HAP or DevEco Studio project | **Vulkan**, WebGL 2 | Native ARM64 builds require HarmonyOS Command Line Tools and an OpenHarmony Go 1.27 toolchain. WebGL 2 uses ArkWeb. Sign before installing. |
 | Web (`web`) | Static site with HTML, JavaScript and WebAssembly | **WebGPU**, WebGL 2 | Deploy the generated directory to a web server. WebGPU requires HTTPS or localhost. |
-| WeChat Mini Games (`wechat`) | Mini Game project with a WebAssembly runtime | **WebGL 2** | Set your Mini Game AppID and open the generated directory in WeChat DevTools to upload it. |
+| WeChat Mini Games (`wechat`) | Mini Game project with a WebAssembly runtime | **WebGL 2** | Open `dist/wechat/` in WeChat Mini Game Helper to preview. Set your Mini Game AppID before uploading. |
 
 [Desktop packaging and cross-compilation](docs/platform/desktop-builds.md) · [Android toolchain](docs/platform/android-builds.md) · [HarmonyOS builds](docs/platform/harmonyos-builds.md) · [iOS host integration](editor/templates/ios/host/README.md)
 

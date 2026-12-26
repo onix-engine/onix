@@ -216,7 +216,10 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 
 		case "build-success":
 			message := "Project built successfully."
-			if a.buildOptions.Platform == BuildPlatformHarmonyOS {
+			switch a.buildOptions.Platform {
+			case BuildPlatformWeChat:
+				message = "Open the output directory in WeChat Mini Game Helper."
+			case BuildPlatformHarmonyOS:
 				if a.buildOptions.PackageFormat == BuildPackageProject {
 					message = "Open the exported project in DevEco Studio."
 				} else if strings.HasSuffix(a.buildArtifact, "-unsigned.hap") {

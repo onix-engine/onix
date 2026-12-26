@@ -671,6 +671,11 @@ func (build *moduleBuild) buildWASM(root string, options BuildOptions) (string, 
 // buildWASMContent keeps the loader, runtime and packaged resources together,
 // including when the web root is nested inside a mobile host.
 func (build *moduleBuild) buildWASMContent(root string, layout projectBuildLayout, options BuildOptions, icon buildIcon) (string, error) {
+	artifact, err := build.compileWASM(root, layout, options)
+	if err != nil {
+		return "", err
+	}
+	// Preview tools can reload as soon as the entry point appears.
 	webDir := filepath.Dir(layout.ResourceDir)
 	vars := wasmTemplateVars(options, icon.vector != nil && layout.Platform != BuildPlatformWeChat)
 	if layout.Platform == BuildPlatformWeChat {
@@ -680,19 +685,23 @@ func (build *moduleBuild) buildWASMContent(root string, layout projectBuildLayou
 		if err := writeWeChatIconAssets(webDir, icon); err != nil {
 			return "", err
 		}
-	} else {
-		if err := copyTemplateDir("templates/web", webDir, vars, true); err != nil {
-			return "", err
-		}
-		if layout.Backend == render.BackendWebGL {
-			if err := os.Remove(filepath.Join(webDir, "runtime", "webgpu.js")); err != nil && !os.IsNotExist(err) {
-				return "", err
-			}
-		}
-		if err := writeWebIconAssets(webDir, icon); err != nil {
+		return webDir, nil
+	}
+	if err := copyTemplateDir("templates/web", webDir, vars, true); err != nil {
+		return "", err
+	}
+	if layout.Backend == render.BackendWebGL {
+		if err := os.Remove(filepath.Join(webDir, "runtime", "webgpu.js")); err != nil && !os.IsNotExist(err) {
 			return "", err
 		}
 	}
+	if err := writeWebIconAssets(webDir, icon); err != nil {
+		return "", err
+	}
+	return artifact, nil
+}
+
+func (build *moduleBuild) compileWASM(root string, layout projectBuildLayout, options BuildOptions) (string, error) {
 	if err := build.prepareExternalProjectResources(root, &layout, options.Mode, resourceBuildProgress(options.Progress)); err != nil {
 		return "", err
 	}

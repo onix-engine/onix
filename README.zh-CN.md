@@ -33,7 +33,7 @@ Onix 是用 Go 编写的 2D/3D 游戏与交互应用引擎。用 Go 写玩法，
 | iOS（`ios`） | ARM64 静态库（`libonix.a`）和 Swift 宿主文件 | **Metal** | 在 macOS 上构建，将生成文件加入 Xcode 应用目标，再通过 Xcode 归档和签名。 |
 | 鸿蒙（`harmonyos`） | HAP 或 DevEco Studio 工程 | **Vulkan**、WebGL 2 | 默认构建 ARM64 原生应用，需要鸿蒙命令行工具与支持 OpenHarmony 的 Go 1.27 工具链。WebGL 2 使用 ArkWeb。安装前需签名。 |
 | Web（`web`） | 包含 HTML、JavaScript 和 WebAssembly 的静态站点 | **WebGPU**、WebGL 2 | 将生成目录部署到 Web 服务器。WebGPU 需要 HTTPS 或 localhost。 |
-| 微信小游戏（`wechat`） | 含 WebAssembly 运行时的小游戏工程 | **WebGL 2** | 设置小游戏 AppID，在微信开发者工具中导入生成目录并上传。 |
+| 微信小游戏（`wechat`） | 含 WebAssembly 运行时的小游戏工程 | **WebGL 2** | 用微信小游戏开发助手直接打开 `dist/wechat/` 预览。上传前设置小游戏 AppID。 |
 
 [桌面打包与交叉编译](docs/platform/desktop-builds.md) · [Android 工具链](docs/platform/android-builds.md) · [鸿蒙构建](docs/platform/harmonyos-builds.md) · [iOS 宿主集成](editor/templates/ios/host/README.md)
 
