@@ -1733,7 +1733,8 @@ func (d *webGL2Driver) createProgram(vertexSource, fragmentSource string) (webGL
 	d.gl.Call("attachShader", program, vertex)
 	d.gl.Call("attachShader", program, fragment)
 	d.gl.Call("linkProgram", program)
-	if !d.gl.Call("getProgramParameter", program, webGLLinkStatus).Bool() {
+	// WeChat on iOS can report WebGL status flags as numbers.
+	if !d.gl.Call("getProgramParameter", program, webGLLinkStatus).Truthy() {
 		log := d.gl.Call("getProgramInfoLog", program).String()
 		d.gl.Call("deleteProgram", program)
 		return webGLProgram{}, errors.New("render: WebGL2 link failed: " + log)
@@ -1745,7 +1746,7 @@ func (d *webGL2Driver) compileShader(kind int, source string) (js.Value, error) 
 	shader := d.gl.Call("createShader", kind)
 	d.gl.Call("shaderSource", shader, source)
 	d.gl.Call("compileShader", shader)
-	if !d.gl.Call("getShaderParameter", shader, webGLCompileStatus).Bool() {
+	if !d.gl.Call("getShaderParameter", shader, webGLCompileStatus).Truthy() {
 		log := d.gl.Call("getShaderInfoLog", shader).String()
 		d.gl.Call("deleteShader", shader)
 		return js.Null(), errors.New("render: WebGL2 shader compilation failed: " + log)

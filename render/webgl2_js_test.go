@@ -8,6 +8,43 @@ import (
 	"testing"
 )
 
+func TestWebGLProgramStatus(t *testing.T) {
+	gl := js.Global().Get("Function").New(`return {
+		createShader() { return {}; }, shaderSource() {}, compileShader() {}, deleteShader() {},
+		getShaderParameter() { return this.compiled; },
+		getShaderInfoLog() { return "shader log"; },
+		createProgram() { return {}; }, attachShader() {}, linkProgram() {}, deleteProgram() {},
+		getProgramParameter() { return this.linked; },
+		getProgramInfoLog() { return "program log"; }
+	}`).Invoke()
+	d := webGL2Driver{gl: gl}
+	one, zero := js.ValueOf(1), js.ValueOf(0)
+	yes, no := js.ValueOf(true), js.ValueOf(false)
+	for _, test := range []struct {
+		compiled, linked js.Value
+		wantErr          string
+	}{
+		{yes, one, ""},
+		{one, one, ""},
+		{yes, yes, ""},
+		{one, zero, "render: WebGL2 link failed: program log"},
+		{zero, one, "render: WebGL2 shader compilation failed: shader log"},
+		{yes, no, "render: WebGL2 link failed: program log"},
+		{no, yes, "render: WebGL2 shader compilation failed: shader log"},
+	} {
+		gl.Set("compiled", test.compiled)
+		gl.Set("linked", test.linked)
+		program, err := d.createProgram("vertex", "fragment")
+		if test.wantErr == "" {
+			if err != nil || !program.value.Truthy() {
+				t.Errorf("compiled=%v linked=%v: expected a program, got %v", test.compiled, test.linked, err)
+			}
+		} else if err == nil || err.Error() != test.wantErr {
+			t.Errorf("compiled=%v linked=%v: got %v, want %s", test.compiled, test.linked, err, test.wantErr)
+		}
+	}
+}
+
 func TestCopyTextureToJSReusesUploadBuffer(t *testing.T) {
 	var storage js.Value
 	firstData := []byte{1, 2, 3, 4}
