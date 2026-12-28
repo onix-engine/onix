@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
@@ -169,7 +170,7 @@ func TestWorkspaceComponentTreeKeepsRowsWhenReordered(t *testing.T) {
 		t.Fatal("reorder replaced keyed row")
 	}
 	a.selectScene("main.json")
-	a.Document.Scene().Spec.Modules = append(a.Document.Scene().Spec.Modules, project.ModInstanceSpec{ID: "extra", Mod: "empty"})
+	a.Document.Scene().Spec.Modules = append(a.Document.Scene().Spec.Modules, compiler.ModInstanceSpec{ID: "extra", Mod: "empty"})
 	a.changed()
 	syncWorkspaceTest(t, a, world)
 	if got, _ := html.ControlByID(world, a.shell, "select:start"); got != row {
@@ -420,8 +421,8 @@ func TestWorkspaceFileContextMenuDeletesFilesAndCreatesFolders(t *testing.T) {
 	if err := writeWorkspaceFile(a.Document.Absolute("button/extra.txt"), []byte("extra")); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditMod("button", "Declare root file", func(mod *project.ModSpec) error {
-		mod.Resources = map[string]project.ModResourceSpec{"root": {Kind: "data", Path: "root.txt"}}
+	if err := a.Document.EditMod("button", "Declare root file", func(mod *compiler.ModSpec) error {
+		mod.Resources = map[string]compiler.ModResourceSpec{"root": {Kind: "data", Path: "root.txt"}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -493,7 +494,7 @@ func TestWorkspaceFileContextMenuDeletesFilesAndCreatesFolders(t *testing.T) {
 		t.Fatal("deleted file is still displayed")
 	}
 	a.Selected = ""
-	if err := a.Document.CreateMod("standalone", project.ModSpec{Name: "standalone"}); err != nil {
+	if err := a.Document.CreateMod("standalone", compiler.ModSpec{Name: "standalone"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Document.Save(); err != nil {

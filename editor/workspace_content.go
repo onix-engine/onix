@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 )
@@ -243,12 +244,12 @@ func (a *ModuleEditor) visibilityHeader(b *editorVNodeView, target DocumentID, p
 }
 
 // elementHeader shows the element name with an eye button that toggles visibility.
-func (a *ModuleEditor) elementHeader(b *editorVNodeView, target DocumentID, base string, element project.ModElementSpec) {
+func (a *ModuleEditor) elementHeader(b *editorVNodeView, target DocumentID, base string, element compiler.ModElementSpec) {
 	a.visibilityHeader(b, target, base+"/visible", element.ID, element.Visible == nil || *element.Visible)
 }
 
 // elementInspector groups identity, size and anchor before transform and components.
-func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target DocumentID, index int, element project.ModElementSpec, elements []project.ModElementSpec) {
+func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target DocumentID, index int, element compiler.ModElementSpec, elements []compiler.ModElementSpec) {
 	base := "/elements/" + strconv.Itoa(index)
 	// Texture tracks can provide an implicit sprite without an authored component.
 	var implicitSprite project.ModSpriteSpec

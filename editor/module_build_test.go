@@ -127,10 +127,11 @@ import (
  "github.com/onix-engine/onix/ecs"
  "github.com/onix-engine/onix/module"
  "github.com/onix-engine/onix/project"
+ "github.com/onix-engine/onix/project/compiler"
  "example.com/game/contracts"
 )
 func TestGeneratedRuntime(t *testing.T) {
- compiled,err:=project.CompileProject(os.DirFS("."), "."); if err!=nil { t.Fatal(err) }
+ compiled,err:=compiler.CompileProject(os.DirFS("."), "."); if err!=nil { t.Fatal(err) }
  reg,err:=OnixRegistry(); if err!=nil { t.Fatal(err) }
  world:=ecs.NewWorld(); runtime,err:=module.New[OnixContentProfile](world,compiled,reg,module.Options{Source:os.DirFS(".")}); if err!=nil { t.Fatal(err) }; defer runtime.Close()
  _,err=runtime.Manager().StartEntry(); if err!=nil { t.Fatal(err) }
@@ -282,11 +283,11 @@ import (
  "testing"
  "github.com/onix-engine/onix/ecs"
  "github.com/onix-engine/onix/module"
- "github.com/onix-engine/onix/project"
+ "github.com/onix-engine/onix"
  "example.com/game/contracts"
 )
 func TestReleasePackage(t *testing.T) {
- compiled,source,err:=project.OpenModuleProject(); if err!=nil { t.Fatal(err) }
+ compiled,source,err:=onix.OpenModuleProject(); if err!=nil { t.Fatal(err) }
  if len(compiled.Scenes)!=2 { t.Fatal("missing compiled scene") }
  if _,err=fs.Stat(source,"resources/scenes/main.json"); !errors.Is(err,fs.ErrNotExist) { t.Fatal("raw scene JSON is mounted",err) }
  asset,err:=fs.ReadFile(source,"asset/custom/value.dat"); if err!=nil || string(asset)!="scene two asset" { t.Fatal("missing asset",err) }
@@ -301,7 +302,7 @@ func TestReleasePackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer build.Cleanup()
-	cmd := exec.Command("go", "test", "-mod=mod", "-tags", "onix_release,onix_no_project_source", "-overlay", build.OverlayPath, ".")
+	cmd := exec.Command("go", "test", "-mod=mod", "-tags", "onix_release", "-overlay", build.OverlayPath, ".")
 	cmd.Dir = d
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "ONIX_RESOURCE_DIR="+build.ResourceDir)
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -309,7 +310,7 @@ func TestReleasePackage(t *testing.T) {
 	}
 
 	binary := filepath.Join(t.TempDir(), "game")
-	compile := exec.Command("go", "build", "-p", "2", "-mod=mod", "-buildvcs=false", "-trimpath", "-tags", "onix_release,onix_no_project_source", "-overlay", build.OverlayPath, "-o", binary, ".")
+	compile := exec.Command("go", "build", "-p", "2", "-mod=mod", "-buildvcs=false", "-trimpath", "-tags", "onix_release", "-overlay", build.OverlayPath, "-o", binary, ".")
 	compile.Dir, compile.Env = d, cmd.Env
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("build release for link inspection: %v\n%s", err, output)
@@ -342,16 +343,22 @@ func TestReleasePackage(t *testing.T) {
 }
 
 func TestStaticHTMLReleaseLinksOnlyRequiredTextAndImages(t *testing.T) {
-	build, err := collectModuleBuild("../examples/2048", BuildModeRelease)
+	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var omitted buildOmissions
-	if _, _, err := build.writePackages(build.directory, t.TempDir(), resourcePackageOptions{Platform: BuildPlatformLinux, Mode: BuildModeRelease, omitted: &omitted}); err != nil {
+	dir := filepath.Join(root, "examples", "2048")
+	build, err := collectModuleBuild(dir, BuildModeRelease)
+	if err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(t.TempDir(), "game")
-	args := appendBuildTags([]string{"build", "-p", "2", "-buildvcs=false", "-trimpath", releaseShapeFlag}, BuildModeRelease, omitted.buildTags(render.CompiledBackend)...)
+	stage := t.TempDir()
+	layout := projectBuildLayout{ProjectDir: dir, BaseDir: stage, AppDir: filepath.Join(stage, "app"), ResourceDir: filepath.Join(stage, "resources"), Backend: render.CompiledBackend, Platform: BuildPlatformLinux}
+	if err := build.prepareExternalProjectResources(root, &layout, BuildModeRelease, nil); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(stage, "game")
+	args := appendBuildTags([]string{"build", "-p", "2", "-buildvcs=false", "-trimpath", releaseShapeFlag, "-overlay", layout.OverlayPath}, BuildModeRelease, layout.buildTags()...)
 	cmd := exec.Command("go", append(args, "-o", binary, ".")...)
 	cmd.Dir = build.directory
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -365,6 +372,7 @@ func TestStaticHTMLReleaseLinksOnlyRequiredTextAndImages(t *testing.T) {
 		t.Fatal("missing HTML text rendering")
 	}
 	for _, name := range []string{
+		"project/compiler.", "graphics/codec/ultrahdr.",
 		"module.(*stateGraph).", "module.(*Runtime).publishStates", "module.statePorts",
 		"html/style.applyProperty", "html/style.parseInlineDeclarations", "html/style.parseMixedColor",
 		"scene.(*renderSnapshots2D).addTilemap", "scene.(*renderSnapshots2D).addEmitter",
@@ -644,6 +652,22 @@ func TestModuleBuildAndroidStagingSupportsIndependentProject(t *testing.T) {
 	layout, err := build.stageAndroidProject(d, d, BuildModeRelease, nil, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	data, err := os.ReadFile(layout.OverlayPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var overlay struct{ Replace map[string]string }
+	if err := json.Unmarshal(data, &overlay); err != nil {
+		t.Fatal(err)
+	}
+	virtual, err := filepath.Abs("../project/mod_resources.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, err := os.ReadFile(overlay.Replace[virtual])
+	if err != nil || !bytes.Contains(features, []byte("moduleResources NamedResourceKinds = 0")) {
+		t.Fatalf("independent project selected the wrong module loaders: %s, %v", features, err)
 	}
 	if _, err := os.Stat(filepath.Join(layout.AppDir, "go.mod")); !os.IsNotExist(err) {
 		t.Fatal("nested Go module was copied into mobile stage")

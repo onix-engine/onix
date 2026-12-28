@@ -21,7 +21,7 @@ func TestSsaoBinarySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	camera, err := spec.renderSettings()
+	camera, err := spec.RenderSettings()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestSSAOSourceValidation(t *testing.T) {
 	} {
 		value, err := decodeJSON[Camera3DSpec]([]byte(raw), "camera")
 		if err == nil {
-			_, err = value.renderSettings()
+			_, err = value.RenderSettings()
 		}
 		if err == nil {
 			t.Fatalf("invalid SSAO settings accepted: %s", raw)

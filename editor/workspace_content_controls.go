@@ -14,6 +14,7 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -131,7 +132,7 @@ func (a *ModuleEditor) contentFieldControl(b *editorVNodeView, id, label, kind, 
 
 // contentParentField lists the module's elements as parent options, hiding the
 // edited element and its descendants so the tree cannot be cycled.
-func (a *ModuleEditor) contentParentField(b *editorVNodeView, target DocumentID, pointer, elementID, parent string, elements []project.ModElementSpec) {
+func (a *ModuleEditor) contentParentField(b *editorVNodeView, target DocumentID, pointer, elementID, parent string, elements []compiler.ModElementSpec) {
 	id, value := a.contentFieldValue(target, pointer, "string", parent)
 	b.text("label", id, "Parent", "for", id)
 	b.open("select", id, "id", id)
@@ -156,12 +157,12 @@ func (a *ModuleEditor) contentParentField(b *editorVNodeView, target DocumentID,
 }
 
 // elementIsDescendant reports whether node equals ancestor or nests beneath it.
-func elementIsDescendant(elements []project.ModElementSpec, node, ancestor string) bool {
+func elementIsDescendant(elements []compiler.ModElementSpec, node, ancestor string) bool {
 	for current := node; current != ""; {
 		if current == ancestor {
 			return true
 		}
-		index := slices.IndexFunc(elements, func(element project.ModElementSpec) bool { return element.ID == current })
+		index := slices.IndexFunc(elements, func(element compiler.ModElementSpec) bool { return element.ID == current })
 		if index < 0 {
 			return false
 		}

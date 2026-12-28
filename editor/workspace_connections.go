@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 // Go declarations change on file refresh. Instance names and the applicable
@@ -110,7 +111,7 @@ func (p *workspacePorts) shortType(name string) string {
 	return name
 }
 
-func (a *ModuleEditor) connectionInspector(b *editorVNodeView, target DocumentID, links []project.ConnectionSpec) {
+func (a *ModuleEditor) connectionInspector(b *editorVNodeView, target DocumentID, links []compiler.ConnectionSpec) {
 	a.section(b, "scene-connections", "Connections")
 	b.open("div", "connections", "class", "content-fields")
 	if len(links) > 0 {

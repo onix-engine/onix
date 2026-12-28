@@ -12,6 +12,7 @@ import (
 
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func (w *WorkspaceDocument) CreateScene(id project.SceneID) error {
@@ -30,7 +31,7 @@ func (w *WorkspaceDocument) CreateScene(id project.SceneID) error {
 	if err != nil {
 		return err
 	}
-	scene, err := documentJSON(project.SceneSpec{Modules: []project.ModInstanceSpec{}})
+	scene, err := documentJSON(compiler.SceneSpec{Modules: []compiler.ModInstanceSpec{}})
 	if err != nil {
 		return err
 	}
@@ -49,7 +50,7 @@ func validateNewModID(id project.ModID) error {
 	return nil
 }
 
-func (w *WorkspaceDocument) CreateMod(id project.ModID, spec project.ModSpec) error {
+func (w *WorkspaceDocument) CreateMod(id project.ModID, spec compiler.ModSpec) error {
 	if err := validateNewModID(id); err != nil {
 		return err
 	}
@@ -74,12 +75,12 @@ func (w *WorkspaceDocument) CreateSceneModule(id string, mod project.ModID, pare
 	if _, err := fs.Stat(workspaceFS{w: w}, string(mod)); err == nil {
 		return fmt.Errorf("folder %q already exists", mod)
 	}
-	spec, err := strictjson.Read[project.SceneSpec](w.states[sceneDocumentID(w.Active)].data)
+	spec, err := strictjson.Read[compiler.SceneSpec](w.states[sceneDocumentID(w.Active)].data)
 	if err != nil {
 		return err
 	}
-	instance := project.ModInstanceSpec{ID: id, Mod: mod}
-	definition := project.ModSpec{Name: string(mod)}
+	instance := compiler.ModInstanceSpec{ID: id, Mod: mod}
+	definition := compiler.ModSpec{Name: string(mod)}
 	if parent == "" {
 		spec.Modules = append(spec.Modules, instance)
 	} else if owner := findModInstance(spec.Modules, parent); owner != nil {
@@ -228,7 +229,7 @@ func (w *WorkspaceDocument) undeclareResources(file string) {
 		if !ok {
 			continue
 		}
-		_ = w.EditMod(id, "Delete resource file", func(spec *project.ModSpec) error {
+		_ = w.EditMod(id, "Delete resource file", func(spec *compiler.ModSpec) error {
 			for name, resource := range spec.Resources {
 				if resource.Path == relative || strings.HasPrefix(resource.Path, relative+"/") {
 					delete(spec.Resources, name)
@@ -239,7 +240,7 @@ func (w *WorkspaceDocument) undeclareResources(file string) {
 	}
 }
 
-func findModInstance(instances []project.ModInstanceSpec, id string) *project.ModInstanceSpec {
+func findModInstance(instances []compiler.ModInstanceSpec, id string) *compiler.ModInstanceSpec {
 	for i := range instances {
 		if instances[i].ID == id {
 			return &instances[i]
@@ -251,15 +252,15 @@ func findModInstance(instances []project.ModInstanceSpec, id string) *project.Mo
 	return nil
 }
 
-func (w *WorkspaceDocument) Instance(id string) *project.ModInstanceSpec {
+func (w *WorkspaceDocument) Instance(id string) *compiler.ModInstanceSpec {
 	if scene := w.Scene(); scene != nil {
 		return findModInstance(scene.Spec.Modules, id)
 	}
 	return nil
 }
 
-func (w *WorkspaceDocument) EditInstance(id, label string, edit func(*project.ModInstanceSpec) error) error {
-	return w.EditScene(w.Active, label, func(spec *project.SceneSpec) error {
+func (w *WorkspaceDocument) EditInstance(id, label string, edit func(*compiler.ModInstanceSpec) error) error {
+	return w.EditScene(w.Active, label, func(spec *compiler.SceneSpec) error {
 		instance := findModInstance(spec.Modules, id)
 		if instance == nil {
 			return fmt.Errorf("unknown instance %q", id)
@@ -289,8 +290,8 @@ func renameEndpoint(endpoint string, names map[string]string) (string, bool) {
 }
 
 func (w *WorkspaceDocument) AddInstance(id string, mod project.ModID, parent string) error {
-	return w.EditScene(w.Active, "Add module instance", func(spec *project.SceneSpec) error {
-		instance := project.ModInstanceSpec{ID: id, Mod: mod}
+	return w.EditScene(w.Active, "Add module instance", func(spec *compiler.SceneSpec) error {
+		instance := compiler.ModInstanceSpec{ID: id, Mod: mod}
 		if parent == "" {
 			spec.Modules = append(spec.Modules, instance)
 		} else {
@@ -307,7 +308,7 @@ func (w *WorkspaceDocument) AddInstance(id string, mod project.ModID, parent str
 // DuplicateInstance clones placement/overrides while reusing each definition.
 // Descendant identities are remapped as one scene-document command.
 func (w *WorkspaceDocument) DuplicateInstance(id, newID string) error {
-	return w.EditScene(w.Active, "Duplicate instance", func(spec *project.SceneSpec) error {
+	return w.EditScene(w.Active, "Duplicate instance", func(spec *compiler.SceneSpec) error {
 		values, index := instancePosition(&spec.Modules, id)
 		if values == nil {
 			return fmt.Errorf("unknown instance %q", id)
@@ -316,13 +317,13 @@ func (w *WorkspaceDocument) DuplicateInstance(id, newID string) error {
 		if err != nil {
 			return err
 		}
-		duplicate, err := strictjson.Read[project.ModInstanceSpec](data)
+		duplicate, err := strictjson.Read[compiler.ModInstanceSpec](data)
 		if err != nil {
 			return err
 		}
 		names := make(map[string]string)
-		var rename func(*project.ModInstanceSpec, string)
-		rename = func(value *project.ModInstanceSpec, replacement string) {
+		var rename func(*compiler.ModInstanceSpec, string)
+		rename = func(value *compiler.ModInstanceSpec, replacement string) {
 			names[value.ID] = replacement
 			value.ID = replacement
 			for i := range value.Children {
@@ -337,14 +338,14 @@ func (w *WorkspaceDocument) DuplicateInstance(id, newID string) error {
 			from, source := renameEndpoint(link.From, names)
 			to, target := renameEndpoint(link.To, names)
 			if source && target {
-				spec.Connections = append(spec.Connections, project.ConnectionSpec{From: from, To: to})
+				spec.Connections = append(spec.Connections, compiler.ConnectionSpec{From: from, To: to})
 			}
 		}
 		return nil
 	})
 }
 
-func instancePosition(values *[]project.ModInstanceSpec, id string) (*[]project.ModInstanceSpec, int) {
+func instancePosition(values *[]compiler.ModInstanceSpec, id string) (*[]compiler.ModInstanceSpec, int) {
 	for i := range *values {
 		if (*values)[i].ID == id {
 			return values, i
@@ -362,10 +363,10 @@ func (w *WorkspaceDocument) DeleteInstance(id string) error {
 
 // DeleteInstances removes selected subtrees in one undoable edit.
 func (w *WorkspaceDocument) DeleteInstances(selected map[string]bool) error {
-	return w.EditScene(w.Active, "Delete selected instances", func(spec *project.SceneSpec) error {
+	return w.EditScene(w.Active, "Delete selected instances", func(spec *compiler.SceneSpec) error {
 		removed := make(map[string]bool)
-		var prune func([]project.ModInstanceSpec, bool) []project.ModInstanceSpec
-		prune = func(values []project.ModInstanceSpec, parentRemoved bool) []project.ModInstanceSpec {
+		var prune func([]compiler.ModInstanceSpec, bool) []compiler.ModInstanceSpec
+		prune = func(values []compiler.ModInstanceSpec, parentRemoved bool) []compiler.ModInstanceSpec {
 			kept := values[:0]
 			for _, value := range values {
 				drop := parentRemoved || selected[value.ID]
@@ -387,7 +388,7 @@ func (w *WorkspaceDocument) DeleteInstances(selected map[string]bool) error {
 			id, _, qualified := strings.Cut(endpoint, ".")
 			return qualified && removed[id]
 		}
-		spec.Connections = slices.DeleteFunc(spec.Connections, func(link project.ConnectionSpec) bool {
+		spec.Connections = slices.DeleteFunc(spec.Connections, func(link compiler.ConnectionSpec) bool {
 			return dangling(link.From) || dangling(link.To)
 		})
 		return nil
@@ -397,7 +398,7 @@ func (w *WorkspaceDocument) DeleteInstances(selected map[string]bool) error {
 // MoveInstance uses the destination index after removal when reordering or
 // reparenting an instance through the scene tree.
 func (w *WorkspaceDocument) MoveInstance(id, parent string, index int) error {
-	return w.EditScene(w.Active, "Move instance", func(spec *project.SceneSpec) error {
+	return w.EditScene(w.Active, "Move instance", func(spec *compiler.SceneSpec) error {
 		source, original := instancePosition(&spec.Modules, id)
 		if source == nil {
 			return fmt.Errorf("unknown instance %q", id)
@@ -424,7 +425,7 @@ func (w *WorkspaceDocument) MoveInstance(id, parent string, index int) error {
 // unused elementN name. The new ID is returned so callers can report it.
 func (w *WorkspaceDocument) AddElement(mod project.ModID, parent string) (string, error) {
 	id := ""
-	err := w.EditMod(mod, "Add module element", func(spec *project.ModSpec) error {
+	err := w.EditMod(mod, "Add module element", func(spec *compiler.ModSpec) error {
 		taken := make(map[string]bool, len(spec.Elements))
 		for _, element := range spec.Elements {
 			taken[element.ID] = true
@@ -436,7 +437,7 @@ func (w *WorkspaceDocument) AddElement(mod project.ModID, parent string) (string
 				break
 			}
 		}
-		spec.Elements = append(spec.Elements, project.ModElementSpec{ID: id, Parent: parent})
+		spec.Elements = append(spec.Elements, compiler.ModElementSpec{ID: id, Parent: parent})
 		return nil
 	})
 	if err != nil {
@@ -449,7 +450,7 @@ func (w *WorkspaceDocument) AddElement(mod project.ModID, parent string) (string
 // keyed by a name derived from its filename and suffixed when that name is taken.
 func (w *WorkspaceDocument) AddResource(mod project.ModID, kind, file string) (string, error) {
 	id := ""
-	err := w.EditMod(mod, "Add module resource", func(spec *project.ModSpec) error {
+	err := w.EditMod(mod, "Add module resource", func(spec *compiler.ModSpec) error {
 		for name, resource := range spec.Resources {
 			if resource.Path == file {
 				return fmt.Errorf("resource %q already declares %s", name, file)
@@ -467,9 +468,9 @@ func (w *WorkspaceDocument) AddResource(mod project.ModID, kind, file string) (s
 			id = base + strconv.Itoa(index)
 		}
 		if spec.Resources == nil {
-			spec.Resources = make(map[string]project.ModResourceSpec, 1)
+			spec.Resources = make(map[string]compiler.ModResourceSpec, 1)
 		}
-		spec.Resources[id] = project.ModResourceSpec{Kind: project.ResourceID(kind), Path: file}
+		spec.Resources[id] = compiler.ModResourceSpec{Kind: project.ResourceID(kind), Path: file}
 		return nil
 	})
 	if err != nil {
@@ -480,7 +481,7 @@ func (w *WorkspaceDocument) AddResource(mod project.ModID, kind, file string) (s
 
 // RemoveElement deletes an element and its descendants from the definition.
 func (w *WorkspaceDocument) RemoveElement(mod project.ModID, id string) error {
-	return w.EditMod(mod, "Delete module element", func(spec *project.ModSpec) error {
+	return w.EditMod(mod, "Delete module element", func(spec *compiler.ModSpec) error {
 		removed := map[string]bool{id: true}
 		found := false
 		for _, element := range spec.Elements {

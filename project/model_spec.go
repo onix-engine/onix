@@ -52,9 +52,9 @@ type ModelMaterialSpec struct {
 	EmissiveStrengthSet bool    `json:"-"`
 }
 
-// equalModelSpec keeps model synchronization allocation-free, so an unchanged
+// Equal keeps model synchronization allocation-free, so an unchanged
 // resource does not dispose a mesh that is still mounted by the scene.
-func equalModelSpec(left, right ModelSpec) bool {
+func (left ModelSpec) Equal(right ModelSpec) bool {
 	return left.ID == right.ID &&
 		left.Path == right.Path &&
 		left.AnimationPath == right.AnimationPath &&

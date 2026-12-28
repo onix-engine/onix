@@ -9,6 +9,7 @@ import (
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
@@ -18,10 +19,10 @@ import (
 func particlePickerFixture(t *testing.T, root bool) (*ModuleEditor, string) {
 	t.Helper()
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Particle fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Particle fixture", func(mod *compiler.ModSpec) error {
 		emitter := &project.EmitterSpec{Particles: []string{"Semi-1"}, Count: 100, Lifetime: 1, SizeMin: 1, SizeMax: 5, AlphaStart: 1}
 		mod.Components = project.ModComponents{}
-		mod.Elements = []project.ModElementSpec{
+		mod.Elements = []compiler.ModElementSpec{
 			{ID: "Semi-1", Components: project.ModComponents{Particle: &project.TextureSpec{Color: "#ffffff"}}},
 			{ID: "Semi-2", Components: project.ModComponents{Particle: &project.TextureSpec{Color: "#ff0000"}}},
 			{ID: "Semi-0", Components: project.ModComponents{Particle: &project.TextureSpec{Color: "#0000ff"}}},

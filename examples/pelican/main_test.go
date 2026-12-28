@@ -10,7 +10,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -18,7 +18,7 @@ import (
 
 func TestProjectOnDemandFrames(t *testing.T) {
 	source := os.DirFS(".")
-	compiled, err := project.CompileProject(source, ".")
+	compiled, err := compiler.CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestProjectOnDemandFrames(t *testing.T) {
 // controls without opening a window. Visual acceptance remains manual.
 func TestProjectResourcesAndControls(t *testing.T) {
 	source := os.DirFS(".")
-	compiled, err := project.CompileProject(source, ".")
+	compiled, err := compiler.CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}

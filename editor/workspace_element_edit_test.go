@@ -7,7 +7,7 @@ import (
 
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -28,9 +28,9 @@ func doubleClickWorkspaceElement(t *testing.T, a *ModuleEditor, owner, element s
 
 func TestWorkspaceElementEditRestoresTreeScroll(t *testing.T) {
 	a, context := workspaceElementDragFixture(t, nil)
-	if err := a.Document.EditMod("button", "Long tree", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Long tree", func(mod *compiler.ModSpec) error {
 		for i := range 48 {
-			mod.Elements = append(mod.Elements, project.ModElementSpec{ID: "item" + strconv.Itoa(i)})
+			mod.Elements = append(mod.Elements, compiler.ModElementSpec{ID: "item" + strconv.Itoa(i)})
 		}
 		return nil
 	}); err != nil {
@@ -175,7 +175,7 @@ func TestWorkspaceElementEdit3D(t *testing.T) {
 
 func TestWorkspaceElementEditAnimationExternalTarget(t *testing.T) {
 	a := animationEditorFixture(t)
-	if err := a.Document.EditMod("button", "External track", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "External track", func(mod *compiler.ModSpec) error {
 		clip := &mod.Elements[0].Components.Animation.Clip
 		track := clip.FloatTracks[0]
 		track.Binding.Path = "other"

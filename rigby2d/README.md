@@ -90,7 +90,7 @@ func drawHero(hero *rigby2d.Player, canvas *graphics.Canvas2D, dt float32) error
 
 ```sh
 go test ./rigby2d ./examples/rigby2d ./examples/rigby2d_gallery
-go run ./editor/cmd/builder test ./examples/rigby2d_gallery -tags onix_release,onix_no_project_source
+go run ./editor/cmd/builder test ./examples/rigby2d_gallery -tags onix_release
 go test -tags onix_release ./rigby2d ./examples/rigby2d
 go test ./rigby2d -run '^$' -bench . -benchmem
 fieldalignment ./rigby2d ./examples/rigby2d

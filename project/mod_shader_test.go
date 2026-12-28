@@ -96,36 +96,3 @@ func TestModuleShaderProgramsAreSharedAndUniformsBelongToElements(t *testing.T) 
 		t.Fatalf("module shader disposal errors: sprite=%v mesh=%v", firstErr, meshErr)
 	}
 }
-
-func TestModuleShaderAuthoringRequiresElementComponents(t *testing.T) {
-	tests := []struct{ name, mod, want string }{
-		{"module registry", `{"shaders":{}}`, `unknown field "shaders"`},
-		{"module root", `{"components":{"shader":{}}}`, "shader must be attached to an element"},
-		{"material reference", `{"elements":[{"id":"effect","components":{"material":{"shader":"effect"}}}]}`, `unknown field "shader"`},
-		{"foreign path", `{"elements":[{"id":"effect","components":{"shader":{"wgslFragment":"../foreign.wgsl"}}}]}`, "must stay within module"},
-		{"missing source", `{"elements":[{"id":"effect","components":{"shader":{"wgslFragment":"missing.wgsl"}}}]}`, "missing.wgsl"},
-		{"empty component", `{"elements":[{"id":"effect","components":{"shader":{}}}]}`, ""},
-	}
-	for _, field := range []string{"vulkanVertex", "vulkanFragment", "metal", "webGL2Vertex", "webGL2Fragment", "webGPUVertex", "webGPUFragment", "webGL2Generated", "compiled", "Compiled"} {
-		tests = append(tests, struct{ name, mod, want string }{field,
-			`{"elements":[{"id":"effect","components":{"shader":{"` + field + `":"generated"}}}]}`,
-			`unknown field "` + field + `"`})
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			source := fstest.MapFS{
-				"resources/project.json":     {Data: []byte(`{"entry":"main.json"}`)},
-				"resources/scenes/main.json": {Data: []byte(`{"modules":[{"id":"effect","mod":"effect"}]}`)},
-				"effect/mod.json":            {Data: []byte(test.mod)},
-			}
-			_, err := CompileProject(source, ".")
-			if test.want == "" {
-				if err != nil {
-					t.Fatal("adding an unconfigured shader component failed", err)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("want %q, got %v", test.want, err)
-			}
-		})
-	}
-}

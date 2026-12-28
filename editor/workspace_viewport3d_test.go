@@ -11,6 +11,7 @@ import (
 	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -21,16 +22,16 @@ func workspace3DEditorFixture(t *testing.T, canvas *graphics.Canvas2D) (*ModuleE
 	t.Helper()
 	a := workspaceEditorFixture(t)
 	t.Cleanup(a.dispose)
-	if err := a.Document.CreateMod("model", project.ModSpec{
+	if err := a.Document.CreateMod("model", compiler.ModSpec{
 		Space:     project.CoordinateSpaceWorld,
-		Transform: project.ModTransformSpec{Position: []float32{2, 0, 0}},
+		Transform: compiler.ModTransformSpec{Position: []float32{2, 0, 0}},
 		Components: project.ModComponents{
 			Model:  &project.ModelSpec{ID: "cube", Mesh: &project.MeshSpec{Primitive: "cube", Size: 2}},
 			Camera: &project.Camera3DSpec{Fov: .7, Near: .1, ClearColor: "#303030"},
 		},
-		Elements: []project.ModElementSpec{
-			{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{0, 3, 0}}},
-			{ID: "child", Parent: "parent", Transform: project.ModTransformSpec{Position: []float32{0, 0, 4}}, Components: project.ModComponents{Model: &project.ModelSpec{ID: "sphere", Mesh: &project.MeshSpec{Primitive: "sphere", Radius: 1}}}},
+		Elements: []compiler.ModElementSpec{
+			{ID: "parent", Transform: compiler.ModTransformSpec{Position: []float32{0, 3, 0}}},
+			{ID: "child", Parent: "parent", Transform: compiler.ModTransformSpec{Position: []float32{0, 0, 4}}, Components: project.ModComponents{Model: &project.ModelSpec{ID: "sphere", Mesh: &project.MeshSpec{Primitive: "sphere", Radius: 1}}}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func TestWorkspace3DModelsPrivateTransformsAndRetainedEntities(t *testing.T) {
 	if cameras != 1 {
 		t.Fatalf("authored cameras entered editor preview: %d", cameras)
 	}
-	if err := a.Document.EditInstance("model", "Move", func(value *project.ModInstanceSpec) error { value.Placement.Position = []float32{5, 0, 0}; return nil }); err != nil {
+	if err := a.Document.EditInstance("model", "Move", func(value *compiler.ModInstanceSpec) error { value.Placement.Position = []float32{5, 0, 0}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.changed()
@@ -356,7 +357,7 @@ func TestWorkspace3DStudioAndSceneAppearanceIsolation(t *testing.T) {
 	if environment.Atlas != v.view.studioTexture || environment.Sky != &v.view.sky || !lighting.Override || !lighting.DisableShadows {
 		t.Fatal("legacy studio appearance was not applied")
 	}
-	if err := a.Document.EditMod("model", "Camera appearance", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("model", "Camera appearance", func(mod *compiler.ModSpec) error {
 		mod.Components.Camera.ClearColor, mod.Components.Camera.FXAA = "#123456", true
 		return nil
 	}); err != nil {

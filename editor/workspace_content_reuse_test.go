@@ -6,14 +6,15 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 )
 
 func TestWorkspace2DNameAndRootTransformRetainContent(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Private child", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "child", Components: project.ModComponents{Size: []float32{10, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}}}
+	if err := a.Document.EditMod("button", "Private child", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "child", Components: project.ModComponents{Size: []float32{10, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func TestWorkspace2DNameAndRootTransformRetainContent(t *testing.T) {
 
 func TestWorkspace2DRenamePreservesAnimationState(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Animation", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Animation", func(mod *compiler.ModSpec) error {
 		mod.Components.Animation = &project.AnimationComponentSpec{Clip: project.AnimationClipSpec{
 			Duration: 1, Loop: true,
 			FloatTracks: []project.AnimationTrackSpec[float32]{{Binding: scene.AnimationBinding{Target: scene.AnimationTargetTransformPositionX}, Keyframes: []project.AnimationKeyframeSpec[float32]{{Time: 0, Value: 0}, {Time: 1, Value: 100}}}},
@@ -125,7 +126,7 @@ func TestWorkspace2DRenamePreservesAnimationState(t *testing.T) {
 	root := v.rows[0].root
 	before, _ := v.world.Get[scene.Animator](root)
 	transform, _ := v.world.Get[scene.UITransform](root)
-	if err := a.Document.EditMod("button", "Rename", func(mod *project.ModSpec) error { mod.Name = "Renamed"; return nil }); err != nil {
+	if err := a.Document.EditMod("button", "Rename", func(mod *compiler.ModSpec) error { mod.Name = "Renamed"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.changed()
@@ -212,9 +213,9 @@ func TestWorkspace3DNameAndRootTransformRetainGeometryAndCamera(t *testing.T) {
 func TestWorkspaceNonspatialPreviewKeepsHierarchy(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	w := a.Document
-	if err := w.EditMod("empty", "Logic", func(mod *project.ModSpec) error {
+	if err := w.EditMod("empty", "Logic", func(mod *compiler.ModSpec) error {
 		mod.Space = project.CoordinateSpaceNone
-		mod.Slots = map[string]project.SlotSpec{"count": {Type: project.IntValue}}
+		mod.Slots = map[string]compiler.SlotSpec{"count": {Type: project.IntValue}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

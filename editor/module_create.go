@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/window"
 )
 
@@ -49,7 +50,7 @@ func CreateModuleProject(directory string, options CreateProjectOptions) (*proje
 		Window:     project.WindowConfig{Width: options.Width, Height: options.Height, Title: options.Title},
 		Viewport:   project.SizeConfig{Width: options.Width, Height: options.Height, Mode: window.ViewportModeContain},
 	}
-	if err := project.ValidateProjectSpec(spec); err != nil {
+	if err := compiler.ValidateProjectSpec(spec); err != nil {
 		return nil, err
 	}
 	manifest, err := json.MarshalIndent(spec, "", "  ")
@@ -183,11 +184,10 @@ const moduleProjectMain = `package main
 
 import (
 	"github.com/onix-engine/onix"
-	"github.com/onix-engine/onix/project"
 )
 
 func main() {
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	if err != nil {
 		panic(err)
 	}

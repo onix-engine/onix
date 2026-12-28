@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 )
@@ -346,7 +347,7 @@ func (a *ModuleEditor) updateTilemapPointer(pointer input.Pointer) {
 	a.commitTilemapStroke()
 }
 
-func tilemapTiles(spec *project.ModSpec, element string) []int {
+func tilemapTiles(spec *compiler.ModSpec, element string) []int {
 	if element == "" {
 		if spec.Components.Tilemap != nil {
 			return spec.Components.Tilemap.Tiles
@@ -371,7 +372,7 @@ func (a *ModuleEditor) commitTilemapStroke() {
 	}
 	mod, element, changes := t.mod, t.element, t.stroke
 	t.stroke = nil
-	err := a.Document.EditMod(mod, "Paint tilemap", func(spec *project.ModSpec) error {
+	err := a.Document.EditMod(mod, "Paint tilemap", func(spec *compiler.ModSpec) error {
 		tiles := tilemapTiles(spec, element)
 		for cell, value := range changes {
 			if cell >= 0 && cell < len(tiles) {

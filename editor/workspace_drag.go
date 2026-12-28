@@ -7,6 +7,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -203,7 +204,7 @@ func (a *ModuleEditor) finishPlacementDrag() {
 		changed = drag.gizmo.current != drag.Transform
 	}
 	if drag.Moved && changed {
-		apply := func(t *project.ModTransformSpec) {
+		apply := func(t *compiler.ModTransformSpec) {
 			switch drag.gizmo.tool {
 			case viewport3DRotate:
 				rotation := drag.gizmo.current.Rotation
@@ -217,7 +218,7 @@ func (a *ModuleEditor) finishPlacementDrag() {
 		}
 		verb := drag.gizmo.tool.label()
 		if drag.Definition {
-			a.report(a.Document.EditMod(drag.Mod, verb+" module content in preview", func(value *project.ModSpec) error {
+			a.report(a.Document.EditMod(drag.Mod, verb+" module content in preview", func(value *compiler.ModSpec) error {
 				if drag.Element == "" {
 					apply(&value.Transform)
 				} else {
@@ -231,7 +232,7 @@ func (a *ModuleEditor) finishPlacementDrag() {
 				return nil
 			}))
 		} else {
-			a.report(a.Document.EditInstance(drag.ID, verb+" instance in preview", func(value *project.ModInstanceSpec) error {
+			a.report(a.Document.EditInstance(drag.ID, verb+" instance in preview", func(value *compiler.ModInstanceSpec) error {
 				apply(&value.Placement)
 				return nil
 			}))

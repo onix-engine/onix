@@ -15,7 +15,7 @@ type TextureSpec struct {
 	Mipmap bool       `json:"mipmap,omitempty"`
 }
 
-func (s *TextureSpec) validate(allowSlice bool) error {
+func (s *TextureSpec) Validate(allowSlice bool) error {
 	if s == nil {
 		return nil
 	}

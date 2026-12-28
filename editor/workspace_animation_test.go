@@ -13,6 +13,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
@@ -524,7 +525,7 @@ func TestWorkspaceAnimationSolidCurveGeometry(t *testing.T) {
 func TestWorkspaceAnimationSequenceCurveEditingAndPreview(t *testing.T) {
 	a := animationEditorFixture(t)
 	var original []project.AnimationKeyframeSpec[project.TextureSpec]
-	if err := a.Document.EditMod("button", "Frame sequence", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Frame sequence", func(mod *compiler.ModSpec) error {
 		for i, color := range []string{"#ffffff", "#ff0000", "#00ff00", "#0000ff", "#000000"} {
 			original = append(original, project.AnimationKeyframeSpec[project.TextureSpec]{Time: float32(i) / 4, Value: project.TextureSpec{Color: color}, Tween: scene.AnimationStep})
 		}
@@ -836,7 +837,7 @@ func TestWorkspaceAnimationAtlasFramesAndWorldChannels(t *testing.T) {
 	if err := writeWorkspaceFile(file, []byte(`{"frames":{"face":{"frame":{"x":0,"y":0,"w":8,"h":8}},"wing":{"frame":{"x":8,"y":0,"w":8,"h":8}}},"meta":{"image":"sheet.png"}}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditMod("button", "Atlas and world fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Atlas and world fixture", func(mod *compiler.ModSpec) error {
 		mod.Space = project.CoordinateSpaceWorld
 		element := &mod.Elements[0]
 		element.Transform.Rotation = []float32{.4}
@@ -1019,7 +1020,7 @@ func TestWorkspaceAnimationTextureValuesOnlyAppearInDetails(t *testing.T) {
 
 func TestWorkspaceAnimationDetailsTargetsBoundElement(t *testing.T) {
 	a := animationEditorFixture(t)
-	if err := a.Document.EditMod("button", "Track target fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Track target fixture", func(mod *compiler.ModSpec) error {
 		mod.Elements[0].Components.Animation.Clip.FloatTracks[0].Binding.Path = "other"
 		mod.Elements[1].Transform.Position = []float32{7, 8}
 		return nil
@@ -1212,7 +1213,7 @@ func animationTestNode(t *testing.T, a *ModuleEditor, id string) *uinode.Node {
 
 func TestWorkspaceAnimationDisplayRangeClipsTracksWithoutEditingClip(t *testing.T) {
 	a := animationEditorFixture(t)
-	if err := a.Document.EditMod("button", "Add range test keys", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Add range test keys", func(mod *compiler.ModSpec) error {
 		clip := &mod.Elements[0].Components.Animation.Clip
 		clip.FloatTracks[0].Keyframes = []project.AnimationKeyframeSpec[float32]{{Time: 0, Value: 4}, {Time: .5, Value: 54}, {Time: 1, Value: 104}}
 		clip.TextureTracks = []project.AnimationTrackSpec[project.TextureSpec]{{Binding: scene.AnimationBinding{Target: scene.AnimationTargetSpriteTexture}, Keyframes: []project.AnimationKeyframeSpec[project.TextureSpec]{{Time: 0, Value: project.TextureSpec{Color: "#ffffff"}}, {Time: .5, Value: project.TextureSpec{Color: "#ff0000"}}, {Time: 1, Value: project.TextureSpec{Color: "#000000"}}}}}

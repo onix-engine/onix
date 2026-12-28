@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/internal/strictjson"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestWorkspacePatchArrayTail(t *testing.T) {
@@ -107,9 +107,9 @@ func TestWorkspacePatchReplacementAndMissingObjects(t *testing.T) {
 }
 
 func BenchmarkWorkspacePatchBatch(b *testing.B) {
-	mod := project.ModSpec{Elements: make([]project.ModElementSpec, 1000)}
+	mod := compiler.ModSpec{Elements: make([]compiler.ModElementSpec, 1000)}
 	for i := range mod.Elements {
-		mod.Elements[i] = project.ModElementSpec{ID: fmt.Sprintf("part%d", i), Transform: project.ModTransformSpec{Position: []float32{float32(i), 0}}}
+		mod.Elements[i] = compiler.ModElementSpec{ID: fmt.Sprintf("part%d", i), Transform: compiler.ModTransformSpec{Position: []float32{float32(i), 0}}}
 	}
 	data, err := documentJSON(mod)
 	if err != nil {

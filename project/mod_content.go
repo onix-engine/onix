@@ -53,7 +53,7 @@ func OpenModResources(source fs.FS, mod *CompiledMod, feature ResourceFeature) (
 		}
 		switch entry.Kind {
 		case "font":
-			if !moduleFonts {
+			if moduleResources&NamedFont == 0 {
 				return nil, errors.New(string(mod.ID) + ": font resources are disabled")
 			}
 			if r.fonts == nil {
@@ -64,12 +64,12 @@ func OpenModResources(source fs.FS, mod *CompiledMod, feature ResourceFeature) (
 				return nil, err
 			}
 		case "audio":
-			if !moduleAudio {
+			if moduleResources&NamedAudio == 0 {
 				return nil, errors.New(string(mod.ID) + ": audio resources are disabled")
 			}
 			entries.Audio = append(entries.Audio, FileResource{ID: entry.Name, Path: p})
 		case "html":
-			if !moduleHTML {
+			if moduleResources&NamedHTML == 0 {
 				return nil, errors.New(string(mod.ID) + ": html resources are disabled")
 			}
 			if r.modHTMLPaths == nil {
@@ -86,7 +86,7 @@ func OpenModResources(source fs.FS, mod *CompiledMod, feature ResourceFeature) (
 				return nil, err
 			}
 		case "video":
-			if !moduleVideo {
+			if moduleResources&NamedVideo == 0 {
 				return nil, errors.New(string(mod.ID) + ": video resources are disabled")
 			}
 			if r.videos == nil {
@@ -318,7 +318,7 @@ func (r *Resources) AppendModContentRender3D(b *ecs.Bundle, c ModComponents) err
 		}
 		b.Put(scene.Camera{Viewport: scene.CameraViewport{X: camera.Viewport.X, Y: camera.Viewport.Y, Width: camera.Viewport.Width, Height: camera.Viewport.Height}, Order: camera.Order, Active: true, Clear: true, ClearColor: color})
 		b.Put(scene.Projection{Kind: scene.ProjectionPerspective, Perspective: scene.PerspectiveProjection{Fov: camera.Fov, Near: camera.Near}})
-		settings, err := camera.renderSettings()
+		settings, err := camera.RenderSettings()
 		if err != nil {
 			return err
 		}

@@ -1,4 +1,4 @@
-//go:build !onix_release || !onix_no_project_source
+//go:build !onix_release
 
 package project
 

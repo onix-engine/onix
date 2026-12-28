@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -37,7 +38,7 @@ type workspaceElementTree struct {
 }
 
 // reset links siblings in definition order with one pass, reusing the index.
-func (tree *workspaceElementTree) reset(elements []project.ModElementSpec) {
+func (tree *workspaceElementTree) reset(elements []compiler.ModElementSpec) {
 	if tree.branches == nil {
 		tree.branches = make(map[string]workspaceElementBranch, len(elements)+1)
 	}
@@ -645,7 +646,7 @@ func (a *ModuleEditor) outlinerAction(action string) bool {
 		var err error
 		switch action {
 		case "outliner-delete-slot":
-			err = a.Document.EditMod(a.contextMod, "Delete module slot", func(spec *project.ModSpec) error {
+			err = a.Document.EditMod(a.contextMod, "Delete module slot", func(spec *compiler.ModSpec) error {
 				if _, ok := spec.Slots[a.contextSlot]; !ok {
 					return fmt.Errorf("unknown slot %q", a.contextSlot)
 				}
@@ -659,7 +660,7 @@ func (a *ModuleEditor) outlinerAction(action string) bool {
 				a.status = "Deleted slot " + a.contextSlot + ". Press Ctrl+S to save"
 			}
 		case "outliner-delete-resource":
-			err = a.Document.EditMod(a.contextMod, "Delete module resource", func(spec *project.ModSpec) error {
+			err = a.Document.EditMod(a.contextMod, "Delete module resource", func(spec *compiler.ModSpec) error {
 				if _, ok := spec.Resources[a.contextResource]; !ok {
 					return fmt.Errorf("unknown resource %q", a.contextResource)
 				}

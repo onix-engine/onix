@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 type silentPlayback struct {
@@ -34,7 +35,7 @@ func TestModuleAudioPlayerRetainsCursorAndHonorsPauseIntent(t *testing.T) {
 	for name, data := range map[string]string{"resources/project.json": `{"entry":"main.json","scenes":["main.json","game.json"]}`, "resources/scenes/main.json": `{"exitPolicy":"retain","modules":[{"id":"a","mod":"speaker"}]}`, "resources/scenes/game.json": `{"modules":[]}`, "speaker/mod.json": `{}`} {
 		files[name] = &fstest.MapFile{Data: []byte(data)}
 	}
-	compiled, err := project.CompileProject(files, ".")
+	compiled, err := compiler.CompileProject(files, ".")
 	if err != nil {
 		t.Fatal(err)
 	}

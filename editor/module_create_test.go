@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestModuleSystemCreateRootEntryAndReload(t *testing.T) {
@@ -34,7 +34,7 @@ func TestModuleSystemCreateRootEntryAndReload(t *testing.T) {
 	if _, err := parser.ParseFile(token.NewFileSet(), filepath.Join(directory, "main.go"), nil, parser.AllErrors); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := project.CompileProject(os.DirFS(directory), ".")
+	loaded, err := compiler.CompileProject(os.DirFS(directory), ".")
 	if err != nil || loaded.Spec.Entry != compiled.Spec.Entry {
 		t.Fatalf("reload scaffold: %v", err)
 	}

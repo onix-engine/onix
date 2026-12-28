@@ -10,15 +10,16 @@ import (
 	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 )
 
-func workspace3DHelpersFixture(t *testing.T, components project.ModComponents, elements []project.ModElementSpec) (*ModuleEditor, *ecs.SystemContext) {
+func workspace3DHelpersFixture(t *testing.T, components project.ModComponents, elements []compiler.ModElementSpec) (*ModuleEditor, *ecs.SystemContext) {
 	t.Helper()
 	a := workspaceEditorFixture(t)
-	if err := a.Document.CreateMod("helpers", project.ModSpec{Space: project.CoordinateSpaceWorld, Components: components, Elements: elements}); err != nil {
+	if err := a.Document.CreateMod("helpers", compiler.ModSpec{Space: project.CoordinateSpaceWorld, Components: components, Elements: elements}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Document.AddInstance("helpers", "helpers", ""); err != nil {
@@ -160,10 +161,10 @@ func TestWorkspace3DHelpersDrawPickAndMoveWithoutMeshes(t *testing.T) {
 
 func TestWorkspace3DHelperElementsDragWithTransformedParent(t *testing.T) {
 	camera, light := project.NewCamera3DSpec(), project.NewPointLightSpec()
-	a, context := workspace3DHelpersFixture(t, project.ModComponents{}, []project.ModElementSpec{
-		{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{1, 2, 3}, Rotation: []float32{.2, .4, .6}, Scale: []float32{2, 3, 4}}},
-		{ID: "camera", Parent: "parent", Transform: project.ModTransformSpec{Position: []float32{-3, 0, 0}}, Components: project.ModComponents{Camera: &camera}},
-		{ID: "light", Parent: "parent", Transform: project.ModTransformSpec{Position: []float32{3, 0, 0}}, Components: project.ModComponents{PointLight: &light}},
+	a, context := workspace3DHelpersFixture(t, project.ModComponents{}, []compiler.ModElementSpec{
+		{ID: "parent", Transform: compiler.ModTransformSpec{Position: []float32{1, 2, 3}, Rotation: []float32{.2, .4, .6}, Scale: []float32{2, 3, 4}}},
+		{ID: "camera", Parent: "parent", Transform: compiler.ModTransformSpec{Position: []float32{-3, 0, 0}}, Components: project.ModComponents{Camera: &camera}},
+		{ID: "light", Parent: "parent", Transform: compiler.ModTransformSpec{Position: []float32{3, 0, 0}}, Components: project.ModComponents{PointLight: &light}},
 	})
 	a.enterModuleEdit(a.Document.Active, "helpers")
 	if err := a.sync(context); err != nil {
@@ -204,7 +205,7 @@ func TestWorkspace3DHelperElementsDragWithTransformedParent(t *testing.T) {
 			t.Fatal("undo lost the element's original transform")
 		}
 	}
-	if err := a.Document.EditMod("helpers", "Hide parent", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("helpers", "Hide parent", func(mod *compiler.ModSpec) error {
 		hidden := false
 		mod.Elements[0].Visible = &hidden
 		return nil

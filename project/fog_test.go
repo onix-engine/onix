@@ -23,7 +23,7 @@ func TestFogBinarySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	camera, err := spec.renderSettings()
+	camera, err := spec.RenderSettings()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestFogAndToneSourceValidation(t *testing.T) {
 	for _, raw := range []string{`{"toneMapping":"unknown"}`, `{"fog":{"mode":"height"}}`, `{"fog":{"start":-1}}`, `{"fog":{"end":0}}`, `{"fog":{"density":-1}}`, `{"fog":{"brightness":-1}}`, `{"fog":{"color":"invalid"}}`, `{"fog":{"unknown":1}}`} {
 		value, err := decodeJSON[Camera3DSpec]([]byte(raw), "camera")
 		if err == nil {
-			_, err = value.renderSettings()
+			_, err = value.RenderSettings()
 		}
 		if err == nil {
 			t.Fatal("invalid fog/curve source accepted", raw)

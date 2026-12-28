@@ -14,6 +14,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -74,7 +75,7 @@ func (s *workspaceAnimation) selectedAnimationKey[T project.AnimationSpecValue](
 
 // Details edits the selected key's value through the target component's controls.
 // The authored component remains untouched, including its unanimated vector axes.
-func (a *ModuleEditor) animationInspectorIndex(mod project.ModSpec, index int) int {
+func (a *ModuleEditor) animationInspectorIndex(mod compiler.ModSpec, index int) int {
 	s := &a.animation
 	s.Detail = workspaceAnimationDetail{}
 	if !s.Active || !s.Open || s.Mod != a.selectedMod() || s.Element != a.selectedElement {
@@ -113,7 +114,7 @@ func (a *ModuleEditor) animationInspectorIndex(mod project.ModSpec, index int) i
 	detail.Animation, detail.AnimationPointer = animation, "/elements/"+strconv.Itoa(index)+"/components/animation"
 	detail.ValuePointer = detail.AnimationPointer + fmt.Sprintf("/clip/%sTracks/%d/keyframes/%d/value", s.Kind, s.Track, s.Key)
 	if binding.Path != "" && binding.Path != s.Element {
-		index = slices.IndexFunc(mod.Elements, func(element project.ModElementSpec) bool { return element.ID == binding.Path })
+		index = slices.IndexFunc(mod.Elements, func(element compiler.ModElementSpec) bool { return element.ID == binding.Path })
 		if index < 0 {
 			return s.ElementIndex
 		}
@@ -164,7 +165,7 @@ var animationTargets = [...]struct {
 var animationTweens = animationTweenOptions()
 var animationTimeTweens = animationTimeTweenOptions()
 
-func (a *ModuleEditor) animationElement(mod project.ModSpec) (*project.ModElementSpec, int) {
+func (a *ModuleEditor) animationElement(mod compiler.ModSpec) (*compiler.ModElementSpec, int) {
 	for i := range mod.Elements {
 		if mod.Elements[i].ID == a.animation.Element {
 			return &mod.Elements[i], i
@@ -492,7 +493,7 @@ func (a *ModuleEditor) updateAnimationPointer(pointer input.Pointer) bool {
 		x := clamp((pointer.X-bounds.X)/max(bounds.W, 1), 0, 1)
 		low, high := s.CurveMinY, s.CurveMaxY
 		y := high - (high-low)*(pointer.Y-bounds.Y)/max(bounds.H, 1)
-		err := a.editAnimation(func(clip *project.AnimationClipSpec, _ *project.ModElementSpec) error {
+		err := a.editAnimation(func(clip *project.AnimationClipSpec, _ *compiler.ModElementSpec) error {
 			_, curve, err := editableAnimationCurve(s, clip)
 			if err != nil {
 				return err
@@ -828,7 +829,7 @@ func (a *ModuleEditor) renderAnimationInterpolation(b *editorVNodeView, keys []p
 
 // Merge outstanding inspector fields before structural edits, so indices never
 // leave drafts attached to the wrong keyframe after an insertion or removal.
-func (a *ModuleEditor) editAnimation(edit func(*project.AnimationClipSpec, *project.ModElementSpec) error) error {
+func (a *ModuleEditor) editAnimation(edit func(*project.AnimationClipSpec, *compiler.ModElementSpec) error) error {
 	s := &a.animation
 	patches, err := a.formPatches()
 	if err != nil {
@@ -839,7 +840,7 @@ func (a *ModuleEditor) editAnimation(edit func(*project.AnimationClipSpec, *proj
 	if err != nil {
 		return err
 	}
-	mod, err := strictjson.Read[project.ModSpec](data)
+	mod, err := strictjson.Read[compiler.ModSpec](data)
 	if err != nil {
 		return err
 	}
@@ -893,7 +894,7 @@ func (a *ModuleEditor) flushAnimationDrafts() error {
 	for id, value := range a.drafts {
 		if field, ok := a.fields[id]; ok && (field.Animation || strings.HasPrefix(id, "animation:")) && field.modified(value) {
 			previous := a.animation
-			err := a.editAnimation(func(*project.AnimationClipSpec, *project.ModElementSpec) error { return nil })
+			err := a.editAnimation(func(*project.AnimationClipSpec, *compiler.ModElementSpec) error { return nil })
 			if err != nil {
 				a.animation = previous
 			}
@@ -909,7 +910,7 @@ func (a *ModuleEditor) stageAnimationInspectorDrafts() error {
 	}
 	if _, ok := a.animationClip(); ok {
 		previous := a.animation
-		err := a.editAnimation(func(*project.AnimationClipSpec, *project.ModElementSpec) error { return nil })
+		err := a.editAnimation(func(*project.AnimationClipSpec, *compiler.ModElementSpec) error { return nil })
 		if err != nil {
 			a.animation = previous
 		}
@@ -1118,7 +1119,7 @@ func (a *ModuleEditor) animationEvent(event htmlui.Event) bool {
 		case strings.HasPrefix(name, "track:") || strings.HasPrefix(name, "key:") || strings.HasPrefix(name, "segment:"):
 			if len(a.drafts) != 0 {
 				previous := *s
-				if err := a.editAnimation(func(*project.AnimationClipSpec, *project.ModElementSpec) error { return nil }); err != nil {
+				if err := a.editAnimation(func(*project.AnimationClipSpec, *compiler.ModElementSpec) error { return nil }); err != nil {
 					*s = previous
 					a.report(err)
 					return true
@@ -1194,7 +1195,7 @@ func (a *ModuleEditor) animationEvent(event htmlui.Event) bool {
 		return true
 	}
 	previous := *s
-	err := a.editAnimation(func(clip *project.AnimationClipSpec, element *project.ModElementSpec) error {
+	err := a.editAnimation(func(clip *project.AnimationClipSpec, element *compiler.ModElementSpec) error {
 		switch name {
 		case "add-track":
 			return a.addAnimationTrack(clip, element)
@@ -1275,7 +1276,7 @@ func (a *ModuleEditor) animationEvent(event htmlui.Event) bool {
 	a.report(err)
 	return true
 }
-func (a *ModuleEditor) addAnimationTrack(clip *project.AnimationClipSpec, element *project.ModElementSpec) error {
+func (a *ModuleEditor) addAnimationTrack(clip *project.AnimationClipSpec, element *compiler.ModElementSpec) error {
 	s := &a.animation
 	target := scene.AnimationTarget(s.Target)
 	known := false

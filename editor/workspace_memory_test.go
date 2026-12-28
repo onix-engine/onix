@@ -9,13 +9,14 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestWorkspaceHistoryReleasesDiscardedCommands(t *testing.T) {
 	w := workspaceFixture(t)
 	edit := func(name string) {
 		t.Helper()
-		if err := w.EditMod("button", name, func(mod *project.ModSpec) error { mod.Name = name; return nil }); err != nil {
+		if err := w.EditMod("button", name, func(mod *compiler.ModSpec) error { mod.Name = name; return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,7 +55,7 @@ func TestWorkspaceImmutableSavedBaseline(t *testing.T) {
 		t.Fatal("initial baseline duplicated immutable JSON")
 	}
 	before := bytes.Clone(state.saved)
-	if err := w.EditMod("button", "Rename", func(mod *project.ModSpec) error { mod.Name = "Renamed"; return nil }); err != nil {
+	if err := w.EditMod("button", "Rename", func(mod *compiler.ModSpec) error { mod.Name = "Renamed"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(state.saved, before) || !w.Dirty() {
@@ -216,7 +217,7 @@ func TestWorkspace2DResourceCacheFollowsPreview(t *testing.T) {
 
 func TestWorkspace3DResourceCacheRetainsCameraOnlyModules(t *testing.T) {
 	a, context := workspace3DEditorFixture(t, nil)
-	if err := a.Document.CreateMod("camera", project.ModSpec{
+	if err := a.Document.CreateMod("camera", compiler.ModSpec{
 		Space:      project.CoordinateSpaceWorld,
 		Components: project.ModComponents{Camera: &project.Camera3DSpec{Fov: .7, Near: .1, ClearColor: "#303030"}},
 	}); err != nil {
@@ -234,7 +235,7 @@ func TestWorkspace3DResourceCacheRetainsCameraOnlyModules(t *testing.T) {
 		t.Fatalf("camera-only environment was not selected: %s (%v)", id, err)
 	}
 	camera := a.viewport3D.mods["camera"].resources
-	if err := a.Document.EditInstance("camera", "Move camera", func(instance *project.ModInstanceSpec) error {
+	if err := a.Document.EditInstance("camera", "Move camera", func(instance *compiler.ModInstanceSpec) error {
 		instance.Placement.Position = []float32{1, 2, 3}
 		return nil
 	}); err != nil {

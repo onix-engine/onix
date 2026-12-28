@@ -1,7 +1,6 @@
 package project
 
 import (
-	"errors"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -34,29 +33,4 @@ func (s SpriteTrailSpec) component() scene.SpriteTrail2D {
 		trail.Reserve(s.MaxSamples)
 	}
 	return trail
-}
-
-func (s SpriteTrailSpec) validate() error {
-	if !finiteModValues([]float32{s.Lifetime, s.Interval, s.MinDistance, s.AlphaStart, s.AlphaEnd}) {
-		return errors.New("sprite trail values must be finite")
-	}
-	if s.Lifetime < 0 {
-		return errors.New("lifetime must be non-negative")
-	}
-	if s.Interval < 0 {
-		return errors.New("interval must be non-negative")
-	}
-	if s.MinDistance < 0 {
-		return errors.New("minDistance must be non-negative")
-	}
-	if s.AlphaStart < 0 || s.AlphaStart > 1 {
-		return errors.New("alphaStart must be between 0 and 1")
-	}
-	if s.AlphaEnd < 0 || s.AlphaEnd > 1 {
-		return errors.New("alphaEnd must be between 0 and 1")
-	}
-	if s.MaxSamples < 0 {
-		return errors.New("maxSamples must be non-negative")
-	}
-	return nil
 }

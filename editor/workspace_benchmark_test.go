@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func benchmarkWorkspaceDocument(b *testing.B, count int) *WorkspaceDocument {
@@ -14,11 +15,11 @@ func benchmarkWorkspaceDocument(b *testing.B, count int) *WorkspaceDocument {
 	if _, err := CreateModuleProject(directory, CreateProjectOptions{Width: 750, Height: 1624}); err != nil {
 		b.Fatal(err)
 	}
-	mod := project.ModSpec{Elements: make([]project.ModElementSpec, 100)}
+	mod := compiler.ModSpec{Elements: make([]compiler.ModElementSpec, 100)}
 	for i := range mod.Elements {
-		mod.Elements[i] = project.ModElementSpec{
+		mod.Elements[i] = compiler.ModElementSpec{
 			ID:         fmt.Sprintf("part%d", i),
-			Transform:  project.ModTransformSpec{Position: []float32{float32(i), 0}},
+			Transform:  compiler.ModTransformSpec{Position: []float32{float32(i), 0}},
 			Components: project.ModComponents{Size: []float32{10, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}},
 		}
 	}
@@ -45,7 +46,7 @@ func BenchmarkWorkspaceDocumentDirty(b *testing.B) {
 	for _, count := range []int{1, 10, 50} {
 		b.Run(fmt.Sprintf("modules_%d", count), func(b *testing.B) {
 			w := benchmarkWorkspaceDocument(b, count)
-			if err := w.EditMod("mod0", "Rename", func(spec *project.ModSpec) error {
+			if err := w.EditMod("mod0", "Rename", func(spec *compiler.ModSpec) error {
 				spec.Name = "Renamed"
 				return nil
 			}); err != nil {

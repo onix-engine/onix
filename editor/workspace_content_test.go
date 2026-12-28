@@ -11,6 +11,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
@@ -21,8 +22,8 @@ import (
 func contentEditorFixture(t *testing.T, content project.ModComponents) *ModuleEditor {
 	t.Helper()
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Element fixture", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "face", Transform: project.ModTransformSpec{Position: []float32{4, 5}}, Components: content}, {ID: "other"}}
+	if err := a.Document.EditMod("button", "Element fixture", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "face", Transform: compiler.ModTransformSpec{Position: []float32{4, 5}}, Components: content}, {ID: "other"}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -104,8 +105,8 @@ func TestWorkspaceContentAddEditRemoveAndHistory(t *testing.T) {
 
 func TestWorkspaceModuleRootComponentsEditInDetails(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Particle module", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "spark", Components: project.ModComponents{Particle: &project.TextureSpec{Color: "#ffffff"}}}}
+	if err := a.Document.EditMod("button", "Particle module", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "spark", Components: project.ModComponents{Particle: &project.TextureSpec{Color: "#ffffff"}}}}
 		mod.Components.Emitter = &project.EmitterSpec{Particles: []string{"spark"}, Count: 100, Lifetime: 1, Rate: 10, SizeMin: 1, SizeMax: 5, AlphaStart: 1, Loop: true}
 		return nil
 	}); err != nil {
@@ -180,7 +181,7 @@ func TestWorkspaceContentNestedPropertiesAndValidation(t *testing.T) {
 
 func TestWorkspaceContentTypedVectorsAndStableSync(t *testing.T) {
 	a := contentEditorFixture(t, project.ModComponents{Anchor: &scene.AnchorTopLeft})
-	if err := a.Document.EditMod("button", "World physics", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "World physics", func(mod *compiler.ModSpec) error {
 		mod.Space = project.CoordinateSpaceWorld
 		body := project.NewRigidBody2DSpec()
 		body.Velocity = [2]float64{1, 1.123456789012345}
@@ -286,7 +287,7 @@ func TestWorkspaceContentTextureModesPreservePendingEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.Document.EditMod("button", "Texture fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Texture fixture", func(mod *compiler.ModSpec) error {
 		mod.Elements[0].Components.Size = []float32{40, 20}
 		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Image: "resources/face.png", Slice: &project.NineSlice{Left: 2, Right: 3}}}
 		return nil
@@ -344,7 +345,7 @@ func TestWorkspaceContentAtlasFrameSelectsDeclaredRegions(t *testing.T) {
 	if err := writeWorkspaceFile(file, []byte(metadata)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditMod("button", "Atlas fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Atlas fixture", func(mod *compiler.ModSpec) error {
 		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Atlas: "resources/sheet.json", Frame: "face"}}
 		return nil
 	}); err != nil {
@@ -430,9 +431,9 @@ func TestWorkspaceContentFileReferenceFieldsUseNativePickers(t *testing.T) {
 		Tilemap: &project.TilemapSpec{ID: "ground", Width: 2, Height: 2, TileWidth: 8, TileHeight: 8, Tiles: []int{0, 0, 0, 0}},
 		Camera:  &project.Camera3DSpec{Fov: 1, Near: 0.1, ClearColor: "#000000", Environment: &project.EnvironmentSpec{Path: "resources/sky.hdr"}},
 	}
-	if err := a.Document.EditMod("button", "Element fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Element fixture", func(mod *compiler.ModSpec) error {
 		mod.Space = project.CoordinateSpaceWorld
-		mod.Elements = []project.ModElementSpec{{ID: "face", Components: content}, {ID: "other"}}
+		mod.Elements = []compiler.ModElementSpec{{ID: "face", Components: content}, {ID: "other"}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -486,9 +487,9 @@ func TestWorkspaceModuleRootFileFieldsUseNativePickers(t *testing.T) {
 	if err := writeWorkspaceFile(a.Document.Absolute("button/resources/hero.glb"), []byte("glb")); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditMod("button", "Model module", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Model module", func(mod *compiler.ModSpec) error {
 		mod.Space = project.CoordinateSpaceWorld
-		mod.Elements = []project.ModElementSpec{{ID: "face"}}
+		mod.Elements = []compiler.ModElementSpec{{ID: "face"}}
 		mod.Components.Model = &project.ModelSpec{ID: "hero", Path: "resources/hero.glb"}
 		return nil
 	}); err != nil {

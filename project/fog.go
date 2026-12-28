@@ -28,7 +28,7 @@ func (s *FogSpec) Settings() (render3d.FogSettings, error) {
 	return settings, settings.Validate()
 }
 
-func (s *Camera3DSpec) renderSettings() (render3d.Camera, error) {
+func (s *Camera3DSpec) RenderSettings() (render3d.Camera, error) {
 	fog, err := s.Fog.Settings()
 	if err != nil {
 		return render3d.Camera{}, err

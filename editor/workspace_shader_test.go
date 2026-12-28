@@ -5,14 +5,15 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/onix-engine/onix/window"
 )
 
 func TestWorkspaceShaderComponentOffersElementSourcePickers(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Shader element", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "effect", Components: project.ModComponents{Shader: &project.ShaderComponentSpec{}}}}
+	if err := a.Document.EditMod("button", "Shader element", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "effect", Components: project.ModComponents{Shader: &project.ShaderComponentSpec{}}}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

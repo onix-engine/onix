@@ -16,6 +16,7 @@ import (
 
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 // DocumentID is the project-relative file that owns an edit and its undo state.
@@ -24,7 +25,7 @@ type DocumentID string
 type SceneDocument struct {
 	Compiled *project.CompiledScene
 	ID       project.SceneID
-	Spec     project.SceneSpec
+	Spec     compiler.SceneSpec
 	Revision uint64
 	Dirty    bool
 }
@@ -33,7 +34,7 @@ type ModDocument struct {
 	Compiled        *project.CompiledMod
 	ID              project.ModID
 	file            DocumentID
-	Spec            project.ModSpec
+	Spec            compiler.ModSpec
 	Revision        uint64
 	contentRevision uint64
 	Dirty           bool
@@ -79,7 +80,7 @@ type workspaceCommand struct {
 // WorkspaceDocument retains files and compiled data so idle frames never
 // read or rediscover the project.
 type WorkspaceDocument struct {
-	compiler   project.CompileCache
+	compiler   compiler.CompileCache
 	ports      *workspacePorts
 	assets     map[string]string // private file snapshots in staging or editor trash
 	states     map[DocumentID]*documentState
@@ -102,13 +103,13 @@ func LoadWorkspaceDocument(directory string) (*WorkspaceDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	var compiler project.CompileCache
-	compiled, err := compiler.Compile(os.DirFS(absolute), ".", nil)
+	var cache compiler.CompileCache
+	compiled, err := cache.Compile(os.DirFS(absolute), ".", nil)
 	if err != nil {
 		return nil, err
 	}
 	w := &WorkspaceDocument{
-		compiler: compiler, ProjectDir: absolute, Spec: compiled.Spec, Compiled: compiled, Active: compiled.Spec.Entry,
+		compiler: cache, ProjectDir: absolute, Spec: compiled.Spec, Compiled: compiled, Active: compiled.Spec.Entry,
 		Scenes: make(map[project.SceneID]*SceneDocument), Mods: make(map[project.ModID]*ModDocument),
 		states: make(map[DocumentID]*documentState), assets: make(map[string]string), assetDirs: make(map[string]bool),
 	}
@@ -187,12 +188,12 @@ func (w *WorkspaceDocument) SelectScene(id project.SceneID) error {
 	return nil
 }
 
-func (w *WorkspaceDocument) EditScene(id project.SceneID, label string, edit func(*project.SceneSpec) error) error {
+func (w *WorkspaceDocument) EditScene(id project.SceneID, label string, edit func(*compiler.SceneSpec) error) error {
 	state := w.states[sceneDocumentID(id)]
 	if state == nil || state.data == nil {
 		return fmt.Errorf("unknown scene %q", id)
 	}
-	spec, err := strictjson.Read[project.SceneSpec](state.data)
+	spec, err := strictjson.Read[compiler.SceneSpec](state.data)
 	if err != nil {
 		return err
 	}
@@ -202,12 +203,12 @@ func (w *WorkspaceDocument) EditScene(id project.SceneID, label string, edit fun
 	return w.editValue(sceneDocumentID(id), label, spec)
 }
 
-func (w *WorkspaceDocument) EditMod(id project.ModID, label string, edit func(*project.ModSpec) error) error {
+func (w *WorkspaceDocument) EditMod(id project.ModID, label string, edit func(*compiler.ModSpec) error) error {
 	state := w.states[modDocumentID(id)]
 	if state == nil || state.data == nil {
 		return fmt.Errorf("unknown module %q", id)
 	}
-	spec, err := strictjson.Read[project.ModSpec](state.data)
+	spec, err := strictjson.Read[compiler.ModSpec](state.data)
 	if err != nil {
 		return err
 	}
@@ -330,7 +331,7 @@ func (w *WorkspaceDocument) installCompiledProject(compiled *project.CompiledPro
 		state := w.states[mod.file]
 		if state.data == nil {
 			mod.Dirty, mod.Revision = state.dirty, state.revision
-			mod.Spec, mod.Compiled = project.ModSpec{}, nil
+			mod.Spec, mod.Compiled = compiler.ModSpec{}, nil
 		}
 	}
 	for index, mod := range compiled.Mods {
@@ -352,10 +353,10 @@ func (w *WorkspaceDocument) installCompiledProject(compiled *project.CompiledPro
 	}
 }
 
-func workspaceModContentEqual(a, b project.ModSpec) bool {
+func workspaceModContentEqual(a, b compiler.ModSpec) bool {
 	// Names and behavior do not enter the preview; root transforms update in place.
 	a.Name, b.Name, a.Behavior, b.Behavior = "", "", "", ""
-	a.Transform, b.Transform = project.ModTransformSpec{}, project.ModTransformSpec{}
+	a.Transform, b.Transform = compiler.ModTransformSpec{}, compiler.ModTransformSpec{}
 	return reflect.DeepEqual(a, b)
 }
 
@@ -611,13 +612,13 @@ func canonicalWorkspaceJSON(id DocumentID, data []byte) ([]byte, error) {
 		return documentJSON(value)
 	}
 	if strings.HasSuffix(string(id), "/mod.json") {
-		value, err := strictjson.Read[project.ModSpec](data)
+		value, err := strictjson.Read[compiler.ModSpec](data)
 		if err != nil {
 			return nil, err
 		}
 		return documentJSON(value)
 	}
-	value, err := strictjson.Read[project.SceneSpec](data)
+	value, err := strictjson.Read[compiler.SceneSpec](data)
 	if err != nil {
 		return nil, err
 	}

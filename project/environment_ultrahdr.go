@@ -1,5 +1,3 @@
-//go:build !onix_release || !onix_no_ultra_hdr
-
 package project
 
 import (

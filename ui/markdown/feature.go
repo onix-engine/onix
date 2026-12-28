@@ -7,7 +7,7 @@ import (
 )
 
 // Feature installs Markdown conversion on top of the HTML UI runtime.
-// The onix_no_markdown_highlighting build tag selects plain fenced code.
+// Set omitMarkdownHighlighting in resources/packages.json for plain fenced code.
 type Feature struct{}
 
 func (Feature) InstallMarkdown(app *onix.App) error {

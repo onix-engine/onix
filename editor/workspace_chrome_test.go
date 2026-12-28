@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -612,7 +613,7 @@ func TestWorkspaceMenuReloadAndCloseUseResourceConfirmationWithoutLosingEdits(t 
 	a := workspaceEditorFixture(t)
 	world := ecs.NewWorld()
 	original := a.Document.Instance("start").Placement.Position[0]
-	if err := a.Document.EditInstance("start", "Move", func(instance *project.ModInstanceSpec) error { instance.Placement.Position[0] = 999; return nil }); err != nil {
+	if err := a.Document.EditInstance("start", "Move", func(instance *compiler.ModInstanceSpec) error { instance.Placement.Position[0] = 999; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.action("file.reload")
@@ -830,7 +831,7 @@ func TestWorkspaceMenuNativeOpenPreservesUnsavedConfirmation(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	document := a.Document
 	directory := workspaceFixture(t).ProjectDir
-	if err := document.EditInstance("start", "Move", func(instance *project.ModInstanceSpec) error { instance.Placement.Position[0] = 999; return nil }); err != nil {
+	if err := document.EditInstance("start", "Move", func(instance *compiler.ModInstanceSpec) error { instance.Placement.Position[0] = 999; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	selections := 0
@@ -871,7 +872,7 @@ func TestWorkspaceInvalidProjectSettingsKeepDialogAndDocumentIntact(t *testing.T
 
 func TestWorkspaceNativeCloseFromBuildDialogCanSavePendingChanges(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditInstance("start", "Move", func(instance *project.ModInstanceSpec) error { instance.Placement.Position[0] = 99; return nil }); err != nil {
+	if err := a.Document.EditInstance("start", "Move", func(instance *compiler.ModInstanceSpec) error { instance.Placement.Position[0] = 99; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.action("debug.build")

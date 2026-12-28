@@ -335,7 +335,7 @@ func (r *Resources) texture(spec *TextureSpec) (*graphics.Texture, error) {
 	if spec == nil {
 		return nil, nil
 	}
-	if err := spec.validate(true); err != nil {
+	if err := spec.Validate(true); err != nil {
 		return nil, err
 	}
 	switch {

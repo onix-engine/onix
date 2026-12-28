@@ -9,6 +9,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	engineui "github.com/onix-engine/onix/ui"
@@ -18,12 +19,12 @@ import (
 func workspaceElementDragFixture(t *testing.T, canvas *graphics.Canvas2D) (*ModuleEditor, *ecs.SystemContext) {
 	t.Helper()
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Nested elements", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{
-			{ID: "group", Transform: project.ModTransformSpec{Position: []float32{100, 100}, Rotation: []float32{0, 0, math.Pi / 2}, Scale: []float32{2, 3}}},
-			{ID: "child", Parent: "group", Transform: project.ModTransformSpec{Position: []float32{10, 20}}, Components: project.ModComponents{Size: []float32{20, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
+	if err := a.Document.EditMod("button", "Nested elements", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{
+			{ID: "group", Transform: compiler.ModTransformSpec{Position: []float32{100, 100}, Rotation: []float32{0, 0, math.Pi / 2}, Scale: []float32{2, 3}}},
+			{ID: "child", Parent: "group", Transform: compiler.ModTransformSpec{Position: []float32{10, 20}}, Components: project.ModComponents{Size: []float32{20, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
 			{ID: "other", Components: project.ModComponents{Size: []float32{5, 5}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#00ff00"}}}},
-			{ID: "leaf", Parent: "child", Transform: project.ModTransformSpec{Position: []float32{20, 10}}, Components: project.ModComponents{Size: []float32{5, 5}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+			{ID: "leaf", Parent: "child", Transform: compiler.ModTransformSpec{Position: []float32{20, 10}}, Components: project.ModComponents{Size: []float32{5, 5}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 		}
 		return nil
 	}); err != nil {
@@ -254,7 +255,7 @@ func TestWorkspaceCanvasMouseCaptureAndElementPicking(t *testing.T) {
 
 func TestWorkspace3DCanvasInstanceDragThroughSceneTransform(t *testing.T) {
 	a, context := workspace3DEditorFixture(t, nil)
-	if err := a.Document.EditScene(a.Document.Active, "Transform scene", func(spec *project.SceneSpec) error {
+	if err := a.Document.EditScene(a.Document.Active, "Transform scene", func(spec *compiler.SceneSpec) error {
 		spec.Transform.Rotation, spec.Transform.Scale = []float32{.3, .4, .5}, []float32{2, 3, 4}
 		return nil
 	}); err != nil {

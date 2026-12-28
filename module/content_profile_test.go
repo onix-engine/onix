@@ -7,6 +7,7 @@ import (
 	"github.com/onix-engine/onix/internal/typedbin"
 	"github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
 	"github.com/onix-engine/onix/ui"
@@ -121,7 +122,7 @@ func TestCollisionFileOnlyNeedsPhysicsProfile(t *testing.T) {
 		"body/mod.json":              `{"space":"world","components":{"model":{"id":"hull","collisionPath":"body.collision.json","collision":"singleConvex"},"rigidBody3D":{"mass":1},"convexHullCollider3D":{}}}`,
 		"body/body.collision.json":   string(data),
 	})
-	profile, err := project.CompileBuildInputs(source, ".")
+	profile, err := compiler.CompileBuildInputs(source, ".")
 	must(t, err)
 	if profile.Content != project.ModContentPhysics3D || len(profile.Systems) != 1 || profile.Systems[0] != project.FeaturePhysics3D {
 		t.Fatalf("unexpected collision-only profile %+v", profile)

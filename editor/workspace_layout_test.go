@@ -8,7 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
@@ -198,7 +198,7 @@ func TestWorkspaceWindowDragExcludesToolsAndClosePreservesEdits(t *testing.T) {
 	}
 	closed := false
 	a.requestClose = func() { closed = true }
-	if err := a.Document.EditInstance("start", "Move", func(instance *project.ModInstanceSpec) error {
+	if err := a.Document.EditInstance("start", "Move", func(instance *compiler.ModInstanceSpec) error {
 		instance.Placement.Position = []float32{2, 3}
 		return nil
 	}); err != nil {

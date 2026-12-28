@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/internal/rendertest"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -19,12 +20,12 @@ import (
 
 func TestWorkspace2DModuleOpeningCentersVisibleContent(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Offset module content", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Offset module content", func(mod *compiler.ModSpec) error {
 		mod.Transform.Position = []float32{25, 35}
-		mod.Elements = []project.ModElementSpec{
-			{ID: "panel", Transform: project.ModTransformSpec{Position: []float32{150, 70}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Size: []float32{80, 60}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
-			{ID: "caption", Parent: "panel", Transform: project.ModTransformSpec{Position: []float32{60, 30}}, Components: project.ModComponents{Text: &project.TextComponentSpec{Value: "Score", FontSize: 24}}},
-			{ID: "hidden", Visible: new(false), Transform: project.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Size: []float32{100, 100}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+		mod.Elements = []compiler.ModElementSpec{
+			{ID: "panel", Transform: compiler.ModTransformSpec{Position: []float32{150, 70}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Size: []float32{80, 60}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+			{ID: "caption", Parent: "panel", Transform: compiler.ModTransformSpec{Position: []float32{60, 30}}, Components: project.ModComponents{Text: &project.TextComponentSpec{Value: "Score", FontSize: 24}}},
+			{ID: "hidden", Visible: new(false), Transform: compiler.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Size: []float32{100, 100}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 		}
 		return nil
 	}); err != nil {
@@ -94,11 +95,11 @@ func TestWorkspace2DFocusFitsOversizedModuleContent(t *testing.T) {
 	for _, space := range []project.CoordinateSpace{project.CoordinateSpaceUI, project.CoordinateSpaceWorld} {
 		t.Run(string(space), func(t *testing.T) {
 			a := workspaceEditorFixture(t)
-			if err := a.Document.EditMod("button", "Oversized module", func(mod *project.ModSpec) error {
+			if err := a.Document.EditMod("button", "Oversized module", func(mod *compiler.ModSpec) error {
 				mod.Space, mod.Components = space, project.ModComponents{}
-				mod.Elements = []project.ModElementSpec{
-					{ID: "content", Transform: project.ModTransformSpec{Position: []float32{1100, 800}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Size: []float32{1680, 1900}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
-					{ID: "hidden", Visible: new(false), Transform: project.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Size: []float32{100, 100}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+				mod.Elements = []compiler.ModElementSpec{
+					{ID: "content", Transform: compiler.ModTransformSpec{Position: []float32{1100, 800}, Rotation: []float32{0, 0, .3}}, Components: project.ModComponents{Size: []float32{1680, 1900}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+					{ID: "hidden", Visible: new(false), Transform: compiler.ModTransformSpec{Position: []float32{10000, 10000}}, Components: project.ModComponents{Size: []float32{100, 100}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 				}
 				return nil
 			}); err != nil {
@@ -153,13 +154,13 @@ func TestWorkspace2DModuleContentOutsideNominalViewportRendersAndPicks(t *testin
 
 			canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 900)
 			a := workspaceEditorFixture(t)
-			if err := a.Document.EditMod("button", "Content on every side of the origin", func(mod *project.ModSpec) error {
+			if err := a.Document.EditMod("button", "Content on every side of the origin", func(mod *compiler.ModSpec) error {
 				mod.Space, mod.Components = space, project.ModComponents{}
-				mod.Elements = []project.ModElementSpec{
-					{ID: "top-left", Transform: project.ModTransformSpec{Position: []float32{-800, -600}}},
-					{ID: "top-right", Transform: project.ModTransformSpec{Position: []float32{800, -600}}},
-					{ID: "bottom-left", Transform: project.ModTransformSpec{Position: []float32{-800, 600}}},
-					{ID: "bottom-right", Transform: project.ModTransformSpec{Position: []float32{800, 600}}},
+				mod.Elements = []compiler.ModElementSpec{
+					{ID: "top-left", Transform: compiler.ModTransformSpec{Position: []float32{-800, -600}}},
+					{ID: "top-right", Transform: compiler.ModTransformSpec{Position: []float32{800, -600}}},
+					{ID: "bottom-left", Transform: compiler.ModTransformSpec{Position: []float32{-800, 600}}},
+					{ID: "bottom-right", Transform: compiler.ModTransformSpec{Position: []float32{800, 600}}},
 				}
 				for i := range mod.Elements {
 					mod.Elements[i].Components.Size = []float32{40, 40}
@@ -226,14 +227,14 @@ func TestWorkspace2DRenderSceneHTMLGridAndAxes(t *testing.T) {
 
 	canvas := graphics.NewCanvas2D(rendertest.Activate(t, driver), 1600, 960)
 	a := workspaceEditorFixture(t)
-	if err := a.Document.CreateMod("panel", project.ModSpec{Space: project.CoordinateSpaceUI}); err != nil {
+	if err := a.Document.CreateMod("panel", compiler.ModSpec{Space: project.CoordinateSpaceUI}); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeWorkspaceFile(filepath.Join(a.Document.ProjectDir, "panel/resources/view.html"), []byte(`<style>@keyframes slide {from {transform:translateX(0px)} to {transform:translateX(20px)}} #live {animation:slide 1s linear infinite}</style><div id="live" style="width:80px;height:40px;background:#ff0000"></div>`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditMod("panel", "HTML", func(mod *project.ModSpec) error {
-		mod.Resources = map[string]project.ModResourceSpec{"view": {Kind: "html", Path: "resources/view.html"}}
+	if err := a.Document.EditMod("panel", "HTML", func(mod *compiler.ModSpec) error {
+		mod.Resources = map[string]compiler.ModResourceSpec{"view": {Kind: "html", Path: "resources/view.html"}}
 		mod.Components = project.ModComponents{Size: []float32{80, 40}, HTML: &project.ModHTMLSpec{Resource: "view"}}
 		return nil
 	}); err != nil {
@@ -604,8 +605,8 @@ func TestWorkspace2DWheelZoomBoundsAndAllocations(t *testing.T) {
 func TestWorkspace2DAnimationPrivateBindingAndHiddenHierarchy(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	hidden := false
-	if err := a.Document.EditMod("button", "Animate child", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{
+	if err := a.Document.EditMod("button", "Animate child", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{
 			{ID: "hidden", Visible: &hidden},
 			{ID: "child", Parent: "hidden", Components: project.ModComponents{Size: []float32{20, 20}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
 		}
@@ -670,13 +671,13 @@ func TestWorkspace2DAnimationPrivateBindingAndHiddenHierarchy(t *testing.T) {
 
 func TestWorkspace2DCameraPickingAndPlacementDrag(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.CreateMod("world", project.ModSpec{Space: project.CoordinateSpaceWorld, Components: project.ModComponents{Size: []float32{80, 80}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#00ff00"}}}}); err != nil {
+	if err := a.Document.CreateMod("world", compiler.ModSpec{Space: project.CoordinateSpaceWorld, Components: project.ModComponents{Size: []float32{80, 80}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#00ff00"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Document.AddInstance("world", "world", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.CreateMod("camera", project.ModSpec{Space: project.CoordinateSpaceWorld, Transform: project.ModTransformSpec{Rotation: []float32{0, 0, float32(math.Pi / 2)}}, Components: project.ModComponents{Camera2D: &project.ModCamera2DSpec{Scale: 2}}}); err != nil {
+	if err := a.Document.CreateMod("camera", compiler.ModSpec{Space: project.CoordinateSpaceWorld, Transform: compiler.ModTransformSpec{Rotation: []float32{0, 0, float32(math.Pi / 2)}}, Components: project.ModComponents{Camera2D: &project.ModCamera2DSpec{Scale: 2}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Document.AddInstance("camera", "camera", ""); err != nil {
@@ -770,7 +771,7 @@ func TestWorkspace2DStaticRenderAllocations(t *testing.T) {
 	}
 	a.handleEvent(htmlui.Event{ID: nameField, Kind: htmlui.EventInput, Value: "Button"})
 	checkPasses(true)
-	if err := a.Document.EditInstance("start", "Move", func(instance *project.ModInstanceSpec) error {
+	if err := a.Document.EditInstance("start", "Move", func(instance *compiler.ModInstanceSpec) error {
 		instance.Placement.Position = []float32{50, 60}
 		return nil
 	}); err != nil {

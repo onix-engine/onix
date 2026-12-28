@@ -134,13 +134,17 @@ Desktop uses resource directories plus compile overlays; Web preloads catalogs/p
 
 ## Mounting and scheduling
 
-`project.CompileProject` and `editor.CreateModuleProject` return a `*project.CompiledProject` containing `CompiledScene` and `CompiledMod` values. Compilation validates JSON, types and defaults and resolves indexes. Keep the compiled project immutable for the lifetime of the runtime. Pass the same source root to `app.LoadModules[P]` that you used for compilation. This call leaves window creation to the host. Headless logic can use `module.New[P]` directly. Windowed applications use `OnixOpenWindow` to apply window settings and `OnixModuleOptions` to supply private resources and static decoders before calling `Run`.
+Game entry points call `onix.OpenModuleProject()`. This reads the mounted binary project. In development, an unmounted game loads the source directory. When updating an existing game, change the receiver of `OpenModuleProject` from `project` to `onix` in the hand-written entry point.
+
+Authoring tools import `github.com/onix-engine/onix/project/compiler` for source documents, `CompileCache` and compilation. The `project` package owns runtime types and binary loading. Release games can use the generated registry without importing the compiler.
+
+`compiler.CompileProject` and `editor.CreateModuleProject` return a `*project.CompiledProject` containing `CompiledScene` and `CompiledMod` values. Compilation validates JSON, types and defaults and resolves indexes. Keep the compiled project immutable for the lifetime of the runtime. Pass the same source root to `app.LoadModules[P]` that you used for compilation. This call leaves window creation to the host. Headless logic can use `module.New[P]` directly. Windowed applications use `OnixOpenWindow` to apply window settings and `OnixModuleOptions` to supply private resources and static decoders before calling `Run`.
 
 Generated projects use one `OnixContentProfile` for mounting and preloading all registered scenes. The generator scans the used module definitions and their elements. `module.BaseContent` handles dimensions, pointer input and 2D uploads. Projects using sprites, materials, sprite shaders, text or 2D cameras get a writer for the selected families. An explicit `render2d` in `engine.features` selects the full `module.Render2D` writer for behavior-created content. HTML can render its own text with just the base writer.
 
 Declare systems needed by Go-created ECS content in `engine.features` and regenerate the bindings. `render3d` selects models, cameras, lighting, deformation and GPU uploads. `physics3d` selects rigid bodies, collider construction and collision events. Projects using both share the model mesh when cooking colliders. Standalone library calls such as a private physics world can run independently.
 
-The compiler collects system requirements from every registered scene in `CompiledProject.Systems`. `project.CompileBuildInputs` returns `*project.BuildInputs` with the compiled project, module selection, content families and decoder requirements. `BuildInputs.PackageInputs()` selects the definitions needed for a target. Only the embedded `CompiledProject` is serialized. Call `OnixInstallSystems(app)` before `app.LoadModules`. A host that supplies its own entry must install the systems listed in `compiled.Systems`. Loading rejects missing systems before mounting the entry. Regenerate the entry when a new scene or replacement catalog needs more systems.
+The compiler collects system requirements from every registered scene in `CompiledProject.Systems`. `compiler.CompileBuildInputs` returns `*compiler.BuildInputs` with the compiled project, module selection, content families and decoder requirements. `BuildInputs.PackageInputs()` selects the definitions needed for a target. Only the embedded `CompiledProject` is serialized. Call `OnixInstallSystems(app)` before `app.LoadModules`. A host that supplies its own entry must install the systems listed in `compiled.Systems`. Loading rejects missing systems before mounting the entry. Regenerate the entry when a new scene or replacement catalog needs more systems.
 
 Text renderers, text-capable module profiles and HTML register text layout on their ECS world. A headless host that creates `scene.Text2D` directly with a base profile should call `scene.RegisterTextLayout2D(world)` before loading scenes.
 
@@ -295,7 +299,7 @@ func (m *Mod) Destroy(*module.Context) error
 ```
 
 ```go
-compiled, err := project.CompileProject(os.DirFS(directory), ".")
+compiled, err := compiler.CompileProject(os.DirFS(directory), ".")
 ```
 
 For a new project, the editor also generates the typed registry.
@@ -318,7 +322,7 @@ entry, err := app.LoadModules[module.FullContent](compiled, registry, module.Opt
 ```
 
 ```go
-compiled, source, err := project.OpenModuleProject()
+compiled, source, err := onix.OpenModuleProject()
 registry, err := OnixRegistry()
 app := onix.NewApp()
 if err := OnixInstallSystems(app); err != nil { panic(err) }

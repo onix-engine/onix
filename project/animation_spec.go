@@ -132,7 +132,7 @@ func (s AnimationClipSpec) Validate() error {
 		return nil
 	}, func(_ int, track AnimationTrackSpec[TextureSpec]) error {
 		for keyIndex := range track.Keyframes {
-			if err := track.Keyframes[keyIndex].Value.validate(false); err != nil {
+			if err := track.Keyframes[keyIndex].Value.Validate(false); err != nil {
 				return errutil.Wrap(animationKeyName(track.Binding, keyIndex)+" texture ", err)
 			}
 		}

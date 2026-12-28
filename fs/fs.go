@@ -35,7 +35,8 @@ type backend interface {
 
 var defaultFileSystem atomic.Pointer[FileSystem]
 
-func init() {
+// Keep platform storage unreachable in programs that only read bundled data.
+func initDefault() *FileSystem {
 	root, err := platformDefaultRoot()
 	if err != nil {
 		panic(err)
@@ -44,7 +45,11 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	defaultFileSystem.Store(fileSystem)
+	// A concurrent Mount always wins over lazy initialization.
+	if defaultFileSystem.CompareAndSwap(nil, fileSystem) {
+		return fileSystem
+	}
+	return defaultFileSystem.Load()
 }
 
 // New creates an isolated filesystem rooted at root. Names passed to its
@@ -59,7 +64,10 @@ func New(root string) (*FileSystem, error) {
 
 // Default returns the process-wide filesystem used by package-level helpers.
 func Default() *FileSystem {
-	return defaultFileSystem.Load()
+	if current := defaultFileSystem.Load(); current != nil {
+		return current
+	}
+	return initDefault()
 }
 
 // Mount replaces the process-wide filesystem with one rooted at root.

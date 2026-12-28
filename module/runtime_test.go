@@ -10,6 +10,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -22,7 +23,7 @@ func compileFixture(t testing.TB, files map[string]string) (*project.CompiledPro
 	for name, data := range files {
 		source[name] = &fstest.MapFile{Data: []byte(data)}
 	}
-	compiled, err := project.CompileProject(source, ".")
+	compiled, err := compiler.CompileProject(source, ".")
 	if err != nil {
 		t.Fatal(err)
 	}

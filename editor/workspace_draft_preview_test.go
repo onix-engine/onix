@@ -6,6 +6,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -23,7 +24,7 @@ func TestWorkspaceDetailsVisibilityLivePreview(t *testing.T) {
 			if threeD {
 				a, context = workspace3DEditorFixture(t, nil)
 				id = "model"
-				if err := a.Document.EditMod("button", "Use world coordinates", func(mod *project.ModSpec) error {
+				if err := a.Document.EditMod("button", "Use world coordinates", func(mod *compiler.ModSpec) error {
 					mod.Space = project.CoordinateSpaceWorld
 					return nil
 				}); err != nil {

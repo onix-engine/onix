@@ -29,7 +29,7 @@ type galleryFixture struct {
 
 func loadRigby2D(t *testing.T) galleryFixture {
 	t.Helper()
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	if err != nil {
 		t.Fatal(err)
 	}

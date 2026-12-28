@@ -106,6 +106,14 @@ func (spec SegmentCollider2DSpec) component() enginephysics.SegmentCollider2D {
 	return collider
 }
 
+// ValidatePhysics checks all collider and rigid body settings in the module.
+func (components ModComponents) ValidatePhysics(name, id string) error {
+	if err := validatePhysics2DComponents(name, id, components); err != nil {
+		return err
+	}
+	return validatePhysics3DComponents(name, id, components)
+}
+
 func validatePhysics2DComponents(name, id string, components ModComponents) error {
 	if components.RigidBody2D == nil && (components.CircleCollider2D != nil || components.BoxCollider2D != nil || components.SegmentCollider2D != nil) {
 		return errors.New(name + " game object " + strconv.Quote(id) + " collider requires rigidBody2D")

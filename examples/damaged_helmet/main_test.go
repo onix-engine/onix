@@ -9,7 +9,6 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
-	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -18,7 +17,7 @@ import (
 // Run through builder test to exercise packaged resources as well as source
 // assets. This loads the real model and HDR without opening a window.
 func TestDamagedHelmetComparison(t *testing.T) {
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	if err != nil {
 		t.Fatal(err)
 	}

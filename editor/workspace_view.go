@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -176,7 +177,7 @@ func (a *ModuleEditor) numericVectorFields(b *editorVNodeView, target DocumentID
 	b.close()
 }
 
-func (a *ModuleEditor) transform(b *editorVNodeView, target DocumentID, pointer string, value project.ModTransformSpec) {
+func (a *ModuleEditor) transform(b *editorVNodeView, target DocumentID, pointer string, value compiler.ModTransformSpec) {
 	b.open("div", pointer, "class", "transform-properties")
 	a.vector(b, target, pointer+"/position", "Position", value.Position, axesXYZ, 0)
 	rotation := value.Rotation
@@ -192,7 +193,7 @@ func (a *ModuleEditor) transform(b *editorVNodeView, target DocumentID, pointer 
 
 // Resolve the instance and patch path in one traversal. Build
 // path strings only for the matching branch, rather than every visited node.
-func locateWorkspaceInstance(values []project.ModInstanceSpec, id string) (*project.ModInstanceSpec, string) {
+func locateWorkspaceInstance(values []compiler.ModInstanceSpec, id string) (*compiler.ModInstanceSpec, string) {
 	for i := range values {
 		instance := &values[i]
 		if instance.ID == id {
@@ -207,7 +208,7 @@ func locateWorkspaceInstance(values []project.ModInstanceSpec, id string) (*proj
 
 func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 	a.animation.Detail = workspaceAnimationDetail{}
-	var instance *project.ModInstanceSpec
+	var instance *compiler.ModInstanceSpec
 	var pointer string
 	if a.Selected != "" {
 		instance, pointer = locateWorkspaceInstance(a.viewScene(a.Document.Active).Modules, a.Selected)
@@ -294,7 +295,7 @@ func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 	}
 }
 
-func (a *ModuleEditor) instanceOverrides(b *editorVNodeView, target DocumentID, pointer string, instance *project.ModInstanceSpec, slots map[string]project.SlotSpec) {
+func (a *ModuleEditor) instanceOverrides(b *editorVNodeView, target DocumentID, pointer string, instance *compiler.ModInstanceSpec, slots map[string]compiler.SlotSpec) {
 	open := false
 	for _, name := range sortedWorkspaceKeys(slots) {
 		slot := slots[name]
@@ -382,7 +383,7 @@ func (a *ModuleEditor) definitionSize(mod *ModDocument) [3]float32 {
 	return [3]float32{highX - lowX, highY - lowY}
 }
 
-func (a *ModuleEditor) slotInspector(b *editorVNodeView, target DocumentID, name string, slot project.SlotSpec) {
+func (a *ModuleEditor) slotInspector(b *editorVNodeView, target DocumentID, name string, slot compiler.SlotSpec) {
 	pointer := "/slots/" + strings.ReplaceAll(name, "~", "~0")
 	detailHeader(b, name)
 	a.section(b, "slot-details", "Slot")
@@ -408,11 +409,11 @@ func (a *ModuleEditor) slotInspector(b *editorVNodeView, target DocumentID, name
 
 // selectedElementIndex resolves the tree selection against the viewed
 // definition, so a deleted or renamed element falls back to the module panel.
-func (a *ModuleEditor) selectedElementIndex(elements []project.ModElementSpec) (int, bool) {
+func (a *ModuleEditor) selectedElementIndex(elements []compiler.ModElementSpec) (int, bool) {
 	if a.selectedElement == "" || a.editingModule.Scene == "" {
 		return 0, false
 	}
-	index := slices.IndexFunc(elements, func(element project.ModElementSpec) bool { return element.ID == a.selectedElement })
+	index := slices.IndexFunc(elements, func(element compiler.ModElementSpec) bool { return element.ID == a.selectedElement })
 	return index, index >= 0
 }
 
@@ -691,7 +692,7 @@ func (a *ModuleEditor) stagePatches(patches map[DocumentID][]DocumentPatch) erro
 // stagedViewEntry caches one decoded staged document, keyed by source identity.
 // Staged JSON is replaced wholesale, never edited in place, so this cannot go stale.
 type stagedViewSpec interface {
-	project.ModSpec | project.SceneSpec
+	compiler.ModSpec | compiler.SceneSpec
 }
 
 type stagedViewEntry[T stagedViewSpec] struct {
@@ -712,7 +713,7 @@ func stagedView[T stagedViewSpec](cache map[DocumentID]stagedViewEntry[T], targe
 	return spec, true
 }
 
-func (a *ModuleEditor) viewMod(id project.ModID) project.ModSpec {
+func (a *ModuleEditor) viewMod(id project.ModID) compiler.ModSpec {
 	mod := a.Document.Mods[id]
 	target := mod.file
 	data := a.staged[target]
@@ -720,7 +721,7 @@ func (a *ModuleEditor) viewMod(id project.ModID) project.ModSpec {
 		return mod.Spec
 	}
 	if a.viewMods == nil {
-		a.viewMods = make(map[DocumentID]stagedViewEntry[project.ModSpec], 1)
+		a.viewMods = make(map[DocumentID]stagedViewEntry[compiler.ModSpec], 1)
 	}
 	if spec, ok := stagedView(a.viewMods, target, data); ok {
 		return spec
@@ -728,14 +729,14 @@ func (a *ModuleEditor) viewMod(id project.ModID) project.ModSpec {
 	return mod.Spec
 }
 
-func (a *ModuleEditor) viewScene(id project.SceneID) project.SceneSpec {
+func (a *ModuleEditor) viewScene(id project.SceneID) compiler.SceneSpec {
 	target := sceneDocumentID(id)
 	data := a.staged[target]
 	if data == nil {
 		return a.Document.Scenes[id].Spec
 	}
 	if a.viewScenes == nil {
-		a.viewScenes = make(map[DocumentID]stagedViewEntry[project.SceneSpec], 1)
+		a.viewScenes = make(map[DocumentID]stagedViewEntry[compiler.SceneSpec], 1)
 	}
 	if spec, ok := stagedView(a.viewScenes, target, data); ok {
 		return spec

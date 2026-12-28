@@ -9,6 +9,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	engineui "github.com/onix-engine/onix/ui"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/onix-engine/onix/window"
@@ -189,8 +190,8 @@ func (a *ModuleEditor) chromeAction(id string) bool {
 			return true
 		}
 		clear(a.selection)
-		var selectInstances func([]project.ModInstanceSpec)
-		selectInstances = func(values []project.ModInstanceSpec) {
+		var selectInstances func([]compiler.ModInstanceSpec)
+		selectInstances = func(values []compiler.ModInstanceSpec) {
 			for _, value := range values {
 				a.selection[value.ID] = true
 				selectInstances(value.Children)

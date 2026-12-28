@@ -9,12 +9,13 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 )
 
 func appModuleFixture(t *testing.T, mod string) *project.CompiledProject {
 	t.Helper()
-	compiled, err := project.CompileProject(fstest.MapFS{
+	compiled, err := compiler.CompileProject(fstest.MapFS{
 		"resources/project.json":     &fstest.MapFile{Data: []byte(`{"entry":"main.json","scenes":["main.json"],"clearColor":"#123456"}`)},
 		"resources/scenes/main.json": &fstest.MapFile{Data: []byte(`{"modules":[{"id":"a","mod":"mod"}]}`)},
 		"mod/mod.json":               &fstest.MapFile{Data: []byte(mod)},
@@ -450,7 +451,7 @@ func TestAppModulePendingRequestsPreventIdleUntilTimeout(t *testing.T) {
 	defer app.Destroy()
 	app.SetRenderMode(RenderOnDemand)
 	app.SetIdleEnabled(true)
-	compiled, err := project.CompileProject(fstest.MapFS{
+	compiled, err := compiler.CompileProject(fstest.MapFS{
 		"resources/project.json":     &fstest.MapFile{Data: []byte(`{"entry":"main.json","scenes":["main.json"]}`)},
 		"resources/scenes/main.json": &fstest.MapFile{Data: []byte(`{"modules":[{"id":"a","mod":"service"}]}`)},
 		"service/mod.json":           &fstest.MapFile{Data: []byte(`{}`)},

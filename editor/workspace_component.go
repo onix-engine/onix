@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	editorresources "github.com/onix-engine/onix/editor/resources"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/ui/html"
 )
 
@@ -270,7 +271,7 @@ func renderWorkspaceScenes(context html.RenderContext[workspaceComponentProps, w
 	}
 	if a.editingModule.Scene != "" {
 		if instance := a.Document.Instance(a.editingModule.ID); instance != nil {
-			a.sceneTree(b, a.editingModule.Scene, []project.ModInstanceSpec{*instance}, "", 0, true)
+			a.sceneTree(b, a.editingModule.Scene, []compiler.ModInstanceSpec{*instance}, "", 0, true)
 		}
 		view.Keyed("rows", b.nodes())
 		return
@@ -300,7 +301,7 @@ func renderWorkspaceScenes(context html.RenderContext[workspaceComponentProps, w
 	view.Keyed("rows", b.nodes())
 }
 
-func (a *ModuleEditor) sceneTree(b *editorVNodeView, sceneID project.SceneID, values []project.ModInstanceSpec, parent string, depth int, edit bool) {
+func (a *ModuleEditor) sceneTree(b *editorVNodeView, sceneID project.SceneID, values []compiler.ModInstanceSpec, parent string, depth int, edit bool) {
 	for i, instance := range values {
 		row := workspaceTreeRow{Scene: sceneID, ID: instance.ID, Parent: parent, Index: i, Depth: depth, Mod: instance.Mod}
 		a.rows = append(a.rows, row)
@@ -387,16 +388,16 @@ func (a *ModuleEditor) moduleDeclarationTree[V any](b *editorVNodeView, row work
 	}
 }
 
-func workspaceResourceTreeInfo(resource project.ModResourceSpec) (label, icon, title string) {
+func workspaceResourceTreeInfo(resource compiler.ModResourceSpec) (label, icon, title string) {
 	return string(resource.Kind), "onix-file-icons/" + editorresources.FileIconName(resource.Path, false), resource.Path
 }
 
-func workspaceSlotTreeInfo(slot project.SlotSpec) (label, icon, title string) {
+func workspaceSlotTreeInfo(slot compiler.SlotSpec) (label, icon, title string) {
 	return string(slot.Type), "onix-leftbar/component.svg", string(slot.Type)
 }
 
 // modElements reads one definition's elements, including staged edits.
-func (a *ModuleEditor) modElements(mod project.ModID) []project.ModElementSpec {
+func (a *ModuleEditor) modElements(mod project.ModID) []compiler.ModElementSpec {
 	if value := a.Document.Mods[mod]; value == nil || value.Deleted {
 		return nil
 	}
@@ -405,7 +406,7 @@ func (a *ModuleEditor) modElements(mod project.ModID) []project.ModElementSpec {
 
 // elementTree lists an instance's definition elements inside the module's
 // exclusive editing space; add/remove edits land on the shared mod.json.
-func (a *ModuleEditor) elementTree(b *editorVNodeView, sceneID project.SceneID, owner string, mod project.ModID, parent string, elements []project.ModElementSpec, depth int) {
+func (a *ModuleEditor) elementTree(b *editorVNodeView, sceneID project.SceneID, owner string, mod project.ModID, parent string, elements []compiler.ModElementSpec, depth int) {
 	siblings := a.elementTreeIndex.branches[parent]
 	if depth == 0 && a.editingElement != "" {
 		siblings.First, siblings.Count = a.editingIndex, 1

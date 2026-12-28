@@ -22,7 +22,7 @@ func TestRenderQualityBinarySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	camera, err := spec.renderSettings()
+	camera, err := spec.RenderSettings()
 	if err != nil {
 		t.Fatal(err)
 	}

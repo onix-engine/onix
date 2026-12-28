@@ -7,7 +7,7 @@ import (
 )
 
 func main() {
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	if err != nil {
 		panic(err)
 	}

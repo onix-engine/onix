@@ -6,6 +6,10 @@ Default output is `resources/catalog.bin` plus `resources/base.dat`. `ONIXCAT3` 
 
 ## Build preprocessing
 
+The release builder combines the project profile with the final resource scan and supplies a per-build Go overlay. The compiler folds the selected constants and the linker discards unreachable implementations. The overlay also removes the Ultra HDR and Markdown syntax imports when those features are disabled. A single bundled Web or WeChat package uses the base reader, so the linker can drop the remote loader. Named packages and dynamic catalogs retain transport.
+
+A direct `go build -tags onix_release` uses full feature defaults and requires a mounted binary project. Use `go run ./editor/cmd/onix build -platform linux -mode release ./examples/2048` from the engine checkout to run preprocessing and automatic trimming. Replace the platform and project path as needed.
+
 For model indices and other `uint32` slices the packer uses signed differences
 between consecutive values when the entire block is smaller, including its
 marker. Both encodings decode directly into the destination slice.
@@ -28,7 +32,7 @@ Set `"precompileHTML": true` in `resources/packages.json` to compile declared HT
 
 With `staticHTML` and `precompileHTML` enabled, set `"omitUnusedCSSParser": true` when Go code never writes inline styles or supplies new CSS at runtime. Class, attribute and interaction changes still match the packaged selectors. The release builder checks all compiled sheets together with the default rules. It keeps the general declaration parser for inline styles, external stylesheets, dynamic packages, keyframes and declarations the smaller runtime cannot evaluate. The resource cache records this decision.
 
-Markdown code fences use the built-in language rules in `internal/textmate`. Unrecognized language IDs render as plain code. Projects using `ui-markdown` can set `"omitMarkdownHighlighting": true` in `resources/packages.json` to render fenced code blocks as plain code in release builds. Language classes, escaped code and whitespace are preserved. This omits the built-in Onix tokenizer and syntax themes from the Markdown renderer. Debug builds use the standard highlighter. Standalone Go builds can select the same renderer with `-tags onix_no_markdown_highlighting`.
+Markdown code fences use the built-in language rules in `internal/textmate`. Unrecognized language IDs render as plain code. Projects using `ui-markdown` can set `"omitMarkdownHighlighting": true` in `resources/packages.json` to render fenced code blocks as plain code in release builds. Language classes, escaped code and whitespace are preserved. This omits the built-in Onix tokenizer and syntax themes from the Markdown renderer. Debug builds use the standard highlighter.
 
 A release with only `base.dat` mounts a single indexed reader. Named packages and debug builds select the full manager. For single-package releases set `"dynamicPackages": true` in `resources/packages.json` if your code or a dependency uses the default manager, loads packages dynamically, or replaces the catalog via `ONIX_RESOURCE_DIR`. The build does not inspect Go dependencies to infer this setting.
 
@@ -85,9 +89,9 @@ Set `"omitUnusedTextLayout": true` inside `staticScene` when all text comes from
 
 Add `"staticScene": {}` to `resources/packages.json` to let release builds omit unused cached text outputs and UI paint lists. Visual slots and declared font resources keep cached outputs. HTML components and the `ui-html` and `ui-markdown` engine features keep paint lists. The builder checks modules used by every registered scene, including their child elements.
 
-Declare any additional use from Go in the same object, for example `"staticScene": {"renderOutputs": true}` for a custom output consumer or font service, or `{"paintLists": true}` for hand-built UI paint lists. Projects that omit `staticScene`, and debug builds, include both capabilities. Standalone Go applications can select the same release configuration with the build tags `onix_release,onix_no_render_outputs,onix_no_paint_lists`, removing either omission tag when the application uses that feature.
+Declare any additional use from Go in the same object, for example `"staticScene": {"renderOutputs": true}` for a custom output consumer or font service, or `{"paintLists": true}` for hand-built UI paint lists. Projects that omit `staticScene`, and debug builds, include both capabilities.
 
-Set `"omitUnusedSpriteLayers": true` inside `staticScene` when all layered sprites are accounted for by the project. Release builds then omit the default layered-sprite renderer where possible. The builder retains it for authored layout, native controls, Markdown and HTML that can contain images. With `staticHTML`, packaged pages without images can omit it. Go code that creates `scene.SpriteLayers2D` can keep the default setting or explicitly call `scene.RegisterSpriteLayersRenderer2D(world)`. Standalone release builds can omit the default registration with the `onix_no_default_sprite_layers` tag.
+Set `"omitUnusedSpriteLayers": true` inside `staticScene` when all layered sprites are accounted for by the project. Release builds then omit the default layered-sprite renderer where possible. The builder retains it for authored layout, native controls, Markdown and HTML that can contain images. With `staticHTML`, packaged pages without images can omit it. Go code that creates `scene.SpriteLayers2D` can keep the default setting or explicitly call `scene.RegisterSpriteLayersRenderer2D(world)`.
 
 Set `"omitUnusedEffectSnapshots": true` inside `staticScene` to omit snapshot storage operations for particles, tilemaps and Rigby2D when the project uses none of them. Declaring any of the three features or using dynamic packages keeps all three. If Go code registers one of these renderers directly, declare the corresponding engine feature or leave this option disabled.
 

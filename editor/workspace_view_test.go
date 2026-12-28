@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/html/parse"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	engineui "github.com/onix-engine/onix/ui"
@@ -53,10 +54,10 @@ func workspaceEditorFixture(t *testing.T) *ModuleEditor {
 func TestWorkspaceEditorPreviewsPrivatePartsWithRuntimeComponents(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	center := scene.AnchorCenter
-	if err := a.Document.EditMod("button", "Add private parts", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{
-			{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{4, 5}}, Components: project.ModComponents{Anchor: &center, Size: []float32{30, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
-			{ID: "child", Parent: "parent", Transform: project.ModTransformSpec{Position: []float32{2, 3}}, Components: project.ModComponents{Size: []float32{2, 2}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
+	if err := a.Document.EditMod("button", "Add private parts", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{
+			{ID: "parent", Transform: compiler.ModTransformSpec{Position: []float32{4, 5}}, Components: project.ModComponents{Anchor: &center, Size: []float32{30, 10}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ff0000"}}}},
+			{ID: "child", Parent: "parent", Transform: compiler.ModTransformSpec{Position: []float32{2, 3}}, Components: project.ModComponents{Size: []float32{2, 2}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 		}
 		return nil
 	}); err != nil {
@@ -79,7 +80,7 @@ func TestWorkspaceEditorPreviewsPrivatePartsWithRuntimeComponents(t *testing.T) 
 		t.Fatal("private sprite did not use runtime anchor and size")
 	}
 	root, childEntity, other := row.root, row.parts[1], v.rows[2].root
-	if err := a.Document.EditInstance("start", "Move placement", func(instance *project.ModInstanceSpec) error {
+	if err := a.Document.EditInstance("start", "Move placement", func(instance *compiler.ModInstanceSpec) error {
 		instance.Placement.Position = []float32{34, 44}
 		return nil
 	}); err != nil {
@@ -176,21 +177,21 @@ func TestWorkspaceModuleInspectorUsesContentSize(t *testing.T) {
 		}
 	}
 	assertSize("120", "40") // Root sprite size without components.size.
-	if err := a.Document.EditMod("button", "Background element", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Background element", func(mod *compiler.ModSpec) error {
 		mod.Components = project.ModComponents{}
 		mod.Space = project.CoordinateSpaceUI
 		mod.Transform.Scale = []float32{3, 3}
-		mod.Elements = []project.ModElementSpec{{ID: "background", Components: project.ModComponents{Size: []float32{720, 1280}}}}
+		mod.Elements = []compiler.ModElementSpec{{ID: "background", Components: project.ModComponents{Size: []float32{720, 1280}}}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	assertSize("720", "1280") // Element bounds exclude module/scene placement and scale.
-	if err := a.Document.EditMod("button", "Nested sprites", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{
-			{ID: "parent", Transform: project.ModTransformSpec{Position: []float32{50, 30}, Scale: []float32{2, 3}}},
+	if err := a.Document.EditMod("button", "Nested sprites", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{
+			{ID: "parent", Transform: compiler.ModTransformSpec{Position: []float32{50, 30}, Scale: []float32{2, 3}}},
 			{ID: "child", Parent: "parent", Components: project.ModComponents{Size: []float32{10, 20}, Sprite: &project.ModSpriteSpec{}}},
-			{ID: "sibling", Transform: project.ModTransformSpec{Position: []float32{80, 40}}, Components: project.ModComponents{Size: []float32{10, 20}}},
+			{ID: "sibling", Transform: compiler.ModTransformSpec{Position: []float32{80, 40}}, Components: project.ModComponents{Size: []float32{10, 20}}},
 		}
 		return nil
 	}); err != nil {
@@ -234,8 +235,8 @@ func TestWorkspaceInspectorShowsNestedInstanceProperties(t *testing.T) {
 
 func TestWorkspaceInspectorShowsSelectedTreeElement(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Add elements", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "face", Transform: project.ModTransformSpec{Position: []float32{4, 5}}}, {ID: "glow", Parent: "face"}}
+	if err := a.Document.EditMod("button", "Add elements", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "face", Transform: compiler.ModTransformSpec{Position: []float32{4, 5}}}, {ID: "glow", Parent: "face"}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -377,7 +378,7 @@ func TestWorkspaceSceneInspectorCommitsOnlyPosition(t *testing.T) {
 
 func TestWorkspaceEditorHTMLSemanticsAndEscaping(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Unsafe title", func(mod *project.ModSpec) error { mod.Name = `<script>"&`; return nil }); err != nil {
+	if err := a.Document.EditMod("button", "Unsafe title", func(mod *compiler.ModSpec) error { mod.Name = `<script>"&`; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.Selected = "start"
@@ -427,8 +428,8 @@ func TestWorkspaceEditorHTMLSemanticsAndEscaping(t *testing.T) {
 
 func TestWorkspaceEditorInvalidDraftCloseAndDiscardNavigation(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Integer slot fixture", func(mod *project.ModSpec) error {
-		mod.Slots["text"] = project.SlotSpec{Type: project.IntValue, Default: json.RawMessage(`0`)}
+	if err := a.Document.EditMod("button", "Integer slot fixture", func(mod *compiler.ModSpec) error {
+		mod.Slots["text"] = compiler.SlotSpec{Type: project.IntValue, Default: json.RawMessage(`0`)}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -482,7 +483,7 @@ func TestWorkspaceEditorRetainedPreviewAndStableFrameAllocations(t *testing.T) {
 	}
 	start, again, other := a.viewport2D.rows[0].root, a.viewport2D.rows[1].root, a.viewport2D.rows[2].root
 	otherRevision := a.viewport2D.rows[2].revision
-	if err := a.Document.EditMod("button", "Preview edit", func(mod *project.ModSpec) error { mod.Transform.Position = []float32{40, 50}; return nil }); err != nil {
+	if err := a.Document.EditMod("button", "Preview edit", func(mod *compiler.ModSpec) error { mod.Transform.Position = []float32{40, 50}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.changed()
@@ -538,7 +539,7 @@ func TestWorkspaceEditorPointerSelectionAndPlacementDragSingleUndo(t *testing.T)
 	if err := a.Document.MoveInstance("again", "start", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditScene(a.Document.Active, "Scale scene", func(spec *project.SceneSpec) error { spec.Transform.Scale = []float32{2, 2}; return nil }); err != nil {
+	if err := a.Document.EditScene(a.Document.Active, "Scale scene", func(spec *compiler.SceneSpec) error { spec.Transform.Scale = []float32{2, 2}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	world := ecs.NewWorld()
@@ -601,7 +602,7 @@ func TestWorkspaceEditorOpenInvalidatesPriorPreviewAndDrafts(t *testing.T) {
 	}
 	original := a.viewport2D.world
 	other := workspaceFixture(t)
-	if err := other.EditMod("button", "Color", func(mod *project.ModSpec) error { mod.Components.Sprite.Texture.Color = "#ff0000"; return nil }); err != nil {
+	if err := other.EditMod("button", "Color", func(mod *compiler.ModSpec) error { mod.Components.Sprite.Texture.Color = "#ff0000"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if err := other.Save(); err != nil {

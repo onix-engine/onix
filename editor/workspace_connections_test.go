@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 func enableButtonBehavior(t *testing.T, w *WorkspaceDocument) {
 	t.Helper()
-	if err := w.EditMod("button", "Set behavior", func(mod *project.ModSpec) error {
+	if err := w.EditMod("button", "Set behavior", func(mod *compiler.ModSpec) error {
 		mod.Behavior = "Mod"
 		return nil
 	}); err != nil {
@@ -29,25 +29,25 @@ func TestWorkspaceInstanceConnections(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(want ...project.ConnectionSpec) {
+	check := func(want ...compiler.ConnectionSpec) {
 		t.Helper()
 		if got := w.Scene().Spec.Connections; !slices.Equal(got, want) {
 			t.Fatalf("connections = %+v, want %+v", got, want)
 		}
 	}
 	must(w.AddInstance("child", "button", "start"))
-	links := []project.ConnectionSpec{
+	links := []compiler.ConnectionSpec{
 		{From: "$input", To: "start.Input"},
 		{From: "start.Click", To: "child.React"},
 		{From: "child.Done", To: "again.Finish"},
 		{From: "again.Click", To: "start.React"},
 		{From: "again.Click", To: "again.React"},
 	}
-	must(w.EditScene(w.Active, "Connect", func(s *project.SceneSpec) error {
+	must(w.EditScene(w.Active, "Connect", func(s *compiler.SceneSpec) error {
 		s.Connections = links
 		return nil
 	}))
-	must(w.EditInstance("start", "Rename", func(m *project.ModInstanceSpec) error {
+	must(w.EditInstance("start", "Rename", func(m *compiler.ModInstanceSpec) error {
 		m.ID = "first"
 		return nil
 	}))
@@ -58,7 +58,7 @@ func TestWorkspaceInstanceConnections(t *testing.T) {
 	check(links...)
 	must(w.Redo())
 	must(w.DuplicateInstance("first", "copy"))
-	internal := project.ConnectionSpec{From: "copy.Click", To: "copy_child.React"}
+	internal := compiler.ConnectionSpec{From: "copy.Click", To: "copy_child.React"}
 	check(append(renamed, internal)...)
 	must(w.DeleteInstance("first"))
 	check(links[4], internal)
@@ -106,7 +106,7 @@ func TestWorkspaceConnectionDrafts(t *testing.T) {
 	if err := a.applyDrafts(); err != nil {
 		t.Fatal(err)
 	}
-	want := []project.ConnectionSpec{{From: "$input", To: "start.Input"}, {From: "start.Pressed", To: "again.Handle"}}
+	want := []compiler.ConnectionSpec{{From: "$input", To: "start.Input"}, {From: "start.Pressed", To: "again.Handle"}}
 	if got := a.Document.Scene().Spec.Connections; !slices.Equal(got, want) {
 		t.Fatalf("saved connections = %+v", got)
 	}
@@ -150,7 +150,7 @@ func (*MainScene) Display(*module.Context, int) error { return nil }
 	if err := w.AddInstance("child", "button", "start"); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.EditScene(w.Active, "Attach scene behavior", func(spec *project.SceneSpec) error {
+	if err := w.EditScene(w.Active, "Attach scene behavior", func(spec *compiler.SceneSpec) error {
 		spec.Behavior = "MainScene"
 		return nil
 	}); err != nil {
@@ -214,7 +214,7 @@ func TestWorkspaceConnectionPickerFiltersAndKeepsDrafts(t *testing.T) {
 	if err := a.applyDrafts(); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.Scene().Spec.Connections; !slices.Equal(got, []project.ConnectionSpec{{From: "$input", To: "child.Input"}}) {
+	if got := w.Scene().Spec.Connections; !slices.Equal(got, []compiler.ConnectionSpec{{From: "$input", To: "child.Input"}}) {
 		t.Fatalf("unexpected saved connection: %+v", got)
 	}
 	if err := w.Undo(); err != nil || len(w.Scene().Spec.Connections) != 0 {
@@ -249,7 +249,7 @@ func TestWorkspaceConnectionPickerRefreshesSourcesAndInstances(t *testing.T) {
 		t.Fatal("refresh kept stale port names")
 	}
 	ports = w.ports
-	if err := w.EditInstance("start", "Rename", func(m *project.ModInstanceSpec) error { m.ID = "first"; return nil }); err != nil {
+	if err := w.EditInstance("start", "Rename", func(m *compiler.ModInstanceSpec) error { m.ID = "first"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if p := w.scenePorts(); p != ports || p.outputs["start.Clicked"].payload != "" || p.outputs["first.Clicked"].payload == "" {
@@ -296,7 +296,7 @@ func TestWorkspaceConnectionPickerSharesOptionsAcrossRows(t *testing.T) {
 	if err := a.applyDrafts(); err != nil {
 		t.Fatal(err)
 	}
-	want := []project.ConnectionSpec{{From: "$input", To: "child.Input"}, {From: "start.Changed", To: "Display"}}
+	want := []compiler.ConnectionSpec{{From: "$input", To: "child.Input"}, {From: "start.Changed", To: "Display"}}
 	if !slices.Equal(w.Scene().Spec.Connections, want) {
 		t.Fatalf("multi-row draft saved incorrectly: %+v", w.Scene().Spec.Connections)
 	}

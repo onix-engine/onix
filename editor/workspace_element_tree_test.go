@@ -7,7 +7,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
@@ -15,12 +15,12 @@ func TestWorkspaceOutlinerDeletesRightClickedElementAfterScroll(t *testing.T) {
 	for _, offset := range []float32{0, -560} {
 		t.Run(fmt.Sprint(offset), func(t *testing.T) {
 			a := workspaceEditorFixture(t)
-			if err := a.Document.EditMod("button", "Tree fixture", func(mod *project.ModSpec) error {
+			if err := a.Document.EditMod("button", "Tree fixture", func(mod *compiler.ModSpec) error {
 				mod.Elements = nil
 				for i := range 48 {
-					mod.Elements = append(mod.Elements, project.ModElementSpec{ID: fmt.Sprintf("node%d", i)})
+					mod.Elements = append(mod.Elements, compiler.ModElementSpec{ID: fmt.Sprintf("node%d", i)})
 				}
-				mod.Elements = append(mod.Elements, project.ModElementSpec{ID: "child", Parent: "node22"})
+				mod.Elements = append(mod.Elements, compiler.ModElementSpec{ID: "child", Parent: "node22"})
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -79,9 +79,9 @@ func TestWorkspaceOutlinerDeletesRightClickedElementAfterScroll(t *testing.T) {
 
 func TestWorkspaceOutlinerElementsExpandOneLevelAndKeepInstanceState(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Nested elements", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Nested elements", func(mod *compiler.ModSpec) error {
 		// Siblings need not be contiguous in the module definition.
-		mod.Elements = []project.ModElementSpec{
+		mod.Elements = []compiler.ModElementSpec{
 			{ID: "root"}, {ID: "child", Parent: "root"}, {ID: "leaf", Parent: "child"},
 			{ID: "other"}, {ID: "sibling", Parent: "root"},
 		}
@@ -157,7 +157,7 @@ func TestWorkspaceOutlinerElementsExpandOneLevelAndKeepInstanceState(t *testing.
 }
 
 func TestWorkspaceOutlinerElementTreeIndexReusesMemory(t *testing.T) {
-	elements := []project.ModElementSpec{{ID: "child", Parent: "root"}, {ID: "root"}, {ID: "other"}, {ID: "leaf", Parent: "child"}}
+	elements := []compiler.ModElementSpec{{ID: "child", Parent: "root"}, {ID: "root"}, {ID: "other"}, {ID: "leaf", Parent: "child"}}
 	var tree workspaceElementTree
 	tree.reset(elements)
 	if allocations := testing.AllocsPerRun(100, func() { tree.reset(elements) }); allocations != 0 {
@@ -167,8 +167,8 @@ func TestWorkspaceOutlinerElementTreeIndexReusesMemory(t *testing.T) {
 
 func TestWorkspaceOutlinerParentElementDoubleClickOpensAnimation(t *testing.T) {
 	a := animationEditorFixture(t)
-	if err := a.Document.EditMod("button", "Add child", func(mod *project.ModSpec) error {
-		mod.Elements = append(mod.Elements, project.ModElementSpec{ID: "child", Parent: "face"})
+	if err := a.Document.EditMod("button", "Add child", func(mod *compiler.ModSpec) error {
+		mod.Elements = append(mod.Elements, compiler.ModElementSpec{ID: "child", Parent: "face"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

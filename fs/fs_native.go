@@ -16,6 +16,11 @@ type nativeBackend struct {
 	root string
 }
 
+// Resolve a native root at startup, before the application can change directory.
+func init() {
+	initDefault()
+}
+
 func platformDefaultRoot() (string, error) {
 	if root := os.Getenv(envResourcesRoot); root != "" {
 		return root, nil

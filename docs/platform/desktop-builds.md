@@ -3,10 +3,10 @@
 The Build Project panel supports Linux, Windows and macOS. Output lives under
 `dist/<project-name>/<platform>/`, excluding the project's parent directories.
 Every format includes binary `catalog.bin` and `.dat` resource packages. Staging,
-generated Go source and `overlay.json` are removed after building. Release uses
-`onix_release,onix_no_project_source` to compile games that read preprocessed
-binary resources. The second tag omits the project JSON compiler and scaffolding.
-Tools that compile project source can use `onix_release` alone.
+generated Go source and `overlay.json` are removed after building. Release adds `onix_release` and reads preprocessed binary resources.
+The builder selects the renderer and generates project-specific Go constants
+and imports in the build overlay. The editor and authoring tools use
+`github.com/onix-engine/onix/project/compiler` to compile source documents.
 
 ## Graphics backends
 

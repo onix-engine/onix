@@ -253,7 +253,7 @@ func (tools harmonyTools) buildNative(root string, layout projectBuildLayout, op
 	}
 	nativeDir := filepath.Join(layout.BaseDir, "native")
 	defer func() {
-		resultErr = errors.Join(resultErr, os.RemoveAll(nativeDir), os.RemoveAll(layout.AppDir))
+		resultErr = errors.Join(resultErr, os.RemoveAll(nativeDir), cleanupResourceOverlay(layout))
 	}()
 	if err := syncProjectAppPackage(layout); err != nil {
 		return err
@@ -276,7 +276,7 @@ func (tools harmonyTools) buildNative(root string, layout projectBuildLayout, op
 	staged := filepath.Join(nativeDir, "libonix.so")
 	args := []string{"build", "-buildvcs=false", "-buildmode=c-shared", "-trimpath"}
 	args = appendBuildFlags(args, options.Mode, layout.buildTags()...)
-	args = append(args, "-o", staged, layout.NativePkg)
+	args = append(args, "-overlay", layout.OverlayPath, "-o", staged, layout.NativePkg)
 	if err := runCommandWithProgress(options.Progress, root, tools.goEnv, tools.goCommand, args...); err != nil {
 		return err
 	}

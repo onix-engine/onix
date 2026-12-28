@@ -19,6 +19,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	uinode "github.com/onix-engine/onix/scene/node"
 	onixtext "github.com/onix-engine/onix/text"
@@ -50,8 +51,8 @@ type ModuleEditor struct {
 	rowByID               map[string]workspaceTreeRow
 	controlValues         map[string]string
 	requestRender         func()
-	viewScenes            map[DocumentID]stagedViewEntry[project.SceneSpec]
-	viewMods              map[DocumentID]stagedViewEntry[project.ModSpec]
+	viewScenes            map[DocumentID]stagedViewEntry[compiler.SceneSpec]
+	viewMods              map[DocumentID]stagedViewEntry[compiler.ModSpec]
 	staged                map[DocumentID][]byte
 	drafts                map[string]string
 	runResources          DevelopmentBuild
@@ -411,7 +412,7 @@ func (a *ModuleEditor) handleEvent(event htmlui.Event) {
 			return
 		}
 		position[field.Axis] = float32(number)
-		err = a.Document.EditScene(a.Document.Active, "Edit scene position", func(value *project.SceneSpec) error {
+		err = a.Document.EditScene(a.Document.Active, "Edit scene position", func(value *compiler.SceneSpec) error {
 			value.Transform.Position = position[:]
 			return nil
 		})
@@ -443,7 +444,7 @@ func (a *ModuleEditor) handleEvent(event htmlui.Event) {
 			}
 			if field.Animation && event.Kind == htmlui.EventChange {
 				previous := a.animation
-				err := a.editAnimation(func(*project.AnimationClipSpec, *project.ModElementSpec) error { return nil })
+				err := a.editAnimation(func(*project.AnimationClipSpec, *compiler.ModElementSpec) error { return nil })
 				if err != nil {
 					a.animation = previous
 					delete(a.drafts, event.ID)

@@ -10,6 +10,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/module"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -25,7 +26,7 @@ type flappyFixture struct {
 
 func loadFlappy(t *testing.T) flappyFixture {
 	t.Helper()
-	compiled, err := project.CompileProject(os.DirFS("."), ".")
+	compiled, err := compiler.CompileProject(os.DirFS("."), ".")
 	if err != nil {
 		t.Fatal(err)
 	}

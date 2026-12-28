@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 type moduleOutput struct {
@@ -60,7 +61,7 @@ func (decl *moduleSourceType) inspectOutputs() {
 
 // Connections are checked against the actual behavior used by each endpoint.
 // Modules only need imports for their own payloads, even across Go packages.
-func bindModuleConnections(build *project.BuildInputs, behaviors []moduleBehavior) error {
+func bindModuleConnections(build *compiler.BuildInputs, behaviors []moduleBehavior) error {
 	mods := make(map[project.ModID]*moduleBehavior)
 	scenes := make(map[project.SceneID]*moduleBehavior)
 	for i := range behaviors {

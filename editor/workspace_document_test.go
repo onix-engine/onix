@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func workspaceFixture(t testing.TB) *WorkspaceDocument {
@@ -54,7 +55,7 @@ func TestWorkspaceDocumentOwningFilesUndoAndReload(t *testing.T) {
 	settings := readWorkspaceTestFile(t, w, "resources/project.json")
 	entry := readWorkspaceTestFile(t, w, "main.go")
 	modRevision := w.Mods["button"].Revision
-	if err := w.EditInstance("start", "Place start", func(value *project.ModInstanceSpec) error { value.Placement.Position = []float32{80, 90}; return nil }); err != nil {
+	if err := w.EditInstance("start", "Place start", func(value *compiler.ModInstanceSpec) error { value.Placement.Position = []float32{80, 90}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if !w.Scene().Dirty || w.Mods["button"].Dirty || w.Mods["button"].Revision != modRevision {
@@ -71,9 +72,9 @@ func TestWorkspaceDocumentOwningFilesUndoAndReload(t *testing.T) {
 	}
 	sceneDisk := readWorkspaceTestFile(t, w, "resources/scenes/main.json")
 	sceneRevision := w.Scene().Revision
-	if err := w.EditMod("button", "Local transform", func(value *project.ModSpec) error {
+	if err := w.EditMod("button", "Local transform", func(value *compiler.ModSpec) error {
 		value.Transform.Position = []float32{2, 3}
-		value.Slots["text"] = project.SlotSpec{Type: project.StringValue, Default: json.RawMessage(`"Updated"`)}
+		value.Slots["text"] = compiler.SlotSpec{Type: project.StringValue, Default: json.RawMessage(`"Updated"`)}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func TestWorkspaceHierarchyAndModuleCopies(t *testing.T) {
 	if err := w.CopyMod("button", "buttonCopy"); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.EditMod("buttonCopy", "Independent copy", func(mod *project.ModSpec) error { mod.Name = "Independent"; return nil }); err != nil {
+	if err := w.EditMod("buttonCopy", "Independent copy", func(mod *compiler.ModSpec) error { mod.Name = "Independent"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if w.Mods["button"].Spec.Name != "Button" {
@@ -270,7 +271,7 @@ func TestWorkspaceValidatedAtomicPatchesAndExternalConflict(t *testing.T) {
 	if w.Dirty() {
 		t.Fatal("atomic undo did not restore both baselines")
 	}
-	if err := w.EditInstance("start", "Move", func(value *project.ModInstanceSpec) error { value.Placement.Position = []float32{9, 9}; return nil }); err != nil {
+	if err := w.EditInstance("start", "Move", func(value *compiler.ModInstanceSpec) error { value.Placement.Position = []float32{9, 9}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeWorkspaceFile(w.Absolute("resources/scenes/main.json"), []byte(`{"modules":[]}`)); err != nil {
@@ -349,8 +350,8 @@ func TestWorkspaceNestedDefinitionLifecycleAndDirectoryCopy(t *testing.T) {
 	if err := os.MkdirAll(w.Absolute("button/empty-directory"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.EditScene(w.Active, "Use nested module", func(spec *project.SceneSpec) error {
-		spec.Modules = append(spec.Modules, project.ModInstanceSpec{ID: "nested", Mod: "button/z"})
+	if err := w.EditScene(w.Active, "Use nested module", func(spec *compiler.SceneSpec) error {
+		spec.Modules = append(spec.Modules, compiler.ModInstanceSpec{ID: "nested", Mod: "button/z"})
 		return nil
 	}); err == nil {
 		t.Fatal("editing should request refresh for new definitions")
@@ -376,7 +377,7 @@ func TestWorkspaceNestedDefinitionLifecycleAndDirectoryCopy(t *testing.T) {
 	if w.Mods["button/z"].Deleted {
 		t.Fatal("unreferenced nested definition was discarded")
 	}
-	if err := w.EditMod("button/z", "Invalid unused definition", func(spec *project.ModSpec) error { spec.Space = "invalid"; return nil }); err == nil {
+	if err := w.EditMod("button/z", "Invalid unused definition", func(spec *compiler.ModSpec) error { spec.Space = "invalid"; return nil }); err == nil {
 		t.Fatal("unreferenced definition skipped validation")
 	}
 	if err := w.CopyMod("button", "independent"); err != nil {
@@ -420,7 +421,7 @@ func TestWorkspaceMessageModulesNeedNoRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.assets[string(id)+"/mod.go"] = name
-		if err := w.CreateMod(id, project.ModSpec{Behavior: "Mod"}); err != nil {
+		if err := w.CreateMod(id, compiler.ModSpec{Behavior: "Mod"}); err != nil {
 			t.Fatal(err)
 		}
 	}

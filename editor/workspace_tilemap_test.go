@@ -11,6 +11,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestTilemapResolveStep(t *testing.T) {
@@ -30,8 +31,8 @@ func TestTilemapResolveStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.Document.EditMod("button", "Add tilemap element", func(mod *project.ModSpec) error {
-		mod.Elements = append(mod.Elements, project.ModElementSpec{
+	if err := a.Document.EditMod("button", "Add tilemap element", func(mod *compiler.ModSpec) error {
+		mod.Elements = append(mod.Elements, compiler.ModElementSpec{
 			ID: "map",
 			Components: project.ModComponents{
 				Tilemap: &project.TilemapSpec{
@@ -116,7 +117,7 @@ func TestTilemapResolveStep(t *testing.T) {
 	}
 
 	// A root-level tilemap resolves straight from the instance, so Exit must clear the selection.
-	if err := a.Document.EditMod("button", "Add root tilemap", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Add root tilemap", func(mod *compiler.ModSpec) error {
 		mod.Components.Tilemap = &project.TilemapSpec{
 			ID: "root", Width: 4, Height: 4,
 			TileWidth: 16, TileHeight: 16,

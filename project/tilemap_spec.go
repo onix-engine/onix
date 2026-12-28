@@ -39,7 +39,7 @@ func (s *TilemapSpec) Normalize() {
 	if s.TileHeight <= 0 {
 		s.TileHeight = 32
 	}
-	cellCount, ok := tilemapCellCount(s.Width, s.Height)
+	cellCount, ok := TilemapCellCount(s.Width, s.Height)
 	if !ok {
 		return
 	}
@@ -50,7 +50,7 @@ func (s *TilemapSpec) Normalize() {
 	}
 }
 
-func tilemapCellCount(width, height int) (int, bool) {
+func TilemapCellCount(width, height int) (int, bool) {
 	if width <= 0 || height <= 0 {
 		return 0, false
 	}

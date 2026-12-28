@@ -14,6 +14,7 @@ import (
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/strictjson"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 type workspaceNineSlice struct {
@@ -37,7 +38,7 @@ func (a *ModuleEditor) openWorkspaceNineSlice(field workspaceField) error {
 	if err != nil {
 		return err
 	}
-	mod, err := strictjson.Read[project.ModSpec](data)
+	mod, err := strictjson.Read[compiler.ModSpec](data)
 	if err != nil {
 		return err
 	}

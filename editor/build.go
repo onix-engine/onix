@@ -395,7 +395,6 @@ type projectBuildLayout struct {
 	ResourceDir       string
 	NativeResourceDir string
 	omitted           buildOmissions
-	baseOnly          bool
 }
 
 type buildOmissions struct {
@@ -412,66 +411,6 @@ type buildOmissions struct {
 	omitCFFGlyphs            bool
 	omitTextLayout           bool
 	dynamicPackages          bool
-}
-
-func (omitted buildOmissions) buildTags(backend render.Backend) []string {
-	tags := []string{backend.BuildTag()}
-	for _, family := range [...]struct {
-		tag  string
-		kind project.NamedResourceKinds
-	}{
-		{"onix_no_module_fonts", project.NamedFont}, {"onix_no_module_video", project.NamedVideo},
-		{"onix_no_module_html", project.NamedHTML}, {"onix_no_module_audio", project.NamedAudio},
-	} {
-		if omitted.namedResources&family.kind != 0 {
-			tags = append(tags, family.tag)
-		}
-	}
-	for i, name := range [...]string{"text_editing", "grid", "table", "motion", "select", "gradient", "box_shadow", "filter", "image_size", "float", "composite", "forms", "overflow", "transform", "background_layers", "calc", "wide_keywords"} {
-		if omitted.html&(1<<i) != 0 {
-			tags = append(tags, "onix_no_html_"+name)
-		}
-	}
-	if omitted.html&htmlImageSize != 0 {
-		tags = append(tags, "onix_no_html_images")
-	}
-	if omitted.html&htmlSourceParser != 0 {
-		tags = append(tags, "onix_compiled_html")
-		if omitted.html&htmlRuntimeCSS != 0 {
-			tags = append(tags, "onix_static_css")
-		}
-	}
-	if omitted.omitMarkdownHighlighting {
-		tags = append(tags, "onix_no_markdown_highlighting")
-	}
-	if omitted.omitHTMLSource {
-		tags = append(tags, "onix_no_html_source")
-	}
-	if omitted.omitUltraHDR {
-		tags = append(tags, "onix_no_ultra_hdr")
-	}
-	if omitted.omitPNGGlyphs {
-		tags = append(tags, "onix_no_png_glyphs")
-	}
-	if omitted.omitCFFGlyphs {
-		tags = append(tags, "onix_no_cff_glyphs")
-	}
-	if omitted.omitTextLayout {
-		tags = append(tags, "onix_no_text_layout")
-	}
-	if omitted.renderOutputs {
-		tags = append(tags, "onix_no_render_outputs")
-	}
-	if omitted.omitEffectSnapshots {
-		tags = append(tags, "onix_no_effect_snapshots")
-	}
-	if omitted.defaultSpriteLayers {
-		tags = append(tags, "onix_no_default_sprite_layers")
-	}
-	if omitted.paintLists {
-		tags = append(tags, "onix_no_paint_lists")
-	}
-	return tags
 }
 
 func BuildProject(options BuildOptions) (artifact string, resultErr error) {
@@ -849,8 +788,8 @@ func (build *moduleBuild) buildAndroid(root string, options BuildOptions) (strin
 		return "", err
 	}
 	args := []string{"build", "-buildvcs=false", "-buildmode=c-shared", "-trimpath"}
-	args = appendBuildFlags(args, options.Mode, layout.omitted.buildTags(options.Backend)...)
-	args = append(args, "-o", libPath, layout.NativePkg)
+	args = appendBuildFlags(args, options.Mode, options.Backend.BuildTag())
+	args = append(args, "-overlay", layout.OverlayPath, "-o", libPath, layout.NativePkg)
 	if err := runCommandWithProgress(options.Progress, root, env, "go", args...); err != nil {
 		return "", err
 	}
@@ -891,8 +830,8 @@ func (build *moduleBuild) buildIOS(root string, options BuildOptions) (string, e
 	}
 	output := filepath.Join(layout.BaseDir, "libonix.a")
 	args := []string{"build", "-buildvcs=false", "-buildmode=c-archive", "-trimpath"}
-	args = appendBuildFlags(args, options.Mode, layout.omitted.buildTags(options.Backend)...)
-	args = append(args, "-o", output, layout.NativePkg)
+	args = appendBuildFlags(args, options.Mode, options.Backend.BuildTag())
+	args = append(args, "-overlay", layout.OverlayPath, "-o", output, layout.NativePkg)
 	env := append(append([]string{}, os.Environ()...), "GOOS=ios", "GOARCH=arm64", "CGO_ENABLED=1")
 	if err := runCommandWithProgress(options.Progress, root, env, "go", args...); err != nil {
 		return "", err
@@ -914,7 +853,7 @@ func appendBuildFlags(args []string, mode BuildMode, tags ...string) []string {
 
 func appendBuildTags(args []string, mode BuildMode, tags ...string) []string {
 	if mode == BuildModeRelease {
-		tags = append(tags, "onix_release", "onix_no_project_source")
+		tags = append(tags, "onix_release")
 	}
 	if len(tags) == 0 {
 		return args
@@ -1125,6 +1064,15 @@ func generateProjectResourceOverlay(root string, layout *projectBuildLayout, cat
 		}
 		replacements[virtualPath] = generatedPath
 	}
+	return layout.writeBuildOverlay(root, mode, replacements)
+}
+
+func (layout *projectBuildLayout) writeBuildOverlay(root string, mode BuildMode, replacements map[string]string) error {
+	if mode == BuildModeRelease {
+		if err := layout.addFeatureOverlay(root, replacements); err != nil {
+			return err
+		}
+	}
 	overlay := struct {
 		Replace map[string]string
 	}{Replace: replacements}
@@ -1162,11 +1110,10 @@ func (build *moduleBuild) prepareEmbeddedProjectResources(root string, layout *p
 			return fmt.Errorf("write embedded project resource source %s: %w", name, err)
 		}
 	}
-	return nil
+	return layout.writeBuildOverlay(root, mode, make(map[string]string))
 }
 
 func (layout *projectBuildLayout) generatedResourceSources(packageName string, catalog resource.Catalog, mode BuildMode) map[string]string {
-	layout.baseOnly = layout.usesBasePackage(catalog, mode)
 	quotedImport := strconv.Quote(runtimeResourceImport)
 	quotedNativeResourceDir := strconv.Quote(filepath.ToSlash(layout.NativeResourceDir))
 	// A dynamic catalog can introduce remote URLs after the app is built.
@@ -1198,7 +1145,7 @@ func (layout *projectBuildLayout) generatedResourceSources(packageName string, c
 		values.Delete(name)
 	}
 	source, err := onixresource.NewJSManager(catalogData, packages)`
-	if layout.baseOnly {
+	if layout.usesBasePackage(catalog, mode) {
 		desktopOpen = "OpenBasePackage(resourceDir)"
 		mobileOpen = "NewMemoryBasePackage(onixCatalogData, onixPackageData0)"
 		webOpen = `	data := values.Get("base.dat")

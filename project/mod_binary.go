@@ -6,7 +6,6 @@ import (
 
 	"github.com/onix-engine/onix/internal/errutil"
 	"github.com/onix-engine/onix/internal/typedbin"
-	"github.com/onix-engine/onix/resource"
 )
 
 const CompiledProjectFile = "resources/modules.bin"
@@ -44,14 +43,4 @@ func ReadCompiledProject(source fs.FS) (*CompiledProject, error) {
 		return nil, errors.New(CompiledProjectFile + ": invalid entry index")
 	}
 	return &compiled, nil
-}
-
-// OpenModuleProject uses the mounted package source in published applications.
-// Authoring builds without a package mount read the current project directory.
-func OpenModuleProject() (*CompiledProject, fs.FS, error) {
-	if source, ok := resource.Default(); ok {
-		compiled, err := ReadCompiledProject(source)
-		return compiled, source, err
-	}
-	return openModuleAuthoringProject()
 }

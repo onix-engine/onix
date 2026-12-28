@@ -5,11 +5,7 @@ import "github.com/onix-engine/onix/resource"
 const runtimeResourceImport = "github.com/onix-engine/onix/resource"
 
 func (layout projectBuildLayout) buildTags() []string {
-	tags := layout.omitted.buildTags(layout.Backend)
-	// Named packages can be loaded lazily even without a remote URL.
-	if layout.baseOnly && (layout.Platform == BuildPlatformWeb || layout.Platform == BuildPlatformWeChat) {
-		tags = append(tags, "onix_no_package_transport")
-	}
+	tags := []string{layout.Backend.BuildTag()}
 	switch layout.Platform {
 	case BuildPlatformWeChat, BuildPlatformHarmonyOS:
 		tags = append(tags, string(layout.Platform))

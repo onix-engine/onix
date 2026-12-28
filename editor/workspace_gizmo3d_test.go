@@ -6,7 +6,7 @@ import (
 
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/mgl32"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -24,7 +24,7 @@ func TestWorkspace3DGizmoEdits(t *testing.T) {
 	} {
 		t.Run(test.tool.label(), func(t *testing.T) {
 			a, ctx := workspace3DEditorFixture(t, nil)
-			if err := a.Document.EditScene(a.Document.Active, "Scene", func(spec *project.SceneSpec) error {
+			if err := a.Document.EditScene(a.Document.Active, "Scene", func(spec *compiler.SceneSpec) error {
 				spec.Transform.Rotation = []float32{.1, .2, .3}
 				spec.Transform.Scale = []float32{2, 1.5, 1}
 				return nil

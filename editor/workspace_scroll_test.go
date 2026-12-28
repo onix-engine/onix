@@ -7,7 +7,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -86,7 +86,7 @@ func TestWorkspaceBuildErrorScrollbars(t *testing.T) {
 func TestWorkspaceOutlinerLongListScrolls(t *testing.T) {
 	a := workspaceEditorFixture(t)
 	for i := range 100 {
-		a.Document.Scene().Spec.Modules = append(a.Document.Scene().Spec.Modules, project.ModInstanceSpec{ID: fmt.Sprintf("row-%d", i), Mod: "empty"})
+		a.Document.Scene().Spec.Modules = append(a.Document.Scene().Spec.Modules, compiler.ModInstanceSpec{ID: fmt.Sprintf("row-%d", i), Mod: "empty"})
 	}
 	world := ecs.NewWorld()
 	syncWorkspaceTest(t, a, world)

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestWorkspaceReloadKeepsModuleEditingAndSelection(t *testing.T) {
@@ -13,8 +14,8 @@ func TestWorkspaceReloadKeepsModuleEditingAndSelection(t *testing.T) {
 			if err := a.Document.CreateScene("secondary.json"); err != nil {
 				t.Fatal(err)
 			}
-			if err := a.Document.EditScene("secondary.json", "Fixture", func(spec *project.SceneSpec) error {
-				spec.Modules = []project.ModInstanceSpec{{ID: "secondary", Mod: "button"}}
+			if err := a.Document.EditScene("secondary.json", "Fixture", func(spec *compiler.SceneSpec) error {
+				spec.Modules = []compiler.ModInstanceSpec{{ID: "secondary", Mod: "button"}}
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -26,7 +27,7 @@ func TestWorkspaceReloadKeepsModuleEditingAndSelection(t *testing.T) {
 			a.selectElement("secondary", "face")
 			a.zoom, a.viewport2D.offset = 2, [2]float32{17, 23}
 			if pending != "" {
-				if err := a.Document.EditMod("button", "Rename", func(spec *project.ModSpec) error {
+				if err := a.Document.EditMod("button", "Rename", func(spec *compiler.ModSpec) error {
 					spec.Name = "Changed"
 					return nil
 				}); err != nil {

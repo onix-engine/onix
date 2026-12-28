@@ -1,5 +1,3 @@
-//go:build !onix_no_markdown_highlighting
-
 package markdown
 
 import (

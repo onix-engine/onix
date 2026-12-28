@@ -13,6 +13,7 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
@@ -119,7 +120,7 @@ func TestWorkspaceNineSliceDraftApplyCancelAndLimits(t *testing.T) {
 	workspacePopupPNG(t, a, "button/resources/face.png", 90, 60)
 	workspacePopupPNG(t, a, "button/resources/next.png", 120, 80)
 	initial := project.NineSlice{Left: 10, Right: 12, Top: 5, Bottom: 7}
-	if err := a.Document.EditMod("button", "Image fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Image fixture", func(mod *compiler.ModSpec) error {
 		mod.Elements[0].Components.Size = []float32{40, 20}
 		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Image: "resources/face.png", Slice: &initial}}
 		return nil
@@ -223,7 +224,7 @@ func TestWorkspaceNineSliceAtlasLogicalFrameAndResourceScope(t *testing.T) {
 	if err := writeWorkspaceFile(file, []byte(metadata)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditMod("button", "Atlas fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Atlas fixture", func(mod *compiler.ModSpec) error {
 		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Atlas: "resources/sheet.atlas", Frame: "face", Slice: &project.NineSlice{Left: 16, Right: 15, Top: 10, Bottom: 9}}}
 		return nil
 	}); err != nil {
@@ -297,7 +298,7 @@ func TestWorkspaceNineSliceDragPixelMapping(t *testing.T) {
 func TestWorkspaceNineSliceFromStretchDefaultsAndCancel(t *testing.T) {
 	a := contentEditorFixture(t, project.ModComponents{})
 	workspacePopupPNG(t, a, "button/resources/face.png", 90, 60)
-	if err := a.Document.EditMod("button", "Stretch fixture", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Stretch fixture", func(mod *compiler.ModSpec) error {
 		mod.Elements[0].Components.Sprite = &project.ModSpriteSpec{Texture: &project.TextureSpec{Image: "resources/face.png"}}
 		return nil
 	}); err != nil {

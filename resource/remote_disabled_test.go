@@ -1,4 +1,4 @@
-//go:build !js || onix_no_package_transport
+//go:build !js
 
 package resource
 

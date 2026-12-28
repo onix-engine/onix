@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"slices"
+	"strings"
 	"testing"
 
-	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -78,13 +77,13 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 		if omitted.html != want {
 			t.Fatalf("%s: omitted %04b, want %04b", mode, omitted.html, want)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		for tag, feature := range map[string]htmlFeatures{
-			"composite": htmlComposite, "float": htmlFloat, "images": htmlImageSize,
-			"calc": htmlCalc, "wide_keywords": htmlWideKeywords,
+		source := omitted.featureSources()["internal/htmlfeatures/features.go"]
+		for name, feature := range map[string]htmlFeatures{
+			"Composite": htmlComposite, "Float": htmlFloat, "Images": htmlImageSize,
+			"Calc": htmlCalc, "WideKeywords": htmlWideKeywords,
 		} {
-			if slices.Contains(tags, "onix_no_html_"+tag) != (want&feature != 0) {
-				t.Fatalf("%s: wrong %s support in build tags %v", mode, tag, tags)
+			if strings.Contains(source, name+" = false") != (want&feature != 0) {
+				t.Fatalf("%s: wrong %s support in %s", mode, name, source)
 			}
 		}
 	}
@@ -129,16 +128,16 @@ func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {
 		source, sourceErr := manager.ReadFile("asset/page.ui")
 		wantOmitted := run.omit && mode == BuildModeRelease
 		if omitted.omitHTMLSource != wantOmitted || wantOmitted && !errors.Is(sourceErr, fs.ErrNotExist) || !wantOmitted && (sourceErr != nil || len(source) == 0) {
-			t.Fatalf("mode %s omit=%t: source %q, %v, tags %+v", mode, run.omit, source, sourceErr, omitted)
+			t.Fatalf("mode %s omit=%t: source %q, %v, omissions %+v", mode, run.omit, source, sourceErr, omitted)
 		}
 		packed, err := manager.ReadFile("asset/page.ui" + htmlui.CompiledDocumentSuffix)
 		if mode == BuildModeDebug {
 			if !errors.Is(err, fs.ErrNotExist) || omitted.html != 0 {
-				t.Fatalf("debug companion: %v, tags %v", err, omitted)
+				t.Fatalf("debug companion: %v, omissions %v", err, omitted)
 			}
 		} else {
 			if err != nil || omitted.html&htmlSourceParser == 0 {
-				t.Fatalf("release companion: %v, tags %v", err, omitted)
+				t.Fatalf("release companion: %v, omissions %v", err, omitted)
 			}
 			if _, err := htmlui.OpenCompiledDocument(packed); err != nil {
 				t.Fatal(err)
@@ -163,9 +162,9 @@ func TestStaticHTMLCSSParserFollowsCompiledPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_static_css") != want {
-			t.Fatalf("%s: tags %v, want static CSS %t", mode, tags, want)
+		source := omitted.featureSources()["internal/htmlfeatures/features.go"]
+		if strings.Contains(source, "StaticCSS = true") != want {
+			t.Fatalf("%s: features %s, want static CSS %t", mode, source, want)
 		}
 	}
 	const base = `"staticHTML":true,"precompileHTML":true`

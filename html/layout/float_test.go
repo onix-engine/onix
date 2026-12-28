@@ -1,5 +1,3 @@
-//go:build !onix_no_html_float
-
 package layout
 
 import (

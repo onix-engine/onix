@@ -336,12 +336,13 @@ func TestPackageTransportSelection(t *testing.T) {
 			for _, platform := range []string{"native", "mobile", "js"} {
 				checkGeneratedFetcher(t, layout.AppDir, platform, platform != "js" && test.remote)
 			}
-			for _, platform := range []BuildPlatform{BuildPlatformWeb, BuildPlatformWeChat} {
-				layout.Platform = platform
-				tags := layout.buildTags()
-				if slices.Contains(tags, "onix_no_package_transport") != (mode == BuildModeRelease && test.base) {
-					t.Fatalf("%s %s %s tags %v", platform, mode, test.config, tags)
-				}
+			js, err := os.ReadFile(filepath.Join(layout.AppDir, "zz_generated_onix_resources_js.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := mode == BuildModeRelease && test.base
+			if bytes.Contains(js, []byte("NewJSManager(")) == base || bytes.Contains(js, []byte("NewJSBasePackage(")) != base {
+				t.Fatalf("%s %s selected wrong JS package entry: %s", mode, test.config, js)
 			}
 			if err := cleanupResourceOverlay(layout); err != nil {
 				t.Fatal(err)

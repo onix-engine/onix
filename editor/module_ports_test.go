@@ -133,12 +133,12 @@ import (
 	"example.com/game/contracts"
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/module"
-	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/scene"
 )
 func TestPorts(t *testing.T) {
 	must := func(err error) { t.Helper(); if err != nil { t.Fatal(err) } }
-	compiled, source, err := project.OpenModuleProject()
+	compiled, source, err := onix.OpenModuleProject()
 	must(err)
 	reg, err := OnixRegistry()
 	must(err)
@@ -169,7 +169,7 @@ func TestPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer build.Cleanup()
-	cmd := exec.Command("go", "test", "-p", "2", "-mod=mod", "-tags", "onix_release,onix_no_project_source", "-overlay", build.OverlayPath, "-count=1", ".")
+	cmd := exec.Command("go", "test", "-p", "2", "-mod=mod", "-tags", "onix_release", "-overlay", build.OverlayPath, "-count=1", ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "ONIX_RESOURCE_DIR="+build.ResourceDir)
 	if output, err := cmd.CombinedOutput(); err != nil {

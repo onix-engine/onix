@@ -12,14 +12,14 @@ import (
 // Authoring manifests are never loaded here. Paths stay relative to each module
 // until the resulting private files are placed in the project resource package.
 func PreprocessModuleAssets(source fs.FS, pkg *PackageInputs, options PreprocessOptions) ([]PreprocessedFile, error) {
-	total, completed := len(pkg.inputs), 0
+	total, completed := len(pkg.Assets), 0
 	if total == 0 {
 		return nil, nil
 	}
 	var result []PreprocessedFile
 	for i := range pkg.Mods {
 		mod := &pkg.Mods[i]
-		inputs, ok := pkg.inputs[mod.ID]
+		inputs, ok := pkg.Assets[mod.ID]
 		if !ok {
 			continue
 		}
@@ -30,14 +30,14 @@ func PreprocessModuleAssets(source fs.FS, pkg *PackageInputs, options Preprocess
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "models", completed, total)
 		}
-		compiled, err := preprocessModelResources(private, inputs.models, options.TextureEncoder)
+		compiled, err := preprocessModelResources(private, inputs.Models, options.TextureEncoder)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "collisions", completed, total)
 		}
-		collision, err := preprocessCollisionResources(private, inputs.models)
+		collision, err := preprocessCollisionResources(private, inputs.Models)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}
@@ -45,7 +45,7 @@ func PreprocessModuleAssets(source fs.FS, pkg *PackageInputs, options Preprocess
 		if options.Progress != nil {
 			options.Progress(string(mod.ID), "rigs", completed, total)
 		}
-		skeletons, err := preprocessRigs(private, inputs.rigs)
+		skeletons, err := preprocessRigs(private, inputs.Rigs)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", mod.ID, err)
 		}
@@ -54,7 +54,7 @@ func PreprocessModuleAssets(source fs.FS, pkg *PackageInputs, options Preprocess
 			options.Progress(string(mod.ID), "shaders", completed, total)
 		}
 		var shaderAssets modShaderPreprocessor
-		for _, i := range inputs.shaders {
+		for _, i := range inputs.Shaders {
 			shaderAssets.add(i, mod.Elements[i])
 		}
 		shaders, err := shaderAssets.compile(private, mod, options)

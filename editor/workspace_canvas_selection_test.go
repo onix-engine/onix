@@ -7,6 +7,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/scene"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
@@ -30,7 +31,7 @@ func TestWorkspaceCanvasSelectsFrontModuleAndRevealsTree(t *testing.T) {
 	if err := a.Document.MoveInstance("again", "start", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Document.EditInstance("again", "Overlap modules", func(value *project.ModInstanceSpec) error {
+	if err := a.Document.EditInstance("again", "Overlap modules", func(value *compiler.ModInstanceSpec) error {
 		value.Placement.Position = []float32{0, 0}
 		return nil
 	}); err != nil {
@@ -106,13 +107,13 @@ func TestWorkspaceCanvasDragsSelectedElementThroughOverlappingContent(t *testing
 	for _, front := range []string{"icon", "overlay"} {
 		t.Run(front, func(t *testing.T) {
 			a := workspaceEditorFixture(t)
-			if err := a.Document.EditMod("button", "Overlap button content", func(mod *project.ModSpec) error {
-				mod.Elements = []project.ModElementSpec{
-					{ID: "sound", Transform: project.ModTransformSpec{Position: []float32{40, 60}}},
+			if err := a.Document.EditMod("button", "Overlap button content", func(mod *compiler.ModSpec) error {
+				mod.Elements = []compiler.ModElementSpec{
+					{ID: "sound", Transform: compiler.ModTransformSpec{Position: []float32{40, 60}}},
 					{ID: "icon", Parent: "sound", Components: project.ModComponents{Size: []float32{80, 80}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}},
 				}
 				if front == "overlay" {
-					mod.Elements = append(mod.Elements, project.ModElementSpec{ID: front, Components: project.ModComponents{Size: []float32{200, 200}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}})
+					mod.Elements = append(mod.Elements, compiler.ModElementSpec{ID: front, Components: project.ModComponents{Size: []float32{200, 200}, Sprite: &project.ModSpriteSpec{Texture: &project.TextureSpec{Color: "#ffffff"}}}})
 				}
 				return nil
 			}); err != nil {
@@ -187,7 +188,7 @@ func TestWorkspaceCanvasGroupDoesNotCaptureGapsBetweenChildren(t *testing.T) {
 
 func TestWorkspaceCanvasRotatedPickingRejectsBoundingBoxCorners(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Rotate", func(mod *project.ModSpec) error {
+	if err := a.Document.EditMod("button", "Rotate", func(mod *compiler.ModSpec) error {
 		mod.Transform.Rotation = []float32{0, 0, math.Pi / 4}
 		return nil
 	}); err != nil {

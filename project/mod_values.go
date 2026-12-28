@@ -1,7 +1,5 @@
 package project
 
-import "math"
-
 // Clone copies the slot value and its nested fields.
 func (value SlotValue) Clone() SlotValue {
 	if len(value.Fields) == 0 {
@@ -15,16 +13,8 @@ func (value SlotValue) Clone() SlotValue {
 	return result
 }
 
-func finiteModValues(values []float32) bool {
-	for _, value := range values {
-		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return false
-		}
-	}
-	return true
-}
-
-func isModValueType(kind ValueType) bool {
+// Builtin reports whether a slot type has a built-in representation.
+func (kind ValueType) Builtin() bool {
 	switch kind {
 	case StringValue, BoolValue, NumberValue, IntValue, ColorValue, Vec2Value, Vec3Value, VisualValue:
 		return true
@@ -38,5 +28,5 @@ func (kind ValueType) Reserved() bool {
 	case "SceneSwitchRequest", "SceneSwitchResult", "SceneStartup", "TextRenderRequest", "TextRenderResult", "Collision2D", "Collision3D":
 		return true
 	}
-	return isModValueType(kind)
+	return kind.Builtin()
 }

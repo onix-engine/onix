@@ -18,6 +18,7 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	"github.com/onix-engine/onix/render"
 	"github.com/onix-engine/onix/resource"
 	htmlui "github.com/onix-engine/onix/ui/html"
@@ -521,7 +522,7 @@ func partitionModuleAssets(files map[string]resourceInput, config resourcePackag
 // Each invocation owns its build inputs and asset map. Packaging consumes
 // the map and may replace authored shaders with target-specific compiled stages.
 type moduleBuild struct {
-	inputs *project.BuildInputs
+	inputs *compiler.BuildInputs
 	files  map[string]resourceInput
 	moduleRoots
 	config  resourcePackageConfig
@@ -537,7 +538,7 @@ func collectModuleBuild(directory string, mode BuildMode) (*moduleBuild, error) 
 	if err != nil {
 		return nil, err
 	}
-	inputs, err := project.CompileBuildInputs(os.DirFS(directory), ".")
+	inputs, err := compiler.CompileBuildInputs(os.DirFS(directory), ".")
 	if err != nil {
 		return nil, err
 	}

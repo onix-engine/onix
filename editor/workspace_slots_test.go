@@ -8,14 +8,15 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
 func slotEditorFixture(t *testing.T) *ModuleEditor {
 	t.Helper()
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Typed slot fixture", func(mod *project.ModSpec) error {
-		mod.Slots = map[string]project.SlotSpec{
+	if err := a.Document.EditMod("button", "Typed slot fixture", func(mod *compiler.ModSpec) error {
+		mod.Slots = map[string]compiler.SlotSpec{
 			"text":    {Type: project.StringValue, Default: json.RawMessage(`"Hello"`)},
 			"empty":   {Type: project.StringValue},
 			"count~1": {Type: project.IntValue, Default: json.RawMessage(`9007199254740993`)},

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 )
 
 func TestWorkspacePreviewCoordinateIsolationAndAffectedInstances(t *testing.T) {
@@ -21,7 +22,7 @@ func TestWorkspacePreviewCoordinateIsolationAndAffectedInstances(t *testing.T) {
 	if child.Content[12] != 245 || child.Content[13] != 167 {
 		t.Fatalf("child inherited parent's module-local coordinates: %v", child.Content)
 	}
-	if err := w.EditMod("button", "Change local", func(mod *project.ModSpec) error { mod.Transform.Position = []float32{50, 60}; return nil }); err != nil {
+	if err := w.EditMod("button", "Change local", func(mod *compiler.ModSpec) error { mod.Transform.Position = []float32{50, 60}; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	p.Sync(w, "")
@@ -32,7 +33,7 @@ func TestWorkspacePreviewCoordinateIsolationAndAffectedInstances(t *testing.T) {
 		t.Fatal("definition moved scene-instance hierarchy")
 	}
 	child = p.Items[1]
-	if err := w.EditInstance("again", "Move child", func(instance *project.ModInstanceSpec) error {
+	if err := w.EditInstance("again", "Move child", func(instance *compiler.ModInstanceSpec) error {
 		instance.Placement.Position = []float32{300, 300}
 		return nil
 	}); err != nil {
@@ -58,7 +59,7 @@ func TestWorkspacePreviewVisibilityOrderingAndUIRotation(t *testing.T) {
 	if err := w.MoveInstance("again", "start", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.EditInstance("start", "Hide parent", func(instance *project.ModInstanceSpec) error {
+	if err := w.EditInstance("start", "Hide parent", func(instance *compiler.ModInstanceSpec) error {
 		visible := false
 		instance.Visible = &visible
 		return nil

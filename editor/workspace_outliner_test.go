@@ -10,6 +10,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/project"
+	"github.com/onix-engine/onix/project/compiler"
 	htmlui "github.com/onix-engine/onix/ui/html"
 	"github.com/onix-engine/onix/window"
 )
@@ -80,9 +81,9 @@ func TestWorkspaceOutlinerResourceSelectionCollapseAndDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.Document.EditMod("button", "Add tree content", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "face"}}
-		mod.Resources = map[string]project.ModResourceSpec{
+	if err := a.Document.EditMod("button", "Add tree content", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "face"}}
+		mod.Resources = map[string]compiler.ModResourceSpec{
 			"ui-font": {Kind: "font", Path: "fonts/ui.ttf"},
 			"face":    {Kind: "image", Path: "face.png"},
 		}
@@ -257,7 +258,7 @@ func TestWorkspaceOutlinerModulesToggleNestedChildrenAndKeepSceneState(t *testin
 	if err := a.Document.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	a.Document.Instance("start").Children = []project.ModInstanceSpec{{ID: "child", Mod: "empty", Children: []project.ModInstanceSpec{{ID: "grandchild", Mod: "empty"}}}}
+	a.Document.Instance("start").Children = []compiler.ModInstanceSpec{{ID: "child", Mod: "empty", Children: []compiler.ModInstanceSpec{{ID: "grandchild", Mod: "empty"}}}}
 	if source := workspaceShellTest(t, a); len(a.rows) != 4 || strings.Contains(source, `id="select:child"`) || strings.Contains(source, `id="tree-select:second.json/child"`) || len(a.collapsedModules) != 0 {
 		t.Fatal("tree did not default to one expanded level without storing per-module state")
 	}
@@ -397,8 +398,8 @@ func TestWorkspaceOutlinerDuplicatesRightClickedInstance(t *testing.T) {
 				if err := a.Document.CreateScene(sceneID); err != nil {
 					t.Fatal(err)
 				}
-				if err := a.Document.EditScene(sceneID, "Extra scene fixture", func(spec *project.SceneSpec) error {
-					spec.Modules = []project.ModInstanceSpec{{ID: "start", Mod: "empty", Children: []project.ModInstanceSpec{{ID: "again", Mod: "empty"}}}}
+				if err := a.Document.EditScene(sceneID, "Extra scene fixture", func(spec *compiler.SceneSpec) error {
+					spec.Modules = []compiler.ModInstanceSpec{{ID: "start", Mod: "empty", Children: []compiler.ModInstanceSpec{{ID: "again", Mod: "empty"}}}}
 					return nil
 				}); err != nil {
 					t.Fatal(err)
@@ -466,8 +467,8 @@ func TestWorkspaceOutlinerDuplicatesRightClickedInstance(t *testing.T) {
 
 func TestWorkspaceOutlinerDoubleClickEntersModuleEditingAndContextEditsElements(t *testing.T) {
 	a := workspaceEditorFixture(t)
-	if err := a.Document.EditMod("button", "Add elements", func(mod *project.ModSpec) error {
-		mod.Elements = []project.ModElementSpec{{ID: "face"}, {ID: "glow", Parent: "face"}}
+	if err := a.Document.EditMod("button", "Add elements", func(mod *compiler.ModSpec) error {
+		mod.Elements = []compiler.ModElementSpec{{ID: "face"}, {ID: "glow", Parent: "face"}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -545,7 +546,7 @@ func TestWorkspaceOutlinerSceneNavigationDecodesDeferredFileName(t *testing.T) {
 
 func TestWorkspaceOutlinerNewChildInheritsSpaceAndFailedCreationIsAtomic(t *testing.T) {
 	w := workspaceFixture(t)
-	if err := w.EditMod("button", "Use UI space", func(spec *project.ModSpec) error {
+	if err := w.EditMod("button", "Use UI space", func(spec *compiler.ModSpec) error {
 		spec.Space = project.CoordinateSpaceUI
 		return nil
 	}); err != nil {

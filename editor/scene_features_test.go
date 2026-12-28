@@ -3,10 +3,7 @@ package editor
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
-
-	"github.com/onix-engine/onix/render"
 )
 
 func TestReleaseTextOmissions(t *testing.T) {
@@ -25,9 +22,9 @@ func TestReleaseTextOmissions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := build.omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_cff_glyphs") != noCFF || slices.Contains(tags, "onix_no_text_layout") != noLayout {
-			t.Fatalf("%s tags %v, want CFF omitted %t and general layout omitted %t", mode, tags, noCFF, noLayout)
+		omitted := build.omitted
+		if omitted.omitCFFGlyphs != noCFF || omitted.omitTextLayout != noLayout {
+			t.Fatalf("%s omissions %+v, want CFF omitted %t and general layout omitted %t", mode, omitted, noCFF, noLayout)
 		}
 	}
 	check(BuildModeRelease, false, false)
@@ -51,7 +48,7 @@ func TestReleaseTextOmissions(t *testing.T) {
 	}
 }
 
-func TestStaticScenePNGGlyphBuildTag(t *testing.T) {
+func TestStaticScenePNGGlyph(t *testing.T) {
 	dir := moduleBuildFixture(t)
 	out := t.TempDir()
 	check := func(mode BuildMode, want bool) {
@@ -61,9 +58,8 @@ func TestStaticScenePNGGlyphBuildTag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_png_glyphs") != want {
-			t.Fatalf("%s tags %v, want PNG glyphs omitted %t", mode, tags, want)
+		if omitted.omitPNGGlyphs != want {
+			t.Fatalf("%s omissions %+v, want PNG glyphs omitted %t", mode, omitted, want)
 		}
 	}
 	check(BuildModeRelease, false)
@@ -75,7 +71,7 @@ func TestStaticScenePNGGlyphBuildTag(t *testing.T) {
 	check(BuildModeRelease, false)
 }
 
-func TestStaticSceneUltraHDRBuildTag(t *testing.T) {
+func TestStaticSceneUltraHDR(t *testing.T) {
 	dir := moduleBuildFixture(t)
 	out := t.TempDir()
 	check := func(mode BuildMode, wantOmitted bool) {
@@ -85,9 +81,8 @@ func TestStaticSceneUltraHDRBuildTag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_ultra_hdr") != wantOmitted {
-			t.Fatalf("%s tags %v, want Ultra HDR omitted %t", mode, tags, wantOmitted)
+		if omitted.omitUltraHDR != wantOmitted {
+			t.Fatalf("%s omissions %+v, want Ultra HDR omitted %t", mode, omitted, wantOmitted)
 		}
 	}
 	check(BuildModeRelease, false)
@@ -107,7 +102,7 @@ func TestStaticSceneUltraHDRBuildTag(t *testing.T) {
 	check(BuildModeRelease, false)
 }
 
-func TestStaticSceneReleaseBuildTags(t *testing.T) {
+func TestStaticSceneReleaseFeatures(t *testing.T) {
 	dir := moduleBuildFixture(t)
 	out := filepath.Join(t.TempDir(), "resources")
 	var omitted buildOmissions
@@ -117,9 +112,8 @@ func TestStaticSceneReleaseBuildTags(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_render_outputs") != noOutputs || slices.Contains(tags, "onix_no_paint_lists") != noLists {
-			t.Fatalf("%s tags %v, want outputs omitted %t and lists omitted %t", mode, tags, noOutputs, noLists)
+		if omitted.renderOutputs != noOutputs || omitted.paintLists != noLists {
+			t.Fatalf("%s omissions %+v, want outputs omitted %t and lists omitted %t", mode, omitted, noOutputs, noLists)
 		}
 	}
 	build(BuildModeRelease, false, false)
@@ -160,9 +154,8 @@ func TestStaticSceneDefaultSpriteLayers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_default_sprite_layers") != wantOmitted {
-			t.Fatalf("%s tags %v, want default sprite layers omitted %t", mode, tags, wantOmitted)
+		if omitted.defaultSpriteLayers != wantOmitted {
+			t.Fatalf("%s omissions %+v, want default sprite layers omitted %t", mode, omitted, wantOmitted)
 		}
 	}
 	moduleBuildFile(t, dir, "resources/packages.json", `{"staticScene":{}}`)
@@ -192,7 +185,7 @@ func TestStaticSceneDefaultSpriteLayers(t *testing.T) {
 	}
 }
 
-func TestReleaseMarkdownHighlightingBuildTag(t *testing.T) {
+func TestReleaseMarkdownHighlighting(t *testing.T) {
 	dir := moduleBuildFixture(t)
 	out := t.TempDir()
 	var omitted buildOmissions
@@ -202,9 +195,8 @@ func TestReleaseMarkdownHighlightingBuildTag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_markdown_highlighting") != want {
-			t.Fatalf("%s tags %v, want plain Markdown %t", mode, tags, want)
+		if omitted.omitMarkdownHighlighting != want {
+			t.Fatalf("%s omissions %+v, want plain Markdown %t", mode, omitted, want)
 		}
 	}
 	check(BuildModeRelease, false)
@@ -222,9 +214,9 @@ func TestStaticSceneEffectSnapshots(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tags := build.omitted.buildTags(render.BackendOpenGL)
-		if slices.Contains(tags, "onix_no_effect_snapshots") != want {
-			t.Fatalf("%s: tags %v, want effect snapshots omitted %t", mode, tags, want)
+		omitted := build.omitted
+		if omitted.omitEffectSnapshots != want {
+			t.Fatalf("%s: omissions %+v, want effect snapshots omitted %t", mode, omitted, want)
 		}
 	}
 	const opt = `"staticScene":{"omitUnusedEffectSnapshots":true}`
