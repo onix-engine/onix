@@ -39,11 +39,20 @@ type PackageSource struct {
 	ReaderAt io.ReaderAt
 	Closer   io.Closer
 	Size     int64
+	verified bool // built-in loaders only, after matching the catalog digest
 }
 
 // PackageLoader opens one package. It runs without the Manager mutex held and
 // must honor cancellation whenever its backing transport supports it.
 type PackageLoader func(context.Context, PackageInfo) (PackageSource, error)
+
+type sourceLoader func(ctx context.Context, state *packageState, preload bool) (PackageSource, error)
+
+type packageRequest struct {
+	supplied *PackageSource
+	preload  map[string]bool
+	explicit bool
+}
 
 type packageStatus uint8
 
@@ -54,6 +63,7 @@ const (
 )
 
 type packageState struct {
+	proof      packageProof // only the active loader reads or updates this
 	wait       chan struct{}
 	mounted    *mountedPackage
 	info       *PackageInfo
@@ -76,7 +86,7 @@ type assetRef struct {
 }
 
 type Manager struct {
-	loader         PackageLoader
+	loader         sourceLoader
 	packages       []packageState
 	assets         map[string]assetRef
 	catalog        Catalog
@@ -107,11 +117,13 @@ func NewManager(catalog Catalog, loader PackageLoader) (*Manager, error) {
 	if loader == nil {
 		return nil, errors.New("resource: package loader is nil")
 	}
-	return newManager(cloneCatalog(catalog), loader)
+	return newManager(cloneCatalog(catalog), func(ctx context.Context, state *packageState, _ bool) (PackageSource, error) {
+		return loader(ctx, *state.info)
+	})
 }
 
 // newManager owns the catalog and keeps the lookup table built by validation.
-func newManager(catalog Catalog, loader PackageLoader) (*Manager, error) {
+func newManager(catalog Catalog, loader sourceLoader) (*Manager, error) {
 	assets, err := catalog.indexAssets()
 	if err != nil {
 		return nil, err
@@ -132,6 +144,19 @@ func (m *Manager) packageNamed(name string) *packageState {
 	return &m.packages[i]
 }
 
+func openPackageFile(name string) (PackageSource, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return PackageSource{}, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return PackageSource{}, err
+	}
+	return packageFromFile(file, info)
+}
+
 func readCatalogFile(directory string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(directory, CatalogFile))
 	if err != nil {
@@ -140,7 +165,12 @@ func readCatalogFile(directory string) ([]byte, error) {
 	return data, nil
 }
 
+// OpenManager mounts bundled files from directory.
 func OpenManager(directory string) (*Manager, error) {
+	return openDirectoryManager(directory, openMissingPackage)
+}
+
+func openDirectoryManager(directory string, missing sourceLoader) (*Manager, error) {
 	data, err := readCatalogFile(directory)
 	if err != nil {
 		return nil, err
@@ -149,12 +179,44 @@ func OpenManager(directory string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	manager, err := newManager(catalog, func(ctx context.Context, info PackageInfo) (PackageSource, error) {
+	return openManager(catalog, func(ctx context.Context, state *packageState, preload bool) (PackageSource, error) {
+		info := state.info
 		if err := ctx.Err(); err != nil {
 			return PackageSource{}, err
 		}
+		if info.URL != "" {
+			return missing(ctx, state, preload)
+		}
 		return openPackageFile(filepath.Join(directory, filepath.FromSlash(info.File)))
 	})
+}
+
+// NewMemoryManager takes ownership of every package byte slice in packages.
+// The slices must not be mutated for the lifetime of the Manager.
+func NewMemoryManager(catalogData []byte, packages map[string][]byte) (*Manager, error) {
+	return openMemoryManager(catalogData, packages, openMissingPackage)
+}
+
+func openMemoryManager(catalogData []byte, packages map[string][]byte, missing sourceLoader) (*Manager, error) {
+	catalog, err := decodeCatalog(catalogData, false)
+	if err != nil {
+		return nil, err
+	}
+	return openManager(catalog, func(ctx context.Context, state *packageState, preload bool) (PackageSource, error) {
+		info := state.info
+		if err := ctx.Err(); err != nil {
+			return PackageSource{}, err
+		}
+		data, ok := packages[info.File]
+		if !ok {
+			return missing(ctx, state, preload)
+		}
+		return packageBytes(data), nil
+	})
+}
+
+func openManager(catalog Catalog, loader sourceLoader) (*Manager, error) {
+	manager, err := newManager(catalog, loader)
 	if err != nil {
 		return nil, err
 	}
@@ -165,31 +227,8 @@ func OpenManager(directory string) (*Manager, error) {
 	return manager, nil
 }
 
-// NewMemoryManager takes ownership of every package byte slice in packages.
-// The slices must not be mutated for the lifetime of the Manager.
-func NewMemoryManager(catalogData []byte, packages map[string][]byte) (*Manager, error) {
-	catalog, err := decodeCatalog(catalogData, false)
-	if err != nil {
-		return nil, err
-	}
-	manager, err := newManager(catalog, func(ctx context.Context, info PackageInfo) (PackageSource, error) {
-		if err := ctx.Err(); err != nil {
-			return PackageSource{}, err
-		}
-		data, ok := packages[info.File]
-		if !ok {
-			return PackageSource{}, errors.New("resource: package data " + strconv.Quote(info.File) + " is unavailable")
-		}
-		return PackageSource{ReaderAt: newMemorySource(data), Size: int64(len(data))}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := manager.LoadRequiredContext(context.Background()); err != nil {
-		_ = manager.Close()
-		return nil, err
-	}
-	return manager, nil
+func packageBytes(data []byte) PackageSource {
+	return PackageSource{ReaderAt: newMemorySource(data), Size: int64(len(data))}
 }
 
 func cloneCatalog(catalog Catalog) Catalog {
@@ -239,7 +278,7 @@ func (m *Manager) LoadRequiredContext(ctx context.Context) error {
 	}
 	for _, info := range m.catalog.Packages {
 		if info.Required {
-			if err := m.loadContext(ctx, info.Name, false, nil); err != nil {
+			if err := m.loadContext(ctx, info.Name, packageRequest{}); err != nil {
 				return err
 			}
 		}
@@ -252,7 +291,7 @@ func (m *Manager) Load(name string) error {
 }
 
 func (m *Manager) LoadContext(ctx context.Context, name string) error {
-	return m.loadContext(ctx, name, true, nil)
+	return m.loadContext(ctx, name, packageRequest{explicit: true})
 }
 
 // MountBytes takes ownership of data and mounts it without copying. The caller
@@ -262,11 +301,21 @@ func (m *Manager) MountBytes(name string, data []byte) error {
 }
 
 func (m *Manager) MountBytesContext(ctx context.Context, name string, data []byte) error {
-	source := PackageSource{ReaderAt: newMemorySource(data), Size: int64(len(data))}
-	return m.loadContext(ctx, name, true, &source)
+	source := packageBytes(data)
+	return m.loadContext(ctx, name, packageRequest{explicit: true, supplied: &source})
 }
 
-func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, supplied *PackageSource) error {
+// Preload stores the package and its dependencies locally without mounting them.
+// Already mounted packages keep their current ownership.
+func (m *Manager) Preload(name string) error {
+	return m.PreloadContext(context.Background(), name)
+}
+
+func (m *Manager) PreloadContext(ctx context.Context, name string) error {
+	return m.loadContext(ctx, name, packageRequest{preload: make(map[string]bool)})
+}
+
+func (m *Manager) loadContext(ctx context.Context, name string, req packageRequest) error {
 	if m == nil {
 		return fs.ErrClosed
 	}
@@ -286,7 +335,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		}
 		switch state.status {
 		case packageLoaded:
-			if explicit {
+			if req.explicit {
 				state.explicit = true
 			}
 			m.mu.Unlock()
@@ -306,23 +355,35 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		info := *state.info
 		m.mu.Unlock()
 
+		if req.preload != nil {
+			err := m.preloadSource(ctx, state, req.preload)
+			m.mu.Lock()
+			state.status = packageUnloaded
+			close(state.wait)
+			state.wait = nil
+			if m.closed {
+				err = fs.ErrClosed
+			}
+			m.mu.Unlock()
+			return err
+		}
 		started := time.Now()
-		dependencies := make([]string, 0, len(info.Dependencies))
+		var retained int
 		var loadErr error
 		for _, dependency := range info.Dependencies {
 			if loadErr = m.retainDependency(ctx, dependency); loadErr != nil {
 				loadErr = errutil.Wrap("resource: load package "+strconv.Quote(name)+" dependency "+strconv.Quote(dependency)+": ", loadErr)
 				break
 			}
-			dependencies = append(dependencies, dependency)
+			retained++
 		}
 		var reader *Reader
 		if loadErr == nil {
 			var source PackageSource
-			if supplied != nil {
-				source = *supplied
+			if req.supplied != nil {
+				source = *req.supplied
 			} else {
-				source, loadErr = m.loader(ctx, info)
+				source, loadErr = m.loader(ctx, state, false)
 				if loadErr != nil {
 					loadErr = errutil.Wrap("resource: open package "+strconv.Quote(name)+": ", loadErr)
 				}
@@ -341,7 +402,7 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 		if loadErr == nil {
 			state.status = packageLoaded
 			state.mounted = &mountedPackage{manager: m, reader: reader}
-			state.explicit = state.explicit || explicit
+			state.explicit = state.explicit || req.explicit
 			m.loadedPackages++
 			m.residentBytes += info.Size
 			m.loads.Add(1)
@@ -356,11 +417,31 @@ func (m *Manager) loadContext(ctx context.Context, name string, explicit bool, s
 			if reader != nil {
 				_ = reader.Close()
 			}
-			m.releaseDependencies(dependencies)
+			m.releaseDependencies(info.Dependencies[:retained])
 			return loadErr
 		}
 		return nil
 	}
+}
+
+func (m *Manager) preloadSource(ctx context.Context, state *packageState, seen map[string]bool) error {
+	info := state.info
+	for _, dependency := range info.Dependencies {
+		if !seen[dependency] {
+			if err := m.loadContext(ctx, dependency, packageRequest{preload: seen}); err != nil {
+				return err
+			}
+			seen[dependency] = true
+		}
+	}
+	source, err := m.loader(ctx, state, true)
+	if err != nil {
+		return errutil.Wrap("resource: preload package "+strconv.Quote(info.Name)+": ", err)
+	}
+	if source.Closer != nil {
+		return source.Closer.Close()
+	}
+	return nil
 }
 
 func openPackageReader(info PackageInfo, source PackageSource) (*Reader, error) {
@@ -373,7 +454,7 @@ func openPackageReader(info PackageInfo, source PackageSource) (*Reader, error) 
 		closeSource()
 		return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " size is " + strconv.FormatInt(int64(source.Size), 10) + ", want " + strconv.FormatInt(int64(info.Size), 10))
 	}
-	reader, err := NewReader(source.ReaderAt, source.Size, info.Assets)
+	reader, err := newReader(source.ReaderAt, source.Size, info.Assets, source.verified)
 	if err != nil {
 		closeSource()
 		return nil, errutil.Wrap("resource: open package "+strconv.Quote(info.Name)+": ", err)
@@ -384,7 +465,7 @@ func openPackageReader(info PackageInfo, source PackageSource) (*Reader, error) 
 
 func (m *Manager) retainDependency(ctx context.Context, name string) error {
 	for {
-		if err := m.loadContext(ctx, name, false, nil); err != nil {
+		if err := m.loadContext(ctx, name, packageRequest{}); err != nil {
 			return err
 		}
 		m.mu.Lock()

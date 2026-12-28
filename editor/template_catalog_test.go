@@ -27,7 +27,7 @@ func TestTemplateCatalogDecoders(t *testing.T) {
 				},
 			},
 			{
-				Name: "chapter", File: "chapter.dat", SHA256: [32]byte{2}, Size: 65536,
+				Name: "chapter", File: "chapter.dat", URL: "https://example.com/chapter.dat", SHA256: [32]byte{2}, Size: 65536,
 				Dependencies: []string{"base"},
 			},
 		},
@@ -39,8 +39,8 @@ func TestTemplateCatalogDecoders(t *testing.T) {
 		path string
 		end  string
 	}{
-		{"templates/web/index.html", "const loadResources ="},
-		{"templates/wechat/game.js", "const loadResources ="},
+		{"templates/web/index.html", "const start ="},
+		{"templates/wechat/game.js", "let stage ="},
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			source, err := buildTemplates.ReadFile(test.path)
@@ -59,8 +59,8 @@ func TestTemplateCatalogDecoders(t *testing.T) {
 const assert = require("node:assert/strict");
 const data = new Uint8Array(require("node:fs").readFileSync(0));
 assert.deepEqual(decodeCatalog(data), [
-  {name: "base", file: "base.dat", required: true, dependencies: []},
-  {name: "chapter", file: "chapter.dat", required: false, dependencies: ["base"]},
+  {name: "base", file: "base.dat", url: "", required: true, dependencies: []},
+  {name: "chapter", file: "chapter.dat", url: "https://example.com/chapter.dat", required: false, dependencies: ["base"]},
 ]);
 for (let length = 0; length < data.length; length++) {
   assert.throws(() => decodeCatalog(data.subarray(0, length)), /truncated resource catalog/);
@@ -74,6 +74,33 @@ corrupt.set(data);
 corrupt[8] = 1;
 assert.throws(() => decodeCatalog(corrupt), /unsupported resource catalog version/);
 assert.throws(() => decodeCatalog(new Uint8Array([...data, 0])), /trailing data/);
+const calls = [];
+function read(path) {
+  calls.push(path);
+  if (path === "resources/catalog.bin") return data.buffer;
+  if (path === "resources/base.dat") return new Uint8Array([1]).buffer;
+  if (path === "resources/local.dat") return new Uint8Array([2]).buffer;
+  if (path === "https://example.com/chapter.dat") return new Uint8Array([3]).buffer;
+  throw new Error("unexpected path: " + path);
+}
+const fileSystem = {readFileSync: read};
+const wx = {request({url, responseType, success}) {
+  assert.equal(responseType, "arraybuffer");
+  success({statusCode:200, data:read(url)});
+}};
+const fetch = async url => ({ok:true, arrayBuffer:async () => read(url)});
+async function testPackages() {
+  await loadResources();
+  assert.deepEqual(calls, ["resources/catalog.bin", "resources/base.dat"]);
+  if (globalThis.crypto?.subtle && typeof __onixPackageDigests !== "undefined") {
+    const input = __onixPackageData["base.dat"];
+    assert.deepEqual(await __onixPackageDigests.get(input), await crypto.subtle.digest("SHA-256", input));
+  }
+  const load = (name, url) => new Promise(resolve => __onixReadPackage(name, url, 1, resolve));
+  assert.deepEqual(await load("local.dat", ""), new Uint8Array([2]));
+  assert.deepEqual(await load("chapter.dat", "https://example.com/chapter.dat"), new Uint8Array([3]));
+}
+testPackages().catch(err => { console.error(err); process.exitCode = 1; });
 `
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

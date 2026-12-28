@@ -12,7 +12,11 @@ Existing entry files cause failure rather than overwriting user main.go. An inde
 
 Launch the editor manually with an external project directory, or without arguments for New/Open. New defaults to 750×1624. Scenes displays scene→instance→child trees, supports create/reuse definitions, instance placement parenting/reordering and Ctrl+S. Clicking an already-selected scene toggles expansion. Module rows show definition names; file views show private module files or project files when nothing is selected. Refresh discovers files/definitions and clears image caches; external document changes report save conflicts and reload on reopening.
 
-Mod separates instance placement, enabled/visible flags and slot overrides (scene file) from definition dimensions, slots, identity, transform, content, resources, references and behavior (module mod.json). Blank overrides inherit defaults; visual JSON initial values must be empty. Communication stays in Go OnMessage; there are no editor message routes. Multi-document declarations can form one undo operation.
+Mod separates instance placement, enabled/visible flags and slot overrides (scene file) from definition dimensions, slots, identity, transform, content, resources, references and behavior (module mod.json). Blank overrides inherit defaults. Only visual slots offer placement controls, including Reset placement.
+
+Select a scene, open **Connections** and choose **Add connection**. Select a source in **From**. **To** then lists receiver methods that accept the same Go type. Select a summary row to edit another connection. The editor preserves all rows as one draft, including mismatches that need correction. **Edit names** lets you enter endpoints directly. **Refresh ports** reloads Go declarations without clearing the draft. With incomplete Go sources, the editor keeps the names editable and checks the document structure. Run `onix check` after completing the declarations.
+
+Renaming an instance through `EditInstance` updates both ends of its connections. Moving an instance keeps its connections. Duplicating a subtree copies only connections with both ends inside that subtree. Deleting instances removes connections to and from the deleted subtree. Each operation can be undone together with its wiring changes.
 
 Scene preview combines scene root and placement without applying a parent's module-local transform to child placements. Local preview uses module coordinates. Dragging changes placement and commits one undo on release. Data previews support solid colors and private images; text/atlas/animation/visual service output can be placeholders and do not execute module code or font requests.
 
@@ -34,19 +38,95 @@ Use `components.sprite.texture` for each sprite source. Set exactly one of `colo
 
 Set `components.size` to a width and height in logical units. Sprite rendering, layout and pointer bounds use these dimensions. A sprite with no explicit size uses its intrinsic dimensions.
 
-Module-local transform and scene placement are independent. Position/scale accept two or three finite values; rotation is one Z angle or three Euler angles in radians. Defaults are zero translation/rotation and unit scale. Space defaults to ui or explicitly world; placement hierarchies cannot mix spaces.
+Module-local transform and scene placement are independent. Position and scale accept two or three finite values. Rotation is one Z angle or three Euler angles in radians. Defaults are zero translation/rotation and unit scale. Space defaults to `ui`. Use `world` for world-space content. A spatial child uses the coordinate space of its closest spatial ancestor.
 
-Public slots declare string/bool/number/int/color/vec2/vec3/visual or project-defined structures. Every slot requires a type. A `visual` handle is valid only as a top-level slot. Omit its default or set it to `null`. writable defaults true. Project types declare exact fields/types; compiled scalar/fixed-vector/continuous-field values avoid map[string]any. Instances declare id/mod/placement/slots/children. IDs are scene-wide unique but may repeat across scenes. Overrides target declared slots and own mutable storage independent from defaults/other instances. Compilation flattens stable depth-first order.
+Use `{"space":"none","behavior":"Mod"}` for logic such as a simulation or an event coordinator. It has its own lifetime, enabled flag, resources, data slots and ports. It creates no placement or content entities. `c.Root()` is zero and `c.Content()` returns nil. Omit components, elements, transforms, visual slots, instance placement and visibility. A spatial child of a logical module attaches to the closest spatial ancestor or the scene root, and is still destroyed with its logical parent. See the [Flappy simulation](../../examples/flappybird/simulation/mod.json).
+
+Public slots declare string/bool/number/int/color/vec2/vec3/visual or project-defined structures. Every slot requires a type. `writable` defaults to true. Data slots store per-instance values and revisions. They have no ECS entity, placement or animation target. A `visual` handle is valid only as a top-level slot. Omit its default or set it to `null`. Its optional placement positions a private mount. Project types declare exact fields and types. Instances declare id/mod/placement/slots/children. IDs are scene-wide unique but may repeat across scenes. Overrides target declared slots and own mutable storage independent from defaults and other instances. Compilation flattens instances in stable depth-first order.
+
+## Choosing a boundary
+
+| Need | Use |
+| --- | --- |
+| Application-wide scheduling or platform integration | Install systems with `app.InstallSystems[T]()`. Supply platform operations through `module.Host` and application dependencies through registry factories. |
+| Scene composition, switching or overlays | Keep the instance tree and connections in the scene document. Add scene behavior for orchestration. |
+| Independently mounted behavior, data, resources or presentation | Declare a module and give each instance its own Go state. |
+| Many private objects sharing the same behavior and lifetime | Prepare an ECS bundle once with `Content.PreparePrefab` and spawn it within the owner. |
+| Editable initial values or external parameter changes | Declare slots and observe them with `OnSlotsChange`. |
+| An ordered sequence of actions | Connect a `module.Out[T]` field to one or more typed methods. |
+| The latest snapshot, such as a simulated frame | Connect a `module.State[T]` field. |
+| A destination chosen at runtime or a request requiring a reply | Use `Send`, `BindEmitter` or `BindRequester` with `OnMessage`. |
+
+## Typed connections
+
+The [Flappy scene](../../examples/flappybird/resources/scenes/main.json) wires input, simulation and presentation. A smaller scene can omit scene behavior altogether.
+
+```json
+{
+  "modules": [
+    {"id":"input","mod":"input"},
+    {"id":"simulation","mod":"simulation"},
+    {"id":"presentation","mod":"resources/presentation"}
+  ],
+  "connections": [
+    {"from":"$input","to":"input.Input"},
+    {"from":"input.Action","to":"simulation.OnAction"},
+    {"from":"simulation.Frame","to":"presentation.OnFrame"}
+  ]
+}
+```
+
+An endpoint is an instance ID and an exported Go member separated by a dot. A bare name refers to the scene's behavior, as in `{"from":"simulation.GameOver","to":"OnGameOver"}`. Each destination is a method on a pointer receiver with signature `func(*module.Context, T) error`. The sender and receiver use the same Go payload type. Keep shared protocols in `contracts`. A Go-only payload needs no JSON schema or `RegisterValue`.
+
+```go
+// In the input module
+type Mod struct { Action module.Out[module.Signal] }
+
+func (m *Mod) Input(_ *module.Context, value module.Input) error {
+    if value.Event.Kind == scene.InputEventPress {
+        return m.Action.Emit(module.Signal{})
+    }
+    return nil
+}
+
+// In the simulation module
+type Mod struct {
+    Frame module.State[contracts.FlappyFrame]
+    score int64
+}
+
+func (m *Mod) OnAction(_ *module.Context, _ module.Signal) error {
+    m.score++
+    return m.Frame.Set(contracts.FlappyFrame{Score: m.score})
+}
+
+// In the presentation module
+func (m *Mod) OnFrame(c *module.Context, frame contracts.FlappyFrame) error {
+    return m.showScore(c, frame.Score)
+}
+```
+
+The engine binds output fields and receiver methods before each `Install`. After all installations it connects the instances in scene declaration order. Initial events and snapshots can be sent in `Install`, including to a receiver installed later. A hand-written registry can supply `Lifecycle[T].Ports` and call `p.Out("Action", &m.Action)`, `p.State("Frame", &m.Frame)` or `p.In("OnAction", m.OnAction)` on the corresponding behavior.
+
+The generated registry uses `p.HasInput("OnAction")` before capturing `m.OnAction`. Handwritten bindings can use the same guard to skip creating unused method values. Unconnected outputs still check the lifetime of their owner. They allocate no receiver lists, payload buffers or snapshot copies.
+
+- `$input` is a synchronous source of `module.Input`. An explicit connection sends it only to the declared receivers. Without one, the scene's `OnMessage` can route `InputTopic` dynamically. `value.Source()` gives the owning instance ID or an empty string for untargeted keyboard input.
+- `Out.Emit` reserves one entry in the next batch for all receivers. Each enabled receiver borrows the payload in connection order. Events emitted while dispatching wait for the following batch. An unconnected output consumes no queue capacity and wakes no idle application.
+- `State.Set` coalesces writes until the current callback batch completes. Receivers run before structural changes commit. A set outside a batch publishes immediately. The first write publishes even a zero value. Equal snapshots and a batch that returns to the last published value are skipped. A receiver error permits a later retry.
+- The runtime orders state publishers by their declared dependencies at mount. For a chain A → B → C, A publishes before B, even when B wrote its initial value first. Each layer retains first-write order. Publishers in a feedback loop share a layer. Changing an already delivered state in that pass returns `module.ErrStateCycle`. Use `Out` for feedback that should run in a later batch.
+- State values must support safe equality. Interfaces, render output handles and text render results are rejected as state values, including inside arrays and structs. Use immutable values. Use events for render leases and retain any borrowed output needed after the callback.
+
+With this wiring, input can enqueue an action, the next dispatch can run the simulation, and presentation sees that dispatch's final snapshot before it returns. The [Rigby2D gallery](../../examples/rigby2d_gallery/resources/scenes/main.json) uses events for each individual option and the subsequent selection.
 
 ## Generation and release
 
-Module and scene handlers use OnMessage(*module.Context,module.Message) error. Strict decoding rejects old events/routes fields. Senders address instance IDs without receiver subscriptions; missing handlers ignore messages. Module implementations cannot import each other; shared data types live in contracts or independent utility packages. Go-only message structs need neither JSON schemas nor RegisterValue.
+The project compiler resolves connection endpoints to instance indices and member names. It rejects duplicates, missing instances, missing behaviors and invalid member names. `onix check` and `onix generate` also inspect the Go declarations, validate connected fields and method signatures, and report the scene and connection index on failure. Use named payload types from the same package at both ends. The scanner normalizes import aliases, project-local non-generic type aliases and common composite types. A new defined type retains its own identity. The scanner also checks exported state fields for known invalid values, including nested arrays and structures. The Go compiler checks generated bindings and the runtime checks concrete types such as external and instantiated generic snapshots before activation. Module implementations cannot import each other.
 
 `onix generate` scans Mod lifecycle methods and emits generic bindings in onix_generated.go. Set behavior to Mod in mod.json; packages may reuse that type name through stable import aliases. Scene behavior types live in the project root package and use identical optional lifecycle signatures. Install resolves private elements, slots and high-frequency handles. Source updates preserve user main.go; failed validation preserves previous generated files. Generated image decoders call only the selected codecs. Packed texture signatures take precedence over source extensions. SVG projects can supply their own raster scale with `OnixScaledImageDecoder[S]`.
 
 Project types generate stable field-ordered structs, JSON names and SlotValue decoders in contracts/onix_generated.go. Contracts contain data protocols, not handwritten initialization, methods or package variables. Registry factories and engine-feature/image-format selection are generic and do not reflectively discover runtime methods. Unused systems/decoders stay unregistered.
 
-Mount the project root with `resource.SetDefault(source)`. All packaged paths are relative to this root. The editor keeps the original scene and module documents in its compilation cache. The compiled project contains resolved instances, elements and typed slot values. Rebuild resource packages after an engine schema change, including a rename of any serialized Go type. Type names contribute to the binary schema fingerprint.
+Mount the project root with `resource.SetDefault(source)`. All packaged paths are relative to this root. The editor keeps the original scene and module documents in its compilation cache. The compiled schema includes connection indices, separate lifecycle and placement parents, and visual slot mounts. **Regenerate registration and rebuild resource packages when migrating to this schema.** Previously built `resources/modules.bin` files use a different schema fingerprint.
 
 Release builds write the compiled project to `resources/modules.bin` in `base.dat`. It contains every registered scene, reachable module definitions, flattened instances, defaults and behavior identities. The release runtime reads this binary directly and never falls back to source JSON or Go files. Collection follows declared resources, inline sprite/animation references and local atlas/glTF/HTML/CSS dependencies. Data stays raw without guessing strings as paths. Dynamically opened files must appear in resources/packages.json keep/include and remain module-owned. Package dependencies for all registered scenes load at startup and stay loaded across scene changes. Changes to content or the compiled project invalidate build caches.
 
@@ -66,7 +146,7 @@ Text renderers, text-capable module profiles and HTML register text layout on th
 
 Load the generated profile with `app.LoadModules[OnixContentProfile](...)`. Direct hosts use `module.New[P](...)` and can compose capabilities with `module.WithContent[P, F]`, for example `module.WithContent[module.BaseContent, module.Physics3DContent]`. `module.FullContent` supports every authored family. Mount and preload report an error if a component needs a missing capability.
 
-App.Modules exposes the orchestration Runtime. LoadModules starts the entry through Manager.StartEntry, completing budgeted startup before Active. Manager.Switch queues work for the next Dispatch structural boundary. Direct hosts call `runtime.Manager().StartEntry()` once. Use `Preload` and `Activate` for prepared scenes or `Switch` for a queued transition. Independent foreground scenes require separate runtimes. `Dispose` destroys instances and `App.Destroy` closes the runtime.
+App.Modules exposes the orchestration Runtime. LoadModules starts the entry through Manager.StartEntry, completing budgeted startup before Active. Manager.Switch queues work for the next structural boundary, including dispatch, update, frame update or input. Direct hosts call `runtime.Manager().StartEntry()` once. Use `Preload` and `Activate` for prepared scenes or `Switch` for a queued transition. Independent foreground scenes require separate runtimes. `Dispose` destroys instances and `App.Destroy` closes the runtime.
 
 Fixed scheduling is FixedFirst→ModuleEvents→FixedPreUpdate→FixedUpdate→FixedPostUpdate→FixedLast. ModuleEvents freezes one batch per logical tick; FixedUpdate invokes registered updates. Rendering may contain zero or multiple ticks without duplicate delivery. Tick.Delta is seconds. Services without Update get no empty callback. Updates, queued messages and pending requests keep logic advancing so idle scheduling cannot stall timeouts.
 
@@ -74,23 +154,45 @@ module.HTML returns an ownership-limited surface handle for node lookup/text/att
 
 ## Behavior ownership and deferred structure
 
-Each mount creates independent behavior, slots and private entities. Context exposes no World or foreign module/scene objects. Root and Spawn handles are instance-owned. Get/Set/Remove/Each validate ownership; callers must check Each errors. Engine-maintained Parent/SiblingOrder and cross-module painting cannot bypass Reparent ownership/cycle checks.
+Each mount creates independent behavior, slots and private entities. Context exposes no World or foreign module/scene objects. Root and Spawn handles are instance-owned. `Context` and `Content` apply the same ownership and component checks. Only private parents can be read. Use `Reparent` to update hierarchy. Activity, scene layers, visual handles, sibling order and input handlers remain engine-managed. Procedural entities can supply explicit local draw order in their bundle. Check errors from `Each`.
 
-Entity creation, new component structure, subtree deletion and module destruction commit after callback/query traversal. Destroying a module also exits its placement descendants. Destroy runs at most once. Child placements attach to parent placement proxies, independently from module-local roots; local animation does not move scene child placements.
+Entity creation, new component structure, subtree deletion and module destruction commit after callback/query traversal. Destroying a module also destroys its lifecycle descendants, including children beneath logical modules. Destroy runs at most once. Child placements attach to parent placement proxies independently from module-local roots. Local animation does not move scene child placements.
+
+For repeated objects inside one spatial module, keep the prepared bundle in that instance. Each spawn creates a new private entity. The following example gives each object its own position and velocity.
+
+```go
+type velocity struct{ X, Y float32 }
+type Mod struct{ projectile module.Prefab }
+
+func (m *Mod) Install(c *module.Context) error {
+    bundle := ecs.NewBundle(5)
+    bundle.Put(scene.UITransformFromXY(0, 0))
+    bundle.Put(velocity{Y: -150})
+    m.projectile = c.Content().PreparePrefab(bundle)
+    return nil
+}
+
+func (m *Mod) Fire(c *module.Context, _ module.Signal) error {
+    c.Content().SpawnPrefab(m.projectile)
+    return nil
+}
+```
+
+`PreparePrefab` validates component declarations without invoking entity builders. Static component values are copied. Use `bundle.PutEntity` for values computed from the new entity. The default parent is the module root. Any explicit parent must be a static owned entity and stay alive. The prefab stays bound to this instance. Like `Content.Spawn`, an invalid spawn or exhausted command capacity panics. Deferred spawns reserve their command capacity before creating the entity. They can receive initial writes immediately and enter queries after the boundary.
 
 OpenResource accepts a declared private resource name; OpenFile accepts a private inline/file path with the same compiler boundary. Visual sharing uses RenderOutputHandle requests instead of exposing provider paths/fonts/entities.
 
-## Typed messages and input
+## Dynamic messages and input
 
 Send/Emit/request/Reply always queue. Dispatch freezes a batch and callback-generated messages enter the next batch. BindEmitter[T] resolves reusable typed storage during Install. Topic names the message and From is the original instance ID, empty for scenes/untargeted keyboard input. Addressing stays within the current scene instance; unknown/destroyed targets return ErrUnavailable, disabled targets ignore delivery. Receivers handle unknown topics/type mismatches explicitly.
 
 Scene Forward directly transfers the current borrowed payload during delivery, preserving From; ForwardAs additionally renames the topic. Module Forward queues for the next batch. Forward is valid only inside current OnMessage, and requests forward to at most one target. Message/Value borrows expire with the callback. Pointer/slice payloads must remain immutable until delivery finishes. No message JSON codec or reflective dispatch is involved. Applications send via Scene.Emitter[T].
 
-Input first reaches the owning scene's OnMessage under InputTopic with module.Input. Raw Entity/Path are cleared; Target retains ownership and Element/HTML fields preserve semantics. There is no automatic module Input hook or input.emit dispatch. Scenes explicitly forward keyboard input or translate clicks into domain messages. Collision emit names likewise route to the scene for orchestration.
+In scenes without an explicit `$input` connection, the scene receives `module.Input` under `module.InputTopic` and can forward keyboard input or translate clicks into domain messages. Merely naming a method `Input` does not subscribe it. Both input paths clear raw Entity and Path. Target retains ownership and Element/HTML fields preserve semantics. Collision emit names route to the scene for orchestration.
 
 ## Slots and requests
 
-Slot.Read[T] decodes registered values. Set mutates only owned slots, increments revisions and notifies only when values change. SlotValue.Fields is an immutable borrow; write with Set. Slot roots are owned private handles. UI content/slots default to top-left anchors independently from placement.
+Slot.Read[T] decodes registered values. Set mutates only owned slots, increments revisions and notifies only when data values change. SlotValue.Fields is an immutable borrow. Write with Set. For data slots `Slot.Root()` returns a zero handle. For a visual slot it returns the same private entity as `c.Element(slotName)`. A visual mount cannot be reparented or despawned independently. UI content and visual mounts default to top-left anchors independently from placement.
 
 Application SlotWriter queues built-in writes for the next ModuleEvents batch, validating writable/type/liveness/capacity. Structured payloads copy into type-reserved storage, so later caller mutation cannot change queued data; alternating structure types stays warm allocation-free. Modules cannot obtain foreign writers and must ask receivers through messages.
 
@@ -102,29 +204,43 @@ Stale IDs/addresses, duplicate replies, timed-out tokens and stale revisions fai
 
 Built-in TextRenderRequest/Result, SceneSwitchRequest/Result and SceneStartup protocols need no project type/RegisterValue declarations. Visual messages carry RenderOutputHandle; JSON starts null. FontService.Load opens the service's own named font; OnMessage reads typed render requests and FontService.Render returns immutable output, and Destroy releases service state. Content-keyed caches share decoded fonts, glyph atlases and geometry. Keys include text/size/color/constraints/alignment. Width controls wrapping; positive width/height also clip output and zero is unbounded. Results include logical dimensions.
 
-OnSlotsChange coalesces multi-slot writes to one next-batch callback, avoiding Update polling. Up to four revision guards protect font replies. SetVisual retains an independent slot lease and releases previous output; null clears. Visual returns a borrow. Successful Reply transfers sender ownership to the queue; failure leaves it with the sender. Unused/cancelled/expired/stale/unhandled/destroyed queued outputs release automatically. Copying a handle borrows; Retain creates an owned lease requiring Release.
+OnSlotsChange coalesces multi-slot writes to one next-batch callback, avoiding Update polling. Up to four revision guards protect font replies. SetVisual retains an independent slot lease and releases previous output. An empty handle clears it. Visual returns a borrow. A successful Reply or Out.Emit of a RenderOutputHandle or TextRenderResult transfers sender ownership. Failure leaves it with the sender. An unconnected output releases the lease immediately. Connected receivers share a borrow until delivery finishes. Unused, cancelled, expired, stale and unhandled queued outputs release automatically. Copying a handle borrows it. Retain creates an owned lease requiring Release.
 
 Slots/modules release leases on destruction. Consumers supply transform, anchor, clip and scene paint order; outputs contain no provider transform/mutable callback. Delivered output survives provider exit until its last lease releases font/atlas resources; GPU retirement remains deferred. OutputCapacity defaults to 512 leases and TextCacheCapacity to 128 entries per font with LRU eviction of the cache's own lease. Live consumers remain valid. Exhaustion returns scene.ErrOutputCapacity. New glyphs/text are cold paths.
 
 ## Scene preparation, retention and overlays
 
-Only scene handlers may c.Switch; module calls return ErrOwnership. Applications use Manager.Switch. Targets progress Loading→Ready→Active. Preparation privately delivers scene.startup plus service requests/replies while saving foreground queues/payloads/pending clocks. Target Update does not run. Default startup budgets are 32 batches/4096 events. Install/handler/budget failures cancel switching, leaving the source Active and delivering scene.switch.result; success reaches the new scene and retained sources.
+Only scene handlers may call c.Switch. Module calls return ErrOwnership. Applications use Manager.Switch. Targets progress Loading→Ready→Active. Preparation uses a separate clock, event queue, state changes, request table and payload buffers. It handles scene.startup, typed connections and service requests/replies without running target Update. Default startup budgets are 32 batches and 4096 events. Install, handler and budget failures cancel switching and leave the source Active.
+
+Implement scene `OnMessage` to observe `scene.switch.result`. Before a switch commits, failures go to the source. After commit, the destination and any retained source receive the same result. If resource activation, suspension or cleanup fails after commit, the host step returns the error and both scenes receive it in `SceneSwitchResult.Err`. The destination stays active. Check `runtime.Manager().Active()` before retrying.
+
+`EventCapacity` limits application events. Engine switch results share their delivery order and have separate capacity. Each accepted switch reserves space for two notifications. Pending switches and undelivered result pairs share the `CommandCapacity` limit. If there is no room for a new pair, `Switch` or `Activate` returns `module.ErrCommandFull` before accepting the request. Dispatch pending results before retrying. Scenes without a handler consume no result entry. `runtime.Queued()` counts both kinds of event and can exceed `EventCapacity`.
 
 The departing scene controls its lifetime. An omitted `exitPolicy` or `"exitPolicy": "destroy"` destroys the scene. Set `"exitPolicy": "retain"` in the scene document to keep behavior, slots and leases. A retained scene hides its content, stops logic, input and messages, and cancels pending requests. Resume reuses generation without repeating Install/startup; failed resumes remain Suspended and paused messages are not replayed. Overlay implies retention and keeps the old scene rendered while pausing updates, animation, physics, managed resources and input. Scene camera/light/order isolation remains; foreground swapchain cameras preserve background, offscreen targets keep their clear rules. Backgrounds remain live render content rather than frozen screenshots.
 
-Manager.Preload synchronously installs, dispatches startup, lays out HTML, updates transforms and warms static text without a window, leaving Ready outside normal updates/rendering. Foreground queues, requests and clock survive. Activate can start without a current scene; StartEntry reuses preloaded entry instances. Dispose discards a preload. Enter runs before first activation; Resume before restoration; their preparation messages can fail commit. Preload startup has empty From, while Enter/Resume receive the actual source/activation data. Exit then Suspend run when leaving retained foreground; Destroy runs finally. Business side effects of hooks are not transactionally rolled back.
+`Manager.Preload` waits for preparation to complete. It installs behaviors, dispatches startup, lays out HTML, updates transforms and warms static text. A Ready scene stays outside normal updates and rendering. The foreground keeps its own queues, requests and clock.
 
-A structural/hierarchy traversal builds logic scope, rendering scope, full scene ownership, per-module entity lists and parent adjacency, including generated HTML/scroll descendants. Ready/hidden Suspended scenes leave ordinary queries; overlay backgrounds enter render scope only. Stable scopes/caches reuse storage. Content.Query/Content.Query2 iterate owned lists; cached ownership avoids repeated parent walks. Direct Get/Set and explicit Query.In access owned entities. The scene manager controls activation and scheduling.
+For a loading screen, call `Manager.BeginPreload` once and keep the returned preloader. Call `Advance(budget)` on the owning thread at a safe frame boundary. A worker can prepare CPU content while the foreground runs. Installation, lifecycle callbacks and layout run on the owning thread as one indivisible step and may exceed the budget. GPU uploads use the remaining time. When `Advance` returns true, pass `preloader.Scene()` to `Manager.Activate`. Use `preloader.Discard()` to cancel a pending load or release an unused scene. Disposing a mounted scene during upload also cancels its preload. Once disposal commits, the manager accepts a new load or switch and the old preloader's `Advance` returns `module.ErrDisposed`.
+
+Activate works without a current scene. StartEntry reuses a preloaded entry. Enter runs before first activation and Resume before restoration. Preload startup has empty From, while Enter and Resume receive the actual source and activation data. Exit then Suspend run when leaving retained foreground. Their snapshots coalesce and their entity commands commit while the source is still active. Direct disposal and runtime shutdown also run Exit with a live context before Destroy.
+
+Nested scene switches during preparation or a transition return `module.ErrBusy`. The same error protects host calls to `Dispatch`, `Update`, `UpdateFrame`, `PublishCollisions`, `HandleInput` and `HandleHTMLEvent` inside runtime callbacks. Only the scene manager advances the isolated startup queue.
+
+A committed departure discards undelivered ordinary events, slot writes, slot notifications and requests. The queue releases its output leases immediately. Only engine switch results for live scenes survive a rapid return before the next dispatch. A failure before commit preserves the foreground queue and the target's previous lifecycle and overlay visibility. Failed lifecycle hooks discard snapshots still waiting to publish. Already applied edits and arbitrary hook side effects cannot be rolled back. Slot writes are allowed only while the owner runs in the foreground or in its own preparation batch.
+
+The scene manager changes activity and visibility at the UI and world roots. Children keep their local `scene.Visibility` values, including the absence of that component. Engine systems can use `scene.IsVisible`, `scene.IsActive` and `scene.IsInteractive` to check the effective inherited state. Overlay backgrounds remain visible with simulation and input paused.
+
+The runtime rebuilds scene and module ownership lists when entities, parent links or owners change. These lists include generated HTML and scroll descendants. Switching between retained scenes reuses the lists to select entities for simulation and rendering. Unowned engine entities participate in both scopes. Ready and hidden Suspended scenes leave ordinary queries. Overlay backgrounds enter render scope only. `Content.Query` and `Content.Query2` iterate owned lists. Cached ownership avoids repeated parent walks. Direct Get/Set and explicit Query.In access owned entities.
 
 Existing component replacements are in-place. New components, Content.Spawn/SpawnNode variants, reparent/remove/destroy defer until traversal ends. Standalone queries commit on exit; nested queries share outer boundaries; queries inside Update/OnMessage commit at runtime batch boundaries. New entities can initialize within the batch but do not enter its active query. Typed command storage and prepared bundles reuse warm capacity. Command overflow returns ErrCommandFull; commit errors on query exit panic.
 
-Foreground and preparation use independent double-buffered typed payload storage. Preparation success/failure clears its payloads/leases without consuming foreground capacity or altering request time. RegisterValue registers slot decoders only; actual bound message types preallocate shared storage, and only used stores clear per batch. Preload is synchronous and may decode, grow capacity or upload on first use; it is not asynchronous loading or a zero-cost first GPU frame.
+Foreground and preparation use independent double-buffered typed payload storage. Preparation clears its payloads and leases on success or failure without consuming foreground capacity or altering request time. RegisterValue registers slot decoders only. Connected event types share storage, and only used stores clear per batch. Unconnected outputs and state snapshots do not reserve event buffers.
 
 ## Validation scope
 
 The selected content profile covers private authored components; `module.FullContent` includes sprites/text, images/atlases, animation, HTML, Rigby2D, particles, models, cameras and physics. Generated `Options.Resources` chooses decoders. Behaviors can create private components through the Content APIs; their selected profile must cover the required preparation and cleanup. Examples communicate through domain messages rather than implementation imports.
 
-Recorded warm allocation tests cover events, ordinary/structured slots, alternating structures, requests, updates, visual leases/replacement, cached font requests and complete font/button frame chains. Loading, entity creation, type registration, reservation, first glyphs and new capacity remain cold. Use explicit package lists for headless validation; do not run all repository tests or editor screenshots.
+Recorded warm allocation tests cover typed event fan-out, state delivery, immediate and deferred prefab spawning and destruction, ordinary/structured slots, alternating structures, requests, updates, visual leases/replacement, cached font requests and complete font/button frame chains. Loading, first archetype creation, type registration, reservation, first glyphs and new capacity remain cold. Use explicit package lists for headless validation. Visual acceptance is manual.
 
 ## Examples and commands
 
@@ -168,6 +284,7 @@ func (m *Mod) Exit(*module.Context) error
 func (m *Mod) Suspend(*module.Context) error
 func (m *Mod) Resume(*module.Context, module.SceneStartup) error
 func (m *Mod) Update(*module.Context, module.Tick) error
+func (m *Mod) FrameUpdate(*module.Context, module.Tick) error
 func (m *Mod) OnMessage(*module.Context, module.Message) error
 func (m *Mod) Destroy(*module.Context) error
 
@@ -217,7 +334,7 @@ func (m *Mod) Install(c *module.Context) error {
     m.text, err = c.Slot("text")
     return err
 }
-// Update, Input and Destroy are optional. onix_generated.go registers the behavior.
+// Update and Destroy are optional. onix_generated.go registers the behavior.
 ```
 
 ```go
@@ -297,5 +414,5 @@ go run ./editor/cmd/onix check ../my-game
 go test . ./module ./project ./editor/cmd/onix -count=1
 go test ./scene -run 'Test(RenderOutput|Text2D|DrawScreenText2D)' -count=1
 go test ./editor -run '^(TestWorkspace|TestModuleBuild)' -count=1
-go test ./module -run '^$' -bench 'Benchmark(Dispatch|SlotUpdate|StructuredSlotEvent|RequestReply|VisualReply|CachedFontRequest)$' -benchtime=200ms
+go test ./module -run '^$' -bench 'Benchmark(TypedPorts|Prefab|Dispatch|SlotUpdate|StructuredSlotEvent|RequestReply|VisualReply|CachedFontRequest)$' -benchtime=200ms -benchmem
 ```

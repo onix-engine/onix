@@ -15,14 +15,13 @@ import (
 func OnixRegistry() (module.Registry, error) {
 	r := module.Registry{}
 	if err := r.RegisterMod("resources/game", func() mod0.Mod { return mod0.Mod{} }, module.Lifecycle[mod0.Mod]{
-		Install:   func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
-		Update:    func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.Update(c, tick) },
-		OnMessage: func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
-	}); err != nil {
-		return r, err
-	}
-	if err := r.RegisterScene("main.json", func() Main { return Main{} }, module.Lifecycle[Main]{
-		OnMessage: func(c *module.Context, m *Main, message module.Message) error { return m.OnMessage(c, message) },
+		Ports: func(p *module.Ports, m *mod0.Mod) {
+			if p.HasInput("Input") {
+				p.In("Input", m.Input)
+			}
+		},
+		Install: func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
+		Update:  func(c *module.Context, m *mod0.Mod, tick module.Tick) error { return m.Update(c, tick) },
 	}); err != nil {
 		return r, err
 	}

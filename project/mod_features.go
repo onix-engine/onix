@@ -159,11 +159,9 @@ func (p *BuildInputs) resolveProfile() {
 				}
 			}
 		}
-		for j := range m.Slots {
-			if m.Slots[j].Type == VisualValue {
-				p.RenderOutputs = true
-				features[FeatureRender2D] = true
-			}
+		if len(m.Mounts) != 0 {
+			p.RenderOutputs = true
+			features[FeatureRender2D] = true
 		}
 		content(m.Components)
 		for j := range m.Elements {

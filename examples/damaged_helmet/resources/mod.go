@@ -81,17 +81,6 @@ func (m *Mod) Input(_ *module.Context, event module.Input) error {
 	return nil
 }
 
-func (m *Mod) OnMessage(c *module.Context, message module.Message) error {
-	if message.Topic != module.InputTopic {
-		return nil
-	}
-	event, ok := message.Value[module.Input]()
-	if !ok {
-		return module.ErrType
-	}
-	return m.Input(c, event)
-}
-
 func keyMask(key input.KeyCode) uint8 {
 	switch key {
 	case input.KeyLeft:

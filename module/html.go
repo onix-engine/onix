@@ -8,17 +8,13 @@ import (
 // HandleHTMLEvent gives semantic form/control input to the owning scene.
 // Surface and generated target identities never enter the behavior callback.
 func (r *Runtime) HandleHTMLEvent(event htmlui.Event) error {
-	if r.closed {
-		return ErrDisposed
+	if err := r.checkStep(); err != nil {
+		return err
 	}
-	if r.busy {
-		return ErrBusy
-	}
-	owner, ok := r.world.Get[entityOwner](event.Entity)
-	if !ok || !owner.context.Active() || !scene.IsInteractive(r.world, event.Entity) {
+	c := r.entityContext(event.Entity)
+	if !c.Active() || !scene.IsInteractive(r.world, event.Entity) {
 		return nil
 	}
-	c := owner.context
 	return r.deliverInput(c, Input{Target: Entity{c, event.Entity}, HTMLID: event.ID, HTMLKind: event.Kind, Value: event.Value})
 }
 

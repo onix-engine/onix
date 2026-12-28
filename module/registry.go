@@ -22,6 +22,8 @@ type installer func(*Context) error
 // errors preserve the current foreground. Exit/Suspend leave the foreground,
 // and Destroy releases the instance. Nil hooks have no schedule cost.
 type Lifecycle[T any] struct {
+	// Ports binds exported outputs and typed receivers before Install.
+	Ports   func(*Ports, *T)
 	Install func(*Context, *T) error
 	Enter   func(*Context, *T, SceneStartup) error
 	Exit    func(*Context, *T) error
@@ -71,6 +73,18 @@ func (hooks Lifecycle[T]) installer(create func() T) installer {
 		c.update = bindEvent(c, &state, hooks.Update)
 		c.frameUpdate = bindEvent(c, &state, hooks.FrameUpdate)
 		c.message = bindEvent(c, &state, hooks.OnMessage)
+		if hooks.Ports != nil {
+			if c.scene.binding == nil {
+				c.scene.binding = c.scene.newPorts()
+			}
+			p := c.scene.binding
+			p.owner = c
+			hooks.Ports(p, &state)
+			p.owner = nil
+			if p.err != nil {
+				return p.err
+			}
+		}
 		if hooks.Install != nil {
 			return hooks.Install(c, &state)
 		}

@@ -18,19 +18,10 @@ type mappedPackageSource struct {
 	mapping windows.Handle
 }
 
-func openPackageFile(name string) (PackageSource, error) {
-	file, err := os.Open(name)
-	if err != nil {
-		return PackageSource{}, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return PackageSource{}, err
-	}
+func packageFromFile(file *os.File, info os.FileInfo) (PackageSource, error) {
 	if info.Size() > math.MaxInt {
 		_ = file.Close()
-		return PackageSource{}, errors.New("resource: package " + strconv.Quote(name) + " is too large to map")
+		return PackageSource{}, errors.New("resource: package " + strconv.Quote(file.Name()) + " is too large to map")
 	}
 	mapping, err := windows.CreateFileMapping(windows.Handle(file.Fd()), nil, windows.PAGE_READONLY, 0, 0, nil)
 	if err != nil {

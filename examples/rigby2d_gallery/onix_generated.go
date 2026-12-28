@@ -22,19 +22,35 @@ func OnixRegistry() (module.Registry, error) {
 		return r, err
 	}
 	if err := r.RegisterMod("controls", func() mod0.Mod { return mod0.Mod{} }, module.Lifecycle[mod0.Mod]{
-		Install:   func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
-		OnMessage: func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
+		Ports: func(p *module.Ports, m *mod0.Mod) {
+			p.Out("Animation", &m.Animation)
+			p.Out("Resource", &m.Resource)
+			if p.HasInput("Input") {
+				p.In("Input", m.Input)
+			}
+			if p.HasInput("OnOption") {
+				p.In("OnOption", m.OnOption)
+			}
+			if p.HasInput("OnSelection") {
+				p.In("OnSelection", m.OnSelection)
+			}
+		},
+		Install: func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterMod("gallery", func() mod1.Mod { return mod1.Mod{} }, module.Lifecycle[mod1.Mod]{
-		Install:   func(c *module.Context, m *mod1.Mod) error { return m.Install(c) },
-		OnMessage: func(c *module.Context, m *mod1.Mod, message module.Message) error { return m.OnMessage(c, message) },
-	}); err != nil {
-		return r, err
-	}
-	if err := r.RegisterScene("main.json", func() SceneMain { return SceneMain{} }, module.Lifecycle[SceneMain]{
-		OnMessage: func(c *module.Context, m *SceneMain, message module.Message) error { return m.OnMessage(c, message) },
+		Ports: func(p *module.Ports, m *mod1.Mod) {
+			p.Out("Option", &m.Option)
+			p.Out("Selection", &m.Selection)
+			if p.HasInput("OnAnimation") {
+				p.In("OnAnimation", m.OnAnimation)
+			}
+			if p.HasInput("OnResource") {
+				p.In("OnResource", m.OnResource)
+			}
+		},
+		Install: func(c *module.Context, m *mod1.Mod) error { return m.Install(c) },
 	}); err != nil {
 		return r, err
 	}

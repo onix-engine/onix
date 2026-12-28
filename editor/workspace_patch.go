@@ -186,15 +186,19 @@ func (value documentPatchValue) appendJSON(data []byte) []byte {
 	return append(data, '}')
 }
 
-func (a *documentPatchArray) index(key string) (int, error) {
+func (a *documentPatchArray) index(key string, add bool) (int, error) {
 	index, err := strconv.Atoi(key)
-	if err == nil && index >= 0 {
-		for len(a.values) <= index && a.reader.decoder.PeekKind() != ']' {
+	if add || err == nil && index >= 0 {
+		for (add || len(a.values) <= index) && a.reader.decoder.PeekKind() != ']' {
 			child, err := a.reader.child()
 			if err != nil {
 				return 0, err
 			}
 			a.values = append(a.values, child)
+		}
+		if add {
+			a.values = append(a.values, documentPatchValue{})
+			return len(a.values) - 1, nil
 		}
 		if index < len(a.values) {
 			return index, nil
@@ -210,7 +214,7 @@ func (r *documentPatchReader) patch(value *documentPatchValue, pointer string, p
 	key, tail, nested := strings.Cut(pointer, "/")
 	key = strings.ReplaceAll(strings.ReplaceAll(key, "~1", "/"), "~0", "~")
 	if a := value.array; a != nil {
-		index, err := a.index(key)
+		index, err := a.index(key, key == "-" && !nested && !patch.Remove)
 		if err != nil {
 			return err
 		}

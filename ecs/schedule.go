@@ -233,18 +233,18 @@ func (s *Schedule) compile() error {
 			scratch.ready = append(scratch.ready, node.name)
 		}
 	}
-	scratch.ready.init()
+	scratch.ready.Init()
 	clear(s.ordered)
 	s.ordered = s.ordered[:0]
 	for len(scratch.ready) > 0 {
-		name := scratch.ready.pop()
+		name := scratch.ready.Pop()
 		s.ordered = append(s.ordered, s.systems[name])
 		for edge := scratch.nodes[scratch.indices[name]].edge; edge >= 0; {
 			entry := scratch.edges[edge]
 			node := &scratch.nodes[entry.target]
 			node.inDegree--
 			if node.inDegree == 0 {
-				scratch.ready.push(node.name)
+				scratch.ready.Push(node.name)
 			}
 			edge = entry.next
 		}

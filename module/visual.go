@@ -13,6 +13,9 @@ func (s Slot) SetVisual(handle RenderOutputHandle) error {
 	if !s.context.Alive() {
 		return ErrDisposed
 	}
+	if !s.context.scene.running() {
+		return ErrUnavailable
+	}
 	state := &s.context.slots[s.index]
 	if state.value.Type != project.VisualValue {
 		return ErrType
@@ -28,12 +31,13 @@ func (s Slot) SetVisual(handle RenderOutputHandle) error {
 			return err
 		}
 	}
-	if err = s.context.runtime.world.Insert(state.entity, scene.RenderOutput2D{Handle: lease}); err != nil {
+	output := s.context.runtime.world.GetMut[scene.RenderOutput2D](state.entity)
+	if output == nil {
 		_ = lease.Release()
-		return err
+		return ErrUnavailable
 	}
-	previous := state.output
-	state.output = lease
+	previous := output.Handle
+	output.Handle = lease
 	state.revision++
 	state.notify(s.context)
 	if s.context.runtime.options.Wake != nil {
@@ -47,5 +51,6 @@ func (s Slot) Visual() (RenderOutputHandle, bool) {
 	if !s.context.Alive() || s.context.slots[s.index].value.Type != project.VisualValue {
 		return RenderOutputHandle{}, false
 	}
-	return s.context.slots[s.index].output, true
+	output, ok := s.context.runtime.world.Get[scene.RenderOutput2D](s.context.slots[s.index].entity)
+	return output.Handle, ok
 }

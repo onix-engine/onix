@@ -22,7 +22,10 @@ func (indices *modValidation) validateAnimation(mod *CompiledMod, owner string, 
 			if index, ok := indices.elements[binding.Path]; ok {
 				e := &mod.Elements[index]
 				target, space = &e.Components, e.Space
-			} else if _, ok := indices.slots[binding.Path]; ok {
+			} else if index, ok := indices.slots[binding.Path]; ok {
+				if mod.Slots[index].Type != VisualValue {
+					return errors.New("animation target " + strconv.Quote(binding.Path) + " is a data slot, only visual slots can be animated")
+				}
 				target = nil
 			} else {
 				return errors.New("animation " + strconv.Quote(owner) + ": target " + strconv.Quote(binding.Path) + " is not private content")

@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"image"
 	"image/color"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -227,7 +228,8 @@ func TestGeneratedResourceSourcesParseForEveryPlatform(t *testing.T) {
 		{Name: resource.BasePackage, File: "base.dat", SHA256: [32]byte{1}, Size: 32, Required: true},
 		{Name: "chapter", File: "chapter.dat", SHA256: [32]byte{2}, Size: 32, Dependencies: []string{resource.BasePackage}},
 	}}
-	sources := generatedResourceSources("main", "example.com/onix/resource", "resources", catalog, false)
+	layout := projectBuildLayout{NativeResourceDir: "resources"}
+	sources := layout.generatedResourceSources("main", catalog, BuildModeRelease)
 	want := []string{"zz_generated_onix_resources_js.go", "zz_generated_onix_resources_mobile.go", "zz_generated_onix_resources_native.go"}
 	got := make([]string, 0, len(sources))
 	for name, source := range sources {
@@ -253,15 +255,16 @@ func TestGeneratedResourceSourcesParseForEveryPlatform(t *testing.T) {
 		}
 	}
 	jsSource := sources["zz_generated_onix_resources_js.go"]
-	for _, name := range []string{"__onixCatalogData", "__onixPackageData"} {
+	for _, name := range []string{"__onixCatalogData", "__onixPackageData", "__onixPackageDigests"} {
 		if !strings.Contains(jsSource, `js.Global().Delete("`+name+`")`) {
 			t.Errorf("generated Web source does not release %s", name)
 		}
 	}
 	if !strings.Contains(jsSource, "values.Delete(name)") {
-		t.Error("generated Web source does not release each copied package")
+		t.Error("generated Web source does not release each transferred package")
 	}
-	macSources := generatedResourceSources("main", "example.com/onix/resource", "../Resources", catalog, false)
+	layout.NativeResourceDir = "../Resources"
+	macSources := layout.generatedResourceSources("main", catalog, BuildModeRelease)
 	if native := macSources["zz_generated_onix_resources_native.go"]; !strings.Contains(native, `"../Resources"`) {
 		t.Fatalf("macOS generated source does not use app bundle resources:\n%s", native)
 	}
@@ -286,7 +289,7 @@ func TestResourceEntryUsesExplicitPackagePolicy(t *testing.T) {
 	if !layout.usesBasePackage(base, BuildModeRelease) {
 		t.Fatal("plain release should use the reader")
 	}
-	for file, src := range generatedResourceSources("main", runtimeResourceImport, "resources", base, true) {
+	for file, src := range layout.generatedResourceSources("main", base, BuildModeRelease) {
 		if _, err := parser.ParseFile(token.NewFileSet(), file, src, parser.AllErrors); err != nil {
 			t.Fatal(err)
 		}
@@ -302,4 +305,74 @@ func TestResourceEntryUsesExplicitPackagePolicy(t *testing.T) {
 	if layout.usesBasePackage(base, BuildModeRelease) {
 		t.Fatal("dynamic deployment requires general entry")
 	}
+}
+
+func TestPackageTransportSelection(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	for _, test := range []struct {
+		config string
+		remote bool
+		base   bool
+	}{
+		{`{}`, false, true},
+		{`{"dynamicPackages":true}`, true, false},
+		{`{"packages":[{"name":"level","include":["asset/**"]}]}`, false, false},
+		{`{"packages":[{"name":"level","include":["asset/**"],"url":"https://cdn.example.com/level.dat"}]}`, true, false},
+	} {
+		moduleBuildFile(t, dir, "resources/packages.json", test.config)
+		for _, mode := range []BuildMode{BuildModeDebug, BuildModeRelease} {
+			build, err := collectModuleBuild(dir, mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			layout, err := newProjectBuildLayout(dir, dir, BuildPlatformWeb, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			layout.Backend = render.BackendWebGPU
+			if err := build.prepareExternalProjectResources(dir, &layout, mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, platform := range []string{"native", "mobile", "js"} {
+				checkGeneratedFetcher(t, layout.AppDir, platform, platform != "js" && test.remote)
+			}
+			for _, platform := range []BuildPlatform{BuildPlatformWeb, BuildPlatformWeChat} {
+				layout.Platform = platform
+				tags := layout.buildTags()
+				if slices.Contains(tags, "onix_no_package_transport") != (mode == BuildModeRelease && test.base) {
+					t.Fatalf("%s %s %s tags %v", platform, mode, test.config, tags)
+				}
+			}
+			if err := cleanupResourceOverlay(layout); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func checkGeneratedFetcher(t *testing.T, dir, platform string, want bool) {
+	t.Helper()
+	name := filepath.Join(dir, "zz_generated_onix_resources_"+platform+".go")
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = parser.ParseFile(token.NewFileSet(), name, data, parser.AllErrors); err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	if strings.Contains(source, runtimeResourceImport+"/remote") != want || strings.Contains(source, "onixremote.Fetch") != want {
+		t.Fatalf("expected remote transport %t in %s\n%s", want, name, source)
+	}
+}
+
+func TestDevelopmentBuildRemoteFetcher(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"level","include":["asset/**"],"url":"https://cdn.example.com/level.dat"}]}`)
+	build, err := PrepareDevelopmentBuild(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer build.Cleanup()
+	checkGeneratedFetcher(t, build.layout.AppDir, "native", true)
 }

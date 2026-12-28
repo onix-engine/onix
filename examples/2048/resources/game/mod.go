@@ -85,14 +85,7 @@ func (m *Mod) Install(c *module.Context) error {
 	return nil
 }
 
-func (m *Mod) OnMessage(_ *module.Context, message module.Message) error {
-	if message.Topic != module.InputTopic {
-		return nil
-	}
-	event, ok := message.Value[module.Input]()
-	if !ok {
-		return module.ErrType
-	}
+func (m *Mod) Input(_ *module.Context, event module.Input) error {
 	m.handleInput(event)
 	return nil
 }

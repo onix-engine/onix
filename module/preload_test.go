@@ -177,6 +177,39 @@ func TestAsyncScenePreloadCancelAndFailurePreserveForeground(t *testing.T) {
 	}
 }
 
+func TestDisposingLoadingSceneReleasesPreloader(t *testing.T) {
+	r, main, p, _, release := asyncPreloadFixture(t, nil)
+	count, stores := r.world.EntityCount(), len(r.contentResources)
+	release()
+	waitPreloadCPU(t, p)
+	if ready, err := p.Advance(0); err != nil || ready || !p.CPUReady() {
+		t.Fatal("expected a mounted scene awaiting upload", err)
+	}
+	must(t, p.Scene().Dispose())
+	if r.manager.preload != nil || p.CPUReady() || r.Manager().Active() != main ||
+		r.world.EntityCount() != count || len(r.contentResources) != stores {
+		t.Fatal("disposing the loading scene left its preload or resources behind")
+	}
+	// Another preload must be possible without advancing or discarding the first.
+	next, err := r.Manager().BeginPreload(ScenePreloadRequest{Scene: "next.json"})
+	must(t, err)
+	t.Cleanup(next.Discard)
+	if ready, err := p.Advance(0); ready || !errors.Is(err, ErrDisposed) {
+		t.Fatal("disposed preloader advanced", err)
+	}
+	p.Discard()
+	if r.manager.preload != next {
+		t.Fatal("stale preloader released its replacement")
+	}
+	waitPreloadCPU(t, next)
+	next.Discard()
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json"}))
+	must(t, r.Dispatch())
+	if r.Manager().Active().ID() != "next.json" {
+		t.Fatal("scene switch remained blocked after cancellation")
+	}
+}
+
 func TestAsyncScenePreloadUploadFailureReleasesHiddenScene(t *testing.T) {
 	r, main, p, driver, release := asyncPreloadFixture(t, nil)
 	count, stores := r.world.EntityCount(), len(r.contentResources)

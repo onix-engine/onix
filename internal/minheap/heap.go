@@ -1,18 +1,19 @@
-package ecs
+// Package minheap supplies a reusable priority queue for ordered values.
+package minheap
 
 import "cmp"
 
-// minHeap keeps the next ready system available without rescanning the queue.
+// Heap keeps the smallest value available without rescanning the queue.
 // Its backing slice is reserved by the caller and reused for every push/pop.
-type minHeap[T cmp.Ordered] []T
+type Heap[T cmp.Ordered] []T
 
-func (heap minHeap[T]) init() {
+func (heap Heap[T]) Init() {
 	for index := len(heap)/2 - 1; index >= 0; index-- {
 		heap.siftDown(index)
 	}
 }
 
-func (heap *minHeap[T]) push(value T) {
+func (heap *Heap[T]) Push(value T) {
 	*heap = append(*heap, value)
 	index := len(*heap) - 1
 	for index > 0 {
@@ -26,7 +27,7 @@ func (heap *minHeap[T]) push(value T) {
 	(*heap)[index] = value
 }
 
-func (heap *minHeap[T]) pop() T {
+func (heap *Heap[T]) Pop() T {
 	value := (*heap)[0]
 	last := len(*heap) - 1
 	(*heap)[0] = (*heap)[last]
@@ -39,7 +40,7 @@ func (heap *minHeap[T]) pop() T {
 	return value
 }
 
-func (heap minHeap[T]) siftDown(index int) {
+func (heap Heap[T]) siftDown(index int) {
 	value := heap[index]
 	for child := index*2 + 1; child < len(heap); child = index*2 + 1 {
 		if child+1 < len(heap) && cmp.Less(heap[child+1], heap[child]) {

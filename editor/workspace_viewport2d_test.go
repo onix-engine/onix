@@ -207,6 +207,20 @@ func TestWorkspace2DModuleContentOutsideNominalViewportRendersAndPicks(t *testin
 	}
 }
 
+// Scene and editor targets clear depth. When the shared sprite layer needs
+// rebuilding, the scene compositor also clears a transparent color target.
+func checkViewport2DPasses(t *testing.T, clears []render.RenderTargetClear, depth ...bool) {
+	t.Helper()
+	if len(clears) != len(depth) {
+		t.Fatalf("2D passes = %+v, want depth flags %v", clears, depth)
+	}
+	for i, clear := range clears {
+		if !clear.ClearColor || clear.ClearDepth != depth[i] || !depth[i] && clear.Color != (render.Color{}) {
+			t.Fatalf("2D pass %d = %+v, want depth flags %v", i, clear, depth)
+		}
+	}
+}
+
 func TestWorkspace2DRenderSceneHTMLGridAndAxes(t *testing.T) {
 	driver := &viewport3DTestDriver{viewport: render.Rect{Width: 1600, Height: 960}}
 
@@ -248,9 +262,7 @@ func TestWorkspace2DRenderSceneHTMLGridAndAxes(t *testing.T) {
 	if wakes == 0 || !a.viewport2D.cssAnimated {
 		t.Fatal("CSS animation did not schedule a frame for the on-demand editor")
 	}
-	if len(driver.clears) != 2 {
-		t.Fatalf("scene and editor canvas did not render to separate targets: %+v", driver.clears)
-	}
+	checkViewport2DPasses(t, driver.clears, true, false, true)
 	if driver.viewport != (render.Rect{Width: 1600, Height: 960}) {
 		t.Fatal("viewport was not restored", driver.viewport)
 	}
@@ -310,9 +322,7 @@ func TestWorkspace2DRenderSceneHTMLGridAndAxes(t *testing.T) {
 	if err := canvas.FinishFrame(); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(driver.clears); got != 2 {
-		t.Fatalf("CSS animation tick rendered %d offscreen passes, want scene and composite", got)
-	}
+	checkViewport2DPasses(t, driver.clears, true, true) // CSS animation reuses the sprite layer.
 	v := &a.viewport2D
 	if id, _, _ := a.pickViewport2DTarget(a.canvasBounds().X+v.frame.X+60*a.canvasScale, a.canvasBounds().Y+v.frame.Y+80*a.canvasScale); id != "start" {
 		t.Fatal("sprite picking did not match rendered placement", id)
@@ -739,29 +749,27 @@ func TestWorkspace2DStaticRenderAllocations(t *testing.T) {
 	if allocations := testing.AllocsPerRun(100, frame); allocations != 0 {
 		t.Fatalf("warm 2D canvas render allocated %g", allocations)
 	}
-	checkPasses := func(want int) {
+	checkPasses := func(depth ...bool) {
 		t.Helper()
 		if err := a.sync(context); err != nil {
 			t.Fatal(err)
 		}
 		frame()
-		if got := len(driver.clears); got != want {
-			t.Fatalf("2D offscreen passes = %d, want %d", got, want)
-		}
+		checkViewport2DPasses(t, driver.clears, depth...)
 	}
 	a.action("menu-file")
-	checkPasses(0)
+	checkPasses()
 	a.action("menu-file")
 	a.selectInstance("start")
-	checkPasses(1) // Selection changes the overlay.
+	checkPasses(true) // Selection changes the overlay.
 	nameField := workspaceFieldID(modDocumentID("button"), "/name", "")
 	a.handleEvent(htmlui.Event{ID: nameField, Kind: htmlui.EventInput, Value: "Play"})
-	checkPasses(1)
+	checkPasses(true)
 	if got := a.previewDocument().Mods["button"].Spec.Name; got != "Play" || a.Document.Mods["button"].Spec.Name != "Button" {
 		t.Fatal("name draft did not isolate the preview from the committed project")
 	}
 	a.handleEvent(htmlui.Event{ID: nameField, Kind: htmlui.EventInput, Value: "Button"})
-	checkPasses(1)
+	checkPasses(true)
 	if err := a.Document.EditInstance("start", "Move", func(instance *project.ModInstanceSpec) error {
 		instance.Placement.Position = []float32{50, 60}
 		return nil
@@ -769,6 +777,6 @@ func TestWorkspace2DStaticRenderAllocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.changed()
-	checkPasses(2) // The scene texture and its composite both changed.
-	checkPasses(0)
+	checkPasses(true, false, true) // Moving a sprite invalidates the layer as well.
+	checkPasses()
 }

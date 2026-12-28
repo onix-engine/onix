@@ -1,4 +1,4 @@
 {
-  "behavior": "Main",
-  "modules": [{"id": "game", "mod": "resources/game"}]
+  "modules": [{"id": "game", "mod": "resources/game"}],
+  "connections": [{"from": "$input", "to": "game.Input"}]
 }

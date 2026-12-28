@@ -1,21 +1,62 @@
 package module
 
 import (
+	"slices"
+
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/scene"
 )
 
-type sceneScopeNode struct {
-	scene              *Scene
-	owner              *Context
-	entity             ecs.Entity
-	resolved, visiting bool
-	running, rendered  bool
+type sceneScopes struct {
+	scopeNodes          []sceneScopeNode
+	renderEntities      []ecs.Entity
+	runningFrameUpdates []*Context
+	runningUpdates      []*Context
+	runningEntities     []ecs.Entity
+	renderScope         ecs.QueryScope
+	runningScope        ecs.QueryScope
+	scopeRetention      [4]reuse.Retention
+	scopeHierarchy      uint64
+	sharedCount         int
+	scopeOwners         uint64
+	renderDistinct      bool
+	scopeDirty          bool
 }
 
-// SyncScopes rebuilds cached execution lists only after scene transitions,
-// hierarchy edits, ownership changes or entity lifetimes. Unowned engine
-// entities are shared; unrelated component migrations preserve scope versions.
+type sceneScopeNode struct {
+	scene  *Scene
+	owner  *Context
+	entity ecs.Entity
+}
+
+// A query scope borrows its list until Reset. Compare whole scene lists before
+// replacing them so a reparent within one scene preserves ECS query caches.
+type scopeMembers struct {
+	entities []ecs.Entity
+	written  int
+	changed  bool
+}
+
+func (m *scopeMembers) add(group ...ecs.Entity) {
+	end := m.written + len(group)
+	if m.changed || end > len(m.entities) || !slices.Equal(m.entities[m.written:end], group) {
+		m.entities = append(m.entities[:m.written], group...)
+		m.changed = true
+	}
+	m.written = end
+}
+
+func (m *scopeMembers) commit(scope *ecs.QueryScope) []ecs.Entity {
+	next := m.entities[:m.written]
+	if m.changed || len(m.entities) != len(next) {
+		scope.Reset(next)
+	}
+	return next
+}
+
+// SyncScopes separates ownership from participation. A retained transition
+// reuses each scene's entity list without resolving its hierarchy again.
 func (r *Runtime) SyncScopes() {
 	if r.queryDepth != 0 {
 		return
@@ -24,60 +65,78 @@ func (r *Runtime) SyncScopes() {
 	w := r.world
 	hierarchy := scene.HierarchyFor(w)
 	owners, _ := w.ComponentValueRevision[entityOwner]()
-	if !r.scopeDirty && r.scopeHierarchy == hierarchy.Version() && r.scopeOwners == owners {
+	rebuild := r.scopeHierarchy != hierarchy.Version() || r.scopeOwners != owners
+	if !r.scopeDirty && !rebuild {
 		return
 	}
-	r.scopeDirty = false
-	previousDistinct := r.renderDistinct
+	if r.scopeDirty {
+		r.syncUpdates()
+		r.scopeDirty = false
+	}
 
-	if r.scopeEntities != w.EntityVersion() {
-		for i := range r.scopeNodes {
-			if r.scopeNodes[i].entity != 0 && !w.IsAlive(r.scopeNodes[i].entity) {
-				r.scopeNodes[i] = sceneScopeNode{}
+	// Unowned engine entities form the shared prefix of both lists.
+	running := scopeMembers{entities: r.runningEntities}
+	if rebuild {
+		r.resolveOwners(hierarchy, &running)
+		r.sharedCount = running.written
+		r.scopeHierarchy, r.scopeOwners = hierarchy.Version(), owners
+	} else {
+		running.written = r.sharedCount
+	}
+	active := r.manager.active
+	if r.preparing != nil {
+		active = r.preparing
+	}
+	if active != nil {
+		running.add(active.entities...)
+	}
+	r.runningEntities = running.commit(&r.runningScope)
+
+	render := scopeMembers{entities: r.renderEntities}
+	distinct := r.preparing != nil
+	if distinct {
+		// No scene is rendered while running isolated preparation work.
+		render.add(r.runningEntities[:r.sharedCount]...)
+	} else {
+		for _, s := range r.scenes {
+			if !s.rendered || s == active {
+				continue
 			}
+			if !distinct {
+				distinct = true
+				render.add(r.runningEntities...)
+			}
+			render.add(s.entities...)
 		}
 	}
-	for _, entity := range hierarchy.Entities() {
-		index, _ := entity.Index()
-		if int(index) >= len(r.scopeNodes) {
-			r.scopeNodes = append(r.scopeNodes, make([]sceneScopeNode, int(index)+1-len(r.scopeNodes))...)
-		}
-		r.scopeNodes[index].resolved, r.scopeNodes[index].visiting = false, false
+	if distinct {
+		r.renderEntities = render.commit(&r.renderScope)
+	} else if r.renderDistinct {
+		r.renderScope.Reset(nil)
+		r.renderEntities = nil
 	}
+	r.renderDistinct = distinct
+	w.SetQueryScope(&r.runningScope)
+}
 
-	r.renderBackground = false
+func (r *Runtime) syncUpdates() {
 	previousUpdates, previousFrameUpdates := len(r.runningUpdates), len(r.runningFrameUpdates)
 	r.runningUpdates = r.runningUpdates[:0]
 	r.runningFrameUpdates = r.runningFrameUpdates[:0]
-	for _, s := range r.scenes {
-		s.entities = s.entities[:0]
-		s.context.ownedEntities = s.context.ownedEntities[:0]
-		for i := range s.modules {
-			s.modules[i].ownedEntities = s.modules[i].ownedEntities[:0]
-		}
-		r.renderBackground = r.renderBackground || s.rendered && s.state != SceneActive
-		if s.state == SceneActive {
-			if s.context.update != nil {
-				r.runningUpdates = append(r.runningUpdates, &s.context)
+	if s := r.manager.active; s != nil {
+		for i := -1; i < len(s.modules); i++ {
+			c := &s.context
+			if i >= 0 {
+				c = &s.modules[i]
 			}
-			if s.context.frameUpdate != nil {
-				r.runningFrameUpdates = append(r.runningFrameUpdates, &s.context)
+			if !c.live || !c.enabled {
+				continue
 			}
-			for i := range s.modules {
-				c := &s.modules[i]
-				if c.live && c.enabled && c.update != nil {
-					r.runningUpdates = append(r.runningUpdates, c)
-				}
-				if c.live && c.enabled && c.frameUpdate != nil {
-					r.runningFrameUpdates = append(r.runningFrameUpdates, c)
-				}
+			if c.update != nil {
+				r.runningUpdates = append(r.runningUpdates, c)
 			}
-		}
-		for _, root := range [2]ecs.Entity{s.uiRoot, s.worldRoot} {
-			index, ok := root.Index()
-			if ok && w.IsAlive(root) {
-				n := &r.scopeNodes[index]
-				n.entity, n.scene, n.owner, n.resolved = root, s, nil, true
+			if c.frameUpdate != nil {
+				r.runningFrameUpdates = append(r.runningFrameUpdates, c)
 			}
 		}
 	}
@@ -87,78 +146,60 @@ func (r *Runtime) SyncScopes() {
 	if len(r.runningFrameUpdates) < previousFrameUpdates {
 		clear(r.runningFrameUpdates[len(r.runningFrameUpdates):previousFrameUpdates])
 	}
-	r.renderDistinct = r.renderBackground || r.preparation != nil
-	r.runningEntities = r.runningEntities[:0]
-	r.renderEntities = r.renderEntities[:0]
-	runningChanged, renderedChanged := r.scopeEntities != w.EntityVersion(), r.scopeEntities != w.EntityVersion()
-	for _, e := range hierarchy.Entities() {
-		index, _ := e.Index()
-		n := &r.scopeNodes[index]
-		known := n.entity == e
-		s := r.resolveScope(hierarchy, e)
-		if n.owner != nil {
-			n.owner.ownedEntities = append(n.owner.ownedEntities, e)
-		}
-		running, rendered := s == nil, s == nil
-		if s != nil {
-			s.entities = append(s.entities, e)
-			running = s.state == SceneActive
-			rendered = s.rendered
-			if r.preparation != nil {
-				running = s == r.preparation.scene
-				rendered = false
-			}
-		}
-		if running {
-			r.runningEntities = append(r.runningEntities, e)
-		}
-		if rendered && r.renderDistinct {
-			r.renderEntities = append(r.renderEntities, e)
-		}
-		runningChanged = runningChanged || !known || n.running != running
-		renderedChanged = renderedChanged || !known || n.rendered != rendered
-		n.running, n.rendered = running, rendered
-	}
-	if runningChanged {
-		r.runningScope.Reset(r.runningEntities)
-	}
-	if !r.renderDistinct {
-		r.renderEntities = nil
-		if previousDistinct {
-			r.renderScope.Reset(nil)
-		}
-	} else if renderedChanged || !previousDistinct {
-		r.renderScope.Reset(r.renderEntities)
-	}
-	r.scopeHierarchy, r.scopeOwners, r.scopeEntities = hierarchy.Version(), owners, w.EntityVersion()
-	w.SetQueryScope(&r.runningScope)
 }
 
-func (r *Runtime) resolveScope(hierarchy *scene.Hierarchy, e ecs.Entity) *Scene {
-	if e == 0 || !r.world.IsAlive(e) {
-		return nil
+func (r *Runtime) resolveOwners(hierarchy *scene.Hierarchy, shared *scopeMembers) {
+	clear(r.scopeNodes)
+	for _, s := range r.scenes {
+		s.entities = s.entities[:0]
+		s.context.ownedEntities = s.context.ownedEntities[:0]
+		for i := range s.modules {
+			c := &s.modules[i]
+			c.ownedEntities = c.ownedEntities[:0]
+		}
+		for _, root := range [2]ecs.Entity{s.uiRoot, s.worldRoot} {
+			if r.world.IsAlive(root) {
+				*r.scopeNode(root) = sceneScopeNode{entity: root, scene: s}
+			}
+		}
 	}
+	for _, e := range hierarchy.Entities() {
+		s, owner := r.resolveScope(hierarchy, e)
+		if owner != nil {
+			owner.ownedEntities = append(owner.ownedEntities, e)
+		}
+		if s == nil {
+			shared.add(e)
+		} else {
+			s.entities = append(s.entities, e)
+		}
+	}
+}
+
+func (r *Runtime) scopeNode(e ecs.Entity) *sceneScopeNode {
 	index, _ := e.Index()
-	n := &r.scopeNodes[index]
-	if n.entity == e && n.resolved {
-		return n.scene
+	if int(index) >= len(r.scopeNodes) {
+		r.scopeNodes = append(r.scopeNodes, make([]sceneScopeNode, int(index)+1-len(r.scopeNodes))...)
 	}
-	if n.visiting {
-		return nil
+	return &r.scopeNodes[index]
+}
+
+func (r *Runtime) resolveScope(hierarchy *scene.Hierarchy, e ecs.Entity) (*Scene, *Context) {
+	n := r.scopeNode(e)
+	if n.entity == e {
+		return n.scene, n.owner
 	}
-	n.entity, n.visiting = e, true
-	n.scene, n.owner = nil, nil
+	// Mark before descending so a cycle of unowned entities terminates.
+	n.entity = e
 	if owner, ok := r.world.Get[entityOwner](e); ok {
 		n.owner = owner.context
 		n.scene = owner.context.scene
-	} else if parent := hierarchy.Parent(e); parent != 0 {
-		n.scene = r.resolveScope(hierarchy, parent)
-		if index, ok := parent.Index(); ok && r.world.IsAlive(parent) {
-			n.owner = r.scopeNodes[index].owner
-		}
+	} else if parent := hierarchy.Parent(e); parent != 0 && r.world.IsAlive(parent) {
+		s, c := r.resolveScope(hierarchy, parent)
+		n = r.scopeNode(e) // Resolving a parent may have grown the cache.
+		n.scene, n.owner = s, c
 	}
-	n.resolved, n.visiting = true, false
-	return n.scene
+	return n.scene, n.owner
 }
 
 // Direct owners and the compiled descendant cache make steady reads constant
@@ -193,7 +234,7 @@ func (r *Runtime) entityContext(e ecs.Entity) *Context {
 
 // RenderScope contains visible scenes, including retained overlay backgrounds.
 func (r *Runtime) RenderScope() *ecs.QueryScope {
-	if !r.renderBackground && r.preparation == nil {
+	if !r.renderDistinct {
 		return &r.runningScope
 	}
 	return &r.renderScope

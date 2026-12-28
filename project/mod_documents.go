@@ -27,10 +27,17 @@ func (p *SceneExitPolicy) UnmarshalText(text []byte) error {
 }
 
 type SceneSpec struct {
-	Behavior   string            `json:"behavior,omitempty"`
-	Modules    []ModInstanceSpec `json:"modules"`
-	Transform  ModTransformSpec  `json:"transform,omitzero"`
-	ExitPolicy SceneExitPolicy   `json:"exitPolicy,omitempty"`
+	Behavior    string            `json:"behavior,omitempty"`
+	Modules     []ModInstanceSpec `json:"modules"`
+	Connections []ConnectionSpec  `json:"connections,omitempty"`
+	Transform   ModTransformSpec  `json:"transform,omitzero"`
+	ExitPolicy  SceneExitPolicy   `json:"exitPolicy,omitempty"`
+}
+
+// Qualified names address an instance. Bare names address the scene behavior.
+type ConnectionSpec struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type ModSpec struct {
@@ -55,10 +62,17 @@ type ModInstanceSpec struct {
 }
 
 type SlotSpec struct {
-	Type      ValueType        `json:"type"`
-	Default   json.RawMessage  `json:"default,omitempty"`
-	Writable  *bool            `json:"writable,omitempty"`
-	Placement ModTransformSpec `json:"placement,omitzero"`
+	Placement *ModTransformSpec `json:"placement,omitempty"`
+	Writable  *bool             `json:"writable,omitempty"`
+	Type      ValueType         `json:"type"`
+	Default   json.RawMessage   `json:"default,omitempty"`
+}
+
+func (slot SlotSpec) MountTransform() ModTransformSpec {
+	if slot.Placement == nil {
+		return ModTransformSpec{}
+	}
+	return *slot.Placement
 }
 
 type ModTransformSpec struct {

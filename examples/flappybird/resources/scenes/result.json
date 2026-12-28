@@ -1,6 +1,10 @@
 {
   "exitPolicy": "retain",
   "behavior": "SceneResult",
+  "connections": [
+    {"from": "$input", "to": "input.Input"},
+    {"from": "input.Action", "to": "OnAction"}
+  ],
   "modules": [
     {
       "id": "menu",

@@ -232,14 +232,19 @@ func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 		a.section(b, "scene-position", "Position")
 		a.vectorInputs(b, target, "/transform/position", position, axesXYZ, true)
 		a.sectionEnd(b)
+		a.connectionInspector(b, target, value.Connections)
 		return
-	}
-	if instance != nil && a.Local == "" {
-		a.visibilityHeader(b, sceneDocumentID(a.Document.Active), pointer+"/visible", instance.ID, instance.Visible == nil || *instance.Visible)
 	}
 	if document := a.Document.Mods[modID]; document != nil && !document.Deleted {
 		view := *document
 		view.Spec = a.viewMod(modID)
+		if instance != nil && a.Local == "" {
+			if view.Spec.Space == project.CoordinateSpaceNone {
+				detailHeader(b, instance.ID)
+			} else {
+				a.visibilityHeader(b, sceneDocumentID(a.Document.Active), pointer+"/visible", instance.ID, instance.Visible == nil || *instance.Visible)
+			}
+		}
 		target := document.file
 		if a.slotCreating && a.editingModule.Scene != "" {
 			a.section(b, "slot-create", "New Slot")
@@ -273,33 +278,41 @@ func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 			}
 			a.definitionFields(b, &view, target)
 			a.sectionEnd(b)
-			if a.Local != "" && a.editingModule.Scene != "" {
+			if a.Local != "" && a.editingModule.Scene != "" && view.Spec.Space != project.CoordinateSpaceNone {
 				a.definitionComponents(b, picker, target, view.Spec.Components)
 			}
 		}
 		if instance != nil && a.Local == "" {
 			sceneTarget := sceneDocumentID(a.Document.Active)
-			a.section(b, "instance-transform", "Transform")
-			a.transform(b, sceneTarget, pointer+"/placement", instance.Placement)
-			a.sectionEnd(b)
+			if view.Spec.Space != project.CoordinateSpaceNone {
+				a.section(b, "instance-transform", "Transform")
+				a.transform(b, sceneTarget, pointer+"/placement", instance.Placement)
+				a.sectionEnd(b)
+			}
 			a.instanceOverrides(b, sceneTarget, pointer, instance, view.Spec.Slots)
 		}
 	}
 }
 
 func (a *ModuleEditor) instanceOverrides(b *editorVNodeView, target DocumentID, pointer string, instance *project.ModInstanceSpec, slots map[string]project.SlotSpec) {
-	if len(slots) == 0 {
-		return
-	}
-	a.section(b, "instance-slots", "Slot")
-	b.open("div", "slots", "class", "content-fields")
+	open := false
 	for _, name := range sortedWorkspaceKeys(slots) {
 		slot := slots[name]
+		if slot.Type == project.VisualValue {
+			continue
+		}
+		if !open {
+			a.section(b, "instance-slots", "Slot")
+			b.open("div", "slots", "class", "content-fields")
+			open = true
+		}
 		path := pointer + "/slots/" + strings.ReplaceAll(name, "~", "~0")
 		a.slotValueField(b, target, path, name+" ("+string(slot.Type)+")", slot.Type, instance.Slots[name], slot.Default, "Use default")
 	}
-	b.close()
-	a.sectionEnd(b)
+	if open {
+		b.close()
+		a.sectionEnd(b)
+	}
 }
 
 // definitionFields edits the selected module's size and identity.
@@ -308,8 +321,10 @@ func (a *ModuleEditor) definitionFields(b *editorVNodeView, mod *ModDocument, ta
 	b.open("div", "name", "class", "content-property")
 	a.field(b, target, "/name", "Name", "string", mod.Spec.Name)
 	b.close()
-	size := a.definitionSize(mod)
-	a.vectorInputs(b, target, "/components/size", size, axesWH, false)
+	if mod.Spec.Space != project.CoordinateSpaceNone {
+		size := a.definitionSize(mod)
+		a.vectorInputs(b, target, "/components/size", size, axesWH, false)
+	}
 	b.open("div", "space", "class", "content-property")
 	space := mod.Spec.Space
 	if space == "" {
@@ -375,13 +390,20 @@ func (a *ModuleEditor) slotInspector(b *editorVNodeView, target DocumentID, name
 	b.open("div", "type", "class", "content-property")
 	a.field(b, target, pointer+"/type", "Type", "string", string(slot.Type))
 	b.close()
-	a.slotValueField(b, target, pointer+"/default", "Default value", slot.Type, slot.Default, nil, "Reset")
+	if slot.Type != project.VisualValue {
+		a.slotValueField(b, target, pointer+"/default", "Default value", slot.Type, slot.Default, nil, "Reset")
+	}
 	a.field(b, target, pointer+"/writable", "Allow external writes at runtime", "bool", fmt.Sprint(slot.Writable == nil || *slot.Writable))
 	b.close()
 	a.sectionEnd(b)
-	a.section(b, "slot-transform", "Placement")
-	a.transform(b, target, pointer+"/placement", slot.Placement)
-	a.sectionEnd(b)
+	if slot.Type == project.VisualValue {
+		a.section(b, "slot-transform", "Placement")
+		a.transform(b, target, pointer+"/placement", slot.MountTransform())
+		if slot.Placement != nil {
+			b.button("remove:"+url.PathEscape(string(target))+"|"+pointer+"/placement", "Reset placement")
+		}
+		a.sectionEnd(b)
+	}
 }
 
 // selectedElementIndex resolves the tree selection against the viewed
@@ -512,6 +534,9 @@ func (a *ModuleEditor) applyDrafts() error {
 	if err != nil {
 		return err
 	}
+	if err := a.checkConnectionDrafts(patches[sceneDocumentID(a.Document.Active)]); err != nil {
+		return err
+	}
 	if err := a.Document.PatchDocuments("Edit scene / module form", patches); err != nil {
 		return err
 	}
@@ -557,6 +582,11 @@ func (a *ModuleEditor) removeField(value string) error {
 	if err := a.stagePatches(patches); err != nil {
 		return err
 	}
+	if value, ok := strings.CutPrefix(pointer, "/connections/"); ok {
+		if index, err := strconv.Atoi(value); err == nil && index < a.activeConnection {
+			a.activeConnection--
+		}
+	}
 	a.componentMenu = ""
 	prefix := workspaceFieldID(DocumentID(target), pointer, "")
 	for id := range a.textureModes {
@@ -581,6 +611,19 @@ func (a *ModuleEditor) addField(group string) error {
 		return err
 	}
 	target, pointer := sceneDocumentID(a.Document.Active), ""
+	if group == "connection" {
+		count := len(a.viewScene(a.Document.Active).Connections)
+		patch := DocumentPatch{Pointer: "/connections/-", Value: json.RawMessage(`{"from":"","to":""}`)}
+		if count == 0 {
+			patch = DocumentPatch{Pointer: "/connections", Value: json.RawMessage(`[{"from":"","to":""}]`)}
+		}
+		patches[target] = append(patches[target], patch)
+		if err := a.stagePatches(patches); err != nil {
+			return err
+		}
+		a.activeConnection = count
+		return nil
+	}
 	if mod := a.selectedMod(); mod != "" {
 		target = modDocumentID(mod)
 	}

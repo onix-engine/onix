@@ -95,6 +95,10 @@ th { color: #acc9fa; } .danger { color: #c45b68; }
 .content-fields { display: flex; flex-direction: column; gap: 8px; }
 .content-fields + .content-fields { margin-top: 8px; }
 .content-property { min-width: 0; margin: 0; }
+.connection-row { min-width: 0; padding: 6px; border-radius: 6px; background: #1b1e25; }
+.connection-row p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.connection-row [role=alert] { color: #ffacac; }
+.connection-row .connection-summary { display: block; flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-align: left; text-overflow: ellipsis; }
 .content-input-fields { flex-direction: row; flex-wrap: wrap; }
 .content-input-fields > .content-property { flex: 0 0 calc((100% - 8px) / 2); }
 .content-component-fields { flex-flow: row wrap; }

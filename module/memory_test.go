@@ -147,7 +147,7 @@ func BenchmarkRuntimeMemory(b *testing.B) {
 					reserved += uintptr(cap(r.usedStores[i]))*unsafe.Sizeof(valueStore(nil)) + uintptr(cap(r.usedSlots[i]))*unsafe.Sizeof((*slotBuffer)(nil))
 				}
 				p := &r.prepareWorkspace
-				reserved += uintptr(cap(p.pending))*unsafe.Sizeof(pendingRequest{}) + uintptr(cap(p.free))*unsafe.Sizeof(int(0))
+				reserved += uintptr(cap(p.pending))*unsafe.Sizeof(pendingRequest{}) + uintptr(cap(p.freePending))*unsafe.Sizeof(int(0))
 				for _, queue := range p.queues {
 					reserved += uintptr(cap(queue)) * unsafe.Sizeof(envelope{})
 				}

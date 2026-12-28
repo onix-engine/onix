@@ -45,6 +45,7 @@ type resourcePackageConfig struct {
 
 type resourcePackageRule struct {
 	Name         string   `json:"name"`
+	URL          string   `json:"url,omitempty"`
 	Include      []string `json:"include"`
 	Exclude      []string `json:"exclude,omitempty"`
 	Dependencies []string `json:"dependencies,omitempty"`
@@ -67,6 +68,9 @@ func validateResourcePackageConfig(config resourcePackageConfig) error {
 		}
 		if _, exists := rules[rule.Name]; exists {
 			return fmt.Errorf("resource package %q is declared more than once", rule.Name)
+		}
+		if rule.URL != "" && !resource.ValidPackageURL(rule.URL) {
+			return fmt.Errorf("resource package %q requires an absolute HTTP(S) URL without credentials or a fragment", rule.Name)
 		}
 		if len(rule.Include) == 0 {
 			return fmt.Errorf("resource package %q requires at least one include pattern", rule.Name)
@@ -225,6 +229,30 @@ func writeAtomic(name string, data []byte) error {
 		return err
 	}
 	return os.Chmod(name, 0o644)
+}
+
+// Split distribution files after the build cache has captured every package.
+func publishRemotePackages(output, remoteDir string, catalog resource.Catalog) error {
+	var remote resource.Catalog
+	for _, pkg := range catalog.Packages {
+		if pkg.URL == "" {
+			continue
+		}
+		source := filepath.Join(output, pkg.File)
+		if err := linkOrCopyAtomic(source, filepath.Join(remoteDir, pkg.File)); err != nil {
+			return err
+		}
+		if err := os.Remove(source); err != nil {
+			return err
+		}
+		remote.Packages = append(remote.Packages, pkg)
+	}
+	if len(remote.Packages) == 0 {
+		if _, err := os.Stat(remoteDir); os.IsNotExist(err) {
+			return nil
+		}
+	}
+	return removeStalePackages(remoteDir, remote)
 }
 
 func removeStalePackages(outputDir string, catalog resource.Catalog) error {

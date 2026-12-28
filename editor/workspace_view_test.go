@@ -276,7 +276,7 @@ func TestWorkspaceInspectorShowsSelectedTreeSlot(t *testing.T) {
 	}
 	a.handleEvent(htmlui.Event{ID: "slot:main.json/start/text", Kind: htmlui.EventClick})
 	source = workspaceShellTest(t, a)
-	if a.selectedSlot != "text" || !strings.Contains(source, `id="slot-details-title"`) || !strings.Contains(source, `id="slot-transform-title"`) || strings.Contains(source, `id="definition-identity-title"`) {
+	if a.selectedSlot != "text" || !strings.Contains(source, `id="slot-details-title"`) || strings.Contains(source, `id="slot-transform-title"`) || strings.Contains(source, `id="definition-identity-title"`) {
 		t.Fatal("selecting a slot did not show its own Details")
 	}
 	target := modDocumentID("button")
@@ -285,16 +285,24 @@ func TestWorkspaceInspectorShowsSelectedTreeSlot(t *testing.T) {
 	}
 	a.handleEvent(htmlui.Event{ID: workspaceFieldID(target, "/slots/text/default", ""), Kind: htmlui.EventInput, Value: "Changed"})
 	a.handleEvent(htmlui.Event{ID: workspaceFieldID(target, "/slots/text/writable", ""), Kind: htmlui.EventChange, Checked: false})
-	a.handleEvent(htmlui.Event{ID: workspaceFieldID(target, "/slots/text/placement/position", "Y"), Kind: htmlui.EventInput, Value: "42"})
 	a.handleEvent(htmlui.Event{ID: "slot:main.json/start/label", Kind: htmlui.EventClick})
 	if a.pendingAction != "slot:main.json/start/label" || a.selectedSlot != "text" {
 		t.Fatal("switching slots discarded pending changes")
 	}
 	a.action("save-pending")
 	slot := a.Document.Mods["button"].Spec.Slots["text"]
-	if a.selectedSlot != "label" || string(slot.Default) != `"Changed"` || slot.Writable == nil || *slot.Writable || slot.Placement.Position[1] != 42 {
+	if a.selectedSlot != "label" || string(slot.Default) != `"Changed"` || slot.Writable == nil || *slot.Writable || slot.Placement != nil {
 		t.Fatalf("slot changes were not applied before selection: %+v (%s)", slot, a.status)
 	}
+	if !strings.Contains(workspaceShellTest(t, a), `id="slot-transform-title"`) {
+		t.Fatal("visual slot has no placement controls")
+	}
+	a.handleEvent(htmlui.Event{ID: workspaceFieldID(target, "/slots/label/placement/position", "Y"), Kind: htmlui.EventInput, Value: "42"})
+	a.action("save")
+	if position := a.Document.Mods["button"].Spec.Slots["label"].MountTransform().Position; len(position) < 2 || position[1] != 42 {
+		t.Fatalf("visual placement not saved: %v (%s)", position, a.status)
+	}
+	a.action("undo")
 	a.action("undo")
 	if string(a.Document.Mods["button"].Spec.Slots["text"].Default) != `"Hello"` {
 		t.Fatal("undo did not restore the slot's configuration")

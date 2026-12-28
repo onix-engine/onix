@@ -9,8 +9,15 @@
 - A `World` owns component storage, resources, change ticks and query state.
   Structural edits go through World APIs and are deferred while queries borrow
   storage; cached entity handles must be checked against lifetime and ownership.
-- Modules own their runtime state and communicate through typed messages,
-  slots and explicit lifecycle transitions. Scenes own prepared scene content.
+- A scene owns the instance tree, typed connections and prepared scene content.
+  Each module owns its behavior, slots and private entities. Logic modules can
+  use `"space":"none"` to skip spatial entities. Spatial modules can reuse a
+  private `Prefab` to create many entities within one instance.
+- `Out[T]` queues each event for the next dispatch. `State[T]` publishes the
+  final changed value before structural edits commit. At mount the runtime
+  orders state publishers by dependency and allocates snapshot storage only
+  for connected outputs. Dynamic messages and requests handle destinations
+  selected at runtime.
 - A window owns its render device and canvas. GPU resources keep residency per
   device; CPU-backed resources can be prepared before upload. GPU-only and
   external resources cannot be recreated on a different device without an
@@ -23,6 +30,20 @@ all time-dependent work to report activity or schedule a deadline. Input,
 explicit render requests, tracked ECS changes and active effects wake the loop.
 CPU resource preparation may happen off the render thread; GPU upload is queued
 to the owning device and is bounded by the caller's upload budget.
+
+Each module runtime has one foreground scene. Preparation uses a separate
+queue and clock. Exit and suspend hooks commit their state and entity changes
+before the scene leaves the foreground. A successful transition cancels
+undelivered work and releases queued output leases. Only engine switch results
+for live scenes can cross that boundary. Each switch reserves room for both
+notifications so a full application queue preserves delivery order and
+results. Resource or cleanup errors after commit reach the host and the
+scenes while the new foreground remains active.
+
+Scenes control activity and visibility at their UI and world roots. Children
+keep their local settings. An overlay background can render while simulation
+and input are paused. Use `scene.IsVisible`, `scene.IsActive` and
+`scene.IsInteractive` to read the effective flags inherited from the hierarchy.
 
 ## Rendering and HTML
 

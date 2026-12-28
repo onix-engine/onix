@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -308,8 +309,14 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 	if space == "" {
 		space = CoordinateSpaceUI
 	}
-	if space != CoordinateSpaceUI && space != CoordinateSpaceWorld {
-		return 0, fmt.Errorf("%s: space %q must be ui or world", file, space)
+	switch space {
+	case CoordinateSpaceUI, CoordinateSpaceWorld:
+	case CoordinateSpaceNone:
+		if len(spec.Elements) != 0 || !reflect.ValueOf(spec.Components).IsZero() || !reflect.ValueOf(spec.Transform).IsZero() {
+			return 0, fmt.Errorf("%s: space none cannot have components, elements or a transform", file)
+		}
+	default:
+		return 0, fmt.Errorf("%s: space %q must be ui, world or none", file, space)
 	}
 	transform, err := compileModTransform(spec.Transform)
 	if err != nil {
@@ -355,12 +362,21 @@ func (compiler *modCompiler) loadMod(id ModID) (uint32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("%s: slots.%s.default: %w", file, name, err)
 		}
-		placement, err := compileModTransform(slot.Placement)
-		if err != nil {
-			return 0, fmt.Errorf("%s: slots.%s.placement: %w", file, name, err)
+		index := uint32(len(compiled.Slots))
+		if slot.Type == VisualValue {
+			if space == CoordinateSpaceNone {
+				return 0, fmt.Errorf("%s: slots.%s: space none cannot have visual slots", file, name)
+			}
+			placement, err := compileModTransform(slot.MountTransform())
+			if err != nil {
+				return 0, fmt.Errorf("%s: slots.%s.placement: %w", file, name, err)
+			}
+			compiled.Mounts = append(compiled.Mounts, CompiledSlotMount{Slot: index, Placement: placement})
+		} else if slot.Placement != nil {
+			return 0, fmt.Errorf("%s: slots.%s.placement: only visual slots have a placement", file, name)
 		}
-		indices.slots[name] = uint32(len(compiled.Slots))
-		compiled.Slots = append(compiled.Slots, CompiledSlot{Name: name, Type: slot.Type, Default: value, Writable: slot.Writable == nil || *slot.Writable, Placement: placement})
+		indices.slots[name] = index
+		compiled.Slots = append(compiled.Slots, CompiledSlot{Name: name, Type: slot.Type, Default: value, Writable: slot.Writable == nil || *slot.Writable})
 	}
 	if spec.Behavior != "" {
 		if !token.IsIdentifier(spec.Behavior) || !ast.IsExported(spec.Behavior) {
@@ -757,8 +773,8 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (CompiledS
 		return compiled, fmt.Errorf("%s: transform: %w", id, err)
 	}
 	instances := make(map[string]int32)
-	var appendInstances func([]ModInstanceSpec, int32, string, mgl32.Mat4) error
-	appendInstances = func(values []ModInstanceSpec, parent int32, field string, parentMatrix mgl32.Mat4) error {
+	var appendInstances func([]ModInstanceSpec, int32, int32, string, mgl32.Mat4) error
+	appendInstances = func(values []ModInstanceSpec, parent, spatial int32, field string, parentMatrix mgl32.Mat4) error {
 		for index := range values {
 			instance := &values[index]
 			location := fmt.Sprintf("%s[%d]", field, index)
@@ -778,7 +794,11 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (CompiledS
 			}
 			compiler.build.UsedMods[mod] = true
 			definition := &compiler.build.Mods[mod]
-			if parent >= 0 && definition.Space != compiler.build.Mods[compiled.Instances[parent].Mod].Space {
+			if definition.Space == CoordinateSpaceNone {
+				if instance.Visible != nil || !reflect.ValueOf(instance.Placement).IsZero() {
+					return fmt.Errorf("%s: space none cannot have placement or visibility", location)
+				}
+			} else if spatial >= 0 && definition.Space != compiler.build.Mods[compiled.Instances[spatial].Mod].Space {
 				return fmt.Errorf("%s.mod: parent and child coordinate spaces differ", location)
 			}
 			slots := make([]SlotValue, len(definition.Slots))
@@ -798,25 +818,73 @@ func (compiler *modCompiler) compileScene(id SceneID, spec SceneSpec) (CompiledS
 					slots[slotIndex] = slot.Default.Clone()
 				}
 			}
-			matrix := parentMatrix.Mul4(modWorldMatrix(placement))
+			current := int32(len(compiled.Instances))
+			matrix, nextSpatial := parentMatrix, spatial
+			if definition.Space != CoordinateSpaceNone {
+				matrix, nextSpatial = parentMatrix.Mul4(modWorldMatrix(placement)), current
+			}
 			if compiler.index[mod].physics {
 				if err := validateModPhysicsTransforms(definition, matrix); err != nil {
 					return fmt.Errorf("%s: instance %s: %w", id, instance.ID, err)
 				}
 			}
-			current := int32(len(compiled.Instances))
 			instances[instance.ID] = current
-			compiled.Instances = append(compiled.Instances, CompiledModInstance{ID: instance.ID, Mod: mod, Parent: parent, Placement: placement, Slots: slots, Enabled: instance.Enabled == nil || *instance.Enabled, Visible: instance.Visible == nil || *instance.Visible})
-			if err := appendInstances(instance.Children, current, location+".children", matrix); err != nil {
+			compiled.Instances = append(compiled.Instances, CompiledModInstance{
+				ID: instance.ID, Mod: mod, Parent: parent, PlacementParent: spatial, Placement: placement, Slots: slots,
+				Enabled: instance.Enabled == nil || *instance.Enabled, Visible: instance.Visible == nil || *instance.Visible,
+			})
+			if err := appendInstances(instance.Children, current, nextSpatial, location+".children", matrix); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := appendInstances(spec.Modules, -1, string(id)+": modules", modWorldMatrix(compiled.Transform)); err != nil {
+	if err := appendInstances(spec.Modules, -1, -1, string(id)+": modules", modWorldMatrix(compiled.Transform)); err != nil {
 		return compiled, err
 	}
+	if len(spec.Connections) != 0 {
+		compiled.Connections = make([]CompiledConnection, len(spec.Connections))
+		seen := make(map[ConnectionSpec]bool, len(spec.Connections))
+		for i, link := range spec.Connections {
+			if seen[link] {
+				return compiled, fmt.Errorf("%s: connections[%d]: duplicate connection %q to %q", id, i, link.From, link.To)
+			}
+			seen[link] = true
+			c := &compiled.Connections[i]
+			c.Source, c.Output, err = compiler.endpoint(&compiled, instances, link.From, true)
+			if err != nil {
+				return compiled, fmt.Errorf("%s: connections[%d].from: %w", id, i, err)
+			}
+			c.Target, c.Input, err = compiler.endpoint(&compiled, instances, link.To, false)
+			if err != nil {
+				return compiled, fmt.Errorf("%s: connections[%d].to: %w", id, i, err)
+			}
+		}
+	}
 	return compiled, nil
+}
+
+func (compiler *modCompiler) endpoint(scene *CompiledScene, instances map[string]int32, name string, source bool) (int32, string, error) {
+	if source && name == InputSource {
+		return -1, name, nil
+	}
+	index, member, behavior := int32(-1), name, scene.Behavior
+	if id, field, qualified := strings.Cut(name, "."); qualified {
+		var ok bool
+		index, ok = instances[id]
+		if !ok {
+			return 0, "", fmt.Errorf("unknown instance %q", id)
+		}
+		member = field
+		behavior = compiler.build.Mods[scene.Instances[index].Mod].Behavior
+	}
+	if !token.IsIdentifier(member) || !ast.IsExported(member) {
+		return 0, "", fmt.Errorf("expected an exported Go name in %q", name)
+	}
+	if behavior == "" {
+		return 0, "", fmt.Errorf("%q requires a behavior", name)
+	}
+	return index, member, nil
 }
 
 func compileModTransform(spec ModTransformSpec) (ModTransform, error) {

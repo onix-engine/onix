@@ -407,14 +407,21 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 	drawOrder := 0
 	for i, item := range a.Preview.Items {
 		row, mod := &v.rows[i], a.previewDocument().Mods[item.Mod]
+		if mod.Compiled.Space == project.CoordinateSpaceNone {
+			if row.placement != 0 {
+				v.removeRow(row)
+			}
+			continue
+		}
 		v.worldSpace = v.worldSpace || mod.Spec.Space == project.CoordinateSpaceWorld
 		parent := v.sceneRoot
-		if item.Parent >= 0 {
-			parent = v.rows[item.Parent].placement
-		}
 		placement := project.ModTransform{Scale: [3]float32{1, 1, 1}}
 		if a.Local == "" {
-			placement = a.previewDocument().Scene().Compiled.Instances[i].Placement
+			instance := &a.previewDocument().Scene().Compiled.Instances[i]
+			if instance.PlacementParent >= 0 {
+				parent = v.rows[instance.PlacementParent].placement
+			}
+			placement = instance.Placement
 		}
 		if a.canvasDrag.ID != "" && !a.canvasDrag.Definition && i == a.canvasDrag.Index {
 			placement.Position[0] += a.canvasDrag.Delta[0]
@@ -452,7 +459,7 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 				store = workspace2DMod{workspaceModResources: resources, revision: item.ContentRevision}
 				v.mods[item.Mod] = store
 			}
-			content, slots := store.compiled.Components, mod.Compiled.Slots
+			content, slots := store.compiled.Components, mod.Compiled.Mounts
 			if v.element != 0 {
 				content, slots = project.ModComponents{}, nil
 			}
@@ -480,7 +487,7 @@ func (a *ModuleEditor) syncViewport2D() (resultErr error) {
 				if err != nil {
 					return err
 				}
-				row.targets[slot.Name] = row.slots[j]
+				row.targets[mod.Compiled.Slots[slot.Slot].Name] = row.slots[j]
 			}
 			// Parents precede children. Mark only the transform chain above the
 			// isolated root, then include descendants of the isolated root.

@@ -2,7 +2,7 @@
 
 The builder collects resources reachable from project manifests, preprocesses them for the target and writes encoded blobs into indexed `.dat` files. Packages are neither ZIP nor an additional compression layer: `ReaderAt` and read-only mmap can address individual ranges directly.
 
-Default output is `resources/catalog.bin` plus `resources/base.dat`. `ONIXCAT2` owns logical paths and records package names, files, size, SHA-256, dependencies, startup flags and resource size, CRC32 and 128-bit ContentID. `ONIXDAT5` indexes entry order, data ranges and alias flags without repeating logical paths. Matching ContentID and size share one blob. Sorted inputs produce reproducible output.
+Default output is `resources/catalog.bin` plus `resources/base.dat`. `ONIXCAT3` owns logical paths and records package names, files, remote URLs, size, SHA-256, dependencies, startup flags and resource size, CRC32 and 128-bit ContentID. `ONIXDAT5` indexes entry order, data ranges and alias flags without repeating logical paths. Matching ContentID and size share one blob. Sorted inputs produce reproducible output.
 
 ## Build preprocessing
 
@@ -42,7 +42,36 @@ Logical paths use `/`. Absolute paths, backslashes and escapes outside the repos
 
 Resources unmatched by named packages enter `base.dat`. Configure `resources/packages.json`, also editable through Project Settings → Resource Packages. `*`, `?` and character classes match one segment; `**` spans levels. Every include must match a file, and a file cannot belong to two named packages. Named packages automatically depend on `base`.
 
-`keep` retains untraceable dynamic paths. `name` accepts lowercase letters, digits, `-` and `_`. `include` is required and both collects files and assigns ownership; `exclude` subtracts matches. `dependencies` must load first. `required` defaults to false and marks startup packages. Dynamic files already included by a package need no duplicate keep rule. Startup manifests and package configuration are assigned to base.
+`keep` retains untraceable dynamic paths. `name` accepts lowercase letters, digits, `-` and `_`. `include` is required and both collects files and assigns ownership. `exclude` subtracts matches. Dynamic files already included by a package need no duplicate keep rule. The compiled project stays in `base`.
+
+Startup loads `base`, packages marked `"required": true` and their transitive dependencies. Named packages default to `"required": false`. Mark packages needed by the entry scene as required. Load other packages before preloading or entering a scene that uses them. Reading an unloaded asset returns `resource.ErrPackageNotLoaded`.
+
+## Local and remote delivery
+
+Set **Remote URL** in Project Settings → Resource Packages or set `url` on a named package in `resources/packages.json`. Use the full HTTP(S) address of the target's `.dat` file. URLs are public catalog data. Keep credentials out of them. Leave the field empty for a bundled package.
+
+The builder writes remote files to `dist/remote/<platform>-<mode>/` and omits them from the app. Upload each file to its configured URL before publishing the matching build. Use separate URLs for builds with different bytes, such as platform-specific textures or shaders. Rebuild the runtime, launcher and catalog together after upgrading to ONIXCAT3.
+
+Play, the command-line builder and packaged native builds import `github.com/onix-engine/onix/resource/remote` only when the catalog contains a remote URL or `dynamicPackages` is enabled. The generated entry passes `remote.Fetch` to the manager before loading required packages. No extra Go build flags are needed. Web and WeChat keep their platform transports for lazy loading and omit them for releases with only a static base package.
+
+For a hand-written native entry, use `resource.OpenManager(dir)` or `resource.NewMemoryManager(catalog, packages)` for bundled packages. To enable HTTP(S), import `github.com/onix-engine/onix/resource/remote` and use `resource.OpenRemoteManager(dir, remote.Fetch)` or `resource.NewRemoteMemoryManager(catalog, packages, remote.Fetch)`. A custom `resource.PackageFetcher` can supply a stream instead. The manager owns the stream, verifies it and caches the downloaded bytes.
+
+| Target | Bundled optional packages | Download cache |
+| --- | --- | --- |
+| Desktop | Files in the resource directory | OS user cache under `onix/packages` |
+| Native mobile | Embedded bytes | App cache under `onix/packages` |
+| Web | Fetch from `resources/<name>.dat` | IndexedDB, including optional same-origin downloads |
+| WeChat | Read `resources/<name>.dat` through the game filesystem | Files under `wx.env.USER_DATA_PATH` |
+
+Use HTTPS for deployed URLs. Enable CORS for cross-origin browser downloads and configure the WeChat request domain for `wx.request`. Keep WeChat startup images in bundled startup packages. Required remote packages and remote dependencies of required packages must be available at startup, either cached or online.
+
+`manager.Preload(name)` downloads and verifies the package and its dependencies without mounting them. `manager.Load(name)` mounts the package, downloading missing content as needed. The default manager also supports `resource.PreloadDefaultPackage(name)` and `resource.LoadDefaultPackage(name)`. Both operations wait for completion. Run them in a goroutine from a JavaScript callback so the event loop can complete network and IndexedDB requests. Use `PreloadContext` or `LoadContext` for cancellation.
+
+Downloads and first cache reads are checked against the catalog size and SHA-256. Changed content gets a new cache key. An invalid cached file triggers a new download. Preloading reports storage failures. On Web and WeChat a direct load can still use verified bytes when the cache write fails. Release any live blobs before calling `manager.Unload(name)`. Unloading keeps cached files for later use. The OS or browser may evict them.
+
+Native downloads compute SHA-256 while writing the temporary file. The same manager can reuse that result after `Preload` or `Unload` when the file identity, size and modification time still match. Linux, Android, macOS and iOS also check the inode change time. Treat cache files as immutable. A new manager verifies the cached file again.
+
+Web and WeChat use a weak reference when available to hand the verified bytes from `Preload` to `Load`. If the snapshot has been collected or weak references are unavailable, loading reads and verifies the persistent cache again. The Web launcher starts SHA-256 with Web Crypto as each bundled startup package arrives, in parallel with Wasm initialization. Mounting waits for the digest. Without Web Crypto, startup packages use lazy asset checks and downloaded packages use a bounded scratch buffer for SHA-256.
 
 ## Static scene rendering
 
@@ -64,7 +93,9 @@ Set `"omitUnusedEffectSnapshots": true` inside `staticScene` to omit snapshot st
 
 ## Runtime ownership
 
-Desktop uses read-only mmap; other targets use `ReaderAt`. Opening, reading and validation do not hold a global Manager lock. Independent packages load concurrently; duplicate loads coalesce into one I/O. Mounting checks size, headers and index bounds without scanning the package. First `Blob.Bytes`, `Blob.Open` or `Blob.Validate` validates CRC32/ContentID; later access reuses validation state.
+Desktop uses read-only mmap. Other targets use `ReaderAt`. Opening, reading and validation do not hold a global Manager lock. Independent packages load concurrently and duplicate loads coalesce into one I/O. Mounting always checks size, headers and index bounds. A successful package SHA-256 check covers all blobs, so readers skip per-asset hashing. Bundled native files and manually supplied bytes use lazy validation. The first read, `Blob.Bytes`, `Blob.Open` or `Blob.Validate` checks CRC32 and ContentID, and later access reuses that result.
+
+Web and WeChat load a full package into a JavaScript `Uint8Array`. The reader copies only requested ranges into Wasm and keeps the last range returned by `Blob.Bytes` for reuse. Streaming via `Blob.Open` avoids materializing the entire asset in Wasm. Network requests and IndexedDB reads still retrieve the whole package.
 
 `Blob.Bytes` borrows immutable bytes until close; `ReadAll` returns an owned mutable copy; `Open` returns a bounded seekable reader. Live blobs pin packages. Unloading a pinned package returns `ErrPackageInUse`; required packages and dependencies with live dependents cannot unload. `Manager.Statistics` reports bytes, pins, load/unload counts and duration. Project `Resources.Statistics` reports generic cache hits, misses and resident objects.
 
@@ -78,6 +109,10 @@ Package SHA-256 supports build/transport integrity, CRC32 detects corruption and
 resources/
   catalog.bin
   base.dat
+  common.dat
+
+dist/remote/web-release/
+  chapter-1.dat
 ```
 
 ```text
@@ -86,17 +121,18 @@ resources/
 
 ```json
 {
-  "keep": ["resources/runtime/**"],
+  "keep": ["game/resources/runtime/**"],
   "packages": [
     {
       "name": "common",
-      "include": ["resources/common/**"],
+      "include": ["game/resources/common/**"],
       "required": true
     },
     {
       "name": "chapter-1",
-      "include": ["resources/chapters/01/**", "../shared/chapter-1/**"],
-      "exclude": ["resources/chapters/01/source/**"],
+      "url": "https://cdn.example.com/web/v1/chapter-1.dat",
+      "include": ["game/resources/chapters/01/**"],
+      "exclude": ["game/resources/chapters/01/source/**"],
       "dependencies": ["common"]
     }
   ]
@@ -104,16 +140,19 @@ resources/
 ```
 
 ```go
-manager, err := resource.OpenManager("resources")
-if err != nil {
+manager, ok := resource.DefaultManager()
+if !ok {
+	return errors.New("package manager unavailable")
+}
+// While the player is in the lobby
+if err := manager.Preload("chapter-1"); err != nil {
 	return err
 }
-defer manager.Close()
-
+// Before entering chapter 1
 if err := manager.Load("chapter-1"); err != nil {
 	return err
 }
-blob, err := manager.OpenBlob("resources/chapters/01/map.bin")
+blob, err := manager.OpenBlob("game/resources/chapters/01/map.bin")
 if err != nil {
 	return err
 }

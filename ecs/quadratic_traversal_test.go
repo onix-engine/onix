@@ -94,6 +94,9 @@ type traversalBundleEntry struct {
 }
 
 func (entry traversalBundleEntry) componentID(*World) componentID { return entry.id }
+func (entry traversalBundleEntry) componentType() ComponentType {
+	return traversalComponentType(int(entry.id))
+}
 
 func reverseTraversalBundle(count int) Bundle {
 	bundle := NewBundle(count)

@@ -1,6 +1,10 @@
 package ecs
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/onix-engine/onix/internal/minheap"
+)
 
 type scheduleNode struct {
 	name     string
@@ -17,7 +21,7 @@ type scheduleScratch struct {
 	indices map[string]int
 	nodes   []scheduleNode
 	edges   []scheduleEdge
-	ready   minHeap[string]
+	ready   minheap.Heap[string]
 }
 
 var scheduleScratchPool sync.Pool

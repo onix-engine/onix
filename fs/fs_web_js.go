@@ -27,8 +27,8 @@ type webBackend struct {
 }
 
 type webRecord struct {
+	data      js.Value
 	path      string
-	data      []byte
 	size      int64
 	modified  int64
 	directory bool
@@ -56,27 +56,39 @@ func (b *webBackend) Open(name string) (iofs.File, error) {
 	if !found {
 		return nil, ErrNotExist
 	}
-	return newMemoryFile(record.data, record.info()), nil
+	return newMemoryFile(arrayBytes(record.data), record.info()), nil
 }
 
 func (b *webBackend) ReadFile(name string) ([]byte, error) {
-	if name == "." {
-		return nil, ErrInvalid
-	}
-	record, found, err := b.record(name, true)
+	data, err := b.readArray(name)
 	if err != nil {
 		return nil, err
 	}
+	return arrayBytes(data), nil
+}
+
+func (b *webBackend) readArray(name string) (js.Value, error) {
+	if name == "." {
+		return js.Undefined(), ErrInvalid
+	}
+	record, found, err := b.record(name, true)
+	if err != nil {
+		return js.Undefined(), err
+	}
 	if !found {
-		return nil, ErrNotExist
+		return js.Undefined(), ErrNotExist
 	}
 	if record.directory {
-		return nil, ErrInvalid
+		return js.Undefined(), ErrInvalid
 	}
 	return record.data, nil
 }
 
 func (b *webBackend) WriteFile(name string, data []byte) error {
+	return b.writeArray(name, byteArray(data))
+}
+
+func (b *webBackend) writeArray(name string, data js.Value) error {
 	db, err := b.database()
 	if err != nil {
 		return err
@@ -90,7 +102,7 @@ func (b *webBackend) WriteFile(name string, data []byte) error {
 			transaction.store.Call("put", b.recordValue(webRecord{
 				path:     name,
 				data:     data,
-				size:     int64(len(data)),
+				size:     int64(data.Length()),
 				modified: time.Now().UnixMilli(),
 			}))
 			return nil
@@ -311,9 +323,7 @@ func decodeWebRecord(value js.Value, withData bool) webRecord {
 		modified:  int64(value.Get("modified").Float()),
 	}
 	if withData && !record.directory {
-		data := value.Get("data")
-		record.data = make([]byte, data.Get("byteLength").Int())
-		js.CopyBytesToGo(record.data, data)
+		record.data = value.Get("data")
 	}
 	return record
 }
@@ -325,9 +335,7 @@ func (b *webBackend) recordValue(record webRecord) js.Value {
 	value.Set("size", float64(record.size))
 	value.Set("modified", float64(record.modified))
 	if !record.directory {
-		data := js.Global().Get("Uint8Array").New(len(record.data))
-		js.CopyBytesToJS(data, record.data)
-		value.Set("data", data)
+		value.Set("data", record.data)
 	}
 	return value
 }

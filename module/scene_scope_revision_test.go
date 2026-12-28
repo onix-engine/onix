@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/onix-engine/onix/ecs"
+	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 )
 
@@ -40,6 +41,59 @@ func TestScopeVersionsTrackMembershipInsteadOfStorage(t *testing.T) {
 	for range r.world.Query[scopeProbe]().All {
 		t.Fatal("preloaded descendant entered execution scope")
 	}
+}
+
+func TestSceneScopesKeepSharedEntitiesAcrossTransitionsAndReuse(t *testing.T) {
+	compiled, registry, _ := managerFixture(t)
+	for i := range compiled.Scenes {
+		compiled.Scenes[i].ExitPolicy = project.SceneExitRetain
+	}
+	r := newFixture(t, compiled, registry, Options{})
+	w := r.world
+	probes := w.NewSpawner1[scopeProbe]()
+	shared := probes.Spawn(scopeProbe{})
+	main, err := r.Manager().StartEntry()
+	must(t, err)
+	children := w.NewSpawner1[scene.Parent]()
+	child := children.Spawn(scene.Parent{Entity: main.modules[0].root})
+	game, err := r.Manager().Preload(ScenePreloadRequest{Scene: "game.json"})
+	must(t, err)
+	check := func(active *Scene, runs, renders bool) {
+		t.Helper()
+		if !w.InQueryScope(shared) || !w.InQueryScope(active.uiRoot) || w.InQueryScope(child) != runs {
+			t.Fatal("wrong running membership")
+		}
+		previous := w.SetQueryScope(r.RenderScope())
+		defer w.SetQueryScope(previous)
+		if !w.InQueryScope(shared) || !w.InQueryScope(active.worldRoot) || w.InQueryScope(child) != renders {
+			t.Fatal("wrong render membership")
+		}
+	}
+	check(main, true, true)
+	must(t, r.Manager().Activate(game, SceneActivationOptions{Overlay: true}))
+	must(t, r.Dispatch())
+	check(game, false, true)
+	w.Despawn(child)
+	reused := probes.Spawn(scopeProbe{})
+	if child.PickingID() != reused.PickingID() {
+		t.Fatal("fixture did not reuse the child slot")
+	}
+	child = reused
+	r.SyncScopes()
+	check(game, true, true)
+	if r.entityContext(child) != nil {
+		t.Fatal("a shared entity inherited the previous generation's owner")
+	}
+	must(t, w.Insert(child, scene.Parent{Entity: game.modules[0].root}))
+	must(t, r.Manager().Activate(main, SceneActivationOptions{}))
+	must(t, r.Dispatch())
+	check(main, false, false)
+	if r.entityContext(child) != &game.modules[0] {
+		t.Fatal("a hidden descendant lost its new owner")
+	}
+	must(t, r.Manager().Activate(game, SceneActivationOptions{}))
+	must(t, r.Dispatch())
+	check(game, true, true)
 }
 
 func BenchmarkScopeUnrelatedMigration(b *testing.B) {

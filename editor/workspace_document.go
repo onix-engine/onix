@@ -80,6 +80,7 @@ type workspaceCommand struct {
 // read or rediscover the project.
 type WorkspaceDocument struct {
 	compiler   project.CompileCache
+	ports      *workspacePorts
 	assets     map[string]string // private file snapshots in staging or editor trash
 	states     map[DocumentID]*documentState
 	Scenes     map[project.SceneID]*SceneDocument
@@ -663,6 +664,7 @@ func (w *WorkspaceDocument) RefreshFiles() error {
 		return err
 	}
 	w.Files = files
+	w.ports = nil
 	return nil
 }
 

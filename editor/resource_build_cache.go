@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	resourceBuildPipelineVersion = 23
+	resourceBuildPipelineVersion = 24
 	resourceBuildReportVersion   = 2
 	resourceBuildCacheFile       = "cache.json"
 )

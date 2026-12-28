@@ -50,18 +50,18 @@ func main() {
 		if runtime.GOOS == "windows" {
 			output += ".exe"
 		}
-		args = []string{"build", "-v", "-mod=mod", "-buildvcs=false", "-trimpath", "-overlay", build.OverlayPath, "-o", output, build.ProjectImportPath}
+		args = []string{"build", "-v", "-mod=mod", "-buildvcs=false", "-trimpath", "-o", output}
 	case "test":
 		compileArgs, testArgs := splitTestArgs(os.Args[3:])
 		runArgs = testArgs
 		output = filepath.Join(build.ExecutableDir, "project.test")
-		args = []string{"test", "-mod=mod", "-buildvcs=false", "-overlay", build.OverlayPath, "-c", "-o", output}
+		args = []string{"test", "-mod=mod", "-buildvcs=false", "-c", "-o", output}
 		args = append(args, compileArgs...)
-		args = append(args, build.ProjectImportPath)
 	default:
 		fatalf("unknown command %q; want run or test", command)
 	}
 
+	args = append(args, "-overlay", build.OverlayPath, build.ProjectImportPath)
 	fmt.Fprintln(os.Stdout, "Compiling project...")
 	compile := exec.Command("go", args...)
 	compile.Dir = root

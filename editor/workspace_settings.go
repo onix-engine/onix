@@ -329,6 +329,7 @@ func (a *ModuleEditor) layoutWorkspacePackages() {
 	container.Hidden, container.Style = false, "display:block"
 	rule := &rules[a.packageIndex]
 	a.projectField(resourcePackagesNameField, "string", rule.Name)
+	a.projectField(resourcePackagesURLField, "string", rule.URL)
 	a.settingsCheckbox(packageRequired, rule.Required)
 	a.projectListField(resourcePackagesIncludeField, rule.Include)
 	a.projectListField(resourcePackagesExcludeField, rule.Exclude)
@@ -445,6 +446,8 @@ func (a *ModuleEditor) setWorkspacePackageValue(name, value string) {
 	case resourcePackagesNameField:
 		// The current name stays stable until the edit is committed.
 		return
+	case resourcePackagesURLField:
+		rule.URL = strings.TrimSpace(value)
 	case resourcePackagesIncludeField:
 		rule.Include = patterns(value)
 	case resourcePackagesExcludeField:

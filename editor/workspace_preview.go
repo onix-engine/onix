@@ -89,9 +89,9 @@ func (p *DataPreview) Sync(w *WorkspaceDocument, local project.ModID) {
 		for i, instance := range scene.Instances {
 			mod := &w.Compiled.Mods[instance.Mod]
 			placement, visible := previewTransformMatrix(scene.Transform, mod.Space), instance.Visible
-			if instance.Parent >= 0 {
-				placement = p.Items[instance.Parent].Placement
-				visible = visible && p.Items[instance.Parent].Visible
+			if instance.PlacementParent >= 0 {
+				placement = p.Items[instance.PlacementParent].Placement
+				visible = visible && p.Items[instance.PlacementParent].Visible
 			}
 			placement = placement.Mul4(previewTransformMatrix(instance.Placement, mod.Space))
 			p.update(i, PreviewItem{ID: instance.ID, Mod: mod.ID, Parent: instance.Parent, Placement: placement, Content: placement.Mul4(previewTransformMatrix(mod.Transform, mod.Space)), Visible: visible, Enabled: instance.Enabled, ContentRevision: w.Mods[mod.ID].contentRevision})

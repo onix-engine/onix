@@ -63,8 +63,8 @@ func (a *ModuleEditor) viewport3DTargetAt(index int, element string) (viewport3D
 		compiled := doc.Scene().Compiled
 		t.transform = compiled.Instances[index].Placement
 		t.parent = previewTransformMatrix(compiled.Transform, project.CoordinateSpaceWorld)
-		if item.Parent >= 0 {
-			t.parent = a.Preview.Items[item.Parent].Placement
+		if ancestor := compiled.Instances[index].PlacementParent; ancestor >= 0 {
+			t.parent = a.Preview.Items[ancestor].Placement
 		}
 	}
 	return t, true

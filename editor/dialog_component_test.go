@@ -103,7 +103,7 @@ func TestEditorDialogFieldsAreAuthoredHTMLControls(t *testing.T) {
 			"project.engine.textureCompression", "project.engine.features.render2d", "project.engine.features.render3d", "project.engine.features.input2d", "project.engine.features.animations2d", "project.engine.features.sprite-trails2d", "project.engine.features.particles2d", "project.engine.features.tilemaps2d", "project.engine.features.rigby2d", "project.engine.features.physics2d", "project.engine.features.physics3d", "project.engine.features.ui-controls", "project.engine.features.ui-widgets", "project.engine.features.ui-text-input", "project.engine.features.ui-markdown", "project.engine.features.ui-html", "project.engine.features.webview", "project.engine.features.file-dialogs",
 			"project.engine.resources.font", "project.engine.resources.audio", "project.engine.resources.video", "project.engine.resources.html",
 			"project.engine.imageDecoders.gif", "project.engine.imageDecoders.jpeg", "project.engine.imageDecoders.png", "project.engine.imageDecoders.webp",
-			"resource-packages.keep", "resource-packages.name", "resource-packages.include", "resource-packages.exclude", "resource-packages.dependencies", "resource-packages.required",
+			"resource-packages.keep", "resource-packages.name", "resource-packages.url", "resource-packages.include", "resource-packages.exclude", "resource-packages.dependencies", "resource-packages.required",
 		},
 		"project-dialog":     {"project-dialog.name", "project-dialog.width", "project-dialog.height"},
 		"build":              {buildAppNameField, buildJavaPackageField, buildAndroidMinSDKField, buildAndroidSDKField, buildAndroidNDKField, buildHarmonyBundleField, buildHarmonyToolsField, buildHarmonyGoField, buildWebTitleField, buildWeChatAppIDField},

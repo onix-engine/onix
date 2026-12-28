@@ -4,15 +4,6 @@ package resource
 
 import "os"
 
-func openPackageFile(name string) (PackageSource, error) {
-	file, err := os.Open(name)
-	if err != nil {
-		return PackageSource{}, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return PackageSource{}, err
-	}
+func packageFromFile(file *os.File, info os.FileInfo) (PackageSource, error) {
 	return PackageSource{ReaderAt: file, Size: info.Size(), Closer: file}, nil
 }

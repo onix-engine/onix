@@ -9,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 
 	"github.com/onix-engine/onix/internal/sha256"
 )
@@ -182,12 +181,10 @@ func openMappedBlob(name, file string) (*Blob, error) {
 		}
 		return NewMemoryBlob(name, data), nil
 	}
-	verified := new(atomic.Bool)
-	verified.Store(true)
 	return &Blob{
 		source: packageSource.ReaderAt, viewer: viewer,
 		info:     AssetInfo{Path: name, Size: packageSource.Size},
-		verified: verified, release: &mappedFileOwner{source: packageSource},
+		release:  &mappedFileOwner{source: packageSource},
 		identity: &lazyAssetIdentity{source: packageSource.ReaderAt, size: packageSource.Size, name: name},
 	}, nil
 }

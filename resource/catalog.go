@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"errors"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -15,12 +16,12 @@ import (
 
 const (
 	CatalogFile    = "catalog.bin"
-	CatalogVersion = 2
+	CatalogVersion = 3
 	BasePackage    = "base"
 	ContentIDSize  = 16
 )
 
-var catalogMagic = [8]byte{'O', 'N', 'I', 'X', 'C', 'A', 'T', '2'}
+var catalogMagic = [8]byte{'O', 'N', 'I', 'X', 'C', 'A', 'T', '3'}
 
 // ContentID identifies identical encoded resource contents independently of
 // their logical paths. It is the first 128 bits of SHA-256.
@@ -42,6 +43,7 @@ type Catalog struct {
 type PackageInfo struct {
 	Name         string
 	File         string
+	URL          string
 	Dependencies []string
 	Assets       []AssetInfo
 	Size         int64
@@ -69,6 +71,7 @@ func MarshalCatalog(catalog Catalog) ([]byte, error) {
 	for _, info := range catalog.Packages {
 		encoder.string(info.Name)
 		encoder.string(info.File)
+		encoder.string(info.URL)
 		encoder.data = append(encoder.data, info.SHA256[:]...)
 		encoder.uvarint(uint64(info.Size))
 		encoder.bool(info.Required)
@@ -84,7 +87,7 @@ func MarshalCatalog(catalog Catalog) ([]byte, error) {
 	return encoder.data, nil
 }
 
-// ParseCatalog decodes an ONIXCAT2 resource catalog.
+// ParseCatalog decodes an ONIXCAT3 resource catalog.
 func ParseCatalog(data []byte) (Catalog, error) {
 	catalog, err := decodeCatalog(data, false)
 	if err == nil {
@@ -123,6 +126,9 @@ func decodeCatalog(data []byte, baseOnly bool) (Catalog, error) {
 		}
 		if info.File, err = decoder.string(); err != nil {
 			return Catalog{}, errutil.Wrap("resource: decode catalog package "+strconv.Quote(info.Name)+" file: ", err)
+		}
+		if info.URL, err = decoder.string(); err != nil {
+			return Catalog{}, errutil.Wrap("resource: decode package URL: ", err)
 		}
 		digest, takeErr := decoder.take(sha256.Size)
 		if takeErr != nil {
@@ -328,7 +334,7 @@ func (c Catalog) indexPackageAssets(pkg int, owners map[string]assetRef) error {
 
 func (c Catalog) validateBasePackage() error {
 	info := &c.Packages[0]
-	if info.Name != BasePackage || info.File != BasePackage+Extension || !info.Required || len(info.Dependencies) != 0 {
+	if info.URL != "" || info.Name != BasePackage || info.File != BasePackage+Extension || !info.Required || len(info.Dependencies) != 0 {
 		return errors.New("resource: invalid single base package")
 	}
 	if info.Size < headerSize || info.SHA256 == ([sha256.Size]byte{}) {
@@ -365,6 +371,9 @@ func (c Catalog) indexAssets() (map[string]assetRef, error) {
 			return nil, errors.New("resource: catalog packages are not strictly sorted")
 		}
 		previous = info.Name
+		if info.URL != "" && (info.Name == BasePackage || !ValidPackageURL(info.URL)) {
+			return nil, errutil.Quoted("resource: invalid remote URL for package ", info.Name)
+		}
 		if info.File != info.Name+Extension {
 			return nil, errors.New("resource: package " + strconv.Quote(info.Name) + " file must be " + strconv.Quote(info.Name+Extension))
 		}
@@ -427,6 +436,12 @@ func (c Catalog) indexAssets() (map[string]assetRef, error) {
 		}
 	}
 	return owners, nil
+}
+
+// ValidPackageURL accepts absolute HTTP(S) addresses without embedded credentials.
+func ValidPackageURL(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == ""
 }
 
 func ValidPackageName(name string) bool {

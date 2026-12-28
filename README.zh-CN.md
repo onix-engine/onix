@@ -65,7 +65,7 @@ go run ./editor/cmd/onix ../my-game
 | [![骑单车的鹈鹕跃过螃蟹](examples/pelican/screenshot.webp)](examples/pelican/screenshot.webp) | [鹈鹕快递](examples/pelican/) | SVG 精灵、视差滚动和 HTML/CSS 游戏界面。 |
 | [![骑在紫色迅猛龙上的角色](examples/rigby2d_gallery/screenshot.webp)](examples/rigby2d_gallery/screenshot.webp) | [Rigby2D 动画库](examples/rigby2d_gallery/) | 运行时切换八套骨骼及其动画。 |
 | [![2048 的数字方块棋盘](examples/2048/screenshot.webp)](examples/2048/screenshot.webp) | [2048](examples/2048/) | 用 Go 实现移动和撤销，通过 DOM 句柄更新 HTML/CSS 棋盘。 |
-| [![飞向绿色水管的像素小鸟](examples/flappybird/screenshot.webp)](examples/flappybird/screenshot.webp) | [Flappy Bird](examples/flappybird/) | 通过类型化消息连接输入、模拟和精灵绘制模块。 |
+| [![飞向绿色水管的像素小鸟](examples/flappybird/screenshot.webp)](examples/flappybird/screenshot.webp) | [Flappy Bird](examples/flappybird/) | 通过[场景连线](examples/flappybird/resources/scenes/main.json)传递输入事件，将模拟状态同步到精灵绘制模块。 |
 | [![展示 CSS 关键帧和过渡效果的控件](examples/animations/screenshot.webp)](examples/animations/screenshot.webp) | [CSS 动画](examples/animations/) | 由引擎绘制的 CSS 关键帧、过渡和悬停交互。 |
 | [![内嵌网页上用于调用 Go 的按钮](examples/webview/screenshot.webp)](examples/webview/screenshot.webp) | [WebView](examples/webview/) | 系统 WebView 中的网页调用 Go 函数。 |
 | [![黑色窗口中的白色文字](examples/hello_world/screenshot.webp)](examples/hello_world/screenshot.webp) | [Hello World](examples/hello_world/) | 用一个 Go 文件打开窗口并绘制文字。 |

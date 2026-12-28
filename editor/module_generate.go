@@ -26,14 +26,16 @@ const moduleAPI = "github.com/onix-engine/onix/module"
 type moduleGoPackage struct {
 	types            map[string]bool
 	methods          map[string]map[string]moduleGoMethod
+	outputs          map[string]map[string]moduleOutput
 	name, importPath string
 }
 type moduleGoMethod struct {
-	signature, file string
-	pointer         bool
+	signature, file, payload string
+	pointer                  bool
 }
 type moduleBehavior struct {
 	pkg                       *moduleGoPackage
+	inputs                    map[string]bool
 	id, file, typeName, alias string
 	scene                     bool
 	used                      bool
@@ -71,15 +73,7 @@ func prepareModuleBuild(directory string, mode BuildMode, write bool) (*moduleBu
 
 func (build *moduleBuild) generate(write bool) error {
 	directory, inputs := build.directory, build.inputs
-	root, err := findRepoRoot(directory)
-	if err != nil {
-		return err
-	}
-	_, importPath, err := resolveGoPackagePath(root, directory)
-	if err != nil {
-		return err
-	}
-	packages, err := build.inspectModuleGoSources(importPath)
+	packages, err := build.inspectModuleGoSources()
 	if err != nil {
 		return err
 	}
@@ -87,7 +81,7 @@ func (build *moduleBuild) generate(write bool) error {
 	if mainPackage == nil {
 		return fmt.Errorf("%s: main.go is required", directory)
 	}
-	contractsPath := importPath + "/contracts"
+	contractsPath := mainPackage.importPath + "/contracts"
 	typesSource, err := generateModuleContracts(inputs.Spec.Types)
 	if err != nil {
 		return err
@@ -134,6 +128,9 @@ func (build *moduleBuild) generate(write bool) error {
 			return err
 		}
 	}
+	if err := bindModuleConnections(inputs, behaviors); err != nil {
+		return err
+	}
 	var body strings.Builder
 	body.WriteString("func OnixRegistry() (module.Registry, error) {\nr := module.Registry{}\n")
 	for _, name := range sortedWorkspaceKeys(inputs.Spec.Types) {
@@ -152,6 +149,7 @@ func (build *moduleBuild) generate(write bool) error {
 			register = "RegisterScene"
 		}
 		fmt.Fprintf(&body, "if err := r.%s(%q, func() %s { return %s{} }, module.Lifecycle[%s]{\n", register, b.id, typeName, typeName, typeName)
+		b.writePorts(&body, typeName)
 		for _, hook := range moduleHooks {
 			if _, ok := b.pkg.methods[b.typeName][hook.name]; !ok {
 				continue
@@ -295,10 +293,22 @@ func (build *moduleBuild) generate(write bool) error {
 	return nil
 }
 
-func (roots moduleRoots) inspectModuleGoSources(importPath string) (map[string]*moduleGoPackage, error) {
+func (roots moduleRoots) inspectModuleGoSources() (map[string]*moduleGoPackage, error) {
+	root, err := findRepoRoot(roots.directory)
+	if err != nil {
+		return nil, err
+	}
+	_, importPath, err := resolveGoPackagePath(root, roots.directory)
+	if err != nil {
+		return nil, err
+	}
 	packages := make(map[string]*moduleGoPackage)
+	types := make(map[string]*moduleSourceType)
+	var structs []*moduleSourceType
+	var methods []moduleSourceMethod
+	var implicit []moduleSourceImport
 	directory, owner := roots.directory, roots.owner
-	err := filepath.WalkDir(directory, func(name string, entry fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(directory, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -325,7 +335,7 @@ func (roots moduleRoots) inspectModuleGoSources(importPath string) (map[string]*
 		if !matches {
 			return nil
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ParseComments)
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
@@ -402,24 +412,34 @@ func (roots moduleRoots) inspectModuleGoSources(importPath string) (map[string]*
 			if alias == "." {
 				return fmt.Errorf("%s: dot imports prevent explicit protocol checking", rel)
 			}
-			aliases[alias] = p
 			if p == importPath || strings.HasPrefix(p, importPath+"/") {
 				target := strings.TrimPrefix(strings.TrimPrefix(p, importPath), "/")
 				to := owner(target)
 				if to != "" && to != from {
 					return fmt.Errorf("%s: import %q depends on module %q; use events and data-only contracts", rel, p, to)
 				}
+				if spec.Name == nil {
+					implicit = append(implicit, moduleSourceImport{aliases, p, target})
+					continue
+				}
 			}
+			aliases[alias] = p
 		}
+		source := &moduleSourceFile{pkg: pkg, imports: aliases, types: types, path: rel}
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
 			case *ast.GenDecl:
 				if d.Tok == token.TYPE {
 					for _, s := range d.Specs {
 						t := s.(*ast.TypeSpec)
-						_, ok := t.Type.(*ast.StructType)
-						if ok && t.TypeParams == nil {
+						if t.TypeParams != nil || t.Name.Name == "_" {
+							continue
+						}
+						entry := &moduleSourceType{source: source, spec: t}
+						types[pkg.importPath+"."+t.Name.Name] = entry
+						if _, ok := t.Type.(*ast.StructType); ok {
 							pkg.types[t.Name.Name] = true
+							structs = append(structs, entry)
 						}
 					}
 				}
@@ -445,7 +465,8 @@ func (roots moduleRoots) inspectModuleGoSources(importPath string) (map[string]*
 				if _, ok := pkg.methods[id.Name][d.Name.Name]; ok {
 					return fmt.Errorf("%s: duplicate method %s.%s", rel, id.Name, d.Name.Name)
 				}
-				pkg.methods[id.Name][d.Name.Name] = moduleGoMethod{file: rel, pointer: pointer, signature: canonicalModuleFields(d.Type.Params, aliases, pkg.importPath) + " -> " + canonicalModuleFields(d.Type.Results, aliases, pkg.importPath)}
+				pkg.methods[id.Name][d.Name.Name] = moduleGoMethod{}
+				methods = append(methods, moduleSourceMethod{source, d.Type, id.Name, d.Name.Name, pointer})
 			}
 		}
 		if pkgDir == "contracts" {
@@ -460,7 +481,23 @@ func (roots moduleRoots) inspectModuleGoSources(importPath string) (map[string]*
 		}
 		return nil
 	})
-	return packages, err
+	if err != nil {
+		return nil, err
+	}
+	for _, imp := range implicit {
+		name := path.Base(imp.path) // Generated contracts may not exist yet.
+		if pkg := packages[imp.dir]; pkg != nil {
+			name = pkg.name
+		}
+		imp.aliases[name] = imp.path
+	}
+	for _, decl := range structs {
+		decl.inspectOutputs()
+	}
+	for _, method := range methods {
+		method.inspect()
+	}
+	return packages, nil
 }
 
 func moduleEmbedPatterns(value string) ([]string, error) {
@@ -499,50 +536,6 @@ func moduleEmbedPatterns(value string) ([]string, error) {
 	return result, nil
 }
 
-func canonicalModuleFields(list *ast.FieldList, aliases map[string]string, pkg string) string {
-	var values []string
-	if list != nil {
-		for _, f := range list.List {
-			n := len(f.Names)
-			if n == 0 {
-				n = 1
-			}
-			for range n {
-				values = append(values, canonicalModuleType(f.Type, aliases, pkg))
-			}
-		}
-	}
-	return strings.Join(values, ",")
-}
-func canonicalModuleType(expr ast.Expr, aliases map[string]string, pkg string) string {
-	switch e := expr.(type) {
-	case *ast.Ident:
-		if e.Name == "error" || e.Name == "string" || e.Name == "bool" || e.Name == "int64" || e.Name == "float64" || e.Name == "float32" {
-			return e.Name
-		}
-		return pkg + "." + e.Name
-	case *ast.SelectorExpr:
-		if id, ok := e.X.(*ast.Ident); ok {
-			return aliases[id.Name] + "." + e.Sel.Name
-		}
-	case *ast.StarExpr:
-		return "*" + canonicalModuleType(e.X, aliases, pkg)
-	case *ast.IndexExpr:
-		return canonicalModuleType(e.X, aliases, pkg) + "[" + canonicalModuleType(e.Index, aliases, pkg) + "]"
-	case *ast.IndexListExpr:
-		var types []string
-		for _, t := range e.Indices {
-			types = append(types, canonicalModuleType(t, aliases, pkg))
-		}
-		return canonicalModuleType(e.X, aliases, pkg) + "[" + strings.Join(types, ",") + "]"
-	case *ast.ArrayType:
-		if n, ok := e.Len.(*ast.BasicLit); ok {
-			return "[" + n.Value + "]" + canonicalModuleType(e.Elt, aliases, pkg)
-		}
-	}
-	return "<unsupported>"
-}
-
 // Validation and code generation use the same list of optional hooks.
 var moduleHooks = [...]struct{ name, param, typ string }{
 	{name: "Install"}, {"Enter", "startup", "SceneStartup"}, {name: "Exit"}, {name: "Suspend"},
@@ -551,6 +544,12 @@ var moduleHooks = [...]struct{ name, param, typ string }{
 }
 
 func checkModuleBehavior(b moduleBehavior) error {
+	outputs := b.pkg.outputs[b.typeName]
+	for _, name := range sortedWorkspaceKeys(outputs) {
+		if output := outputs[name]; output.issue != "" {
+			return fmt.Errorf("%s: %s.%s: module.State payload %s %s", output.file, b.typeName, name, output.payload, output.issue)
+		}
+	}
 	for _, hook := range moduleHooks {
 		name := hook.name
 		method, ok := b.pkg.methods[b.typeName][name]

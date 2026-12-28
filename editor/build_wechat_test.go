@@ -28,8 +28,20 @@ func TestWeChatStartupImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	remoteDir := t.TempDir()
+	var remote bytes.Buffer
+	remoteResult, err := resource.Pack(&remote, []resource.PackInput{resource.BytesInput("external", []byte("remote"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(remoteDir, "remote.dat"), remote.Bytes(), 0644); err != nil {
+		t.Fatal(err)
+	}
 	catalog, err := resource.MarshalCatalog(resource.Catalog{Version: resource.CatalogVersion, Packages: []resource.PackageInfo{{
 		Name: "base", File: "base.dat", Required: true, Size: int64(pkg.Len()), Assets: result.Assets, SHA256: sha256.Sum256(pkg.Bytes()),
+	}, {
+		Name: "remote", File: "remote.dat", URL: "https://example.invalid/remote.dat", Required: true, Dependencies: []string{"base"},
+		Size: int64(remote.Len()), Assets: remoteResult.Assets, SHA256: sha256.Sum256(remote.Bytes()),
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -39,10 +51,10 @@ func TestWeChatStartupImages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := weChatImageManifest(dir, []string{"missing.webp"}); err == nil {
+	if _, err := weChatImageManifest(dir, remoteDir, []string{"missing.webp"}); err == nil {
 		t.Fatal("accepted missing startup image")
 	}
-	manifest, err := weChatImageManifest(dir, []string{path, "resources/alias.webp"})
+	manifest, err := weChatImageManifest(dir, remoteDir, []string{path, "resources/alias.webp"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,15 +4,61 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/onix-engine/onix/project"
 )
 
 type managedProbe struct {
-	active              bool
-	transitions, closes int
+	activationErr, suspensionErr error
+	transitions, closes          int
+	active                       bool
 }
 
-func (p *managedProbe) Activate(active bool) error { p.active = active; p.transitions++; return nil }
-func (p *managedProbe) Close() error               { p.closes++; return nil }
+func (p *managedProbe) Activate(active bool) error {
+	p.active = active
+	p.transitions++
+	if active {
+		return p.activationErr
+	}
+	return p.suspensionErr
+}
+func (p *managedProbe) Close() error { p.closes++; return nil }
+
+func TestSwitchReportsCommittedResourceErrorsToBothScenes(t *testing.T) {
+	compiled, registry, source := managerFixture(t)
+	compiled.Scenes[compiled.Entry].ExitPolicy = project.SceneExitRetain
+	old := &managedProbe{suspensionErr: errors.New("suspend failed")}
+	next := &managedProbe{activationErr: errors.New("activation failed")}
+	var received []SceneSwitchResult
+	registry.scenes["game.json"] = func(c *Context) error {
+		if err := c.Own(next); err != nil {
+			return err
+		}
+		return handleValue(c, "scene.switch.result", func(_ *Context, result SceneSwitchResult) error {
+			received = append(received, result)
+			return nil
+		})
+	}
+	r := newFixture(t, compiled, registry, Options{})
+	main, err := r.Manager().StartEntry()
+	must(t, err)
+	must(t, main.modules[0].Own(old))
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "game.json"}))
+	commit := r.Dispatch()
+	if !errors.Is(commit, old.suspensionErr) || !errors.Is(commit, next.activationErr) ||
+		r.Manager().Active().ID() != "game.json" || main.State() != SceneSuspended {
+		t.Fatal("expected a committed switch with both resource errors", commit)
+	}
+	must(t, r.Dispatch())
+	if source.results != 1 || len(received) != 1 {
+		t.Fatal("missing or repeated result", source.results, received)
+	}
+	for _, result := range []SceneSwitchResult{source.result, received[0]} {
+		if result.From != "main.json" || result.To != "game.json" || result.Err != commit {
+			t.Fatalf("switch result disagrees with dispatch: %+v, %v", result, commit)
+		}
+	}
+}
 
 func TestSceneManagedResourcesAndHooksFollowForegroundLifetime(t *testing.T) {
 	compiled, registry, _ := managerFixture(t)

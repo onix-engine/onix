@@ -14,20 +14,20 @@ import (
 
 func (c *Content) Has[T any](e ecs.Entity) bool { _, ok := c.Get[T](e); return ok }
 func (c *Content) Ref[T any](e ecs.Entity) *T {
-	if !c.owns(e) {
+	if !c.owns(e) || protectedComponent[T]() {
 		return nil
 	}
 	return c.context.runtime.world.GetRef[T](e)
 }
 func (c *Content) SetIfChanged[T comparable](e ecs.Entity, v T) bool {
-	if !c.owns(e) || contentProtected[T]() {
+	if !c.owns(e) || !c.context.Alive() || !c.context.writable[T](e) {
 		return false
 	}
 	return c.context.runtime.world.SetIfChanged(e, v)
 }
 func (c *Content) Query2[A, B any]() iter.Seq2[ecs.Entity, ecs.Components2[A, B]] {
 	return func(yield func(ecs.Entity, ecs.Components2[A, B]) bool) {
-		if c == nil || !c.context.live || contentProtected[A]() || contentProtected[B]() || !c.context.scene.running() {
+		if c == nil || !c.context.Alive() || protectedComponent[A]() || protectedComponent[B]() || !c.context.scene.running() {
 			return
 		}
 		boundary := c.beginQuery()
@@ -179,11 +179,11 @@ func (c *Content) SpawnNode2[A, B any](o ui.NodeOptions, a A, b B) ecs.Entity {
 }
 
 func checkNodeComponent[T any]() {
-	if contentProtected[T]() {
+	if protectedComponent[T]() {
 		panic(ErrOwnership)
 	}
 	switch reflect.TypeFor[T]() {
-	case reflect.TypeFor[scene.UITransform](), reflect.TypeFor[scene.UIGlobalTransform](), reflect.TypeFor[scene.Anchor](), reflect.TypeFor[scene.Visibility](), reflect.TypeFor[scene.UIStackIndex](), reflect.TypeFor[scene.Activity]():
+	case reflect.TypeFor[scene.UITransform](), reflect.TypeFor[scene.UIGlobalTransform](), reflect.TypeFor[scene.Anchor](), reflect.TypeFor[scene.Visibility]():
 		panic(ErrInvalid)
 	}
 }
@@ -192,12 +192,11 @@ func checkNodeComponent[T any]() {
 // for nodes created by Update/message/query callbacks.
 func (c *Content) queueNode(o ui.NodeOptions, additional int) ecs.Entity {
 	r := c.context.runtime
-	count := 6 + additional
-	if len(r.commands)+r.privateCommands+count > r.options.CommandCapacity {
-		panic(ErrCommandFull)
+	if err := r.claimPrivateCommands(6 + additional); err != nil {
+		panic(err)
 	}
 	if !c.context.nodePrepared {
-		bundle := ecs.NewBundle(8)
+		bundle := ecs.NewBundle(9)
 		bundle.Put(scene.UITransformFromXY(0, 0))
 		bundle.Put(scene.UIGlobalTransform{})
 		bundle.Put(scene.Parent{Entity: c.context.root})
@@ -210,7 +209,6 @@ func (c *Content) queueNode(o ui.NodeOptions, additional int) ecs.Entity {
 		c.context.nodeBundle = r.world.PrepareBundle(bundle)
 		c.context.nodePrepared = true
 	}
-	r.privateCommands += count
 	commands := r.world.Commands()
 	entity := commands.SpawnPrepared(c.context.nodeBundle)
 	anchor := scene.AnchorTopLeft
@@ -222,12 +220,13 @@ func (c *Content) queueNode(o ui.NodeOptions, additional int) ecs.Entity {
 	commands.Insert(entity, anchor)
 	commands.Insert(entity, scene.Visibility{Visible: !o.Hidden})
 	commands.Insert(entity, scene.UIStackIndex(o.StackIndex))
-	r.privateSpawns[entity] = privateSpawn{owner: c.context, parent: o.Parent}
-	c.context.entities = append(c.context.entities, entity)
-	c.context.dirtyDrawOrder()
+	c.context.trackSpawn(entity, o.Parent)
 	return entity
 }
 func (c *Content) BindControl[T any](id string, v T) error {
+	if protectedComponent[T]() {
+		return ErrOwnership
+	}
 	e, err := c.Element(id)
 	if err != nil {
 		return err
@@ -291,6 +290,9 @@ func (c *Content) SurfaceFonts(e ecs.Entity, font, bold *text.Font) {
 func (c *Content) SpawnScrollArea(o ui.ScrollAreaOptions) ecs.Entity {
 	if !c.context.Alive() {
 		panic(ErrDisposed)
+	}
+	if c.Root() == 0 {
+		panic(ErrOwnership)
 	}
 	return c.adopt(ui.SpawnScrollArea(c.context.runtime.world, o))
 }

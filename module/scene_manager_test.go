@@ -155,8 +155,8 @@ func TestSceneManagerRetainsPausesAndResumesSameGeneration(t *testing.T) {
 		t.Fatal("retained scene was disposed")
 	}
 	visibility, _ := r.world.Get[scene.Visibility](button.root)
-	if visibility.Visible {
-		t.Fatal("suspended content remained visible")
+	if scene.IsVisible(r.world, button.root) || !visibility.Visible {
+		t.Fatal("suspension should hide content without overwriting local visibility")
 	}
 	if !errors.Is(clicked.Emit(Signal{}), ErrUnavailable) || !errors.Is(writer.Write(project.SlotValue{Type: project.StringValue}), ErrUnavailable) {
 		t.Fatal("suspended module accepted events")
@@ -175,8 +175,7 @@ func TestSceneManagerRetainsPausesAndResumesSameGeneration(t *testing.T) {
 	if r.Manager().Active() != main || main.State() != SceneActive || game.State() != SceneDisposed || p.installs != 2 {
 		t.Fatal("resume recreated behavior")
 	}
-	visibility, _ = r.world.Get[scene.Visibility](button.root)
-	if !visibility.Visible {
+	if !scene.IsVisible(r.world, button.root) {
 		t.Fatal("resume did not restore visibility")
 	}
 	text, _ := button.Slot("text")
@@ -249,5 +248,26 @@ func TestRetainedSceneResumeFailureKeepsCurrentActiveScene(t *testing.T) {
 	must(t, r.Dispatch())
 	if r.Manager().Active() != game || game.State() != SceneActive || main.State() != SceneSuspended || starts != 1 || resumes != 1 {
 		t.Fatal("failed retained-scene resumption committed a switch or repeated startup")
+	}
+}
+
+func TestSceneManagerWithoutMessageHandlers(t *testing.T) {
+	compiled, _ := compileFixture(t, map[string]string{
+		"resources/project.json":     `{"entry":"main.json","scenes":["main.json","next.json"]}`,
+		"resources/scenes/main.json": `{"modules":[],"exitPolicy":"retain"}`,
+		"resources/scenes/next.json": `{"modules":[]}`,
+	})
+	r := newFixture(t, compiled, Registry{}, Options{EventCapacity: 1})
+	main, err := r.Manager().StartEntry()
+	must(t, err)
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "missing.json"}))
+	must(t, r.Dispatch())
+	if r.Manager().Active() != main || r.NeedsTick() {
+		t.Fatal("unhandled failure changed the active scene or queued a notification")
+	}
+	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json"}))
+	must(t, r.Dispatch())
+	if r.Manager().Active() == main || main.State() != SceneSuspended || r.NeedsTick() {
+		t.Fatal("unhandled success notifications consumed queue capacity")
 	}
 }

@@ -7,12 +7,10 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/project"
-	"github.com/onix-engine/onix/scene"
 )
 
 type slotState struct {
-	output    RenderOutputHandle
-	observers []*slotObserver
+	observers []*queuedCallback
 	value     project.SlotValue
 	revision  uint64
 	entity    ecs.Entity
@@ -26,10 +24,6 @@ type SlotRevision struct {
 	revisions [4]uint64
 	indices   [4]uint32
 }
-type slotObserver struct {
-	handler func(*Context) error
-	queued  bool
-}
 
 func (s *slotState) observerCapacity(r *Runtime) bool {
 	needed := 0
@@ -38,7 +32,7 @@ func (s *slotState) observerCapacity(r *Runtime) bool {
 			needed++
 		}
 	}
-	return len(r.queues[r.write])+needed <= r.options.EventCapacity
+	return needed <= r.eventSpace()
 }
 func (s *slotState) notify(c *Context) {
 	for _, o := range s.observers {
@@ -46,7 +40,7 @@ func (s *slotState) notify(c *Context) {
 			continue
 		}
 		o.queued = true
-		c.runtime.queues[c.runtime.write] = append(c.runtime.queues[c.runtime.write], envelope{kind: slotChangeEvent, source: c, observer: o})
+		c.runtime.queues[c.runtime.write] = append(c.runtime.queues[c.runtime.write], envelope{kind: slotChangeEvent, source: c, callback: o})
 	}
 }
 
@@ -64,7 +58,7 @@ func OnSlotsChange(c *Context, names []string, handler func(*Context) error) err
 			return err
 		}
 	}
-	o := &slotObserver{handler: handler}
+	o := &queuedCallback{handle: func(c *Context, _ uint8, _ int) error { return handler(c) }}
 	for _, s := range slots {
 		s.context.slots[s.index].observers = append(s.context.slots[s.index].observers, o)
 	}
@@ -119,8 +113,9 @@ func (s Slot) Read[T any]() (T, error) {
 	return decode(value)
 }
 
+// Root returns the private visual mount. Data slots have no entity.
 func (s Slot) Root() Entity {
-	if !s.context.Alive() {
+	if !s.context.Alive() || s.context.slots[s.index].entity == 0 {
 		return Entity{}
 	}
 	return Entity{s.context, s.context.slots[s.index].entity}
@@ -153,40 +148,34 @@ func (s Slot) Set(value project.SlotValue) error {
 	if !s.context.Alive() {
 		return ErrDisposed
 	}
+	if !s.context.scene.running() {
+		return ErrUnavailable
+	}
 	c := s.context
 	state := &c.slots[s.index]
 	valid, changed := compareValue(value, state.value)
 	if !valid {
 		return ErrType
 	}
-	if !changed && (value.Type != project.VisualValue || state.output.Empty()) {
+	if value.Type == project.VisualValue {
+		if output, _ := s.Visual(); output.Empty() {
+			return nil
+		}
+		return s.SetVisual(RenderOutputHandle{})
+	}
+	if !changed {
 		return nil
 	}
 	if !state.observerCapacity(c.runtime) {
 		return ErrQueueFull
 	}
-	if value.Type == project.VisualValue {
-		if err := s.SetVisual(RenderOutputHandle{}); err != nil {
-			return err
-		}
-	} else {
-		state.revision++
-	}
+	state.revision++
 	copyValue(&state.value, value)
 	state.notify(c)
 	if c.runtime.options.Wake != nil {
 		c.runtime.options.Wake()
 	}
 	return nil
-}
-
-// Keep the visual component present even when empty, so replacement stays an
-// in-place write while an event batch holds ECS component references.
-func initVisualSlot(world *ecs.World, state *slotState) error {
-	if state.value.Type != project.VisualValue {
-		return nil
-	}
-	return world.Insert(state.entity, scene.RenderOutput2D{})
 }
 
 // SlotWriter is resolved by the application/scene orchestrator. Modules obtain
@@ -270,7 +259,10 @@ func (w SlotWriter) Write(value project.SlotValue) error {
 		r.usedSlots[buffer] = append(r.usedSlots[buffer], w.buffer)
 	}
 	w.buffer.lengths[buffer]++
-	r.queueEvent(envelope{kind: slotEvent, target: w.slot.context, slotIndex: w.slot.index, buffer: buffer, value: index, slotBuffer: w.buffer})
+	r.queues[r.write] = append(r.queues[r.write], envelope{kind: slotEvent, target: w.slot.context, slotIndex: w.slot.index, buffer: buffer, value: index, slotBuffer: w.buffer})
+	if r.options.Wake != nil {
+		r.options.Wake()
+	}
 	return nil
 }
 

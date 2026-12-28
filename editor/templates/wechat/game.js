@@ -8,17 +8,16 @@ const fileSystem = wx.getFileSystemManager();
 const textEncoder = require('./runtime/text_encoder');
 const decodeCatalog = (data) => {
   let offset = 0;
-  const take = (length) => {
-    if (offset + length > data.length) throw new Error("truncated resource catalog");
-    const value = data.subarray(offset, offset + length);
+  const skip = (length) => {
     offset += length;
-    return value;
+    if (offset > data.length) throw new Error("truncated resource catalog");
   };
   const uvarint = () => {
     let value = 0;
     let factor = 1;
     for (let index = 0; index < 10; index++) {
-      const byte = take(1)[0];
+      const byte = data[offset++];
+      if (byte === undefined) throw new Error("truncated resource catalog");
       value += (byte & 0x7f) * factor;
       if ((byte & 0x80) === 0) {
         if (!Number.isSafeInteger(value)) throw new Error("resource catalog integer overflow");
@@ -29,28 +28,34 @@ const decodeCatalog = (data) => {
     throw new Error("invalid resource catalog varint");
   };
   const decoder = new textEncoder.TextDecoder();
-  const string = () => decoder.decode(take(uvarint()));
+  const string = () => {
+    const length = uvarint();
+    skip(length);
+    return decoder.decode(data.subarray(offset - length, offset));
+  };
   const strings = () => Array.from({length: uvarint()}, string);
-  const magic = [79, 78, 73, 88, 67, 65, 84, 50];
-  if (!magic.every((value) => take(1)[0] === value)) throw new Error("invalid resource catalog marker");
-  if (uvarint() !== 2) throw new Error("unsupported resource catalog version");
+  const magic = [79, 78, 73, 88, 67, 65, 84, 51];
+  if (data.length < magic.length) throw new Error("truncated resource catalog");
+  if (!magic.every((value) => data[offset++] === value)) throw new Error("invalid resource catalog marker");
+  if (uvarint() !== 3) throw new Error("unsupported resource catalog version");
   const packages = Array.from({length: uvarint()}, () => {
     const name = string();
     const file = string();
-    take(32);
+    const url = string();
+    skip(32);
     uvarint();
-    const requiredByte = take(1)[0];
+    const requiredByte = data[offset++];
+    if (requiredByte === undefined) throw new Error("truncated resource catalog");
     if (requiredByte > 1) throw new Error("invalid resource catalog required flag");
     const required = requiredByte === 1;
     const dependencies = strings();
     const assets = uvarint();
     for (let index = 0; index < assets; index++) {
-      string();
-      uvarint();
-      take(4);
-      take(16);
+      skip(uvarint()); // Path
+      uvarint(); // Size
+      skip(20); // CRC32 and ContentID
     }
-    return {name, file, required, dependencies};
+    return {name, file, url, required, dependencies};
   });
   if (offset !== data.length) throw new Error("resource catalog has trailing data");
   return packages;
@@ -64,16 +69,42 @@ const loadResources = () => {
     if (required.has(name)) return;
     const item = packages.get(name);
     if (!item) throw new Error(`resource package not found: ${name}`);
-    item.dependencies.forEach(add);
     required.add(name);
+    item.dependencies.forEach(add);
   };
   catalog.filter((item) => item.required).forEach((item) => add(item.name));
   globalThis.__onixCatalogData = catalogData;
   globalThis.__onixPackageData = {};
   required.forEach((name) => {
     const item = packages.get(name);
+    if (item.url) return;
     globalThis.__onixPackageData[item.file] = new Uint8Array(fileSystem.readFileSync(`resources/${item.file}`));
   });
+};
+
+globalThis.__onixReadPackage = (file, url, size, done) => {
+  let task;
+  const finish = value => {
+    const callback = done;
+    done = null;
+    if (callback) callback(value);
+  };
+  const bytes = data => finish(data && data.byteLength === size
+    ? new Uint8Array(data) : `invalid package size: ${file}`);
+  try {
+    if (!url) {
+      bytes(fileSystem.readFileSync(`resources/${file}`));
+    } else {
+      task = wx.request({
+        url, responseType: "arraybuffer",
+        success: res => res.statusCode === 200 ? bytes(res.data) : finish(`load ${file}: ${res.statusCode}`),
+        fail: err => finish(err.errMsg || `load ${file} failed`),
+      });
+    }
+  } catch (err) {
+    finish(String(err));
+  }
+  return () => { done = null; if (task) task.abort(); };
 };
 
 let stage = "launch";

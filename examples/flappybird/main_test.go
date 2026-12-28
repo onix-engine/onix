@@ -72,10 +72,8 @@ func loadFlappy(t *testing.T) flappyFixture {
 
 func (f flappyFixture) dispatch(t *testing.T) {
 	t.Helper()
-	for range 2 {
-		if err := f.runtime.Dispatch(); err != nil {
-			t.Fatal(err)
-		}
+	if err := f.runtime.Dispatch(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -198,6 +196,25 @@ func TestFlappyBirdStartSlotAndRepeatedInstancesAreIndependent(t *testing.T) {
 	}
 }
 
+func TestFlappyPresentationFollowsCurrentStep(t *testing.T) {
+	f := loadFlappy(t)
+	f.send(t, scene.InputEvent{Entity: f.target, Kind: scene.InputEventPress})
+	if !f.visible("getReady") || f.runtime.Queued() != 1 {
+		t.Fatal("action must wait for dispatch")
+	}
+	f.dispatch(t)
+	if f.visible("getReady") || f.runtime.Queued() != 0 {
+		t.Fatal("presentation needed an extra dispatch for the action")
+	}
+	start := f.position("bird")
+	if err := f.runtime.Update(1.0 / 60); err != nil {
+		t.Fatal(err)
+	}
+	if f.position("bird") == start || f.runtime.Queued() != 0 {
+		t.Fatal("presentation fell behind the current simulation step")
+	}
+}
+
 func TestFlappyWarmSimulationAndPresentationChainDoesNotAllocate(t *testing.T) {
 	f := loadFlappy(t)
 	press := scene.InputEvent{Entity: f.target, Kind: scene.InputEventPress}
@@ -212,9 +229,6 @@ func TestFlappyWarmSimulationAndPresentationChainDoesNotAllocate(t *testing.T) {
 			panic(err)
 		}
 		if err := f.runtime.Update(1.0 / 60000); err != nil {
-			panic(err)
-		}
-		if err := f.runtime.Dispatch(); err != nil {
 			panic(err)
 		}
 	}

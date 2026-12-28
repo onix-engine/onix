@@ -73,6 +73,9 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 			a.expandModule(workspaceModuleKey{Scene: a.Document.Active, ID: a.Preview.Items[parent].ID})
 		}
 		mod := a.Document.Mods[item.Mod]
+		if mod.Compiled.Space == project.CoordinateSpaceNone {
+			return
+		}
 		drag := workspacePlacementDrag{
 			ID: id, Element: element, ClickElement: element, Mod: item.Mod, Index: index, End: index + 1,
 			StartX: x, StartY: y, Definition: a.Local != "" || element != "",
@@ -111,8 +114,8 @@ func (a *ModuleEditor) beginCanvasDrag(id, element string, x, y float32) {
 			drag.Entity = a.viewport2D.rows[index].root
 			drag.Transform = mod.Compiled.Transform
 			drag.Position = drag.Transform.Position
-		} else if item.Parent >= 0 {
-			parent = a.Preview.Items[item.Parent].Placement
+		} else if ancestor := a.Document.Scene().Compiled.Instances[index].PlacementParent; ancestor >= 0 {
+			parent = a.Preview.Items[ancestor].Placement
 		} else {
 			parent = previewTransformMatrix(a.Document.Scene().Compiled.Transform, mod.Spec.Space)
 		}

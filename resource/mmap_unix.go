@@ -15,19 +15,10 @@ type mappedPackageSource struct {
 	memorySource
 }
 
-func openPackageFile(name string) (PackageSource, error) {
-	file, err := os.Open(name)
-	if err != nil {
-		return PackageSource{}, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return PackageSource{}, err
-	}
+func packageFromFile(file *os.File, info os.FileInfo) (PackageSource, error) {
 	if info.Size() > math.MaxInt {
 		_ = file.Close()
-		return PackageSource{}, errors.New("resource: package " + strconv.Quote(name) + " is too large to map")
+		return PackageSource{}, errors.New("resource: package " + strconv.Quote(file.Name()) + " is too large to map")
 	}
 	data, err := unix.Mmap(int(file.Fd()), 0, int(info.Size()), unix.PROT_READ, unix.MAP_SHARED)
 	closeErr := file.Close()

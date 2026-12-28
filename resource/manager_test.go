@@ -134,6 +134,9 @@ func TestSetDefaultManagerLoadsNamedPackage(t *testing.T) {
 			t.Errorf("read mapped project file %s: data=%q err=%v", name, data, err)
 		}
 	}
+	if err := PreloadDefaultPackage("extra"); err != nil || manager.Loaded("extra") {
+		t.Fatal("preloading must leave the optional package unmounted", err)
+	}
 	if err := LoadDefaultPackage("extra"); err != nil {
 		t.Fatal(err)
 	}

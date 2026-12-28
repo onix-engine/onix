@@ -14,17 +14,16 @@
 	    const go = new Go();
 		const decodeCatalog = (data) => {
 			let offset = 0;
-			const take = (length) => {
-				if (offset + length > data.length) throw new Error("truncated resource catalog");
-				const value = data.subarray(offset, offset + length);
+			const skip = (length) => {
 				offset += length;
-				return value;
+				if (offset > data.length) throw new Error("truncated resource catalog");
 			};
 			const uvarint = () => {
 				let value = 0;
 				let factor = 1;
 				for (let index = 0; index < 10; index++) {
-					const byte = take(1)[0];
+					const byte = data[offset++];
+					if (byte === undefined) throw new Error("truncated resource catalog");
 					value += (byte & 0x7f) * factor;
 					if ((byte & 0x80) === 0) {
 						if (!Number.isSafeInteger(value)) throw new Error("resource catalog integer overflow");
@@ -34,29 +33,35 @@
 				}
 				throw new Error("invalid resource catalog varint");
 			};
-				const decoder = new TextDecoder();
-				const string = () => decoder.decode(take(uvarint()));
-				const strings = () => Array.from({length: uvarint()}, string);
-				const magic = [79, 78, 73, 88, 67, 65, 84, 50];
-				if (!magic.every((value) => take(1)[0] === value)) throw new Error("invalid resource catalog marker");
-				if (uvarint() !== 2) throw new Error("unsupported resource catalog version");
-				const packages = Array.from({length: uvarint()}, () => {
+			const decoder = new TextDecoder();
+			const string = () => {
+				const length = uvarint();
+				skip(length);
+				return decoder.decode(data.subarray(offset - length, offset));
+			};
+			const strings = () => Array.from({length: uvarint()}, string);
+			const magic = [79, 78, 73, 88, 67, 65, 84, 51];
+			if (data.length < magic.length) throw new Error("truncated resource catalog");
+			if (!magic.every((value) => data[offset++] === value)) throw new Error("invalid resource catalog marker");
+			if (uvarint() !== 3) throw new Error("unsupported resource catalog version");
+			const packages = Array.from({length: uvarint()}, () => {
 				const name = string();
 				const file = string();
-				take(32);
+				const url = string();
+				skip(32);
 				uvarint();
-					const requiredByte = take(1)[0];
-					if (requiredByte > 1) throw new Error("invalid resource catalog required flag");
-					const required = requiredByte === 1;
-					const dependencies = strings();
-					const assets = uvarint();
-					for (let index = 0; index < assets; index++) {
-						string();
-						uvarint();
-						take(4);
-						take(16);
-					}
-				return {name, file, required, dependencies};
+				const requiredByte = data[offset++];
+				if (requiredByte === undefined) throw new Error("truncated resource catalog");
+				if (requiredByte > 1) throw new Error("invalid resource catalog required flag");
+				const required = requiredByte === 1;
+				const dependencies = strings();
+				const assets = uvarint();
+				for (let index = 0; index < assets; index++) {
+					skip(uvarint()); // Path
+					uvarint(); // Size
+					skip(20); // CRC32 and ContentID
+				}
+				return {name, file, url, required, dependencies};
 			});
 			if (offset !== data.length) throw new Error("resource catalog has trailing data");
 			return packages;
@@ -67,24 +72,42 @@
 			const catalogData = new Uint8Array(await response.arrayBuffer());
 			const catalog = decodeCatalog(catalogData);
 			const packages = new Map(catalog.map((item) => [item.name, item]));
-		const required = new Set();
-		const add = (name) => {
-			if (required.has(name)) return;
-			const item = packages.get(name);
-			if (!item) throw new Error(`resource package not found: ${name}`);
-			item.dependencies?.forEach(add);
-			required.add(name);
-		};
+			const required = new Set();
+			const add = (name) => {
+				if (required.has(name)) return;
+				const item = packages.get(name);
+				if (!item) throw new Error(`resource package not found: ${name}`);
+				required.add(name);
+				item.dependencies.forEach(add);
+			};
 			catalog.filter((item) => item.required).forEach((item) => add(item.name));
-		const data = {};
-		await Promise.all([...required].map(async (name) => {
-			const item = packages.get(name);
-			const packageResponse = await fetch(`resources/${item.file}`);
-			if (!packageResponse.ok) throw new Error(`load ${item.file}: ${packageResponse.status}`);
-			data[item.file] = new Uint8Array(await packageResponse.arrayBuffer());
-		}));
-		globalThis.__onixCatalogData = catalogData;
-		globalThis.__onixPackageData = data;
+			const data = {};
+			const digests = new WeakMap();
+			await Promise.all([...required].map(async (name) => {
+				const item = packages.get(name);
+				if (item.url) return;
+				const packageResponse = await fetch(`resources/${item.file}`);
+				if (!packageResponse.ok) throw new Error(`load ${item.file}: ${packageResponse.status}`);
+				const bytes = new Uint8Array(await packageResponse.arrayBuffer());
+				data[item.file] = bytes;
+				// Hash each immutable startup buffer while Wasm and other packages load.
+				if (globalThis.crypto?.subtle) {
+					digests.set(bytes, crypto.subtle.digest("SHA-256", bytes).catch(() => null));
+				}
+			}));
+			globalThis.__onixCatalogData = catalogData;
+			globalThis.__onixPackageData = data;
+			globalThis.__onixPackageDigests = digests;
+		};
+	globalThis.__onixReadPackage = (file, url, size, done) => {
+		const controller = new AbortController();
+		fetch(url || `resources/${file}`, {signal: controller.signal}).then(async response => {
+			if (!response.ok) throw new Error(`load ${file}: ${response.status}`);
+			const bytes = new Uint8Array(await response.arrayBuffer());
+			if (bytes.length !== size) throw new Error(`invalid package size: ${file}`);
+			return bytes;
+		}).then(bytes => done?.(bytes), err => done?.(String(err)));
+		return () => { done = null; controller.abort(); };
 	};
 	const start = async () => {
 		__WEB_RENDERER_CHECK__

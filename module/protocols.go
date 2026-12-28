@@ -38,6 +38,10 @@ type SceneStartup struct {
 	From  project.SceneID
 	Value project.SlotValue
 }
+
+// SceneSwitchResult reports the outcome to each live scene involved.
+// Err can include resource or cleanup errors after the foreground changed.
+// Use Manager().Active() to check which scene is active.
 type SceneSwitchResult struct {
 	Err      error
 	From, To project.SceneID

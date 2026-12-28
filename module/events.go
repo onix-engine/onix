@@ -22,24 +22,9 @@ var (
 	ErrStaleRevision  = errors.New("module: request slot revision changed")
 )
 
-type RequestID uint64
 type Tick struct {
 	Number uint64
 	Delta  float32
-}
-
-type Result[T any] struct {
-	// Output leases in Value are borrowed until the callback returns. Retain or
-	// install them in a slot to keep them. Reply transfers its lease to the queue
-	// only on success; on error the provider still owns it.
-	Value T
-	Err   error
-	ID    RequestID
-}
-type RequestOptions struct {
-	Revision SlotRevision
-	// Zero selects the Runtime default; timeouts count fixed logic ticks.
-	TimeoutTicks uint64
 }
 
 // SceneTarget addresses the sender's scene. All other targets are instance IDs
@@ -74,59 +59,34 @@ func (m Message) Value[T any]() (T, bool) {
 	return s.values[m.envelope.buffer][m.envelope.value], true
 }
 
-func (m Message) RequestValue[Q, R any]() (Request[Q, R], bool) {
-	if !m.IsRequest() {
-		return Request[Q, R]{}, false
-	}
-	value, ok := m.Value[Q]()
-	e := m.envelope
-	if !ok {
-		return Request[Q, R]{}, false
-	}
-	r := e.target.runtime
-	pending := r.lookupPending(e.pending, e.id)
-	if pending == nil {
-		return Request[Q, R]{}, false
-	}
-	response, ok := pending.response.(*store[R])
-	if !ok {
-		return Request[Q, R]{}, false
-	}
-	return Request[Q, R]{ID: m.ID, Value: value, runtime: r, pending: e.pending, response: response}, true
-}
-
-func (m Message) ResultValue[T any]() (Result[T], bool) {
-	if !m.IsReply() || !m.valid() {
-		return Result[T]{}, false
-	}
-	s, ok := m.envelope.store.(*store[T])
-	if !ok {
-		return Result[T]{}, false
-	}
-	if m.Err != nil {
-		return Result[T]{ID: m.ID, Err: m.Err}, true
-	}
-	return Result[T]{ID: m.ID, Value: s.values[m.envelope.buffer][m.envelope.value]}, true
-}
-
 type valueStore interface {
 	forward(*Runtime, envelope) error
 	reset(uint8)
 }
 
 type store[T any] struct {
-	drop   func(T)
 	retain func(T) (T, error)
 	values [4][]T
+}
+
+// Match the declared payload type, even if T is an interface. Both buffered
+// and unconnected outputs transfer the same kinds of leases on success.
+func releasePayload[T any](value T) {
+	switch owned := any(&value).(type) {
+	case *RenderOutputHandle:
+		_ = owned.Release()
+	case *TextRenderResult:
+		_ = owned.Output.Release()
+	}
 }
 
 func newStore[T any](capacity int) *store[T] {
 	return &store[T]{values: [4][]T{make([]T, 0, capacity), make([]T, 0, capacity)}}
 }
 func (s *store[T]) reset(buffer uint8) {
-	if s.drop != nil {
+	if s.retain != nil {
 		for _, v := range s.values[buffer] {
-			s.drop(v)
+			releasePayload(v)
 		}
 	}
 	clear(s.values[buffer])
@@ -184,10 +144,8 @@ func (r *Runtime) registerStore(key reflect.Type, s valueStore) {
 	// Lease policy belongs to the Go payload type, independently of slot aliases.
 	switch owned := s.(type) {
 	case *store[RenderOutputHandle]:
-		owned.drop = func(v RenderOutputHandle) { _ = v.Release() }
 		owned.retain = RenderOutputHandle.Retain
 	case *store[TextRenderResult]:
-		owned.drop = func(v TextRenderResult) { _ = v.Output.Release() }
 		owned.retain = func(v TextRenderResult) (TextRenderResult, error) {
 			var err error
 			v.Output, err = v.Output.Retain()
@@ -195,7 +153,8 @@ func (r *Runtime) registerStore(key reflect.Type, s valueStore) {
 		}
 	}
 	r.typedStores[key] = s
-	reserveUsedBuffers(&r.usedStores, min(len(r.typedStores), r.options.EventCapacity))
+	// The batch can also contain the engine's SceneSwitchResult store.
+	reserveUsedBuffers(&r.usedStores, min(len(r.typedStores), r.options.EventCapacity+1))
 }
 func (c *Context) BindEmitter[T any](topic string) (Emitter[T], error) {
 	if !c.Alive() {
@@ -265,6 +224,9 @@ func (c *Context) ForwardAs(target, topic string, m Message) error {
 	e := m.envelope
 	e.target = receiver
 	e.topic = topic
+	if e.kind == switchEvent {
+		e.kind = notificationEvent
+	}
 	var pending *pendingRequest
 	if m.IsRequest() {
 		pending = c.runtime.lookupPending(e.pending, e.id)
@@ -292,153 +254,6 @@ func (c *Context) ForwardAs(target, topic string, m Message) error {
 	return nil
 }
 
-type Requester[Q, R any] struct {
-	context  *Context
-	request  *store[Q]
-	response *store[R]
-	topic    string
-}
-
-func (c *Context) BindRequester[Q, R any](topic string) (Requester[Q, R], error) {
-	if !c.Alive() {
-		return Requester[Q, R]{}, ErrDisposed
-	}
-	if topic == "" {
-		return Requester[Q, R]{}, ErrInvalid
-	}
-	return Requester[Q, R]{context: c, topic: topic, request: c.runtime.typedStore[Q](), response: c.runtime.typedStore[R]()}, nil
-}
-func (p Requester[Q, R]) Send(value Q, options RequestOptions) (RequestID, error) {
-	return p.SendTo(SceneTarget, value, options)
-}
-
-func (p Requester[Q, R]) SendTo(target string, value Q, options RequestOptions) (RequestID, error) {
-	e, err := p.context.reserveRequest(target, p.topic, p.response, options)
-	if err != nil {
-		return 0, err
-	}
-	p.context.runtime.appendPayload(p.request, value, e)
-	return e.id, nil
-}
-
-func (c *Context) reserveRequest(target, topic string, response valueStore, options RequestOptions) (envelope, error) {
-	if !c.Alive() {
-		return envelope{}, ErrDisposed
-	}
-	if !c.scene.running() {
-		return envelope{}, ErrUnavailable
-	}
-	r := c.runtime
-	if !r.hasQueueSpace() {
-		return envelope{}, ErrQueueFull
-	}
-	receiver, err := c.destination(target)
-	if err != nil {
-		return envelope{}, err
-	}
-	if r.pending == nil {
-		r.pending = make([]pendingRequest, r.options.RequestCapacity)
-		r.freePending = make([]int, len(r.pending))
-		for i := range r.freePending {
-			r.freePending[i] = len(r.pending) - 1 - i
-		}
-	}
-	if len(r.freePending) == 0 {
-		return envelope{}, ErrPendingFull
-	}
-	if options.Revision.context != nil && options.Revision.context != c {
-		return envelope{}, ErrOwnership
-	}
-	timeout := options.TimeoutTicks
-	if timeout == 0 {
-		timeout = r.options.TimeoutTicks
-	}
-	if timeout > ^uint64(0)-r.tick {
-		return envelope{}, ErrInvalid
-	}
-	index := r.freePending[len(r.freePending)-1]
-	r.freePending = r.freePending[:len(r.freePending)-1]
-	if r.nextRequest >= RequestID((^uint64(0)-uint64(index))/uint64(len(r.pending))) {
-		panic("module: request identity exhausted")
-	}
-	r.nextRequest++
-	node := &r.pending[index]
-	// The remainder identifies the slot and the sequence prevents identity reuse.
-	id := r.nextRequest*RequestID(len(r.pending)) + RequestID(index)
-	*node = pendingRequest{id: id, source: c, target: receiver, topic: topic, response: response, deadline: r.tick + timeout, revision: options.Revision, previous: r.pendingLast, next: -1}
-	if r.pendingLast >= 0 {
-		r.pending[r.pendingLast].next = index
-	} else {
-		r.pendingFirst = index
-	}
-	r.pendingLast = index
-	return envelope{kind: requestEvent, source: c, target: receiver, topic: topic, id: id, pending: index}, nil
-}
-
-func (p Requester[Q, R]) Cancel(id RequestID) error {
-	if !p.context.Alive() {
-		return ErrDisposed
-	}
-	return p.context.runtime.cancel(id, p.context)
-}
-
-// Request carries an opaque reply address, never the requester's Context/entity.
-// Retaining it for deferred work is safe; Reply validates its identity again.
-type Request[Q, R any] struct {
-	Value    Q
-	runtime  *Runtime
-	response *store[R]
-	ID       RequestID
-	pending  int
-}
-
-func (q Request[Q, R]) Reply(c *Context, value R) error {
-	p, err := q.runtime.pendingReply(c, q.pending, q.ID)
-	if err != nil {
-		return err
-	}
-	if err := q.runtime.enqueue(q.response, value, envelope{kind: replyEvent, source: c, target: p.source, topic: p.topic, id: q.ID, pending: q.pending}); err != nil {
-		return err
-	}
-	p.replied = true
-	return nil
-}
-
-// Fail reports a service failure through Result, with the same reply-address
-// validation as Reply. The callback is delivered at the next batch boundary.
-func (q Request[Q, R]) Fail(c *Context, err error) error {
-	if err == nil {
-		return ErrInvalid
-	}
-	p, validationErr := q.runtime.pendingReply(c, q.pending, q.ID)
-	if validationErr != nil {
-		return validationErr
-	}
-	p.failure = err
-	p.failureTick = q.runtime.tick + 1
-	return nil
-}
-
-func (r *Runtime) pendingReply(c *Context, index int, id RequestID) (*pendingRequest, error) {
-	if !c.Alive() || c.runtime != r {
-		return nil, ErrCanceled
-	}
-	p := r.lookupPending(index, id)
-	if p == nil || p.failure != nil || !p.source.Alive() {
-		return nil, ErrCanceled
-	}
-	if p.target != c {
-		return nil, ErrOwnership
-	}
-	if p.replied {
-		return nil, ErrAlreadyReplied
-	}
-	if r.tick >= p.deadline {
-		return nil, ErrTimeout
-	}
-	return p, nil
-}
-
 func (r *Runtime) enqueue[T any](s *store[T], value T, e envelope) error {
 	if !r.hasQueueSpace() {
 		return ErrQueueFull
@@ -448,6 +263,13 @@ func (r *Runtime) enqueue[T any](s *store[T], value T, e envelope) error {
 }
 
 func (r *Runtime) appendPayload[T any](s *store[T], value T, e envelope) {
+	r.storePayload(s, value, e)
+	if r.options.Wake != nil {
+		r.options.Wake()
+	}
+}
+
+func (r *Runtime) storePayload[T any](s *store[T], value T, e envelope) {
 	e.buffer = r.buffer()
 	if s.values[e.buffer] == nil {
 		s.values[e.buffer] = make([]T, 0, r.options.PayloadCapacity)
@@ -455,17 +277,10 @@ func (r *Runtime) appendPayload[T any](s *store[T], value T, e envelope) {
 	e.value = len(s.values[e.buffer])
 	e.store = s
 	s.values[e.buffer] = append(s.values[e.buffer], value)
-	r.queueEvent(e)
-}
-
-func (r *Runtime) queueEvent(e envelope) {
-	if e.value == 0 && e.store != nil {
-		r.usedStores[e.buffer] = append(r.usedStores[e.buffer], e.store)
+	if e.value == 0 {
+		r.usedStores[e.buffer] = append(r.usedStores[e.buffer], s)
 	}
 	r.queues[r.write] = append(r.queues[r.write], e)
-	if r.options.Wake != nil {
-		r.options.Wake()
-	}
 }
 
 type eventKind uint8
@@ -476,13 +291,19 @@ const (
 	replyEvent
 	slotEvent
 	slotChangeEvent
-	engineEvent
+	portEvent
+	switchEvent
 )
+
+type queuedCallback struct {
+	handle func(*Context, uint8, int) error
+	queued bool
+}
 
 type envelope struct {
 	store          valueStore
 	source, target *Context
-	observer       *slotObserver
+	callback       *queuedCallback
 	slotBuffer     *slotBuffer
 	topic          string
 	id             RequestID
@@ -491,18 +312,4 @@ type envelope struct {
 	slotIndex      uint32
 	buffer         uint8
 	kind           eventKind
-}
-type pendingRequest struct {
-	failure           error
-	response          valueStore
-	source            *Context
-	target            *Context
-	topic             string
-	revision          SlotRevision
-	id                RequestID
-	deadline          uint64
-	failureTick       uint64
-	forwardedDelivery uint64
-	previous, next    int
-	replied           bool
 }

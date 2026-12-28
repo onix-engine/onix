@@ -10,6 +10,8 @@ const (
 	DefaultSceneFile = "main.json"
 	SceneDirectory   = "resources/scenes"
 	ModFileName      = "mod.json"
+	// CoordinateSpaceNone declares a behavior or data module without ECS content.
+	CoordinateSpaceNone CoordinateSpace = "none"
 )
 
 type ModID string
@@ -172,6 +174,7 @@ type CompiledMod struct {
 	ID         ModID
 	Resources  []CompiledModResource
 	Slots      []CompiledSlot
+	Mounts     []CompiledSlotMount
 	Elements   []CompiledModElement
 	Transform  ModTransform
 }
@@ -199,10 +202,15 @@ type ModTransform struct {
 }
 
 type CompiledSlot struct {
-	Name      string
-	Type      ValueType
-	Default   SlotValue
-	Writable  bool
+	Name     string
+	Type     ValueType
+	Default  SlotValue
+	Writable bool
+}
+
+// CompiledSlotMount describes only visual slots, in ascending slot index order.
+type CompiledSlotMount struct {
+	Slot      uint32
 	Placement ModTransform
 }
 
@@ -222,19 +230,30 @@ type SlotFieldValue struct {
 }
 
 type CompiledScene struct {
-	ID         SceneID
-	Behavior   string
-	Instances  []CompiledModInstance
-	Transform  ModTransform
-	ExitPolicy SceneExitPolicy
+	ID          SceneID
+	Behavior    string
+	Instances   []CompiledModInstance
+	Connections []CompiledConnection
+	Transform   ModTransform
+	ExitPolicy  SceneExitPolicy
+}
+
+// Connection indices address the flattened instance list. -1 is the scene.
+// InputSource is the scene's synchronous engine input stream.
+const InputSource = "$input"
+
+type CompiledConnection struct {
+	Output, Input  string
+	Source, Target int32
 }
 
 type CompiledModInstance struct {
-	ID        string
-	Slots     []SlotValue
-	Placement ModTransform
-	Mod       uint32
-	Parent    int32
-	Enabled   bool
-	Visible   bool
+	ID              string
+	Slots           []SlotValue
+	Placement       ModTransform
+	Mod             uint32
+	Parent          int32 // Lifecycle parent, including modules without spatial content.
+	PlacementParent int32 // Nearest spatial ancestor, or -1 for a scene root.
+	Enabled         bool
+	Visible         bool
 }

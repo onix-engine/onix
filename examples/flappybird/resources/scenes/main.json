@@ -13,5 +13,12 @@
       "mod": "input"
     }
   ],
-  "behavior": "SceneMain"
+  "behavior": "SceneMain",
+  "connections": [
+    {"from": "$input", "to": "input.Input"},
+    {"from": "input.Action", "to": "simulation.OnAction"},
+    {"from": "Restart", "to": "simulation.OnAction"},
+    {"from": "simulation.Frame", "to": "presentation.OnFrame"},
+    {"from": "simulation.GameOver", "to": "OnGameOver"}
+  ]
 }

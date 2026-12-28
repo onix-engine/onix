@@ -3,9 +3,7 @@ package module
 import (
 	"testing"
 
-	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/input"
-	"github.com/onix-engine/onix/scene"
 )
 
 func TestDisposedContentReleasesPrivateState(t *testing.T) {
@@ -13,9 +11,8 @@ func TestDisposedContentReleasesPrivateState(t *testing.T) {
 	c := content.context
 	content.Store(make([]byte, 1<<20))
 	other.Store("live")
-	c.pausedVisibility = map[ecs.Entity]scene.Visibility{c.root: {Visible: true}}
 	must(t, c.Dispose())
-	if len(content.state) != 0 || content.input != nil || c.content != nil || c.elements != nil || c.pausedVisibility != nil {
+	if len(content.state) != 0 || content.input != nil || c.content != nil || c.elements != nil {
 		t.Fatal("disposed module retains private content state")
 	}
 	content.Store([]byte{1})

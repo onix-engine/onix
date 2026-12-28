@@ -3,6 +3,7 @@ package editor
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -178,7 +179,11 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 	d := moduleBuildFixture(t)
 	moduleBuildFile(t, d, "aa/mod.json", `{"resources":{"draft":{"kind":"data","path":"draft.dat"}}}`)
 	moduleBuildFile(t, d, "aa/draft.dat", "draft")
-	moduleBuildFile(t, d, "resources/packages.json", `{"packages":[{"name":"secondary","include":["asset/**"]}]}`)
+	moduleBuildFile(t, d, "asset/shared.dat", "shared")
+	moduleBuildFile(t, d, "resources/packages.json", `{"packages":[
+		{"name":"shared","include":["asset/shared.dat"]},
+		{"name":"secondary","include":["asset/custom/**"],"dependencies":["shared"],"required":false}
+	]}`)
 	inputs, err := GenerateModuleProject(d)
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +193,7 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog.Packages) != 2 {
+	if len(catalog.Packages) != 3 {
 		t.Fatal("missing module resource split")
 	}
 	manager, err := resource.OpenManager(output)
@@ -203,9 +208,27 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 	if len(decoded.Mods) != 3 || !reflect.DeepEqual(inputs.PackageInputs().CompiledProject, decoded) {
 		t.Fatal("compiled indices, routes or defaults changed in binary")
 	}
+	if manager.Loaded("secondary") || manager.Loaded("shared") {
+		t.Fatal("optional packages loaded at startup")
+	}
+	if _, err := fs.ReadFile(manager, "asset/custom/value.dat"); !errors.Is(err, resource.ErrPackageNotLoaded) {
+		t.Fatalf("read before loading secondary: %v", err)
+	}
+	if err := manager.Load("secondary"); err != nil {
+		t.Fatal(err)
+	}
+	if !manager.Loaded("shared") {
+		t.Fatal("secondary did not load its dependency")
+	}
 	asset, err := fs.ReadFile(manager, "asset/custom/value.dat")
 	if err != nil || string(asset) != "scene two asset" {
 		t.Fatal("secondary scene is missing its resource", err)
+	}
+	if err := manager.Unload("secondary"); err != nil {
+		t.Fatal(err)
+	}
+	if manager.Loaded("secondary") || manager.Loaded("shared") || !manager.Loaded(resource.BasePackage) {
+		t.Fatal("unloading secondary should leave only base loaded")
 	}
 	for _, p := range []string{"main.go", "resources/scenes/main.json", "a/mod.go", "a/mod.json", "resources/project.json", "aa/draft.dat"} {
 		if _, err := fs.Stat(manager, p); !os.IsNotExist(err) {
@@ -217,9 +240,12 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
+	cached, _, err := writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(catalog, cached) {
+		t.Fatal("cached package catalog changed")
 	}
 	second, err := os.ReadFile(filepath.Join(output, packageName))
 	if err != nil {
@@ -296,6 +322,9 @@ func TestReleasePackage(t *testing.T) {
 		t.Fatal("native widget runtime missing from release")
 	}
 	for _, forbidden := range []string{
+		"net/http.init",
+		"crypto/tls.init",
+		"github.com/onix-engine/onix/resource/remote.Fetch",
 		"encoding/json/v2.init",
 		"encoding/json.transformUnmarshalError",
 		"github.com/onix-engine/onix/project.(*Resources).ModContent",
@@ -336,6 +365,7 @@ func TestStaticHTMLReleaseLinksOnlyRequiredTextAndImages(t *testing.T) {
 		t.Fatal("missing HTML text rendering")
 	}
 	for _, name := range []string{
+		"module.(*stateGraph).", "module.(*Runtime).publishStates", "module.statePorts",
 		"html/style.applyProperty", "html/style.parseInlineDeclarations", "html/style.parseMixedColor",
 		"scene.(*renderSnapshots2D).addTilemap", "scene.(*renderSnapshots2D).addEmitter",
 		"scene.(*Text2D).wrapRanges", "scene.(*Text2D).rebuildGlyphWindow",
@@ -728,7 +758,7 @@ func TestModulePackagesReuseCompiledProjectAndShaderOwner(t *testing.T) {
 	moduleBuildFile(t, dir, "aa/mod.json", `{}`)
 	moduleBuildFile(t, dir, "asset/mod.json", `{"elements":[{"id":"surface","components":{"shader":{"wgslFragment":"effect.wgsl"}}}]}`)
 	moduleBuildFile(t, dir, "asset/effect.wgsl", `@fragment fn sprite_fragment() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }`)
-	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"effects","include":["asset/**"]}]}`)
+	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"effects","include":["asset/**"],"required":true}]}`)
 	build, err := prepareModuleBuild(dir, BuildModeRelease, true)
 	if err != nil {
 		t.Fatal(err)
@@ -746,6 +776,9 @@ func TestModulePackagesReuseCompiledProjectAndShaderOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Close()
+	if err := manager.Unload("effects"); !errors.Is(err, resource.ErrRequiredPackage) {
+		t.Fatalf("unload startup package: %v", err)
+	}
 	compiled, err := project.ReadCompiledProject(manager)
 	if err != nil {
 		t.Fatal(err)
@@ -805,5 +838,38 @@ func TestModuleRootsResolveProjectLinkAndRejectCrossModuleAsset(t *testing.T) {
 	}
 	if _, err := CheckModuleProject(link); err == nil || !strings.Contains(err.Error(), "symlink escapes module") {
 		t.Fatal("accepted cross-module link", err)
+	}
+}
+
+func TestRemotePackageOutputAndCachedBuild(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	const address = "https://cdn.example.com/releases/level.dat"
+	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"level","include":["asset/**"],"url":"`+address+`"}]}`)
+	var omitted buildOmissions
+	options := resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformAndroid, omitted: &omitted}
+	remote := filepath.Join(dir, "dist", "remote", string(options.Platform)+"-"+string(options.Mode), "level.dat")
+	for range 2 {
+		output := t.TempDir()
+		catalog, _, err := writeModuleResourcePackages(dir, dir, output, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(catalog.Packages) != 2 || catalog.Packages[1].URL != address {
+			t.Fatal("missing remote source", catalog)
+		}
+		if _, err := os.Stat(filepath.Join(output, "level.dat")); !os.IsNotExist(err) {
+			t.Fatal("remote file bundled", err)
+		}
+		if stat, err := os.Stat(remote); err != nil || stat.Size() != catalog.Packages[1].Size {
+			t.Fatal("missing remote distribution file", err)
+		}
+		layout := projectBuildLayout{NativeResourceDir: "resources", omitted: omitted}
+		mobile := layout.generatedResourceSources("main", catalog, BuildModeRelease)["zz_generated_onix_resources_mobile.go"]
+		if strings.Contains(mobile, "level.dat") || !strings.Contains(mobile, "base.dat") || !strings.Contains(mobile, "onixremote.Fetch") {
+			t.Fatal(mobile)
+		}
+		if err := os.Remove(remote); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

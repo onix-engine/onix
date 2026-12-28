@@ -20,8 +20,8 @@ type galleryItem struct {
 }
 
 type Mod struct {
-	option              module.Emitter[contracts.AnimationOption]
-	selection           module.Emitter[contracts.GallerySelection]
+	Option              module.Out[contracts.AnimationOption]
+	Selection           module.Out[contracts.GallerySelection]
 	resource, animation module.Slot
 	items               [8]galleryItem
 	animationRevision   module.SlotRevision
@@ -34,12 +34,6 @@ func (m *Mod) Install(c *module.Context) error {
 		return err
 	}
 	if m.animation, err = c.Slot("animation"); err != nil {
-		return err
-	}
-	if m.option, err = c.BindEmitter[contracts.AnimationOption]("option"); err != nil {
-		return err
-	}
-	if m.selection, err = c.BindEmitter[contracts.GallerySelection]("selection"); err != nil {
 		return err
 	}
 	for index, name := range [...]string{"coin", "goblins", "raptor", "spineboy", "stretchyman", "stretchyman-ik", "tank", "vine"} {
@@ -117,7 +111,7 @@ func (m *Mod) applySelection(c *module.Context) error {
 			}
 		}
 		for index, name := range item.animations {
-			if err := m.option.Emit(contracts.AnimationOption{Index: int64(index), Label: name}); err != nil {
+			if err := m.Option.Emit(contracts.AnimationOption{Index: int64(index), Label: name}); err != nil {
 				return err
 			}
 		}
@@ -135,7 +129,7 @@ func (m *Mod) applySelection(c *module.Context) error {
 	}
 	m.selected, m.playing = int(resource), int(animation)
 	m.animationRevision = m.animation.Revision()
-	return m.selection.Emit(contracts.GallerySelection{Resource: resource, Animation: animation, Count: int64(len(item.animations))})
+	return m.Selection.Emit(contracts.GallerySelection{Resource: resource, Animation: animation, Count: int64(len(item.animations))})
 }
 
 func fitPlayer(c *module.Context, item galleryItem) error {

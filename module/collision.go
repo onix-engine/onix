@@ -51,11 +51,8 @@ func bindCollision[T collisionEvent](c *Context, entity ecs.Entity, element, por
 // PublishCollisions runs after physics. It queues the next module batch, so a
 // collision callback cannot mutate the solver or recurse into this simulation.
 func (r *Runtime) PublishCollisions() error {
-	if r.closed {
-		return ErrDisposed
-	}
-	if r.busy {
-		return ErrBusy
+	if err := r.checkStep(); err != nil {
+		return err
 	}
 	var result error
 	if bridge := r.content.collision2D; bridge != nil {

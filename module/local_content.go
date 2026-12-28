@@ -24,7 +24,7 @@ type Content struct {
 }
 
 func (c *Context) Content() *Content {
-	if c == nil || !c.live {
+	if c == nil || !c.live || c.definition != nil && c.definition.Space == project.CoordinateSpaceNone {
 		return nil
 	}
 	if c.content == nil {
@@ -34,10 +34,7 @@ func (c *Context) Content() *Content {
 }
 
 func (c *Content) owns(e ecs.Entity) bool {
-	if c == nil || c.context == nil || !c.context.live || e == 0 {
-		return false
-	}
-	return c.context.runtime.privateSpawns[e].owner == c.context || c.context.runtime.entityContext(e) == c.context
+	return c != nil && c.context.ownsEntity(e)
 }
 
 func (c *Content) IsAlive(e ecs.Entity) bool { return c.owns(e) && c.context.runtime.world.IsAlive(e) }
@@ -72,36 +69,26 @@ func (c *Content) ReadFile(name string) ([]byte, error) {
 }
 
 func (c *Content) Get[T any](e ecs.Entity) (T, bool) {
-	if !c.owns(e) {
+	if c == nil {
 		var zero T
 		return zero, false
 	}
-	return c.context.runtime.world.Get[T](e)
+	return c.context.Get[T](Entity{c.context, e})
 }
 func (c *Content) Mut[T any](e ecs.Entity) *T {
-	if !c.owns(e) || contentProtected[T]() {
+	if !c.owns(e) || !c.context.Alive() || !c.context.writable[T](e) {
 		return nil
 	}
 	return c.context.runtime.world.GetMut[T](e)
 }
-func contentProtected[T any]() bool {
-	t := reflect.TypeFor[T]()
-	return t == reflect.TypeFor[scene.PainterGroup2D]() || t == reflect.TypeFor[entityOwner]() || t == reflect.TypeFor[scene.Parent]() || t == reflect.TypeFor[scene.InputHandler2D]() || t == reflect.TypeFor[scene.UITargetCamera]()
-}
 func (c *Content) Insert[T any](e ecs.Entity, value T) error {
-	if !c.owns(e) {
+	if c == nil {
 		return ErrOwnership
 	}
 	if parent, ok := any(value).(scene.Parent); ok {
-		if e == c.context.root || !c.owns(parent.Entity) {
-			return ErrOwnership
-		}
 		return c.context.Reparent(Entity{c.context, e}, Entity{c.context, parent.Entity})
 	}
-	if contentProtected[T]() {
-		return ErrOwnership
-	}
-	return c.context.insertPrivate(e, value)
+	return c.context.Set(Entity{c.context, e}, value)
 }
 
 // FrameFraction returns the fractional progress toward the next simulation tick.
@@ -186,7 +173,7 @@ func (c *Content) RemoveResource[T any]() (T, bool) {
 }
 func (c *Content) Query[T any]() iter.Seq2[ecs.Entity, ecs.ComponentAccess[T]] {
 	return func(yield func(ecs.Entity, ecs.ComponentAccess[T]) bool) {
-		if c == nil || !c.context.live || contentProtected[T]() || !c.context.scene.running() {
+		if c == nil || !c.context.Alive() || protectedComponent[T]() || !c.context.scene.running() {
 			return
 		}
 		boundary := c.beginQuery()
@@ -212,68 +199,6 @@ func (c *Content) adopt(e ecs.Entity) ecs.Entity {
 	c.context.dirtyDrawOrder()
 	return e
 }
-func (c *Content) Spawn(bundle ecs.Bundle) ecs.Entity {
-	if !c.context.Alive() {
-		panic(ErrDisposed)
-	}
-	if _, grouped := bundle.Value[scene.PainterGroup2D](); grouped {
-		panic(ErrOwnership)
-	}
-	_, uiOrder := bundle.Value[scene.UIStackIndex]()
-	_, worldOrder := bundle.Value[scene.RenderOrder2D]()
-	if uiOrder || worldOrder {
-		bundle.Put(explicitPainterOrder{})
-	}
-	parent, hasParent := bundle.Value[scene.Parent]()
-	if parent.Entity != 0 && !c.owns(parent.Entity) {
-		panic(ErrOwnership)
-	}
-	if !hasParent {
-		bundle.Put(scene.Parent{Entity: c.context.root})
-	}
-	bundle.Put(entityOwner{context: c.context})
-	_, hasActivity := bundle.Value[scene.Activity]()
-	if !hasActivity {
-		bundle.Put(scene.Activity{Active: c.context.enabled})
-	}
-	r := c.context.runtime
-	var entity ecs.Entity
-	if r.busy {
-		count := 1
-		if hasParent && parent.Entity == 0 {
-			count++
-		}
-		if hasActivity {
-			count++
-		}
-		if len(r.commands)+r.privateCommands+count > r.options.CommandCapacity {
-			panic(ErrCommandFull)
-		}
-		r.privateCommands += count
-		entity = r.world.Commands().Spawn(bundle)
-		if hasParent && parent.Entity == 0 {
-			r.world.Commands().Insert(entity, scene.Parent{Entity: c.context.root})
-		}
-		if hasActivity {
-			r.world.Commands().Insert(entity, scene.Activity{Active: c.context.enabled})
-		}
-		if parent.Entity == 0 {
-			parent.Entity = c.context.root
-		}
-		r.privateSpawns[entity] = privateSpawn{owner: c.context, parent: parent.Entity}
-	} else {
-		entity = r.world.Spawn(bundle)
-		if hasParent && parent.Entity == 0 {
-			_ = r.world.Insert(entity, scene.Parent{Entity: c.context.root})
-		}
-		if hasActivity {
-			_ = r.world.Insert(entity, scene.Activity{Active: c.context.enabled})
-		}
-	}
-	c.context.entities = append(c.context.entities, entity)
-	c.context.dirtyDrawOrder()
-	return entity
-}
 
 func (c *Content) beginQuery() bool {
 	r := c.context.runtime
@@ -291,16 +216,7 @@ func (c *Content) endQuery(boundary bool) {
 	if !boundary {
 		return
 	}
-	r.busy = false
-	var err error
-	if r.loading {
-		err = r.world.FlushCommands()
-		r.privateCommands = 0
-		clear(r.privateSpawns)
-	} else {
-		err = r.flushStructural()
-	}
-	if err != nil {
+	if err := r.finishTraversal(); err != nil {
 		panic(err)
 	}
 }

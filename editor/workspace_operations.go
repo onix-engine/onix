@@ -264,8 +264,28 @@ func (w *WorkspaceDocument) EditInstance(id, label string, edit func(*project.Mo
 		if instance == nil {
 			return fmt.Errorf("unknown instance %q", id)
 		}
-		return edit(instance)
+		if err := edit(instance); err != nil {
+			return err
+		}
+		if instance.ID != id {
+			rename := map[string]string{id: instance.ID}
+			for i := range spec.Connections {
+				link := &spec.Connections[i]
+				link.From, _ = renameEndpoint(link.From, rename)
+				link.To, _ = renameEndpoint(link.To, rename)
+			}
+		}
+		return nil
 	})
+}
+
+// Bare endpoints and the built-in input stream belong to the scene.
+func renameEndpoint(endpoint string, names map[string]string) (string, bool) {
+	id, member, qualified := strings.Cut(endpoint, ".")
+	if replacement, ok := names[id]; qualified && ok {
+		return replacement + "." + member, true
+	}
+	return endpoint, false
 }
 
 func (w *WorkspaceDocument) AddInstance(id string, mod project.ModID, parent string) error {
@@ -288,11 +308,11 @@ func (w *WorkspaceDocument) AddInstance(id string, mod project.ModID, parent str
 // Descendant identities are remapped as one scene-document command.
 func (w *WorkspaceDocument) DuplicateInstance(id, newID string) error {
 	return w.EditScene(w.Active, "Duplicate instance", func(spec *project.SceneSpec) error {
-		original := findModInstance(spec.Modules, id)
-		if original == nil {
+		values, index := instancePosition(&spec.Modules, id)
+		if values == nil {
 			return fmt.Errorf("unknown instance %q", id)
 		}
-		data, err := documentJSON(*original)
+		data, err := documentJSON((*values)[index])
 		if err != nil {
 			return err
 		}
@@ -300,54 +320,44 @@ func (w *WorkspaceDocument) DuplicateInstance(id, newID string) error {
 		if err != nil {
 			return err
 		}
+		names := make(map[string]string)
 		var rename func(*project.ModInstanceSpec, string)
 		rename = func(value *project.ModInstanceSpec, replacement string) {
+			names[value.ID] = replacement
 			value.ID = replacement
 			for i := range value.Children {
 				rename(&value.Children[i], replacement+"_"+value.Children[i].ID)
 			}
 		}
 		rename(&duplicate, newID)
-		var insert func(*[]project.ModInstanceSpec) bool
-		insert = func(values *[]project.ModInstanceSpec) bool {
-			for i := range *values {
-				if (*values)[i].ID == id {
-					*values = slices.Insert(*values, i+1, duplicate)
-					return true
-				}
-				if insert(&(*values)[i].Children) {
-					return true
-				}
+		*values = slices.Insert(*values, index+1, duplicate)
+		// Copy only wiring internal to the subtree. Connecting a duplicate
+		// to external services, scene handlers or input requires an explicit edit.
+		for _, link := range spec.Connections {
+			from, source := renameEndpoint(link.From, names)
+			to, target := renameEndpoint(link.To, names)
+			if source && target {
+				spec.Connections = append(spec.Connections, project.ConnectionSpec{From: from, To: to})
 			}
-			return false
 		}
-		insert(&spec.Modules)
 		return nil
 	})
 }
 
-func removeModInstance(values *[]project.ModInstanceSpec, id string) (project.ModInstanceSpec, bool) {
+func instancePosition(values *[]project.ModInstanceSpec, id string) (*[]project.ModInstanceSpec, int) {
 	for i := range *values {
 		if (*values)[i].ID == id {
-			value := (*values)[i]
-			*values = slices.Delete(*values, i, i+1)
-			return value, true
+			return values, i
 		}
-		if value, ok := removeModInstance(&(*values)[i].Children, id); ok {
-			return value, true
+		if items, index := instancePosition(&(*values)[i].Children, id); items != nil {
+			return items, index
 		}
 	}
-	return project.ModInstanceSpec{}, false
+	return nil, -1
 }
 
 func (w *WorkspaceDocument) DeleteInstance(id string) error {
-	return w.EditScene(w.Active, "Delete instance", func(spec *project.SceneSpec) error {
-		_, ok := removeModInstance(&spec.Modules, id)
-		if !ok {
-			return fmt.Errorf("unknown instance %q", id)
-		}
-		return nil
-	})
+	return w.DeleteInstances(map[string]bool{id: true})
 }
 
 // DeleteInstances removes selected subtrees in one undoable edit.
@@ -373,6 +383,13 @@ func (w *WorkspaceDocument) DeleteInstances(selected map[string]bool) error {
 		if len(removed) == 0 {
 			return fmt.Errorf("no selected instances")
 		}
+		dangling := func(endpoint string) bool {
+			id, _, qualified := strings.Cut(endpoint, ".")
+			return qualified && removed[id]
+		}
+		spec.Connections = slices.DeleteFunc(spec.Connections, func(link project.ConnectionSpec) bool {
+			return dangling(link.From) || dangling(link.To)
+		})
 		return nil
 	})
 }
@@ -381,14 +398,15 @@ func (w *WorkspaceDocument) DeleteInstances(selected map[string]bool) error {
 // reparenting an instance through the scene tree.
 func (w *WorkspaceDocument) MoveInstance(id, parent string, index int) error {
 	return w.EditScene(w.Active, "Move instance", func(spec *project.SceneSpec) error {
-		original := findModInstance(spec.Modules, id)
-		if original == nil {
+		source, original := instancePosition(&spec.Modules, id)
+		if source == nil {
 			return fmt.Errorf("unknown instance %q", id)
 		}
-		if parent == id || findModInstance(original.Children, parent) != nil {
+		value := (*source)[original]
+		if parent == id || findModInstance(value.Children, parent) != nil {
 			return fmt.Errorf("cannot move an instance into itself or its descendants")
 		}
-		value, _ := removeModInstance(&spec.Modules, id)
+		*source = slices.Delete(*source, original, original+1)
 		values := &spec.Modules
 		if parent != "" {
 			owner := findModInstance(spec.Modules, parent)

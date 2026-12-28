@@ -11,6 +11,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+        // Go reads the process environment when the native library starts.
+        try {
+            android.system.Os.setenv("XDG_CACHE_HOME", getCacheDir().getAbsolutePath(), true);
+        } catch (android.system.ErrnoException e) {
+            throw new IllegalStateException("Cannot configure package cache", e);
+        }
 		surfaceView = new OnixSurfaceView(this);
 		FrameLayout rootView = new FrameLayout(this);
 		rootView.addView(surfaceView, new FrameLayout.LayoutParams(

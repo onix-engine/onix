@@ -84,8 +84,8 @@ var workspaceElementSpace = workspaceContentProperty{
 }
 
 var workspaceModuleSpace = workspaceContentProperty{
-	Label: "Coordinate Space", Options: []string{"UI", "World"},
-	Values: []string{"ui", "world"}, Segmented: true,
+	Label: "Coordinate Space", Options: []string{"UI", "World", "None"},
+	Values: []string{"ui", "world", "none"}, Segmented: true,
 }
 
 func buildContentProperty(t reflect.Type, name, label string, defaults map[reflect.Type]reflect.Value) workspaceContentProperty {

@@ -17,6 +17,7 @@ func (c *Context) Own[T ownedResource](resource T) error {
 		return ErrDisposed
 	}
 	c.managed = append(c.managed, resource)
+	c.scene.hasManaged = true
 	return nil
 }
 
@@ -36,6 +37,9 @@ func (c *Context) Disown[T ownedResource](resource T) {
 }
 
 func syncSceneResources(s *Scene, active bool) error {
+	if !s.hasManaged {
+		return nil
+	}
 	var err error
 	for i := -1; i < len(s.modules); i++ {
 		c := &s.context

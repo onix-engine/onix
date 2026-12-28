@@ -26,7 +26,7 @@ type visualFixture struct {
 	destroyed, callbacks int
 }
 
-func visualTestFixture(t testing.TB, bind bool) *visualFixture {
+func newVisualOutput(t testing.TB) *visualFixture {
 	t.Helper()
 	f := &visualFixture{pool: scene.NewRenderOutputPool(8)}
 	data, err := os.ReadFile("../testdata/fonts/Noto_Sans_SC/static/NotoSansSC-Regular.ttf")
@@ -35,6 +35,12 @@ func visualTestFixture(t testing.TB, bind bool) *visualFixture {
 	must(t, err)
 	f.output, err = f.pool.TextBox(scene.Text2D{Value: piecetree.FromString("Lease"), Font: font, FontSize: 16, DPI: 72, Alpha: 1}, scene.Size2D{}, func() error { f.destroyed++; return font.Dispose() })
 	must(t, err)
+	return f
+}
+
+func visualTestFixture(t testing.TB, bind bool) *visualFixture {
+	t.Helper()
+	f := newVisualOutput(t)
 	compiled, source := compileFixture(t, map[string]string{
 		"resources/scenes/main.json": `{"modules":[{"id":"client","mod":"client"},{"id":"provider","mod":"provider"}]}`,
 		"client/mod.json":            `{"slots":{"text":{"type":"string"},"label":{"type":"visual","placement":{"position":[5,7]}}}}`,
@@ -65,6 +71,7 @@ func visualTestFixture(t testing.TB, bind bool) *visualFixture {
 		return handleRequest(c, "ask", func(_ *Context, q Request[string, RenderOutputHandle]) error { f.request = q; return nil })
 	}, Destroy: func(*Context, *Signal) error { return f.output.Release() }}))
 	f.r = newFixture(t, compiled, registry, Options{Source: source})
+	var err error
 	f.s, err = f.r.Manager().StartEntry()
 	must(t, err)
 	return f
@@ -76,6 +83,32 @@ func (f *visualFixture) reply(t testing.TB) {
 	if err = f.request.Reply(f.provider, lease); err != nil {
 		_ = lease.Release()
 		t.Fatal(err)
+	}
+}
+
+func TestOnlyVisualSlotsHaveMounts(t *testing.T) {
+	f := visualTestFixture(t, true)
+	if f.text.Root() != (Entity{}) || len(f.client.entities) != 2 {
+		t.Fatal("data slot allocated an entity")
+	}
+	if _, err := f.client.Element("text"); err == nil {
+		t.Fatal("data slot exposed as private content")
+	}
+	label, err := f.client.Element("label")
+	must(t, err)
+	if label != f.label.Root() || label == (Entity{}) {
+		t.Fatal("missing visual mount")
+	}
+	transform, ok := f.client.Get[scene.UITransform](label)
+	if !ok || transform.Translation != scene.Px2(5, 7) {
+		t.Fatalf("visual placement = %+v", transform)
+	}
+	if f.client.Despawn(label) != ErrOwnership || f.client.Reparent(label, f.client.Root()) != ErrOwnership {
+		t.Fatal("visual mount could be removed or reparented")
+	}
+	must(t, f.r.Close())
+	if f.label.Root() != (Entity{}) {
+		t.Fatal("disposed mount still accessible")
 	}
 }
 
@@ -239,5 +272,62 @@ func TestModuleForwardRetainsVisualUntilNextDelivery(t *testing.T) {
 	must(t, f.provider.Dispose())
 	if f.destroyed != 1 {
 		t.Fatal("forwarded visual resource leaked")
+	}
+}
+
+func TestVisualPortSharesOneLeaseAndTransfersOnlyOnSuccess(t *testing.T) {
+	f := newVisualOutput(t)
+	compiled, _ := compileFixture(t, map[string]string{
+		"resources/scenes/main.json": `{"behavior":"Main","modules":[{"id":"left","mod":"label"},{"id":"right","mod":"label"}],
+			"connections":[{"from":"Text","to":"left.Show"},{"from":"Text","to":"right.Show"}]}`,
+		"main.go":        "",
+		"label/mod.json": `{"behavior":"Mod","slots":{"caption":{"type":"visual"}}}`, "label/mod.go": "",
+	})
+	var send, unused Out[RenderOutputHandle]
+	var registry Registry
+	must(t, registry.RegisterScene("main.json", func() Signal { return Signal{} }, Lifecycle[Signal]{
+		Ports: func(p *Ports, _ *Signal) {
+			p.Out("Text", &send)
+			p.Out("Unused", &unused)
+		},
+	}))
+	must(t, registry.RegisterMod("label", func() Signal { return Signal{} }, Lifecycle[Signal]{
+		Ports: func(p *Ports, _ *Signal) {
+			p.In("Show", func(c *Context, value RenderOutputHandle) error {
+				if value != f.output || !value.Valid() {
+					t.Fatal("delivery did not borrow the queued lease")
+				}
+				slot, err := c.Slot("caption")
+				if err != nil {
+					return err
+				}
+				return slot.SetVisual(value)
+			})
+		},
+	}))
+	r := newFixture(t, compiled, registry, Options{EventCapacity: 1})
+	s, err := r.Manager().StartEntry()
+	must(t, err)
+	must(t, send.Emit(f.output))
+	extra, err := f.output.Retain()
+	must(t, err)
+	if err := send.Emit(extra); !errors.Is(err, ErrQueueFull) || !extra.Valid() {
+		t.Fatalf("failed send consumed the caller's lease, err=%v", err)
+	}
+	must(t, unused.Emit(extra))
+	if extra.Valid() || f.pool.Leases() != 1 || r.Queued() != 1 {
+		t.Fatal("unused output retained or enqueued a lease")
+	}
+	must(t, r.Dispatch())
+	if f.output.Valid() || f.pool.Leases() != 2 {
+		t.Fatal("the queue should release its lease after fan-out")
+	}
+	must(t, s.modules[0].Dispose())
+	if f.pool.Leases() != 1 || f.destroyed != 0 {
+		t.Fatal("one consumer released another consumer's lease")
+	}
+	must(t, r.Close())
+	if f.pool.Leases() != 0 || f.destroyed != 1 {
+		t.Fatal("output survived the last consumer")
 	}
 }

@@ -16,7 +16,7 @@ func testCatalog() Catalog {
 	chapterDigest := sha256.Sum256([]byte("chapter package"))
 	return Catalog{Version: CatalogVersion, Packages: []PackageInfo{
 		{Name: BasePackage, File: "base.dat", SHA256: baseDigest, Size: headerSize, Required: true, Assets: []AssetInfo{{Path: "resources/project.json", Size: int64(len(baseData)), Checksum: crc32.ChecksumIEEE(baseData), ContentID: contentID(baseData)}}},
-		{Name: "chapter", File: "chapter.dat", SHA256: chapterDigest, Size: headerSize + 10, Dependencies: []string{BasePackage}, Assets: []AssetInfo{{Path: "resources/chapter/map.bin", Size: int64(len(chapterData)), Checksum: crc32.ChecksumIEEE(chapterData), ContentID: contentID(chapterData)}}},
+		{Name: "chapter", File: "chapter.dat", URL: "https://cdn.example.com/chapter.dat", SHA256: chapterDigest, Size: headerSize + 10, Dependencies: []string{BasePackage}, Assets: []AssetInfo{{Path: "resources/chapter/map.bin", Size: int64(len(chapterData)), Checksum: crc32.ChecksumIEEE(chapterData), ContentID: contentID(chapterData)}}},
 	}}
 }
 
@@ -68,5 +68,20 @@ func TestParseCatalogRejectsJSONAndCorruption(t *testing.T) {
 	}
 	if _, err := ParseCatalog(append(data, 0)); err == nil {
 		t.Fatal("catalog with trailing data was accepted")
+	}
+}
+
+func TestCatalogRejectsInvalidPackageURLs(t *testing.T) {
+	catalog := testCatalog()
+	catalog.Packages[0].URL = "https://cdn.example.com/base.dat"
+	if err := catalog.Validate(); err == nil {
+		t.Fatal("accepted a remote base package")
+	}
+	catalog.Packages[0].URL = ""
+	for _, address := range []string{"chapter.dat", "file:///tmp/chapter.dat", "https://", "https://user:password@example.com/chapter.dat", "https://example.com/chapter.dat#part"} {
+		catalog.Packages[1].URL = address
+		if err := catalog.Validate(); err == nil {
+			t.Errorf("accepted invalid package URL %q", address)
+		}
 	}
 }

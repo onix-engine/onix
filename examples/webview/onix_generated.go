@@ -22,11 +22,6 @@ func OnixRegistry() (module.Registry, error) {
 	}); err != nil {
 		return r, err
 	}
-	if err := r.RegisterScene("main.json", func() SceneMain { return SceneMain{} }, module.Lifecycle[SceneMain]{
-		OnMessage: func(c *module.Context, m *SceneMain, message module.Message) error { return m.OnMessage(c, message) },
-	}); err != nil {
-		return r, err
-	}
 	return r, nil
 }
 

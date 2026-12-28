@@ -31,6 +31,7 @@ const (
 
 const (
 	resourcePackagesKeepField         = "resource-packages.keep"
+	resourcePackagesURLField          = "resource-packages.url"
 	resourcePackagesNameField         = "resource-packages.name"
 	resourcePackagesIncludeField      = "resource-packages.include"
 	resourcePackagesExcludeField      = "resource-packages.exclude"

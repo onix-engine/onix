@@ -22,35 +22,59 @@ func OnixRegistry() (module.Registry, error) {
 		return r, err
 	}
 	if err := r.RegisterMod("input", func() mod0.Mod { return mod0.Mod{} }, module.Lifecycle[mod0.Mod]{
-		Install:   func(c *module.Context, m *mod0.Mod) error { return m.Install(c) },
-		Enter:     func(c *module.Context, m *mod0.Mod, startup module.SceneStartup) error { return m.Enter(c, startup) },
-		Resume:    func(c *module.Context, m *mod0.Mod, startup module.SceneStartup) error { return m.Resume(c, startup) },
-		OnMessage: func(c *module.Context, m *mod0.Mod, message module.Message) error { return m.OnMessage(c, message) },
+		Ports: func(p *module.Ports, m *mod0.Mod) {
+			p.Out("Action", &m.Action)
+			if p.HasInput("Input") {
+				p.In("Input", m.Input)
+			}
+		},
+		Enter:  func(c *module.Context, m *mod0.Mod, startup module.SceneStartup) error { return m.Enter(c, startup) },
+		Resume: func(c *module.Context, m *mod0.Mod, startup module.SceneStartup) error { return m.Resume(c, startup) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterMod("resources/presentation", func() mod1.Mod { return mod1.Mod{} }, module.Lifecycle[mod1.Mod]{
-		Install:   func(c *module.Context, m *mod1.Mod) error { return m.Install(c) },
-		OnMessage: func(c *module.Context, m *mod1.Mod, message module.Message) error { return m.OnMessage(c, message) },
+		Ports: func(p *module.Ports, m *mod1.Mod) {
+			if p.HasInput("OnFrame") {
+				p.In("OnFrame", m.OnFrame)
+			}
+		},
+		Install: func(c *module.Context, m *mod1.Mod) error { return m.Install(c) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterScene("main.json", func() SceneMain { return SceneMain{} }, module.Lifecycle[SceneMain]{
+		Ports: func(p *module.Ports, m *SceneMain) {
+			p.Out("Restart", &m.Restart)
+			if p.HasInput("OnGameOver") {
+				p.In("OnGameOver", m.OnGameOver)
+			}
+		},
 		Resume:    func(c *module.Context, m *SceneMain, startup module.SceneStartup) error { return m.Resume(c, startup) },
 		OnMessage: func(c *module.Context, m *SceneMain, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterScene("result.json", func() SceneResult { return SceneResult{} }, module.Lifecycle[SceneResult]{
+		Ports: func(p *module.Ports, m *SceneResult) {
+			if p.HasInput("OnAction") {
+				p.In("OnAction", m.OnAction)
+			}
+		},
 		OnMessage: func(c *module.Context, m *SceneResult, message module.Message) error { return m.OnMessage(c, message) },
 	}); err != nil {
 		return r, err
 	}
 	if err := r.RegisterMod("simulation", func() mod4.Mod { return mod4.Mod{} }, module.Lifecycle[mod4.Mod]{
-		Install:   func(c *module.Context, m *mod4.Mod) error { return m.Install(c) },
-		Update:    func(c *module.Context, m *mod4.Mod, tick module.Tick) error { return m.Update(c, tick) },
-		OnMessage: func(c *module.Context, m *mod4.Mod, message module.Message) error { return m.OnMessage(c, message) },
-		Destroy:   func(c *module.Context, m *mod4.Mod) error { return m.Destroy(c) },
+		Ports: func(p *module.Ports, m *mod4.Mod) {
+			p.State("Frame", &m.Frame)
+			p.Out("GameOver", &m.GameOver)
+			if p.HasInput("OnAction") {
+				p.In("OnAction", m.OnAction)
+			}
+		},
+		Install: func(c *module.Context, m *mod4.Mod) error { return m.Install(c) },
+		Update:  func(c *module.Context, m *mod4.Mod, tick module.Tick) error { return m.Update(c, tick) },
 	}); err != nil {
 		return r, err
 	}

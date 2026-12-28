@@ -512,6 +512,7 @@ func TestWorkspacePackageSettingsReferences(t *testing.T) {
 	}
 	edit(resourcePackagesNameField, "levels")
 	edit(resourcePackagesIncludeField, "levels/**")
+	edit(resourcePackagesURLField, "https://cdn.example.com/levels.dat")
 	edit(resourcePackagesDependenciesField, "package2")
 	click("project-label-resource-packages.required")
 	selectPackage("package2")
@@ -532,7 +533,7 @@ func TestWorkspacePackageSettingsReferences(t *testing.T) {
 	}
 	click("project-save")
 	config, err := loadResourcePackageConfig(a.Document.ProjectDir)
-	if err != nil || len(config.Packages) != 2 || !config.Packages[1].Required || !slices.Equal(config.Packages[1].Dependencies, []string{"textures"}) {
+	if err != nil || len(config.Packages) != 2 || config.Packages[1].URL != "https://cdn.example.com/levels.dat" || !config.Packages[1].Required || !slices.Equal(config.Packages[1].Dependencies, []string{"textures"}) {
 		t.Fatal("invalid saved packages", config, err, a.status)
 	}
 	a.action("edit.project-settings")

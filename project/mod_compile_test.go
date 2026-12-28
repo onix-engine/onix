@@ -43,6 +43,9 @@ func TestModuleSystemCompilesReusableDefinitionsAndScenePlacement(t *testing.T) 
 		t.Fatal("instances do not share one compiled module definition")
 	}
 	definition := &compiled.Mods[start.Mod]
+	if len(definition.Mounts) != 1 || definition.Slots[definition.Mounts[0].Slot].Name != "label" || definition.Mounts[0].Placement.Scale != [3]float32{1, 1, 1} {
+		t.Fatalf("expected a single visual mount with default scale, got %+v", definition.Mounts)
+	}
 	if definition.Transform.Position != [3]float32{2, 3, 0} || start.Placement.Position != [3]float32{320, 240, 0} {
 		t.Fatal("scene placement and module transform were combined or overwritten")
 	}
@@ -112,6 +115,9 @@ func TestModuleSystemStrictDiagnostics(t *testing.T) {
 		{"unknown slot type", "empty/mod.json", `{"slots":{"x":{"type":"Unregistered"}}}`, "unknown value type"},
 		{"nested visual handle", "resources/project.json", `{"entry":"main.json","types":{"Payload":{"fields":{"out":"visual"}}}}`, "visual handles must be declared as top-level slots"},
 		{"missing slot type", "empty/mod.json", `{"slots":{"x":{}}}`, "slots.x.type: a value type is required"},
+		{"data slot placement", "empty/mod.json", `{"slots":{"x":{"type":"int","placement":{"position":[2,3]}}}}`, "slots.x.placement: only visual slots"},
+		{"bad visual placement", "empty/mod.json", `{"slots":{"x":{"type":"visual","placement":{"position":[2]}}}}`, "slots.x.placement: position must contain"},
+		{"animate data slot", "empty/mod.json", `{"slots":{"x":{"type":"int"}},"components":{"animation":{"clip":{"duration":1,"sampleRate":60,"floatTracks":[{"binding":{"path":"x","target":"transform.position.x"},"keyframes":[{"time":0,"value":0},{"time":1,"value":10}]}]}}}}`, "is a data slot"},
 		{"visual path reference", "empty/mod.json", `{"slots":{"x":{"type":"visual","default":"font/ui.ttf"}}}`, "visual outputs are runtime handles"},
 		{"vector dimensions", "empty/mod.json", `{"slots":{"x":{"type":"vec2","default":[1,2,3]}}}`, "expected 2 finite"},
 		{"integer fraction", "empty/mod.json", `{"slots":{"x":{"type":"int","default":1.5}}}`, "expected int"},
@@ -223,6 +229,30 @@ func TestModuleSystemRejectsRemovedMessageConfiguration(t *testing.T) {
 			source[test.file].Data = []byte(test.data)
 			if _, err := CompileProject(source, "."); err == nil || !strings.Contains(err.Error(), `unknown field "`+test.field+`"`) {
 				t.Fatal("removed configuration accepted", err)
+			}
+		})
+	}
+}
+
+func TestNonspatialModuleValidation(t *testing.T) {
+	for _, test := range []struct{ name, mod, scene, want string }{
+		{"components", `{"space":"none","components":{"size":[1,2]}}`, "", "space none cannot have components"},
+		{"transform", `{"space":"none","transform":{"position":[1,2]}}`, "", "space none cannot have components"},
+		{"element", `{"space":"none","elements":[{"id":"image"}]}`, "", "space none cannot have components"},
+		{"mount", `{"space":"none","slots":{"image":{"type":"visual"}}}`, "", "slots.image: space none cannot have visual slots"},
+		{"placement", `{"space":"none"}`, `{"modules":[{"id":"a","mod":"empty","placement":{"position":[2,3]}}]}`, "space none cannot have placement"},
+		{"visibility", `{"space":"none"}`, `{"modules":[{"id":"a","mod":"empty","visible":false}]}`, "space none cannot have placement"},
+		{"mixed spaces", `{"space":"none"}`, `{"modules":[{"id":"a","mod":"button","children":[{"id":"b","mod":"empty","children":[{"id":"c","mod":"world"}]}]}]}`, "parent and child coordinate spaces differ"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := moduleSystemSource()
+			source["empty/mod.json"].Data = []byte(test.mod)
+			source["world/mod.json"] = &fstest.MapFile{Data: []byte(`{"space":"world"}`)}
+			if test.scene != "" {
+				source["resources/scenes/main.json"].Data = []byte(test.scene)
+			}
+			if _, err := CompileProject(source, "."); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("want %q, got %v", test.want, err)
 			}
 		})
 	}

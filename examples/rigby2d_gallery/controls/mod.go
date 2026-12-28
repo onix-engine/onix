@@ -12,20 +12,13 @@ import (
 )
 
 type Mod struct {
-	resource, animation                        module.Emitter[int64]
+	Resource, Animation                        module.Out[int64]
 	resourceNode, animationNode, template      module.HTMLNode
 	options                                    []module.HTMLNode
 	selectedResource, selectedAnimation, count int
 }
 
 func (m *Mod) Install(c *module.Context) error {
-	var err error
-	if m.resource, err = c.BindEmitter[int64]("resource"); err != nil {
-		return err
-	}
-	if m.animation, err = c.BindEmitter[int64]("animation"); err != nil {
-		return err
-	}
 	root, err := module.HTML(c, c.Root())
 	if err != nil {
 		return err
@@ -97,12 +90,12 @@ func (m *Mod) Input(_ *module.Context, event module.Input) error {
 			if index < 0 || index >= 8 {
 				return module.ErrInvalid
 			}
-			return m.resource.Emit(index)
+			return m.Resource.Emit(index)
 		case "animation":
 			if index < 0 || index >= int64(m.count) {
 				return module.ErrInvalid
 			}
-			return m.animation.Emit(index)
+			return m.Animation.Emit(index)
 		}
 	}
 	if event.Event.Kind != scene.InputEventKeyDown {
@@ -110,16 +103,16 @@ func (m *Mod) Input(_ *module.Context, event module.Input) error {
 	}
 	switch event.Event.Key {
 	case input.KeyUp:
-		return m.resource.Emit(int64((m.selectedResource + 7) % 8))
+		return m.Resource.Emit(int64((m.selectedResource + 7) % 8))
 	case input.KeyDown:
-		return m.resource.Emit(int64((m.selectedResource + 1) % 8))
+		return m.Resource.Emit(int64((m.selectedResource + 1) % 8))
 	case input.KeyLeft:
 		if m.count > 0 {
-			return m.animation.Emit(int64((m.selectedAnimation + m.count - 1) % m.count))
+			return m.Animation.Emit(int64((m.selectedAnimation + m.count - 1) % m.count))
 		}
 	case input.KeyRight:
 		if m.count > 0 {
-			return m.animation.Emit(int64((m.selectedAnimation + 1) % m.count))
+			return m.Animation.Emit(int64((m.selectedAnimation + 1) % m.count))
 		}
 	}
 	return nil

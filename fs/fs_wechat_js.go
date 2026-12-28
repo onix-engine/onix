@@ -34,7 +34,7 @@ func newPlatformBackend(root string) (backend, error) {
 	base := wx.Get("env").Get("USER_DATA_PATH").String()
 	physicalRoot := base
 	if root != "." {
-		physicalRoot = path.Join(base, root)
+		physicalRoot = base + "/" + root
 	}
 	backend := &wechatBackend{manager: manager, root: physicalRoot}
 	if _, err := callJS(func() js.Value {
@@ -62,25 +62,36 @@ func (b *wechatBackend) Open(name string) (iofs.File, error) {
 }
 
 func (b *wechatBackend) ReadFile(name string) ([]byte, error) {
+	value, err := b.readArray(name)
+	if err != nil {
+		return nil, err
+	}
+	return arrayBytes(value), nil
+}
+
+func (b *wechatBackend) readArray(name string) (js.Value, error) {
 	value, err := callJS(func() js.Value {
 		return b.manager.Call("readFileSync", b.resolve(name))
 	})
 	if err != nil {
-		return nil, err
+		return js.Undefined(), err
 	}
-	data := make([]byte, value.Get("byteLength").Int())
-	js.CopyBytesToGo(data, value)
-	return data, nil
+	return js.Global().Get("Uint8Array").New(value), nil
 }
 
 func (b *wechatBackend) WriteFile(name string, data []byte) error {
+	return b.writeArray(name, byteArray(data))
+}
+
+func (b *wechatBackend) writeArray(name string, value js.Value) error {
 	if err := b.MkdirAll(path.Dir(name)); err != nil {
 		return err
 	}
-	value := js.Global().Get("Uint8Array").New(len(data))
-	js.CopyBytesToJS(value, data)
+	if value.Get("buffer").Get("byteLength").Int() != value.Length() {
+		value = value.Call("slice")
+	}
 	_, err := callJS(func() js.Value {
-		b.manager.Call("writeFileSync", b.resolve(name), value)
+		b.manager.Call("writeFileSync", b.resolve(name), value.Get("buffer"))
 		return js.Undefined()
 	})
 	return err
@@ -239,7 +250,7 @@ func (b *wechatBackend) resolve(name string) string {
 	if name == "." {
 		return b.root
 	}
-	return path.Join(b.root, name)
+	return b.root + "/" + name
 }
 
 func callJS(operation func() js.Value) (value js.Value, err error) {

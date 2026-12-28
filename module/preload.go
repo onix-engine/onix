@@ -43,10 +43,10 @@ type ScenePreloader struct {
 
 func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloader, error) {
 	r := m.runtime
-	if r.closed {
-		return nil, ErrDisposed
+	if err := r.checkStep(); err != nil {
+		return nil, err
 	}
-	if m.preload != nil || m.switching || len(m.switches) != 0 || r.busy || r.loading || r.preparation != nil {
+	if m.preload != nil || len(m.switches) != 0 {
 		return nil, ErrBusy
 	}
 	for _, s := range r.scenes {
@@ -73,21 +73,24 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 				return content, ErrInvalid
 			}
 			mod := &r.compiled.Mods[instance.Mod]
+			store := content.stores[mod.ID]
+			if store == nil && !existing[mod.ID] {
+				resources, err := project.OpenModResources(r.options.Source, mod, r.options.Resources)
+				if err != nil {
+					return content, err
+				}
+				store = &privateResources{store: resources}
+				content.stores[mod.ID] = store
+			}
+			if mod.Space == project.CoordinateSpaceNone {
+				continue
+			}
 			for index := -1; index < len(mod.Elements); index++ {
 				if err := ctx.Err(); err != nil {
 					return content, err
 				}
 				item := preparedContent{}
-				if !existing[mod.ID] {
-					store := content.stores[mod.ID]
-					if store == nil {
-						resources, err := project.OpenModResources(r.options.Source, mod, r.options.Resources)
-						if err != nil {
-							return content, err
-						}
-						store = &privateResources{store: resources}
-						content.stores[mod.ID] = store
-					}
+				if store != nil {
 					spec := mod.Components
 					if index >= 0 {
 						spec = mod.Elements[index].Components
@@ -111,6 +114,8 @@ func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloade
 	return p, nil
 }
 
+// Scene returns the mounted instance, or nil before CPU installation.
+// Disposing it during upload also cancels the pending preload.
 func (p *ScenePreloader) Scene() *Scene { return p.scene }
 
 func (p *ScenePreloader) Ready() bool {
@@ -134,12 +139,12 @@ func (p *ScenePreloader) Advance(budget time.Duration) (bool, error) {
 }
 
 func (p *ScenePreloader) AdvanceFor(device *render.Device, budget graphics.UploadBudget) (ready bool, err error) {
-	if p == nil || p.closed || p.manager.runtime.closed {
+	if p == nil || p.closed {
 		return false, ErrDisposed
 	}
 	m, r := p.manager, p.manager.runtime
-	if r.busy || r.loading || r.preparation != nil || m.switching {
-		return false, ErrBusy
+	if err := r.checkStep(); err != nil {
+		return false, err
 	}
 	if p.scene != nil && !p.scene.Alive() {
 		return false, ErrDisposed
@@ -223,7 +228,7 @@ func (p *ScenePreloader) Discard() {
 	}
 	p.closed = true
 	p.cpu.Cancel()
-	if p.scene != nil && p.scene.state != SceneActive && p.scene.state != SceneSuspended {
+	if p.scene != nil && (p.scene.state == SceneLoading || p.scene.state == SceneReady) {
 		_ = p.scene.Dispose()
 	}
 	if p.manager.preload == p {

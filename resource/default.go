@@ -29,6 +29,14 @@ func Default() (fs.FS, bool) {
 	return source, source != nil
 }
 
+func PreloadDefaultPackage(name string) error {
+	manager, ok := DefaultManager()
+	if !ok {
+		return errors.New("resource: default source is not a package manager")
+	}
+	return manager.Preload(name)
+}
+
 func LoadDefaultPackage(name string) error {
 	manager, ok := DefaultManager()
 	if !ok {

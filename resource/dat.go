@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
+	"hash/maphash"
 	"io"
 	iofs "io/fs"
 	"math"
@@ -344,12 +345,6 @@ func validateSortedResourcePaths(inputs []PackInput) error {
 	return nil
 }
 
-type blobIdentity struct {
-	size     int64
-	checksum uint32
-	id       ContentID
-}
-
 type byteViewer interface {
 	View(offset, size int64) ([]byte, bool)
 }
@@ -367,14 +362,30 @@ type Reader struct {
 }
 
 func NewReader(source io.ReaderAt, size int64, assets []AssetInfo) (*Reader, error) {
+	return newReader(source, size, assets, false)
+}
+
+// Memory and mapped files lend the header and index for the duration of parsing.
+func indexRange(source io.ReaderAt, viewer byteViewer, offset, size int64) ([]byte, error) {
+	if viewer != nil {
+		if data, ok := viewer.View(offset, size); ok && int64(len(data)) == size {
+			return data, nil
+		}
+	}
+	data := make([]byte, int(size))
+	return data, readAtFull(source, data, offset)
+}
+
+func newReader(source io.ReaderAt, size int64, assets []AssetInfo, verified bool) (*Reader, error) {
 	if source == nil {
 		return nil, errors.New("resource: package reader is nil")
 	}
 	if size < headerSize {
 		return nil, errors.New("resource: package header is truncated")
 	}
-	var header [headerSize]byte
-	if _, err := source.ReadAt(header[:], 0); err != nil {
+	viewer, _ := source.(byteViewer)
+	header, err := indexRange(source, viewer, 0, headerSize)
+	if err != nil {
 		return nil, errutil.Wrap("resource: read package header: ", err)
 	}
 	if !bytes.Equal(header[:8], formatMagic[:]) {
@@ -401,8 +412,8 @@ func NewReader(source io.ReaderAt, size int64, assets []AssetInfo) (*Reader, err
 	if uint64(count) > indexSize/minIndexEntrySize {
 		return nil, errors.New("resource: package asset count exceeds index capacity")
 	}
-	indexData := make([]byte, int(indexSize))
-	if _, err := source.ReadAt(indexData, headerSize); err != nil {
+	indexData, err := indexRange(source, viewer, headerSize, int64(indexSize))
+	if err != nil {
 		return nil, errutil.Wrap("resource: read package index: ", err)
 	}
 	offsets, err := decodeIndex(indexData, assets, dataSize)
@@ -411,15 +422,26 @@ func NewReader(source io.ReaderAt, size int64, assets []AssetInfo) (*Reader, err
 	}
 	reader := &Reader{
 		source: source, dataOffset: int64(headerSize) + int64(indexSize),
-		assets: assets, offsets: offsets, verified: make([]atomic.Bool, len(assets)),
+		assets: assets, offsets: offsets, viewer: viewer,
 	}
-	reader.viewer, _ = source.(byteViewer)
+	// A matching package digest already covers every byte. Other sources
+	// validate each resource lazily for the lifetime of this reader.
+	if !verified {
+		reader.verified = make([]atomic.Bool, len(assets))
+	}
 	return reader, nil
 }
 
 func decodeIndex(data []byte, assets []AssetInfo, dataSize uint64) ([]uint64, error) {
 	offsets := make([]uint64, len(assets))
-	canonical := make(map[blobIdentity]uint64, len(assets))
+	// Store one-based catalog indexes only. The catalog already holds every
+	// key. A half-full table guarantees an empty slot for linear probing.
+	seed := maphash.MakeSeed()
+	var small [64]uint32
+	slots := small[:]
+	if len(assets) > len(small)/2 {
+		slots = make([]uint32, 2*len(assets))
+	}
 	var expectedOffset uint64
 	for index, asset := range assets {
 		offset, ok := consumeUvarint(&data)
@@ -437,20 +459,30 @@ func decodeIndex(data []byte, assets []AssetInfo, dataSize uint64) ([]uint64, er
 		if offset > dataSize || uint64(asset.Size) > dataSize-offset {
 			return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " has invalid data bounds")
 		}
-		identity := blobIdentity{size: asset.Size, checksum: asset.Checksum, id: asset.ContentID}
+		slot := int(maphash.Bytes(seed, asset.ContentID[:]) % uint64(len(slots)))
+		for slots[slot] != 0 {
+			candidate := &assets[slots[slot]-1]
+			if candidate.ContentID == asset.ContentID && candidate.Size == asset.Size {
+				break
+			}
+			slot++
+			if slot == len(slots) {
+				slot = 0
+			}
+		}
+		first := int(slots[slot]) - 1
 		if flags&entryAliasFlag != 0 {
-			canonicalOffset, exists := canonical[identity]
-			if !exists || canonicalOffset != offset {
+			if first < 0 || offsets[first] != offset || assets[first].Checksum != asset.Checksum {
 				return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " does not match its canonical blob")
 			}
 		} else {
 			if offset != expectedOffset {
 				return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " has invalid data offset")
 			}
-			if _, exists := canonical[identity]; exists {
+			if first >= 0 {
 				return nil, errors.New("resource: package asset " + strconv.Quote(asset.Path) + " duplicates a canonical blob")
 			}
-			canonical[identity] = offset
+			slots[slot] = uint32(index + 1)
 			expectedOffset += uint64(asset.Size)
 		}
 		offsets[index] = offset
@@ -523,7 +555,7 @@ func (r *Reader) ReadFile(name string) ([]byte, error) {
 	if err := readAtFull(r.source, data, r.dataOffset+int64(r.offsets[index])); err != nil {
 		return nil, &iofs.PathError{Op: "read", Path: name, Err: err}
 	}
-	if !r.verified[index].Load() {
+	if r.verified != nil && !r.verified[index].Load() {
 		if err := validateAssetData(asset, data); err != nil {
 			return nil, &iofs.PathError{Op: "read", Path: name, Err: err}
 		}
@@ -581,9 +613,13 @@ func (r *Reader) blobLocked(index int, release blobReleaser) *Blob {
 	if r.source == nil || index < 0 || index >= len(r.assets) {
 		return nil
 	}
+	var verified *atomic.Bool
+	if r.verified != nil {
+		verified = &r.verified[index]
+	}
 	return &Blob{
 		source: r.source, viewer: r.viewer, offset: r.dataOffset + int64(r.offsets[index]),
-		info: r.assets[index], verified: &r.verified[index], release: release,
+		info: r.assets[index], verified: verified, release: release,
 	}
 }
 
@@ -710,7 +746,7 @@ type Blob struct {
 	verifyErr error
 	loadErr   error
 	release   blobReleaser
-	verified  *atomic.Bool
+	verified  *atomic.Bool // nil when the backing bytes are already verified
 	// identity supplies checksum and content ID on first observation. Mapped
 	// blobs leave it set so a resource that is only decoded is never hashed.
 	identity   *lazyAssetIdentity
@@ -728,9 +764,7 @@ func NewMemoryBlob(name string, data []byte) *Blob {
 		Path: name, Size: int64(len(data)), Checksum: crc32.ChecksumIEEE(data), ContentID: contentID(data),
 	}
 	source := newMemorySource(data)
-	verified := new(atomic.Bool)
-	verified.Store(true)
-	return &Blob{source: source, viewer: source, info: asset, verified: verified}
+	return &Blob{source: source, viewer: source, info: asset}
 }
 
 func (b *Blob) Info() AssetInfo {
@@ -774,8 +808,15 @@ func (b *Blob) Bytes() ([]byte, error) {
 			b.loadErr = errors.New("resource is too large")
 			return
 		}
-		b.data = make([]byte, int(b.info.Size))
-		if b.loadErr = readAtFull(b.source, b.data, b.offset); b.loadErr == nil {
+		if source, ok := b.source.(interface {
+			borrowRange(int64, int64) ([]byte, error)
+		}); ok {
+			b.data, b.loadErr = source.borrowRange(b.offset, b.info.Size)
+		} else {
+			b.data = make([]byte, int(b.info.Size))
+			b.loadErr = readAtFull(b.source, b.data, b.offset)
+		}
+		if b.loadErr == nil {
 			b.loadErr = b.validateData(b.data)
 		}
 	})
@@ -806,7 +847,7 @@ func (b *Blob) ReadAll() ([]byte, error) {
 	if err := readAtFull(b.source, data, b.offset); err != nil {
 		return nil, err
 	}
-	if b.verified == nil || !b.verified.Load() {
+	if b.verified != nil && !b.verified.Load() {
 		if err := b.validateData(data); err != nil {
 			return nil, err
 		}
@@ -818,7 +859,7 @@ func (b *Blob) Validate() error {
 	if b == nil || b.closed.Load() || b.source == nil {
 		return iofs.ErrClosed
 	}
-	if b.verified != nil && b.verified.Load() {
+	if b.verified == nil || b.verified.Load() {
 		return nil
 	}
 	b.verifyOnce.Do(func() {
@@ -829,7 +870,7 @@ func (b *Blob) Validate() error {
 			}
 		}
 		b.verifyErr = validateAssetReader(b.source, b.offset, b.info)
-		if b.verifyErr == nil && b.verified != nil {
+		if b.verifyErr == nil {
 			b.verified.Store(true)
 		}
 	})
@@ -849,11 +890,11 @@ func (b *Blob) ReleaseResidentPages() error {
 }
 
 func (b *Blob) validateData(data []byte) error {
-	if b.verified != nil && b.verified.Load() {
+	if b.verified == nil || b.verified.Load() {
 		return nil
 	}
 	err := validateAssetData(b.info, data)
-	if err == nil && b.verified != nil {
+	if err == nil {
 		b.verified.Store(true)
 	}
 	return err

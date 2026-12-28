@@ -210,16 +210,23 @@ func TestModuleHTMLPrivateURLsPauseResumeAndUnload(t *testing.T) {
 	if baseline <= len(c.entities)+3 {
 		t.Fatal("HTML did not create retained content")
 	}
+	// Suspended descendants are absent from ordinary queries. Keep their
+	// identities so both transitions exercise the same generated sprites.
+	var sprites []ecs.Entity
+	for _, entity := range s.entities {
+		if r.world.Has[scene.Sprite2D](entity) && scene.IsVisible(r.world, entity) {
+			sprites = append(sprites, entity)
+		}
+	}
+	if len(sprites) == 0 {
+		t.Fatal("HTML did not create visible sprites")
+	}
 	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "next.json"}))
 	must(t, r.Dispatch())
 	must(t, htmlui.Sync(r.world))
-	for entity, access := range r.world.Query[scene.Sprite2D]().All {
-		_ = access
-		if scene.IsActive(r.world, entity) {
-			t.Fatal("suspended HTML child remained active")
-		}
-		if visibility, ok := r.world.Get[scene.Visibility](entity); ok && visibility.Visible {
-			t.Fatal("suspended HTML child remained visible")
+	for _, entity := range sprites {
+		if !r.world.IsAlive(entity) || scene.IsActive(r.world, entity) || scene.IsVisible(r.world, entity) {
+			t.Fatal("suspended HTML child should be retained, inactive and hidden")
 		}
 	}
 	must(t, r.Manager().Switch(SceneSwitchRequest{Scene: "main.json"}))
@@ -227,6 +234,11 @@ func TestModuleHTMLPrivateURLsPauseResumeAndUnload(t *testing.T) {
 	must(t, htmlui.Sync(r.world))
 	if r.Manager().Active() != s || r.world.EntityCount() != baseline {
 		t.Fatal("resume replaced or leaked retained HTML")
+	}
+	for _, entity := range sprites {
+		if !r.world.Has[scene.Sprite2D](entity) || !scene.IsInteractive(r.world, entity) {
+			t.Fatal("resumed HTML child did not regain activity and visibility")
+		}
 	}
 	must(t, r.Close())
 	if r.world.EntityCount() != 0 {

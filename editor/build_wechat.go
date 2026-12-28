@@ -2,9 +2,12 @@ package editor
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	webpconfig "github.com/onix-engine/onix/images/webp/config"
 	"github.com/onix-engine/onix/resource"
@@ -12,15 +15,38 @@ import (
 
 // Resolve file offsets at build time so the JS loader neither parses a second
 // copy of the package index nor needs loose copies of the images.
-func weChatImageManifest(dir string, paths []string) (string, error) {
+func weChatImageManifest(dir, remoteDir string, paths []string) (string, error) {
 	if len(paths) == 0 {
 		return "[]", nil
 	}
-	manager, err := resource.OpenManager(dir)
+	// The CDN may not have been published yet. Inspect the local build
+	// outputs even when a startup dependency has a remote URL.
+	raw, err := os.ReadFile(filepath.Join(dir, resource.CatalogFile))
+	if err != nil {
+		return "", err
+	}
+	catalog, err := resource.ParseCatalog(raw)
+	if err != nil {
+		return "", err
+	}
+	manager, err := resource.NewManager(catalog, func(_ context.Context, info resource.PackageInfo) (resource.PackageSource, error) {
+		root := dir
+		if info.URL != "" {
+			root = remoteDir
+		}
+		file, err := os.Open(filepath.Join(root, info.File))
+		if err != nil {
+			return resource.PackageSource{}, err
+		}
+		return resource.PackageSource{ReaderAt: file, Closer: file, Size: info.Size}, nil
+	})
 	if err != nil {
 		return "", err
 	}
 	defer manager.Close()
+	if err := manager.LoadRequired(); err != nil {
+		return "", err
+	}
 	type image struct {
 		File   string `json:"file"`
 		ID     string `json:"id"`
@@ -33,8 +59,8 @@ func weChatImageManifest(dir string, paths []string) (string, error) {
 	for _, path := range paths {
 		files[path] = ""
 	}
-	for _, pkg := range manager.Catalog().Packages {
-		if manager.Loaded(pkg.Name) {
+	for _, pkg := range catalog.Packages {
+		if pkg.URL == "" && manager.Loaded(pkg.Name) {
 			for _, asset := range pkg.Assets {
 				if _, ok := files[asset.Path]; ok {
 					files[asset.Path] = pkg.File
@@ -46,7 +72,7 @@ func weChatImageManifest(dir string, paths []string) (string, error) {
 	seen := make(map[resource.ContentID]bool, len(paths))
 	for _, path := range paths {
 		if files[path] == "" {
-			return "", fmt.Errorf("WeChat startup image %q is missing from required packages", path)
+			return "", fmt.Errorf("WeChat startup image %q is missing from bundled startup packages", path)
 		}
 		blob, err := manager.OpenBlob(path)
 		if err != nil {

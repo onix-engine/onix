@@ -124,7 +124,7 @@ func TestContentQueryDefersWritesSpawnsAndDeletionAcrossNestedQueries(t *testing
 	if !ok || extra.Number != 30 || parent.Entity != second {
 		t.Fatal("reserved entity initialization was lost")
 	}
-	if r.busy || r.queryDepth != 0 || r.privateCommands != 0 || len(r.privateSpawns) != 0 {
+	if r.busy || r.queryDepth != 0 || r.privateCommands != 0 || len(r.pendingEntities) != 0 {
 		t.Fatal("query left its structural boundary open")
 	}
 }
@@ -307,5 +307,65 @@ func BenchmarkContentQuery(b *testing.B) {
 				}
 			})
 		})
+	}
+}
+
+func TestPendingParentsFollowLatestAcceptedCommand(t *testing.T) {
+	r, a, _ := boundaryContent(t)
+	left := a.SpawnNode(ui.NodeOptions{}, boundaryValue{1})
+	right := a.SpawnNode(ui.NodeOptions{}, boundaryValue{2})
+	r.options.CommandCapacity = 3
+	var child ecs.Entity
+	for range a.Query[boundaryValue]() {
+		child = a.Spawn(ecs.NewBundle(0))
+		must(t, a.Insert(child, scene.Parent{Entity: left}))
+		must(t, a.Insert(child, scene.Parent{Entity: right}))
+		if err := a.Insert(child, scene.Parent{Entity: left}); !errors.Is(err, ErrCommandFull) {
+			t.Fatalf("capacity error = %v", err)
+		}
+		if r.privateParent(child) != right {
+			t.Fatal("rejected command changed the pending parent")
+		}
+		if err := a.Insert(right, scene.Parent{Entity: child}); err == nil || errors.Is(err, ErrCommandFull) {
+			t.Fatal("missed a cycle through a newly reserved entity")
+		}
+		break
+	}
+	parent, ok := a.Get[scene.Parent](child)
+	if !ok || parent.Entity != right || len(r.pendingEntities) != 0 {
+		t.Fatal("incorrect parent or pending records after commit")
+	}
+}
+
+func TestInstallQueryPreservesPendingHierarchyAndCleansUpFailure(t *testing.T) {
+	compiled, _ := compileFixture(t, map[string]string{
+		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"box"}]}`,
+		"box/mod.json":               `{}`,
+	})
+	var registry Registry
+	must(t, registry.RegisterMod("box", func() Signal { return Signal{} }, Lifecycle[Signal]{
+		Install: func(c *Context, _ *Signal) error {
+			left, err := c.Spawn(Entity{})
+			if err != nil {
+				return err
+			}
+			right, err := c.Spawn(Entity{})
+			if err != nil {
+				return err
+			}
+			must(t, c.Reparent(left, right))
+			must(t, c.Each[scene.UITransform](func(Entity, scene.UITransform) bool { return false }))
+			if err := c.Reparent(right, left); err == nil {
+				t.Fatal("install query forgot an earlier reparent")
+			}
+			return ErrInvalid
+		},
+	}))
+	r := newFixture(t, compiled, registry, Options{})
+	if _, err := r.Manager().StartEntry(); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if len(r.pendingEntities) != 0 || len(r.commands) != 0 || r.world.EntityCount() != 0 {
+		t.Fatal("failed install retained private hierarchy or commands")
 	}
 }

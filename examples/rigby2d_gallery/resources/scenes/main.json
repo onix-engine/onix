@@ -3,5 +3,11 @@
     {"id":"gallery","mod":"gallery","placement":{"position":[500,380]}},
     {"id":"controls","mod":"controls","placement":{"position":[194,676]}}
   ],
-  "behavior": "SceneMain"
+  "connections": [
+    {"from": "$input", "to": "controls.Input"},
+    {"from": "controls.Resource", "to": "gallery.OnResource"},
+    {"from": "controls.Animation", "to": "gallery.OnAnimation"},
+    {"from": "gallery.Option", "to": "controls.OnOption"},
+    {"from": "gallery.Selection", "to": "controls.OnSelection"}
+  ]
 }

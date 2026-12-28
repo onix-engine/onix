@@ -98,6 +98,7 @@ type ModuleEditor struct {
 	shellComponent           ecs.Entity
 	time                     float64
 	events                   ecs.MessageReader[htmlui.Event]
+	activeConnection         int
 	componentPickerAnchor    rect
 	dragX                    float32
 	height                   float32
@@ -114,6 +115,7 @@ type ModuleEditor struct {
 	buildOpen                bool
 	dirty                    bool
 	componentPickerOpen      bool
+	editConnectionNames      bool
 	dragMoved                bool
 	progressDirty            bool
 	titlebarDirty            bool
@@ -227,6 +229,8 @@ func (a *ModuleEditor) open(directory string) error {
 	_ = a.Document.Dispose()
 	a.draftPreview = workspaceDraftPreview{}
 	a.Document, a.Selected, a.Local = doc, "", ""
+	a.editConnectionNames = false
+	a.activeConnection = 0
 	clear(a.sectionsCollapsed)
 	a.componentMenu = ""
 	a.elementPicker.Field = ""
@@ -535,6 +539,7 @@ func (a *ModuleEditor) selectScene(id string) {
 		return
 	}
 	delete(a.collapsedScenes, project.SceneID(id))
+	a.activeConnection = 0
 	a.Selected, a.Local, a.selectedElement, a.selectedResource = "", "", "", ""
 	a.selectedSlot, a.slotCreating = "", false
 	clear(a.drafts)
@@ -677,8 +682,19 @@ func (a *ModuleEditor) action(id string) {
 		a.changed()
 		return
 	}
+	if value, ok := strings.CutPrefix(id, "edit-connection:"); ok {
+		if index, err := strconv.Atoi(value); err == nil && index >= 0 {
+			a.activeConnection = index
+			a.changed()
+		}
+		return
+	}
 	var err error
 	switch id {
+	case "connection-mode":
+		a.editConnectionNames = !a.editConnectionNames
+	case "refresh-ports":
+		a.Document.ports = nil
 	case "content-picker":
 		a.elementPicker.Field = ""
 		a.componentPickerOpen = !a.componentPickerOpen

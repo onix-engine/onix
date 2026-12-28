@@ -2,6 +2,7 @@ package ecs
 
 type bundleEntry interface {
 	componentID(*World) componentID
+	componentType() ComponentType
 }
 
 type bundleValue interface {
@@ -17,6 +18,8 @@ type componentValue[T any] struct {
 	value T
 }
 
+func (componentValue[T]) componentType() ComponentType { return Type[T]() }
+
 func (v componentValue[T]) componentID(world *World) componentID {
 	return world.registerComponent[T]()
 }
@@ -28,6 +31,8 @@ func (v componentValue[T]) appendTo(target *columnState, tick Tick) {
 type entityComponentValue[T any] struct {
 	build func(Entity) T
 }
+
+func (entityComponentValue[T]) componentType() ComponentType { return Type[T]() }
 
 func (v entityComponentValue[T]) componentID(world *World) componentID {
 	return world.registerComponent[T]()
@@ -76,6 +81,26 @@ func NewBundle(capacity int) Bundle {
 // Extend appends a separately authored component group before spawning. Groups
 // must have disjoint component types, as with individual Bundle.Put calls.
 func (b *Bundle) Extend(group Bundle) { b.entries = append(b.entries, group.entries...) }
+
+// BundleComponent describes a static value or an entity-dependent builder.
+type BundleComponent struct{ entry bundleEntry }
+
+func (c BundleComponent) Type() ComponentType { return c.entry.componentType() }
+
+// Value reports a static component without evaluating an entity builder.
+func (c BundleComponent) Value[T any]() (T, bool) {
+	value, ok := c.entry.(componentValue[T])
+	return value.value, ok
+}
+
+// Components visits the declarations in order, including entity builders.
+func (b Bundle) Components(yield func(BundleComponent) bool) {
+	for _, entry := range b.entries {
+		if !yield(BundleComponent{entry}) {
+			return
+		}
+	}
+}
 
 func (bundle *Bundle) Put[T any](value T) {
 	bundle.putEntry(componentValue[T]{value: value})

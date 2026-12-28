@@ -1,6 +1,6 @@
 {
   "name": "simulation",
-  "space": "ui",
+  "space": "none",
   "slots": {
     "birdStart": {
       "type": "vec2",

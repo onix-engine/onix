@@ -33,7 +33,8 @@ type moduleAssetCollector struct {
 
 // collectModuleAssets collects declared resources and dependencies, once per
 // used definition across all registered scenes. No layout is imposed on modules.
-func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config resourcePackageConfig, omissions *buildOmissions) (map[string]resourceInput, error) {
+func (build *moduleBuild) collectModuleAssets(mode BuildMode) (map[string]resourceInput, error) {
+	roots, inputs, config := build.moduleRoots, build.inputs, build.config
 	directory := roots.directory
 	c := moduleAssetCollector{moduleRoots: roots, files: make(map[string]resourceInput), owners: make(map[string]string), kinds: make(map[string]project.ResourceID)}
 	if icon := inputs.Spec.Window.Icon; icon != "" {
@@ -60,11 +61,12 @@ func (roots moduleRoots) collectModuleAssets(inputs *project.BuildInputs, config
 		c.files[name] = resourceInput{source: absolute}
 		inputs.IncludeAssetExtension(strings.ToLower(path.Ext(name)))
 	}
+	build.omitted = buildOmissions{dynamicPackages: config.DynamicPackages}
+	var omissions *buildOmissions
 	var omitted *htmlFeatures
-
-	if omissions != nil {
-		*omissions = buildOmissions{namedResources: project.AllNamedResources &^ inputs.NamedResources}
-		omissions.dynamicPackages = config.DynamicPackages
+	if mode == BuildModeRelease {
+		omissions = &build.omitted
+		omissions.namedResources = project.AllNamedResources &^ inputs.NamedResources
 		omissions.omitMarkdownHighlighting = config.OmitMarkdownHighlighting
 		omitted = &omissions.html
 		if scene := config.StaticScene; scene != nil {
@@ -547,22 +549,35 @@ func collectModuleBuild(directory string, mode BuildMode) (*moduleBuild, error) 
 		return nil, err
 	}
 	build := &moduleBuild{moduleRoots: newModuleRoots(directory, inputs.CompiledProject), inputs: inputs, config: config}
-	var omitted *buildOmissions
-	if mode == BuildModeRelease {
-		omitted = &build.omitted
-	} else {
+	if mode != BuildModeRelease {
 		build.config.PrecompileHTML = false
 		build.config.OmitHTMLSource = false
 	}
-	build.files, err = build.collectModuleAssets(inputs, build.config, omitted)
+	build.files, err = build.collectModuleAssets(mode)
 	if err != nil {
 		return nil, err
 	}
 	return build, nil
 }
 
+func (build *moduleBuild) remotePackageDir(platform BuildPlatform, mode BuildMode) string {
+	return filepath.Join(build.directory, buildOutputDirName, "remote", string(platform)+"-"+string(mode))
+}
+
 func (build *moduleBuild) writePackages(root, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
 	defer debug.FreeOSMemory()
+	catalog, data, err := build.packResources(root, output, options)
+	if err != nil {
+		return resource.Catalog{}, nil, err
+	}
+	remoteDir := build.remotePackageDir(options.Platform, options.Mode)
+	if err := publishRemotePackages(output, remoteDir, catalog); err != nil {
+		return resource.Catalog{}, nil, err
+	}
+	return catalog, data, nil
+}
+
+func (build *moduleBuild) packResources(root, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
 	directory, inputs, files, config := build.directory, build.inputs.PackageInputs(), build.files, build.config
 	build.files = nil
 	if options.omitted == nil {
@@ -674,10 +689,12 @@ func (build *moduleBuild) writePackages(root, output string, options resourcePac
 			options.Progress(BuildProgress{Message: fmt.Sprintf("Packed module package %s (%d/%d, %d resources)", name, packageIndex+1, len(groups), written.stats.Files), Value: .6 + .35*float32(completed)/float32(max(1, total))})
 		}
 		clear(groups[name])
-		// All authored scenes are immediately switchable. Their asset packages are
-		// startup dependencies; splitting does not make a scene silently incomplete.
-		info := resource.PackageInfo{Name: name, File: file, SHA256: written.digest, Size: written.size, Assets: written.assets, Required: true}
-		if rule, ok := rules[name]; ok {
+		rule := rules[name]
+		info := resource.PackageInfo{
+			Name: name, File: file, URL: rule.URL, SHA256: written.digest, Size: written.size, Assets: written.assets,
+			Required: name == resource.BasePackage || rule.Required,
+		}
+		if name != resource.BasePackage {
 			info.Dependencies = append([]string{resource.BasePackage}, rule.Dependencies...)
 			sort.Strings(info.Dependencies)
 			info.Dependencies = slices.Compact(info.Dependencies)

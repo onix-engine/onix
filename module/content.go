@@ -60,21 +60,23 @@ type privateResources struct {
 	refs  int
 }
 
-func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.ModComponents, parent ecs.Entity, order int, ui, visible bool) (ecs.Entity, error) {
-	if c.resources == nil {
-		shared := r.contentResources[c.definition.ID]
-		if shared == nil {
-			store, err := project.OpenModResources(r.options.Source, c.definition, r.options.Resources)
-			if err != nil {
-				return 0, err
-			}
-			store.BindStartupImages(r.world)
-			shared = &privateResources{store: store}
-			r.contentResources[c.definition.ID] = shared
+func (r *Runtime) acquireResources(c *Context) error {
+	shared := r.contentResources[c.definition.ID]
+	if shared == nil {
+		store, err := project.OpenModResources(r.options.Source, c.definition, r.options.Resources)
+		if err != nil {
+			return err
 		}
-		shared.refs++
-		c.resources = shared
+		store.BindStartupImages(r.world)
+		shared = &privateResources{store: store}
+		r.contentResources[c.definition.ID] = shared
 	}
+	shared.refs++
+	c.resources = shared
+	return nil
+}
+
+func (r *Runtime) spawnContent(c *Context, t project.ModTransform, spec project.ModComponents, parent ecs.Entity, order int, ui, visible bool) (ecs.Entity, error) {
 	b := transformBundle(t, ui, parent, order, visible, c.enabled, spec.Anchor)
 	prepared := false
 	if p := r.preparedContent; p != nil && p.index < len(p.items) {

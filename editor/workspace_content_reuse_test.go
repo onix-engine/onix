@@ -24,6 +24,9 @@ func TestWorkspace2DNameAndRootTransformRetainContent(t *testing.T) {
 	}
 	v := &a.viewport2D
 	root, child, slot := v.rows[0].root, v.rows[0].parts[0], v.rows[0].slots[0]
+	if len(v.rows[0].slots) != 1 || v.rows[0].targets["label"] != slot || v.rows[0].targets["text"] != 0 {
+		t.Fatal("only the visual slot should have a preview entity")
+	}
 	resources := v.mods["button"].resources
 	contentRevision := a.Document.Mods["button"].contentRevision
 	sync := func() {
@@ -203,5 +206,55 @@ func TestWorkspace3DNameAndRootTransformRetainGeometryAndCamera(t *testing.T) {
 	current, _ := v.world.Get[render3d.Mesh](row.parts[0].entity)
 	if current.Mesh == mesh.Mesh || current.Mesh.Bounds.Radius <= mesh.Mesh.Bounds.Radius {
 		t.Fatal("geometry change did not rebuild the model")
+	}
+}
+
+func TestWorkspaceNonspatialPreviewKeepsHierarchy(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	w := a.Document
+	if err := w.EditMod("empty", "Logic", func(mod *project.ModSpec) error {
+		mod.Space = project.CoordinateSpaceNone
+		mod.Slots = map[string]project.SlotSpec{"count": {Type: project.IntValue}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.MoveInstance("other", "start", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.MoveInstance("again", "other", 0); err != nil {
+		t.Fatal(err)
+	}
+	a.selectInstance("other")
+	if err := a.sync(&ecs.SystemContext{World: ecs.NewWorld()}); err != nil {
+		t.Fatal(err)
+	}
+	v := &a.viewport2D
+	if v.err != nil || len(v.rows) != 3 || v.rows[1].root != 0 || v.rows[1].placement != 0 {
+		t.Fatal("logic created a spatial preview", v.err)
+	}
+	if _, ok := v.mods["empty"]; ok {
+		t.Fatal("logic loaded viewport resources")
+	}
+	parent, ok := v.world.Get[scene.Parent](v.rows[2].placement)
+	if !ok || parent.Entity != v.rows[0].placement || a.Preview.Items[2].Parent != 1 {
+		t.Fatal("preview lost the authored tree or used a nonspatial placement parent")
+	}
+	if tform, _ := v.world.Get[scene.UIGlobalTransform](v.rows[2].root); tform.Matrix[12] != 245 || tform.Matrix[13] != 167 {
+		t.Fatalf("child transform = %v", tform.Matrix)
+	}
+	workspaceShellTest(t, a)
+	sceneTarget := sceneDocumentID(w.Active)
+	for _, field := range []string{
+		workspaceFieldID(sceneTarget, "/modules/0/children/0/visible", ""),
+		workspaceFieldID(sceneTarget, "/modules/0/children/0/placement/position", "X"),
+		workspaceFieldID(modDocumentID("empty"), "/components/size", "Width"),
+	} {
+		if _, ok := a.fields[field]; ok {
+			t.Fatalf("nonspatial instance exposes %q", field)
+		}
+	}
+	if _, ok := a.fields[workspaceFieldID(sceneTarget, "/modules/0/children/0/slots/count", "")]; !ok {
+		t.Fatal("nonspatial module lost slot overrides")
 	}
 }

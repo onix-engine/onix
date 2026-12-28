@@ -138,6 +138,11 @@ func TestPackageRejectsMismatchedAliasMetadata(t *testing.T) {
 	if _, err := NewReader(bytes.NewReader(data), int64(len(data)), assets); err == nil {
 		t.Fatal("reader accepted an alias with mismatched catalog metadata")
 	}
+	assets[1] = result.Assets[1]
+	assets[1].Checksum++
+	if _, err := NewReader(bytes.NewReader(data), int64(len(data)), assets); err == nil {
+		t.Fatal("reader accepted an alias with mismatched checksum")
+	}
 }
 
 type countingReaderAt struct {
