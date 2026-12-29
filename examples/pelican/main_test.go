@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unicode"
 
 	"github.com/onix-engine/onix"
@@ -17,6 +19,10 @@ import (
 )
 
 func TestProjectOnDemandFrames(t *testing.T) {
+	synctest.Test(t, testProjectOnDemandFrames)
+}
+
+func testProjectOnDemandFrames(t *testing.T) {
 	source := os.DirFS(".")
 	compiled, err := compiler.CompileProject(source, ".")
 	if err != nil {
@@ -27,7 +33,7 @@ func TestProjectOnDemandFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := onix.NewApp()
-	t.Cleanup(app.Destroy)
+	defer app.Destroy()
 	app.SetRenderMode(onix.RenderOnDemand)
 	app.SetTargetFPS(0)
 	if err := OnixInstallSystems(app); err != nil {
@@ -53,16 +59,20 @@ func TestProjectOnDemandFrames(t *testing.T) {
 		}
 		t.Fatal("static game kept rendering")
 	}
+	var pressed input.KeyCode
+	if err := app.AddSystem(onix.StageInputGlobal, ecs.SystemConfig{Name: "test_keys", System: func(ctx *ecs.SystemContext) error {
+		if pressed != 0 {
+			ctx.World.WriteMessage(scene.InputEvent{Kind: scene.InputEventKeyDown, Key: pressed})
+			ctx.World.WriteMessage(scene.InputEvent{Kind: scene.InputEventKeyUp, Key: pressed})
+			pressed = 0
+		}
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	key := func(k input.KeyCode) {
 		t.Helper()
-		for _, kind := range []scene.InputEventKind{scene.InputEventKeyDown, scene.InputEventKeyUp} {
-			if err := app.Modules().HandleInput(scene.InputEvent{Kind: kind, Key: k}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := app.Modules().Dispatch(); err != nil {
-			t.Fatal(err)
-		}
+		pressed = k
 		if !step() {
 			t.Fatal("game input did not publish a frame")
 		}
@@ -73,14 +83,13 @@ func TestProjectOnDemandFrames(t *testing.T) {
 	settle()
 	key(input.KeyEnter)
 	for range 3 {
-		if err := app.Modules().Update(1.0 / 64); err != nil {
-			t.Fatal(err)
-		}
+		time.Sleep(time.Second / onix.DefaultTargetTPS)
 		if !step() {
 			t.Fatal("on-demand rendering froze the moving game")
 		}
 	}
 	key(input.KeyP)
+	time.Sleep(time.Second / onix.DefaultTargetTPS)
 	settle()
 	key(input.KeyP)
 	key(input.KeyR)

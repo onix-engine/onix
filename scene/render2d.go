@@ -1490,7 +1490,7 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 	}
 	t.cache = t.Font.GlyphCache(t.FontSize*rasterScale, t.DPI)
 	objects := t.validInlineObjects()
-	layoutValue := t.ellipsizedText()
+	layoutValue := t.ellipsizedText(objects)
 	// A measure-only pass writes no glyph records, so it must not size a fresh
 	// buffer for them; clearing keeps the shaped window's capacity for the paint.
 	records := cap(t.glyphs)
@@ -2038,9 +2038,12 @@ type textAdvance2D struct {
 }
 
 func (advance *textAdvance2D) add(face *font.ScaledFace, character rune, object *TextInlineObject2D, spacing, tabWidth float32) {
-	if character == '\r' && object == nil {
-		return
+	if character != '\r' || object != nil {
+		advance.addItem(face, character, object, spacing, tabWidth)
 	}
+}
+
+func (advance *textAdvance2D) addItem(face *font.ScaledFace, character rune, object *TextInlineObject2D, spacing, tabWidth float32) {
 	if advance.hasItem {
 		advance.width += spacing
 	}
@@ -2168,75 +2171,130 @@ func (t *Text2D) validInlineObjects() []TextInlineObject2D {
 	if t == nil || len(t.InlineObjects) == 0 {
 		return nil
 	}
-	result := make([]TextInlineObject2D, 0, len(t.InlineObjects))
+	// Borrow the authored slice until the first rejected object. Only the
+	// filtered suffix needs different storage, never mutate the source.
+	result := t.InlineObjects
 	previousEnd := 0
-	for _, object := range t.InlineObjects {
-		if object.Start < previousEnd || object.Start < 0 || object.Start >= object.End || object.End > t.Value.Len() || object.Width <= 0 || object.Height <= 0 || object.Baseline < 0 || object.Baseline > object.Height || !utf8.RuneStart(t.Value.ByteAt(object.Start)) || !(object.End == t.Value.Len() || utf8.RuneStart(t.Value.ByteAt(object.End))) || strings.ContainsAny(t.Value.Slice(object.Start, object.End), "\r\n") {
+	filtering := false
+	for i, object := range t.InlineObjects {
+		if object.Start < previousEnd || object.Start >= object.End || object.End > t.Value.Len() || object.Width <= 0 || object.Height <= 0 || object.Baseline < 0 || object.Baseline > object.Height || !utf8.RuneStart(t.Value.ByteAt(object.Start)) || object.End < t.Value.Len() && !utf8.RuneStart(t.Value.ByteAt(object.End)) || t.inlineObjectHasBreak(object) {
+			if !filtering {
+				result = result[:i:i]
+				filtering = true
+			}
 			continue
 		}
-		result = append(result, object)
+		if filtering {
+			result = append(result, object)
+		}
 		previousEnd = object.End
 	}
 	return result
 }
 
-func (t *Text2D) ellipsizedText() piecetree.Snapshot {
-	if t == nil {
-		return piecetree.Snapshot{}
+func (t *Text2D) inlineObjectHasBreak(object TextInlineObject2D) bool {
+	for part := range t.Value.Chunks(object.Start, object.End) {
+		if strings.ContainsAny(part, "\r\n") {
+			return true
+		}
 	}
+	return false
+}
+
+func (t *Text2D) ellipsizedText(objects []TextInlineObject2D) piecetree.Snapshot {
 	if t.MaxWidth <= 0 || t.Font == nil || t.face == nil {
 		return t.Value
 	}
-	objects := t.validInlineObjects()
-	needsEllipsis := false
-	for start := 0; start <= t.Value.Len(); {
-		end := t.Value.Len()
-		if offset := t.Value.IndexByte(start, '\n'); offset >= 0 {
-			end = offset
-		}
-		line := t.Value.Slice(start, end)
-		if strings.HasSuffix(line, "\r") || textWidthWithInlineObjects(t.face, line, start, objects, t.LetterSpacing, t.TabWidth) > t.MaxWidth {
-			needsEllipsis = true
-			break
-		}
-		if end == t.Value.Len() {
-			break
-		}
-		start = end + 1
-	}
-	if !needsEllipsis {
-		return t.Value
-	}
-	ellipsis := "..."
-	for len(ellipsis) > 0 && textWidthWithInlineObjects(t.face, ellipsis, 0, nil, t.LetterSpacing, t.TabWidth) > t.MaxWidth {
-		ellipsis = ellipsis[:len(ellipsis)-1]
-	}
-
+	// Measure each line once. Only overflowing lines need suffix kerning.
+	// Retain unchanged ranges in the snapshot until a replacement is required.
 	var result strings.Builder
-	result.Grow(t.Value.Len())
-	for start := 0; start <= t.Value.Len(); {
-		end := t.Value.Len()
-		hasNewline := false
-		if offset := t.Value.IndexByte(start, '\n'); offset >= 0 {
-			end = offset
-			hasNewline = true
+	value := t.Value
+	length := value.Len()
+	cursor := value.Cursor(0, length)
+	pending := 0
+	ellipsis := "..."
+	var suffixWidth float32
+	prepared := false
+	for cursor.Offset() < length {
+		line, lineObjects := cursor, objects
+		advance := textAdvance2D{previous: -1}
+		end := cursor.Offset()
+		for cursor.Offset() < length && cursor.Byte() != '\n' {
+			r, object := nextTextItem(&cursor, &objects)
+			if r == '\r' && (cursor.Offset() == length || cursor.Byte() == '\n') {
+				break
+			}
+			end = cursor.Offset()
+			advance.add(t.face, r, object, t.LetterSpacing, t.TabWidth)
 		}
-		line := t.Value.Slice(start, end)
-		line = strings.TrimSuffix(line, "\r")
-		if textWidthWithInlineObjects(t.face, line, start, objects, t.LetterSpacing, t.TabWidth) > t.MaxWidth {
-			prefixEnd := fittingTextPrefixWithInlineObjects(t.face, line, start, objects, ellipsis, t.MaxWidth, t.LetterSpacing, t.TabWidth)
-			result.WriteString(line[:prefixEnd])
-			result.WriteString(ellipsis)
-		} else {
-			result.WriteString(line)
+		suffix := ""
+		if advance.width > t.MaxWidth {
+			if !prepared {
+				for {
+					suffixWidth = textWidthWithInlineObjects(t.face, ellipsis, 0, nil, t.LetterSpacing, t.TabWidth)
+					if suffixWidth <= t.MaxWidth || ellipsis == "" {
+						break
+					}
+					ellipsis = ellipsis[:len(ellipsis)-1]
+				}
+				prepared = true
+			}
+			end = t.fittingPrefix(line, end, lineObjects, ellipsis, suffixWidth)
+			suffix = ellipsis
 		}
-		if !hasNewline {
-			break
+		if end != cursor.Offset() || suffix != "" {
+			result.Grow(end - pending + len(suffix))
+			for part := range value.Chunks(pending, end) {
+				result.WriteString(part)
+			}
+			result.WriteString(suffix)
+			pending = cursor.Offset()
 		}
-		result.WriteByte('\n')
-		start = end + 1
+		if cursor.Offset() < length {
+			cursor.Advance(1)
+		}
+	}
+	if pending == 0 {
+		return value
+	}
+	for part := range value.Chunks(pending, length) {
+		result.WriteString(part)
 	}
 	return piecetree.FromString(result.String())
+}
+
+func nextTextItem(cursor *piecetree.Cursor, objects *[]TextInlineObject2D) (rune, *TextInlineObject2D) {
+	r, size := cursor.DecodeRune()
+	var object *TextInlineObject2D
+	if len(*objects) > 0 && (*objects)[0].Start == cursor.Offset() {
+		object, *objects = &(*objects)[0], (*objects)[1:]
+		size = object.End - object.Start
+	}
+	cursor.Advance(size)
+	return r, object
+}
+
+func (t *Text2D) fittingPrefix(cursor piecetree.Cursor, end int, objects []TextInlineObject2D, suffix string, suffixWidth float32) int {
+	best := cursor.Offset()
+	advance := textAdvance2D{previous: -1}
+	for cursor.Offset() < end {
+		r, object := nextTextItem(&cursor, &objects)
+		// Prefix fitting treats an embedded CR as a glyph. A trailing CR
+		// has already been excluded from the line range.
+		advance.addItem(t.face, r, object, t.LetterSpacing, t.TabWidth)
+		width := advance.width + suffixWidth
+		if suffix != "" {
+			width += t.LetterSpacing
+			if advance.previous >= 0 {
+				width += fixed26_6ToFloat32(t.face.Kern(advance.previous, '.'))
+			}
+		}
+		// Kerning and negative spacing can make a later prefix fit again.
+		if width <= t.MaxWidth {
+			best = cursor.Offset()
+		}
+	}
+	return best
 }
 
 func textTabAdvance(position, interval float32) float32 {
@@ -2269,71 +2327,6 @@ func textWidthWithInlineObjects(face *font.ScaledFace, value string, valueStart 
 		advance.add(face, character, nil, letterSpacing, tabWidth)
 	}
 	return advance.width
-}
-
-func fittingTextPrefixWithInlineObjects(face *font.ScaledFace, value string, valueStart int, objects []TextInlineObject2D, suffix string, maxWidth, letterSpacing, tabWidth float32) int {
-	suffixWidth := textWidthWithInlineObjects(face, suffix, 0, nil, letterSpacing, tabWidth)
-	if suffixWidth > maxWidth {
-		return 0
-	}
-	advance := float32(0)
-	previous := rune(-1)
-	hasItem := false
-	best := 0
-	objectIndex, skipUntil := 0, 0
-	for objectIndex < len(objects) && objects[objectIndex].End <= valueStart {
-		objectIndex++
-	}
-	firstSuffix, _ := utf8.DecodeRuneInString(suffix)
-	for byteIndex, character := range value {
-		globalIndex := valueStart + byteIndex
-		if globalIndex < skipUntil {
-			continue
-		}
-		candidateEnd := byteIndex
-		if objectIndex < len(objects) && objects[objectIndex].Start == globalIndex {
-			if hasItem {
-				advance += letterSpacing
-			}
-			advance += objects[objectIndex].Width
-			candidateEnd = objects[objectIndex].End - valueStart
-			skipUntil = objects[objectIndex].End
-			objectIndex++
-			previous = -1
-			hasItem = true
-		} else {
-			if hasItem {
-				advance += letterSpacing
-			}
-			if character == '\t' {
-				advance += textTabAdvance(advance, tabWidth)
-			} else {
-				if previous >= 0 {
-					advance += fixed26_6ToFloat32(face.Kern(previous, character))
-				}
-				glyphAdvance, _ := face.GlyphAdvance(character)
-				advance += fixed26_6ToFloat32(glyphAdvance)
-			}
-			_, size := utf8.DecodeRuneInString(value[byteIndex:])
-			candidateEnd = byteIndex + size
-			previous = character
-			if character == '\t' {
-				previous = -1
-			}
-			hasItem = true
-		}
-		candidate := advance + suffixWidth
-		if hasItem && suffix != "" {
-			candidate += letterSpacing
-			if previous >= 0 {
-				candidate += fixed26_6ToFloat32(face.Kern(previous, firstSuffix))
-			}
-		}
-		if candidate <= maxWidth {
-			best = candidateEnd
-		}
-	}
-	return best
 }
 
 func (t *textPaint2D) drawGlyph(c *graphics.Canvas2D, glyph onixtext.Glyph, base mgl32.Mat4, x, y float32, texture *graphics.Texture, clr graphics.ColorRGBA, clip clipRect2D) {

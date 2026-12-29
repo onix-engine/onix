@@ -2,6 +2,7 @@ package onix
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
@@ -30,21 +31,31 @@ const (
 	StageAfterFixedUpdateLoop  Stage = "after_fixed_update_loop"
 	StageUpdate                Stage = "update"
 	StagePostUpdate            Stage = "post_update"
+	StageFrameStart            Stage = "frame_start"
+	StageFrameUpdate           Stage = "frame_update"
+	StageFrameEnd              Stage = "frame_end"
 	StageRender                Stage = "render"
 )
 
 var (
-	allStages = [...]Stage{
-		StageStartup, StageInputPreprocess, StageInputGlobal, StageInputGUI, StageInputShortcut, StageInputUnhandled,
-		StagePreUpdate, StageBeforeFixedUpdateLoop, StageFixedFirst, StageModuleEvents, StageFixedPreUpdate, StageFixedUpdate,
-		StageFixedPostUpdate, StageFixedLast, StageAfterFixedUpdateLoop, StageUpdate, StagePostUpdate, StageRender,
+	inputStages = [...]Stage{
+		StageInputPreprocess, StageInputGlobal, StageInputGUI, StageInputShortcut, StageInputUnhandled,
+		StageFrameStart, StageBeforeFixedUpdateLoop,
 	}
-	preFixedFrameStages  = [...]Stage{StageInputPreprocess, StageInputGlobal, StageInputGUI, StageInputShortcut, StageInputUnhandled, StagePreUpdate, StageBeforeFixedUpdateLoop}
-	fixedMainStages      = [...]Stage{StageFixedFirst, StageModuleEvents, StageFixedPreUpdate, StageFixedUpdate, StageFixedPostUpdate, StageFixedLast}
-	postFixedFrameStages = [...]Stage{StageAfterFixedUpdateLoop, StageUpdate, StagePostUpdate}
+	tickStages = [...]Stage{
+		StagePreUpdate, StageFixedFirst, StageModuleEvents, StageFixedPreUpdate, StageFixedUpdate,
+		StageFixedPostUpdate, StageFixedLast, StageUpdate, StagePostUpdate,
+	}
+	frameStages = [...]Stage{StageAfterFixedUpdateLoop, StageFrameUpdate, StageFrameEnd}
 )
 
+// AddSystem registers a system on the application's single world. Update and
+// fixed stages run once per tick. Input and frame stages run once per awake frame.
 func (app *App) AddSystem(stage Stage, config ecs.SystemConfig) error {
+	if stage != StageStartup && stage != StageRender && !slices.Contains(inputStages[:], stage) &&
+		!slices.Contains(tickStages[:], stage) && !slices.Contains(frameStages[:], stage) {
+		return errors.New("onix: unknown system stage")
+	}
 	if err := app.schedule(stage).Add(config); err != nil {
 		return err
 	}
@@ -61,6 +72,7 @@ func (app *App) AddSystems(stage Stage, configs ...ecs.SystemConfig) error {
 	return nil
 }
 
+// Schedule exposes a stage for configuration before the first Step.
 func (app *App) Schedule(stage Stage) *ecs.Schedule {
 	return app.schedule(stage)
 }
@@ -156,26 +168,21 @@ func (app *App) runMainFrame(now time.Time) error {
 		return nil
 	}
 	clock.Advance(now)
-	frameTime := *clock
-	fixedTime := app.ensureFixedTime()
-
-	if err := app.runStages(preFixedFrameStages[:]); err != nil {
+	if err := app.runStages(inputStages[:]); err != nil {
 		return err
 	}
-	fixedTime.Accumulate(frameTime.Delta, DefaultMaxFrameDelta)
-	// Spread recovery across callbacks, retaining unspent ticks. Bound the
-	// backlog even when the device cannot keep up for several seconds.
-	if wechatFrameLoop {
-		fixedTime.Overstep = min(fixedTime.Overstep, max(DefaultMaxFrameDelta, fixedTime.Timestep))
-	}
-	for steps := 0; (!wechatFrameLoop || steps < 4) && fixedTime.Expend(); steps++ {
-		clock.Set(fixedTime.Delta, fixedTime.Elapsed, fixedTime.Frame)
-		if err := app.runFixedMain(); err != nil {
+	app.collectTickInput()
+	fixed := app.ensureFixedTime()
+	steps := app.tickClock.steps(clock.Delta, fixed.Timestep, fixed.Frame == 0 || app.viewportChanged)
+	app.viewportChanged = false
+	if steps > 0 {
+		if err := app.runTicks(clock, fixed, steps); err != nil {
 			return err
 		}
 	}
-	*clock = frameTime
-	if err := app.runStages(postFixedFrameStages[:]); err != nil {
+	// Nearest-tick rounding centers the interpolation interval on zero.
+	fixed.Overstep = min(fixed.Timestep, max(0, app.tickClock.balance+fixed.Timestep/2))
+	if err := app.runStages(frameStages[:]); err != nil {
 		return err
 	}
 	if state := app.ecsInput(); state != nil {
@@ -186,20 +193,70 @@ func (app *App) runMainFrame(now time.Time) error {
 		}
 		state.EndFrame()
 	}
-	app.World.AdvanceMessages()
+	// A high-refresh display may draw several frames between ticks. Keep
+	// messages available until every tick reader has had a chance to run.
+	if steps > 0 {
+		app.World.AdvanceMessages()
+	}
 	return nil
 }
 
-func (app *App) runFixedMain() error {
-	return app.runStages(fixedMainStages[:])
+// Read after all input stages so focused controls can consume keys before
+// they reach game logic, even on frames with no tick.
+func (app *App) collectTickInput() {
+	state, _ := app.World.GetResource[*input.State]()
+	for event := range app.tickInputEvents.All(app.World) {
+		if app.tickInput == nil {
+			app.tickInput = input.NewState()
+		}
+		if state.EventConsumed(event.Seq) {
+			app.tickInput.ConsumeEvent(event.Seq)
+			// Focus can change while a button is held. Always release it.
+			if event.Kind != input.EventKeyUp && event.Kind != input.EventMouseUp && event.Kind != input.EventTouchEnd {
+				continue
+			}
+		}
+		app.tickInput.ApplyEvent(*event)
+	}
+}
+
+func (app *App) runTicks(clock *scene.Time, fixed *scene.FixedTime, steps int) error {
+	frame := *clock
+	defer func() { *clock = frame }()
+	// The UI observes input once per frame. Logic observes the accumulated
+	// edges on its first tick, then just the held buttons during catch-up.
+	if app.tickInput != nil {
+		slot := app.World.GetResourceMut[*input.State]()
+		frameInput := *slot
+		*slot = app.tickInput
+		defer func() { *slot = frameInput }()
+	}
+	step := fixed.Timestep
+	for range steps {
+		fixed.Frame++
+		fixed.Delta = step
+		fixed.Elapsed += step
+		clock.Set(step, fixed.Elapsed, fixed.Frame)
+		if err := app.runStages(tickStages[:]); err != nil {
+			return err
+		}
+		if app.tickInput != nil {
+			app.tickInput.EndFrame()
+		}
+	}
+	return nil
 }
 
 func (app *App) runStages(stages []Stage) error {
 	for _, stage := range stages {
+		schedule := app.schedule(stage)
+		if schedule.Len() == 0 {
+			continue
+		}
 		if app.moduleRuntime != nil {
 			app.moduleRuntime.SyncScopes()
 		}
-		if err := app.schedule(stage).Run(app.World); err != nil {
+		if err := schedule.Run(app.World); err != nil {
 			return err
 		}
 	}
@@ -310,15 +367,20 @@ func processInputEventsWithHandlers(context *ecs.SystemContext, handlers *[input
 	if !ok || state == nil {
 		return nil
 	}
+	events := state.DrainEvents()
+	if len(events) == 0 {
+		return nil
+	}
 	defer state.ReleaseEvents()
-	for _, event := range state.DrainEvents() {
+	dispatch := context.Local[input.Dispatch, input.Dispatch]()
+	for _, event := range events {
 		state.ApplyEvent(event)
 		context.World.WriteMessage(event)
-		dispatch := input.Dispatch{Event: event}
+		*dispatch = input.Dispatch{Event: event}
 		for phase := input.PhaseGlobal; handlers != nil && phase <= input.PhaseUnhandled; phase++ {
 			dispatch.Phase = phase
 			for _, handler := range handlers[phase] {
-				handler(&dispatch)
+				handler(dispatch)
 				if dispatch.Handled {
 					state.ConsumeEvent(event.Seq)
 					break
@@ -333,6 +395,7 @@ func processInputEventsWithHandlers(context *ecs.SystemContext, handlers *[input
 			context.World.WriteMessage(inputEvent)
 		}
 	}
+	*dispatch = input.Dispatch{}
 	return nil
 }
 
@@ -360,6 +423,7 @@ func (app *App) syncViewportState() {
 	}
 	vw, vh := app.GetViewport()
 	if app.contextWidth != app.Context.Width || app.contextHeight != app.Context.Height || app.viewportWidth != vw || app.viewportHeight != vh {
+		app.viewportChanged = true
 		app.contextWidth = app.Context.Width
 		app.contextHeight = app.Context.Height
 		app.viewportWidth = vw
@@ -406,9 +470,13 @@ func (app *App) ecsInput() *input.State {
 }
 
 func newScheduleMap() map[Stage]*ecs.Schedule {
-	schedules := make(map[Stage]*ecs.Schedule, len(allStages))
-	for _, stage := range allStages {
-		schedules[stage] = ecs.NewSchedule(string(stage))
+	schedules := make(map[Stage]*ecs.Schedule, len(inputStages)+len(frameStages)+len(tickStages)+2)
+	for _, stages := range [][]Stage{inputStages[:], tickStages[:], frameStages[:]} {
+		for _, stage := range stages {
+			schedules[stage] = ecs.NewSchedule(string(stage))
+		}
 	}
+	schedules[StageStartup] = ecs.NewSchedule(string(StageStartup))
+	schedules[StageRender] = ecs.NewSchedule(string(StageRender))
 	return schedules
 }

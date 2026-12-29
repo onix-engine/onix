@@ -3690,7 +3690,7 @@ func spawnHTMLBoxShadows(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 					{float32(radii[0].x), float32(radii[1].x), float32(radii[2].x), float32(radii[3].x)},
 					{float32(radii[0].y), float32(radii[1].y), float32(radii[2].y), float32(radii[3].y)},
 				}
-				texture = state.Textures.blurTexture(graphics.CanvasFor(world), htmlTextureKey{node: box.Node, variant: "shadow-mask-" + strconv.Itoa(index)}, texture, version, parameters)
+				texture = state.Textures.blurTexture(graphics.CanvasFor(world), htmlTextureKey{node: box.Node, variant: htmlTextureShadowMask, shadowIndex: uint32(index)}, texture, version, parameters)
 			}
 			gpu = texture != nil
 		}
@@ -3700,7 +3700,7 @@ func spawnHTMLBoxShadows(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 		if texture == nil {
 			continue
 		}
-		entity := spawnHTMLSurfaceVariant(world, owner, box.Node, htmlRoleShadow, "shadow-"+strconv.Itoa(index), float32(shadowRect.X), float32(shadowRect.Y), float32(width), float32(height), scene.Shape2D{}, stackIndex-index-1, visible)
+		entity := spawnHTMLSurfaceVariant(world, owner, htmlRenderIdentity{Node: box.Node, Role: htmlRoleShadow, ShadowIndex: uint32(index)}, float32(shadowRect.X), float32(shadowRect.Y), float32(width), float32(height), scene.Shape2D{}, stackIndex-index-1, visible)
 		if entity == 0 {
 			continue
 		}
@@ -4012,7 +4012,7 @@ func emitHTMLBorders(world *ecs.World, owner, surface ecs.Entity, box *layout.Bo
 		}
 		// A box with just a border still needs a transform and must not receive
 		// pointer input where the former border-only visual did not receive it.
-		writer := beginHTMLSurfaceVariant(world, owner, box.Node, htmlRoleBorderList, "", float32(rect.X), float32(rect.Y), float32(rect.Width), float32(rect.Height), scene.Shape2D{}, stackIndex, visible)
+		writer := beginHTMLSurfaceVariant(world, owner, htmlRenderIdentity{Node: box.Node, Role: htmlRoleBorderList}, float32(rect.X), float32(rect.Y), float32(rect.Width), float32(rect.Height), scene.Shape2D{}, stackIndex, visible)
 		surface = writer.finish()
 		state := world.GetMut[htmlRenderState](owner)
 		state.Children = append(state.Children, surface)
@@ -4024,17 +4024,17 @@ func emitHTMLBorders(world *ecs.World, owner, surface ecs.Entity, box *layout.Bo
 }
 
 func spawnHTMLSurface(world *ecs.World, owner ecs.Entity, node *uinode.Node, role htmlRenderRole, x, y, width, height float32, shape scene.Shape2D, stackIndex int, visible bool) ecs.Entity {
-	return spawnHTMLSurfaceVariant(world, owner, node, role, "", x, y, width, height, shape, stackIndex, visible)
+	return spawnHTMLSurfaceVariant(world, owner, htmlRenderIdentity{Node: node, Role: role}, x, y, width, height, shape, stackIndex, visible)
 }
 
-func spawnHTMLSurfaceVariant(world *ecs.World, owner ecs.Entity, node *uinode.Node, role htmlRenderRole, variant string, x, y, width, height float32, shape scene.Shape2D, stackIndex int, visible bool) ecs.Entity {
-	bundle := beginHTMLSurfaceVariant(world, owner, node, role, variant, x, y, width, height, shape, stackIndex, visible)
+func spawnHTMLSurfaceVariant(world *ecs.World, owner ecs.Entity, key htmlRenderIdentity, x, y, width, height float32, shape scene.Shape2D, stackIndex int, visible bool) ecs.Entity {
+	bundle := beginHTMLSurfaceVariant(world, owner, key, x, y, width, height, shape, stackIndex, visible)
 	return bundle.finish()
 }
 
-func beginHTMLSurfaceVariant(world *ecs.World, owner ecs.Entity, node *uinode.Node, role htmlRenderRole, variant string, x, y, width, height float32, shape scene.Shape2D, stackIndex int, visible bool) htmlEntityWriter {
-	sprite := htmlSurfaceSprite(world.GetMut[htmlRenderState](owner), node, role, width, height, shape)
-	writer := beginHTMLEntity(world, owner, node, role, variant, 0, 10)
+func beginHTMLSurfaceVariant(world *ecs.World, owner ecs.Entity, key htmlRenderIdentity, x, y, width, height float32, shape scene.Shape2D, stackIndex int, visible bool) htmlEntityWriter {
+	writer := beginHTMLPrimitive(world, owner, key, 10)
+	sprite := htmlSurfaceSprite(writer.state, key.Node, key.Role, width, height, shape)
 	putHTMLSurface(&writer, owner, x, y, sprite, stackIndex, visible)
 	return writer
 }

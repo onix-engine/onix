@@ -34,6 +34,8 @@ func markdownToDocument(value string) *uinode.Node {
 }
 
 type markdownNodeBuilder struct {
+	last  *uinode.Node
+	text  strings.Builder
 	nodes uinode.Arena
 }
 
@@ -44,15 +46,22 @@ func (b *markdownNodeBuilder) markdownElement(parent *uinode.Node, tag string, a
 	return node
 }
 
-func (b *markdownNodeBuilder) markdownText(parent *uinode.Node, value string) {
-	if value == "" {
+func (b *markdownNodeBuilder) markdownText[T string | []byte](parent *uinode.Node, value T) {
+	if len(value) == 0 {
 		return
 	}
 	if count := len(parent.Children); count != 0 && parent.Children[count-1].Type == uinode.TextNode {
-		parent.Children[count-1].Data += value
+		node := parent.Children[count-1]
+		if node != b.last {
+			b.last = node
+			b.text.Reset()
+			b.text.WriteString(node.Data)
+		}
+		b.text.WriteString(string(value))
+		node.Data = b.text.String()
 		return
 	}
-	parent.AppendChild(b.nodes.New(uinode.TextNode, value))
+	parent.AppendChild(b.nodes.New(uinode.TextNode, string(value)))
 }
 
 func markdownAttributes(node ast.Node) []uinode.Attribute {
@@ -115,16 +124,13 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 		return true
 	case *ast.CodeBlock:
 		code := b.markdownElement(b.markdownElement(parent, "pre"), "code")
-		for index := range value.Lines().Len() {
-			line := value.Lines().At(index)
-			b.markdownText(code, string(line.Value(source)))
-		}
+		b.markdownText(code, markdownCodeBlockSource(value.Lines(), source))
 		return true
 	case *ast.FencedCodeBlock:
 		b.appendMarkdownCodeBlock(parent, value, source)
 		return true
 	case *ast.Text:
-		b.markdownText(parent, string(value.Segment.Value(source)))
+		b.markdownText(parent, value.Segment.Value(source))
 		if value.HardLineBreak() {
 			b.markdownElement(parent, "br")
 			b.markdownText(parent, "\n")
@@ -133,7 +139,7 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 		}
 		return true
 	case *ast.String:
-		b.markdownText(parent, string(value.Value))
+		b.markdownText(parent, value.Value)
 		return true
 	case *ast.Emphasis:
 		tag := "em"
@@ -150,9 +156,10 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 			}
 			line := text.Segment.Value(source)
 			if bytes.HasSuffix(line, []byte("\n")) {
-				b.markdownText(code, string(line[:len(line)-1])+" ")
+				b.markdownText(code, line[:len(line)-1])
+				b.markdownText(code, " ")
 			} else {
-				b.markdownText(code, string(line))
+				b.markdownText(code, line)
 			}
 		}
 		return true
@@ -169,7 +176,7 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 			url = append([]byte("mailto:"), url...)
 		}
 		link := b.markdownElement(parent, "a", uinode.Attribute{Name: "href", Value: string(url)})
-		b.markdownText(link, string(value.Label(source)))
+		b.markdownText(link, value.Label(source))
 		return true
 	case *ast.Image:
 		image := b.markdownElement(parent, "img", markdownAttributes(node)...)
@@ -243,7 +250,7 @@ func markdownPlainText(node ast.Node, source []byte) string {
 
 func (b *markdownNodeBuilder) appendMarkdownCodeBlock(parent *uinode.Node, block *ast.FencedCodeBlock, source []byte) {
 	language := block.Language(source)
-	code := markdownCodeBlockSource(block, source)
+	code := markdownCodeBlockSource(block.Lines(), source)
 	codeNode := b.markdownElement(b.markdownElement(parent, "pre"), "code")
 	if b.appendHighlightedCode(codeNode, language, code) {
 		return

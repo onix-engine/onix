@@ -24,6 +24,7 @@ type App struct {
 	render3DDispose     func(*ecs.World)
 	wakeContext         atomic.Pointer[window.Context]
 	fixedTime           *scene.FixedTime
+	tickInput           *input.State
 	now                 func() time.Time
 	uiLayoutPending     func(*ecs.World) bool
 	World               *ecs.World
@@ -44,6 +45,7 @@ type App struct {
 	renderPacer              ratePacer
 	windowDragClick          windowDragClick
 	windowOptions            window.Options
+	tickClock                tickClock
 	contextHeight            int
 	initialWindowWidth       int
 	contextWidth             int
@@ -53,9 +55,11 @@ type App struct {
 	cameraVersion            uint64
 	moduleHTMLEvents         ecs.MessageReader[html.Event]
 	moduleInputEvents        ecs.MessageReader[scene.InputEvent]
+	tickInputEvents          ecs.MessageReader[input.Event]
 	installedSystemSets      uint32
 	renderRequested          atomic.Bool
 	startupRan               bool
+	viewportChanged          bool
 	moduleSystemsInstalled   bool
 	webViewBackendConfigured bool
 	inputBound               bool
@@ -88,7 +92,8 @@ func NewApp() *App {
 }
 
 // AddInputHandler registers a synchronous handler for one input phase.
-// Handlers run in registration order and may call Dispatch.Consume.
+// Handlers run in order and can consume the borrowed dispatch. Unconsumed
+// input accumulates until the next tick, independently of UI frame input.
 func (app *App) AddInputHandler(phase input.Phase, handler func(*input.Dispatch)) {
 	if app == nil || handler == nil || phase > input.PhaseUnhandled {
 		return
@@ -146,7 +151,7 @@ func (app *App) installWebViewBackend(backend scene.WebViewBackend) {
 	if app.webViewSystemInstalled {
 		return
 	}
-	if err := app.AddSystem(StageUpdate, scene.WebViewSystem("")); err == nil {
+	if err := app.AddSystem(StageFrameUpdate, scene.WebViewSystem("")); err == nil {
 		app.webViewSystemInstalled = true
 		app.installedSystemSets |= systemSetWebView
 		app.registerWebViewLifecycle()
@@ -197,6 +202,7 @@ func (app *App) SetWindowTitle(title string) {
 	app.SetTitle(title)
 }
 
+// SetTargetFPS sets a software drawing limit. Zero uses platform pacing.
 func (app *App) SetTargetFPS(fps int) {
 	if app == nil {
 		return
@@ -211,6 +217,7 @@ func (app *App) SetRenderMode(mode RenderMode) {
 		return
 	}
 	app.renderMode = mode
+	app.configureLoopRate()
 	app.RequestRender()
 }
 
@@ -222,14 +229,17 @@ func (app *App) RequestRender() {
 	app.wakeLoop()
 }
 
+// SetTargetTPS sets the fixed update frequency and resets pacing on a change.
 func (app *App) SetTargetTPS(tps int) {
-	if app == nil {
+	if app == nil || tps <= 0 {
 		return
 	}
-	if tps <= 0 {
-		return
+	step := time.Second / time.Duration(tps)
+	if step > 0 && step != app.ensureFixedTime().Timestep {
+		app.fixedTime.SetTimestep(step)
+		app.tickClock = tickClock{}
+		app.configureLoopRate()
 	}
-	app.ensureFixedTime().SetTimestep(time.Second / time.Duration(tps))
 }
 
 func (app *App) configureLoopRate() {
@@ -242,6 +252,12 @@ func (app *App) configureLoopRate() {
 func (app *App) loopRate() int {
 	if app == nil {
 		return 0
+	}
+	// A skipped presentation cannot pace an on-demand window via VSync.
+	if app.renderMode == RenderOnDemand && app.renderPacer.targetRate == 0 {
+		if step := app.ensureFixedTime().Timestep; step > 0 {
+			return int(time.Second / step)
+		}
 	}
 	return app.renderPacer.targetRate
 }

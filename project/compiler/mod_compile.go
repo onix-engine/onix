@@ -770,44 +770,60 @@ func (compiler *modCompiler) compileScene(id project.SceneID, spec SceneSpec) (p
 	if err != nil {
 		return compiled, fmt.Errorf("%s: transform: %w", id, err)
 	}
-	instances := make(map[string]int32)
-	var appendInstances func([]ModInstanceSpec, int32, int32, string, mgl32.Mat4) error
-	appendInstances = func(values []ModInstanceSpec, parent, spatial int32, field string, parentMatrix mgl32.Mat4) error {
+	instances := make(map[string]int32, len(spec.Modules))
+	compiled.Instances = slices.Grow(compiled.Instances, len(spec.Modules))
+	// Keep only the active branch. Diagnostic paths are needed on failure.
+	var inline [16]int
+	indices := inline[:0]
+	location := func() string {
+		var b strings.Builder
+		b.WriteString(string(id))
+		b.WriteString(": modules")
+		for depth, index := range indices {
+			if depth > 0 {
+				b.WriteString(".children")
+			}
+			fmt.Fprintf(&b, "[%d]", index)
+		}
+		return b.String()
+	}
+	var appendInstances func([]ModInstanceSpec, int32, int32, mgl32.Mat4) error
+	appendInstances = func(values []ModInstanceSpec, parent, spatial int32, parentMatrix mgl32.Mat4) error {
 		for index := range values {
 			instance := &values[index]
-			location := fmt.Sprintf("%s[%d]", field, index)
+			indices = append(indices, index)
 			if !validModName(instance.ID) {
-				return fmt.Errorf("%s.id: invalid instance id %q", location, instance.ID)
+				return fmt.Errorf("%s.id: invalid instance id %q", location(), instance.ID)
 			}
 			if _, exists := instances[instance.ID]; exists {
-				return fmt.Errorf("%s.id: duplicate instance id %q", location, instance.ID)
+				return fmt.Errorf("%s.id: duplicate instance id %q", location(), instance.ID)
 			}
 			mod, err := compiler.loadMod(instance.Mod)
 			if err != nil {
-				return fmt.Errorf("%s.mod: %w", location, err)
+				return fmt.Errorf("%s.mod: %w", location(), err)
 			}
 			placement, err := compileModTransform(instance.Placement)
 			if err != nil {
-				return fmt.Errorf("%s.placement: %w", location, err)
+				return fmt.Errorf("%s.placement: %w", location(), err)
 			}
 			compiler.build.UsedMods[mod] = true
 			definition := &compiler.build.Mods[mod]
 			if definition.Space == project.CoordinateSpaceNone {
 				if instance.Visible != nil || !reflect.ValueOf(instance.Placement).IsZero() {
-					return fmt.Errorf("%s: space none cannot have placement or visibility", location)
+					return fmt.Errorf("%s: space none cannot have placement or visibility", location())
 				}
 			} else if spatial >= 0 && definition.Space != compiler.build.Mods[compiled.Instances[spatial].Mod].Space {
-				return fmt.Errorf("%s.mod: parent and child coordinate spaces differ", location)
+				return fmt.Errorf("%s.mod: parent and child coordinate spaces differ", location())
 			}
 			slots := make([]project.SlotValue, len(definition.Slots))
 			for name, data := range instance.Slots {
 				slotIndex, exists := compiler.index[mod].slots[name]
 				if !exists {
-					return fmt.Errorf("%s.slots.%s: slot is not declared by module %q", location, name, instance.Mod)
+					return fmt.Errorf("%s.slots.%s: slot is not declared by module %q", location(), name, instance.Mod)
 				}
 				value, err := compileSlotValue(definition.Slots[slotIndex].Type, data, compiler.build.Spec.Types, 0)
 				if err != nil {
-					return fmt.Errorf("%s.slots.%s: %w", location, name, err)
+					return fmt.Errorf("%s.slots.%s: %w", location(), name, err)
 				}
 				slots[slotIndex] = value
 			}
@@ -831,13 +847,16 @@ func (compiler *modCompiler) compileScene(id project.SceneID, spec SceneSpec) (p
 				ID: instance.ID, Mod: mod, Parent: parent, PlacementParent: spatial, Placement: placement, Slots: slots,
 				Enabled: instance.Enabled == nil || *instance.Enabled, Visible: instance.Visible == nil || *instance.Visible,
 			})
-			if err := appendInstances(instance.Children, current, nextSpatial, location+".children", matrix); err != nil {
-				return err
+			if len(instance.Children) > 0 {
+				if err := appendInstances(instance.Children, current, nextSpatial, matrix); err != nil {
+					return err
+				}
 			}
+			indices = indices[:len(indices)-1]
 		}
 		return nil
 	}
-	if err := appendInstances(spec.Modules, -1, -1, string(id)+": modules", modWorldMatrix(compiled.Transform)); err != nil {
+	if err := appendInstances(spec.Modules, -1, -1, modWorldMatrix(compiled.Transform)); err != nil {
 		return compiled, err
 	}
 	if len(spec.Connections) != 0 {

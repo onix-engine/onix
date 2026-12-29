@@ -1,6 +1,6 @@
 # Performance Guide
 
-[English](performance.md) | [简体中文](performance.zh-CN.md)
+[简体中文](performance.zh-CN.md) · [Documentation](../README.md)
 
 ## General rule
 
@@ -28,7 +28,7 @@ Reuse render resources and scratch buffers while dimensions and capacity remain
 stable. Upload and readback paths may reuse staging storage; frame fences still
 govern when GPU-visible memory can be reused. Resource residency belongs to a
 device and resize/recreation is a cold path.
-[Rendering pipeline (简体中文)](../rendering/render-path.zh-CN.md)
+[Rendering pipeline](../rendering/render-path.md)
 
 Retained HTML layout should avoid rebuilding unaffected subtrees. Correctness
 comes first: local updates must preserve browser order, clipping, inherited

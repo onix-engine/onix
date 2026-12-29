@@ -1,6 +1,6 @@
 # 引擎设计
 
-[English](design.md) | [简体中文](design.zh-CN.md)
+[English](design.md) · [文档索引](../README.zh-CN.md)
 
 ## 所有权与边界
 
@@ -36,6 +36,35 @@ CPU 资源准备可以在渲染线程之外进行；GPU 上传进入所属设备
 覆盖层下的背景场景仍可渲染，暂停模拟和交互。使用 `scene.IsVisible`、
 `scene.IsActive` 和 `scene.IsInteractive` 查询继承父级设置后的实际状态。
 
+## 固定逻辑步与绘制
+
+每个应用只有一个 `app.World`。窗口主循环串行执行所有系统。`StageStartup`
+只运行一次，随后每个活跃帧按以下顺序执行。
+
+1. 处理输入，执行一次 `StageFrameStart` 和 `StageBeforeFixedUpdateLoop`。
+   指针命中测试和模块输入使用当前布局。
+2. 执行零次或多次固定逻辑步。每步依次运行 `StagePreUpdate`、固定更新阶段
+   （含模块事件派发、物理和粒子）、`StageUpdate`、`StagePostUpdate`。
+   这些阶段的 `scene.Time` 使用固定步长、逻辑累计时间和逻辑步编号。
+   当前帧没有逻辑步时，未消费的按键会保留到下一步。补跑多步时，按下只触发一次，
+   后续步骤仍可查询按住状态。每次在系统回调内获取 `*input.State`，
+   模拟平台输入时使用 `state.Enqueue`。
+3. 恢复帧时钟和帧输入，执行一次 `StageAfterFixedUpdateLoop`、`StageFrameUpdate`
+   和 `StageFrameEnd`，用于 UI 与展示。根据帧率限制和绘制请求，
+   每帧最多执行一次 `StageRender`。
+
+默认每秒 60 个逻辑步，开启垂直同步，无额外软件帧率上限。`SetTargetTPS`
+设置逻辑频率，`SetTargetFPS(0)` 取消软件绘制上限。按需绘制时，跳过提交的帧
+无法等待垂直同步，因此未指定帧率上限时，桌面窗口按逻辑频率调度主循环。
+首帧和视口尺寸改变后至少执行一个逻辑步。时钟会平滑规律的帧间隔抖动，
+累计时间上限取五个逻辑步和 1/12 秒中的较大值。60 TPS 时单帧最多执行五步，持续过载会让模拟变慢，绘制也会延后。
+
+需要插值时，在同一个世界中保留上一步与当前的姿态，帧系统调用
+`previous.Interpolate(current, fixed.OverstepFraction())`。运行
+`go run ./examples/simulation` 查看[示例](../../examples/simulation/main.go)。
+上方圆点显示最新位置，下方显示插值位置。按空格切换每步 30 ms 的延迟，
+标题栏显示 FPS 和 TPS。
+
 ## 渲染与 HTML
 
 相机提取前同步变换。提取阶段确定稳定的绘制顺序，后续相机过滤和绘制应保留
@@ -48,11 +77,11 @@ Chromium 对照用例一致；不支持的行为应明确标出，不应静默�
 
 ## 延伸阅读
 
-- [ECS API 设计](ecs-api-design.md)
-- [模块开发与生命周期](../project/module-system-authoring.md)
-- [资源包所有权](../project/resource-packages.md)
-- [渲染与光照](../rendering/render-lighting.md)
+- [ECS API 设计](ecs-api-design.zh-CN.md)
+- [模块开发与生命周期](../project/module-runtime.zh-CN.md)
+- [资源包所有权](../project/resource-packages.zh-CN.md)
+- [渲染与光照](../rendering/render-lighting.zh-CN.md)
 - [渲染流程](../rendering/render-path.zh-CN.md)
-- [原生 HTML 与滚动](../ui/html.md)
+- [原生 HTML 与滚动](../ui/html.zh-CN.md)
 - [HTML 兼容性用例](../../tests/htmlcompat/README.md)
 - [性能约束](performance.zh-CN.md)

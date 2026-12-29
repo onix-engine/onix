@@ -1,8 +1,12 @@
 # Android builds
 
+[简体中文](android-builds.zh-CN.md) · [Documentation](../README.md)
+
 The editor's Build Project panel produces arm64 Android APKs in the project's
 `dist/android/app/build/outputs/apk/`. Debug builds use Android debug signing.
 Release APKs are currently unsigned and need a production key before publication.
+
+## Toolchain
 
 Toolchain discovery works even when the editor is launched outside a terminal.
 SDK lookup checks the panel's explicit directory, `ANDROID_HOME`,
@@ -15,6 +19,8 @@ The Gradle template requires Java 17 or newer and defaults to API 35, Build Tool
 35.0.0 and CMake 3.22.1. Available installed versions are selected when defaults
 are missing. SDK platforms, Build Tools, CMake, NDK Clang and Java are validated
 before building; missing components are reported in the editor.
+
+## Host and entry point
 
 Place custom host files under `host/android/` in the project. Their paths are
 relative to `dist/android/`. Onix applies template variables to the paths and

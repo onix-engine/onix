@@ -5,13 +5,13 @@ import (
 	"time"
 )
 
-func TestNewFramePacerDefaultsToThirtyFPS(t *testing.T) {
+func TestNewFramePacerDefaultsToDisplayPacing(t *testing.T) {
 	pacer := newFramePacer()
 
 	if pacer.targetFPS != DefaultTargetFPS {
 		t.Fatalf("expected default target fps %d, got %d", DefaultTargetFPS, pacer.targetFPS)
 	}
-	if pacer.interval != time.Second/time.Duration(DefaultTargetFPS) {
+	if pacer.interval != 0 {
 		t.Fatalf("unexpected default interval: %v", pacer.interval)
 	}
 }

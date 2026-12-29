@@ -86,7 +86,7 @@ func applyHTMLAnimatedPaint(world *ecs.World, state *htmlRenderState, entity ecs
 			if animation.PaintSource != computed {
 				*paint = *computed
 				animation.PaintSource = computed
-				if raster := state.Textures.paint(htmlTextureKey{node: node, variant: "background"}); raster != nil {
+				if raster := state.Textures.paint(htmlTextureKey{node: node, variant: htmlTextureBackground}); raster != nil {
 					raster.style = nil
 				}
 			}

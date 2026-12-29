@@ -3,7 +3,6 @@ package html
 import (
 	"image"
 	"math"
-	"strings"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
@@ -16,10 +15,21 @@ import (
 	uinode "github.com/onix-engine/onix/scene/node"
 )
 
+type htmlTextureVariant uint8
+
+const (
+	htmlTextureOpacity htmlTextureVariant = iota
+	htmlTextureBackground
+	htmlTextureShadow
+	htmlTextureShadowMask
+)
+
 type htmlTextureKey struct {
-	node     *uinode.Node
-	variant  string
-	gradient htmlGradientKey
+	node        *uinode.Node
+	gradient    htmlGradientKey
+	shadowIndex uint32
+	variant     htmlTextureVariant
+	gpu         bool
 }
 
 type htmlOwnedTexture struct {
@@ -99,8 +109,8 @@ func (cache *htmlTextureCache) sweep() {
 			if entry.target != nil {
 				_ = entry.target.Dispose()
 			}
-			if variant, ok := strings.CutPrefix(entry.key.variant, "gpu-"); ok {
-				key := htmlTextureKey{node: entry.key.node, variant: variant}
+			if key := entry.key; key.gpu {
+				key.gpu = false
 				if effect := cache.gpuBlur[key]; effect != nil && effect.output == entry {
 					cache.scratchForBlur(effect.target.Descriptor().ColorFormat).effects--
 					delete(cache.gpuBlur, key)

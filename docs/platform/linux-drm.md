@@ -1,5 +1,7 @@
 # Linux DRM/KMS direct display
 
+[简体中文](linux-drm.zh-CN.md) · [Documentation](../README.md)
+
 `onix_drm` renders directly to a Linux display using GLES 3, GBM/EGL and DRM page
 flips by default. Add `onix_vulkan` for Vulkan display surfaces and a swapchain. Both
 builds exclude X11, Wayland and WebView. Cross-compilation needs a target C compiler
@@ -73,10 +75,10 @@ avoid Go heap allocation in stable frames.
 
 Use `libinput list-devices` or `/proc/bus/input/devices` to identify required input
 nodes. Grant access before startup through the input group, restricted udev rules
-or temporary ACLs. A temporary test command is:
+or temporary ACLs. Replace `event3` with the input node you identified.
 
 ```sh
-sudo setfacl -m u:"$USER":r /dev/input/event*
+sudo setfacl -m u:"$USER":r /dev/input/event3
 ```
 
 Grant only needed devices in production. Temporary ACLs disappear when nodes are

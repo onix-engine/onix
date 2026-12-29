@@ -1,12 +1,12 @@
 package onix
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/onix-engine/onix/ecs"
-	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/scene"
 )
@@ -94,62 +94,6 @@ func TestInputHandlerConsumesLaterPhases(t *testing.T) {
 	}
 }
 
-func TestAppFrameRunsStartupOnceAndOrderedStages(t *testing.T) {
-	canvas := graphics.NewCanvas2D(nil, 320, 240)
-
-	app := NewApp()
-
-	graphics.BindFrame(app.World, canvas)
-	app.SetTargetFPS(DefaultTargetTPS)
-	now := time.Unix(0, 0)
-	app.now = func() time.Time { return now }
-	log := []string{}
-	app.World.InsertResource(&log)
-
-	appendLog := func(name string) ecs.System {
-		return func(context *ecs.SystemContext) error {
-			world := context.World
-			out, _ := world.GetResource[*[]string]()
-			*out = append(*out, name)
-			return nil
-		}
-	}
-
-	if err := app.AddSystem(StageStartup, ecs.SystemConfig{Name: "boot", System: appendLog("startup")}); err != nil {
-		t.Fatalf("add startup: %v", err)
-	}
-	if err := app.AddSystem(StagePreUpdate, ecs.SystemConfig{Name: "pre", System: appendLog("pre")}); err != nil {
-		t.Fatalf("add pre: %v", err)
-	}
-	if err := app.AddSystem(StageUpdate, ecs.SystemConfig{Name: "update", System: appendLog("update")}); err != nil {
-		t.Fatalf("add update: %v", err)
-	}
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{Name: "post", System: appendLog("post")}); err != nil {
-		t.Fatalf("add post: %v", err)
-	}
-	if err := app.AddSystem(StageRender, ecs.SystemConfig{Name: "render", System: appendLog("render")}); err != nil {
-		t.Fatalf("add render: %v", err)
-	}
-
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 1: %v", err)
-	}
-	now = now.Add(time.Second / DefaultTargetTPS)
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 2: %v", err)
-	}
-
-	got, _ := app.World.GetResource[*[]string]()
-	want := []string{
-		"startup",
-		"pre", "update", "post", "render",
-		"pre", "update", "post", "render",
-	}
-	if !reflect.DeepEqual(*got, want) {
-		t.Fatalf("unexpected app stage order: got %v want %v", *got, want)
-	}
-}
-
 func TestAppFrameDoesNotAllocateAfterWarmup(t *testing.T) {
 	app := NewApp()
 	app.SetTargetFPS(DefaultTargetTPS)
@@ -169,6 +113,41 @@ func TestAppFrameDoesNotAllocateAfterWarmup(t *testing.T) {
 		}
 	}); allocations != 0 {
 		t.Fatalf("app frame allocated %.0f objects, want 0", allocations)
+	}
+}
+
+func TestAppTickInputDoesNotAllocateDuringCatchUp(t *testing.T) {
+	app := NewApp()
+	defer app.Destroy()
+	now := time.Unix(0, 0)
+	app.now = func() time.Time { return now }
+	var ticks int
+	if err := app.AddSystem(StageUpdate, ecs.SystemConfig{Name: "move", System: func(ctx *ecs.SystemContext) error {
+		ticks++
+		state, _ := ctx.World.GetResource[*input.State]()
+		if state.Pointer().X != 42 {
+			t.Fatal("missing mouse position")
+		}
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	frame := func() {
+		app.enqueueInput(input.Event{Kind: input.EventMouseMove, X: 42})
+		now = now.Add(2 * app.fixedTime.Timestep)
+		if err := app.Frame(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 4 {
+		frame()
+	}
+	ticks = 0
+	if allocations := testing.AllocsPerRun(100, frame); allocations != 0 {
+		t.Fatalf("input and catch-up allocated %v objects per frame", allocations)
+	}
+	if ticks != 202 { // Two ticks per frame, including the AllocsPerRun warm-up.
+		t.Fatalf("got %d ticks", ticks)
 	}
 }
 
@@ -226,213 +205,19 @@ func TestWebViewInstallDefersBackendUntilWindowContext(t *testing.T) {
 	}
 }
 
-func TestAppFrameRunsFixedLoopBetweenPreUpdateAndUpdate(t *testing.T) {
-	canvas := graphics.NewCanvas2D(nil, 320, 240)
-
-	app := NewApp()
-
-	graphics.BindFrame(app.World, canvas)
-	app.SetTargetFPS(DefaultTargetTPS)
-	now := time.Unix(0, 0)
-	app.now = func() time.Time { return now }
-	log := []string{}
-	app.World.InsertResource(&log)
-
-	appendLog := func(name string) ecs.System {
-		return func(context *ecs.SystemContext) error {
-			world := context.World
-			out, _ := world.GetResource[*[]string]()
-			*out = append(*out, name)
-			return nil
-		}
-	}
-
-	systems := []struct {
-		stage Stage
-		name  string
-	}{
-		{StagePreUpdate, "pre"},
-		{StageBeforeFixedUpdateLoop, "before_fixed"},
-		{StageFixedFirst, "fixed_first"},
-		{StageFixedPreUpdate, "fixed_pre"},
-		{StageFixedUpdate, "fixed_update"},
-		{StageFixedPostUpdate, "fixed_post"},
-		{StageFixedLast, "fixed_last"},
-		{StageAfterFixedUpdateLoop, "after_fixed"},
-		{StageUpdate, "update"},
-		{StagePostUpdate, "post"},
-		{StageRender, "render"},
-	}
-	for _, system := range systems {
-		if err := app.AddSystem(system.stage, ecs.SystemConfig{Name: system.name, System: appendLog(system.name)}); err != nil {
-			t.Fatalf("add %s: %v", system.name, err)
-		}
-	}
-
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 1: %v", err)
-	}
-	now = now.Add(2 * app.fixedTime.Timestep)
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 2: %v", err)
-	}
-
-	got, _ := app.World.GetResource[*[]string]()
-	want := []string{
-		"pre", "before_fixed", "after_fixed", "update", "post", "render",
-		"pre", "before_fixed",
-		"fixed_first", "fixed_pre", "fixed_update", "fixed_post", "fixed_last",
-		"fixed_first", "fixed_pre", "fixed_update", "fixed_post", "fixed_last",
-		"after_fixed", "update", "post", "render",
-	}
-	if !reflect.DeepEqual(*got, want) {
-		t.Fatalf("unexpected fixed loop order: got %v want %v", *got, want)
-	}
-}
-
-func TestAppFixedUpdateUsesFixedTimeAndUpdateUsesFrameTime(t *testing.T) {
-	canvas := graphics.NewCanvas2D(nil, 320, 240)
-
-	app := NewApp()
-
-	graphics.BindFrame(app.World, canvas)
-	app.SetTargetFPS(DefaultTargetTPS)
-	now := time.Unix(0, 0)
-	app.now = func() time.Time { return now }
-	fixedDeltas := []time.Duration{}
-	updateDeltas := []time.Duration{}
-
-	if err := app.AddSystem(StageFixedUpdate, ecs.SystemConfig{
-		Name: "fixed",
-		System: func(context *ecs.SystemContext) error {
-			world := context.World
-			clock, _ := world.GetResource[*scene.Time]()
-			fixedDeltas = append(fixedDeltas, clock.Delta)
-			return nil
-		},
-	}); err != nil {
-		t.Fatalf("add fixed: %v", err)
-	}
-	if err := app.AddSystem(StageUpdate, ecs.SystemConfig{
-		Name: "update",
-		System: func(context *ecs.SystemContext) error {
-			world := context.World
-			clock, _ := world.GetResource[*scene.Time]()
-			updateDeltas = append(updateDeltas, clock.Delta)
-			return nil
-		},
-	}); err != nil {
-		t.Fatalf("add update: %v", err)
-	}
-
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 1: %v", err)
-	}
-	now = now.Add(2 * app.fixedTime.Timestep)
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 2: %v", err)
-	}
-
-	wantFixed := []time.Duration{app.fixedTime.Timestep, app.fixedTime.Timestep}
-	if !reflect.DeepEqual(fixedDeltas, wantFixed) {
-		t.Fatalf("unexpected fixed deltas: got %v want %v", fixedDeltas, wantFixed)
-	}
-	wantUpdate := []time.Duration{0, 2 * app.fixedTime.Timestep}
-	if !reflect.DeepEqual(updateDeltas, wantUpdate) {
-		t.Fatalf("unexpected update deltas: got %v want %v", updateDeltas, wantUpdate)
-	}
-}
-
-func TestAppFrameRunsFixedUpdateIndependentOfRender(t *testing.T) {
-	canvas := graphics.NewCanvas2D(nil, 320, 240)
-
-	app := NewApp()
-
-	graphics.BindFrame(app.World, canvas)
-	app.SetTargetFPS(30)
-	app.SetTargetTPS(60)
-	now := time.Unix(0, 0)
-	app.now = func() time.Time { return now }
-	log := []string{}
-	app.World.InsertResource(&log)
-
-	appendLog := func(name string) ecs.System {
-		return func(context *ecs.SystemContext) error {
-			world := context.World
-			out, _ := world.GetResource[*[]string]()
-			*out = append(*out, name)
-			return nil
-		}
-	}
-
-	if err := app.AddSystem(StageFixedUpdate, ecs.SystemConfig{Name: "fixed_update", System: appendLog("fixed_update")}); err != nil {
-		t.Fatalf("add fixed update: %v", err)
-	}
-	if err := app.AddSystem(StageRender, ecs.SystemConfig{Name: "render", System: appendLog("render")}); err != nil {
-		t.Fatalf("add render: %v", err)
-	}
-
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 1: %v", err)
-	}
-	now = now.Add(app.fixedTime.Timestep)
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame before render interval: %v", err)
-	}
-
-	got, _ := app.World.GetResource[*[]string]()
-	want := []string{"render", "fixed_update"}
-	if !reflect.DeepEqual(*got, want) {
-		t.Fatalf("unexpected fixed/render order: got %v want %v", *got, want)
-	}
-}
-
-func TestAppFrameRunsRenderIndependentOfFixedUpdate(t *testing.T) {
-	canvas := graphics.NewCanvas2D(nil, 320, 240)
-
-	app := NewApp()
-
-	graphics.BindFrame(app.World, canvas)
-	app.SetTargetFPS(120)
-	app.SetTargetTPS(20)
-	now := time.Unix(0, 0)
-	app.now = func() time.Time { return now }
-	log := []string{}
-	app.World.InsertResource(&log)
-
-	appendLog := func(name string) ecs.System {
-		return func(context *ecs.SystemContext) error {
-			world := context.World
-			out, _ := world.GetResource[*[]string]()
-			*out = append(*out, name)
-			return nil
-		}
-	}
-
-	if err := app.AddSystem(StageFixedUpdate, ecs.SystemConfig{Name: "fixed_update", System: appendLog("fixed_update")}); err != nil {
-		t.Fatalf("add fixed update: %v", err)
-	}
-	if err := app.AddSystem(StageRender, ecs.SystemConfig{Name: "render", System: appendLog("render")}); err != nil {
-		t.Fatalf("add render: %v", err)
-	}
-
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame 1: %v", err)
-	}
-	now = now.Add(app.renderPacer.interval)
-	if err := app.Frame(); err != nil {
-		t.Fatalf("frame before fixed interval: %v", err)
-	}
-
-	got, _ := app.World.GetResource[*[]string]()
-	want := []string{"render", "render"}
-	if !reflect.DeepEqual(*got, want) {
-		t.Fatalf("unexpected fixed/render order: got %v want %v", *got, want)
-	}
-}
-
 func TestAppLoopRateUsesRenderRate(t *testing.T) {
 	app := NewApp()
+	if got := app.loopRate(); got != 0 {
+		t.Fatalf("expected platform pacing, got %d FPS", got)
+	}
+	app.SetRenderMode(RenderOnDemand)
+	if got := app.loopRate(); got != 60 {
+		t.Fatalf("expected on-demand pacing at 60 TPS, got %d", got)
+	}
+	app.SetTargetTPS(50)
+	if got := app.loopRate(); got != 50 {
+		t.Fatalf("expected on-demand pacing at 50 TPS, got %d", got)
+	}
 	app.SetTargetFPS(30)
 	app.SetTargetTPS(60)
 	if got := app.loopRate(); got != 30 {
@@ -443,5 +228,200 @@ func TestAppLoopRateUsesRenderRate(t *testing.T) {
 	app.SetTargetTPS(20)
 	if got := app.loopRate(); got != 120 {
 		t.Fatalf("expected loop rate 120, got %d", got)
+	}
+	app.SetTargetFPS(0)
+	app.SetRenderMode(RenderAlways)
+	if got := app.loopRate(); got != 0 {
+		t.Fatalf("expected platform pacing after removing cap, got %d", got)
+	}
+}
+
+func TestAppSerialTickAndFrameOrder(t *testing.T) {
+	app := NewApp()
+	defer app.Destroy()
+	now := time.Unix(100, 0)
+	app.now = func() time.Time { return now }
+	var got []Stage
+	before := []Stage{StageInputPreprocess, StageInputGlobal, StageInputGUI, StageInputShortcut, StageInputUnhandled, StageFrameStart, StageBeforeFixedUpdateLoop}
+	tick := []Stage{StagePreUpdate, StageFixedFirst, StageModuleEvents, StageFixedPreUpdate, StageFixedUpdate, StageFixedPostUpdate, StageFixedLast, StageUpdate, StagePostUpdate}
+	after := []Stage{StageAfterFixedUpdateLoop, StageFrameUpdate, StageFrameEnd, StageRender}
+	for _, stages := range [][]Stage{{StageStartup}, before, tick, after} {
+		for _, stage := range stages {
+			if err := app.AddSystem(stage, ecs.SystemConfig{Name: string(stage), System: func(ctx *ecs.SystemContext) error {
+				if ctx.World != app.World {
+					t.Fatalf("%s used another world", stage)
+				}
+				got = append(got, stage)
+				return nil
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(delta time.Duration, count int, first bool) {
+		t.Helper()
+		got = got[:0]
+		now = now.Add(delta)
+		if rendered, err := app.Step(); err != nil || !rendered {
+			t.Fatalf("rendered=%v err=%v", rendered, err)
+		}
+		var want []Stage
+		if first {
+			want = append(want, StageStartup)
+		}
+		want = append(want, before...)
+		for range count {
+			want = append(want, tick...)
+		}
+		want = append(want, after...)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("delta=%v, got %v, want %v", delta, got, want)
+		}
+	}
+	step := app.fixedTime.Timestep
+	check(0, 1, true)
+	check(step/4, 0, false)
+	check(2*step-step/4, 2, false)
+	check(5*time.Second, 5, false)
+	check(0, 0, false)
+	app.viewportChanged = true
+	check(0, 1, false)
+	check(0, 0, false)
+}
+
+func TestAppTickClockAndFrameClock(t *testing.T) {
+	app := NewApp()
+	defer app.Destroy()
+	app.SetTargetTPS(50)
+	app.SetTargetFPS(25)
+	now := time.Unix(10, 0)
+	app.now = func() time.Time { return now }
+	var deltas []time.Duration
+	var updates uint64
+	for _, stage := range []Stage{StageFixedUpdate, StageUpdate, StageFrameUpdate} {
+		if err := app.AddSystem(stage, ecs.SystemConfig{Name: string(stage), System: func(c *ecs.SystemContext) error {
+			clock, _ := c.World.GetResource[*scene.Time]()
+			if stage == StageFrameUpdate {
+				deltas = append(deltas, clock.Delta)
+				return nil
+			}
+			if stage == StageFixedUpdate {
+				updates++
+			}
+			if clock.Frame != updates || clock.Delta != 20*time.Millisecond || clock.Elapsed != time.Duration(updates)*clock.Delta {
+				t.Fatalf("unexpected %s clock: %+v", stage, clock)
+			}
+			return nil
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, delta := range []time.Duration{0, 20 * time.Millisecond, 40 * time.Millisecond} {
+		now = now.Add(delta)
+		if drawn, err := app.Step(); err != nil || drawn != (i != 1) {
+			t.Fatalf("frame=%d drawn=%v err=%v", i, drawn, err)
+		}
+	}
+	if updates != 4 || !reflect.DeepEqual(deltas, []time.Duration{0, 20 * time.Millisecond, 40 * time.Millisecond}) {
+		t.Fatalf("ticks=%d frame deltas=%v", updates, deltas)
+	}
+}
+
+func TestAppTickInputSurvivesFramesAndIsConsumedOnce(t *testing.T) {
+	app := NewApp()
+	defer app.Destroy()
+	app.SetTargetTPS(20)
+	now := time.Unix(10, 0)
+	app.now = func() time.Time { return now }
+	app.AddInputHandler(input.PhaseGUI, func(d *input.Dispatch) {
+		if d.Event.Key == input.KeyEscape || d.Event.Kind == input.EventKeyUp {
+			d.Consume()
+		}
+	})
+	if err := app.ensureFocusedInput(); err != nil {
+		t.Fatal(err)
+	}
+	fields := app.World.NewSpawner1[scene.FocusedInputHandler]()
+	focus := fields.Spawn(scene.FocusedInputHandler{
+		Handle: func(c *scene.FocusedInputContext) { c.Handled = c.Event.Key == input.KeyB },
+	})
+	app.World.InsertResource(&scene.InputFocus{Keyboard: focus})
+	var reader ecs.MessageReader[input.Event]
+	var edges, frameEdges, held, messages int
+	if err := app.AddSystem(StageUpdate, ecs.SystemConfig{Name: "logic", System: func(c *ecs.SystemContext) error {
+		state, _ := c.World.GetResource[*input.State]()
+		if state.KeyPressed(input.KeyEscape) || state.KeyHeld(input.KeyB) {
+			t.Fatal("consumed key reached logic")
+		}
+		if state.KeyPressed(input.KeyA) {
+			edges++
+		}
+		if state.KeyHeld(input.KeyA) {
+			held++
+		}
+		for event := range reader.All(c.World) {
+			if event.Key == input.KeyA && event.Kind == input.EventKeyDown {
+				messages++
+			}
+		}
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.AddSystem(StageFrameUpdate, ecs.SystemConfig{Name: "ui", System: func(c *ecs.SystemContext) error {
+		state, _ := c.World.GetResource[*input.State]()
+		if state.KeyPressed(input.KeyA) {
+			frameEdges++
+		}
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	step := func(d time.Duration) {
+		t.Helper()
+		now = now.Add(d)
+		if err := app.Frame(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step(0)
+	app.enqueueInput(input.Event{Kind: input.EventKeyDown, Key: input.KeyEscape})
+	app.enqueueInput(input.Event{Kind: input.EventKeyDown, Key: input.KeyB})
+	app.enqueueInput(input.Event{Kind: input.EventKeyDown, Key: input.KeyA})
+	for range 3 {
+		step(5 * time.Millisecond)
+	}
+	if edges != 0 || frameEdges != 1 {
+		t.Fatalf("early ticks=%d frame=%d", edges, frameEdges)
+	}
+	step(135 * time.Millisecond)
+	app.enqueueInput(input.Event{Kind: input.EventKeyUp, Key: input.KeyA})
+	step(50 * time.Millisecond)
+	if edges != 1 || frameEdges != 1 || held != 3 || messages != 1 {
+		t.Fatalf("tick edges=%d frame edges=%d held=%d messages=%d", edges, frameEdges, held, messages)
+	}
+}
+
+func TestAppTickErrorStopsDrawAndRestoresFrame(t *testing.T) {
+	app := NewApp()
+	defer app.Destroy()
+	fail := errors.New("tick failed")
+	app.enqueueInput(input.Event{Kind: input.EventKeyDown, Key: input.KeyA})
+	original := app.ecsInput()
+	if err := app.AddSystem(StageUpdate, ecs.SystemConfig{Name: "error", System: func(*ecs.SystemContext) error { return fail }}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.AddSystem(StageRender, ecs.SystemConfig{Name: "draw", System: func(*ecs.SystemContext) error {
+		t.Error("rendered after failed update")
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if drawn, err := app.Step(); drawn || !errors.Is(err, fail) {
+		t.Fatalf("drawn=%v err=%v", drawn, err)
+	}
+	clock, _ := app.World.GetResource[*scene.Time]()
+	if clock.Delta != 0 || app.ecsInput() != original {
+		t.Fatal("frame resources were not restored")
 	}
 }

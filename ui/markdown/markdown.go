@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/onix-engine/onix/ecs"
@@ -474,11 +475,15 @@ func renderMarkdownFencedCodeBlock(writer util.BufWriter, source []byte, node as
 	return ast.WalkContinue, nil
 }
 
-func markdownCodeBlockSource(codeBlock *ast.FencedCodeBlock, source []byte) string {
-	var code bytes.Buffer
-	for i := range codeBlock.Lines().Len() {
-		line := codeBlock.Lines().At(i)
-		_, _ = code.Write(line.Value(source))
+func markdownCodeBlockSource(lines *goldmarktext.Segments, source []byte) string {
+	if lines.Len() == 0 {
+		return ""
+	}
+	var code strings.Builder
+	code.Grow(lines.At(lines.Len()-1).Stop - lines.At(0).Start)
+	for i := range lines.Len() {
+		line := lines.At(i)
+		code.Write(line.Value(source))
 	}
 	return code.String()
 }

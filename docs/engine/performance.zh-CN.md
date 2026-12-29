@@ -1,6 +1,6 @@
 # 性能指南
 
-[English](performance.md) | [简体中文](performance.zh-CN.md)
+[English](performance.md) · [文档索引](../README.zh-CN.md)
 
 ## 通用原则
 
@@ -13,7 +13,7 @@
 重复访问组件时使用类型化查询。优先使用只读引用，仅在确实要修改值时获取可变
 访问，因为可变访问会标记组件变更。使用变更过滤时复用已创建的查询视图；过滤
 条件较多的新视图可能分配。预热后的查询迭代、命令刷新和预备 bundle 操作会在
-容量范围内复用存储，详见 [ECS API 设计](ecs-api-design.md)。
+容量范围内复用存储，详见 [ECS API 设计](ecs-api-design.zh-CN.md)。
 
 变更跟踪可以使用保守摘要跳过未变化的数据块，但必须保留写入、原型迁移和行移动
 时的 tick 语义。热路径分配断言应在未开启 race 检测时测量。
@@ -35,7 +35,7 @@
   [输入队列](../../input/state.go)
 - 复用工作区并记录帧内最大批次。共用的容量维护逻辑会回收长期闲置的容量。缩容可能触发
   一次分配和存储搬迁，维护后需重新获取借用视图。
-  [容量回收](../../internal/reuse/retention.go) · [ECS 帧末维护](ecs-api-design.md#frame-maintenance-and-query-scopes)
+  [容量回收](../../internal/reuse/retention.go) · [ECS 帧末维护](ecs-api-design.zh-CN.md#帧末维护与查询作用域)
 - 按所有者管理缓存，对长期存活的缓存限制条目数和载荷。消费者的生命周期一致时可共享
   不可变载荷。待绘制安全完成后，由所属设备回收 GPU 资源。
 

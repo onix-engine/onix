@@ -1,5 +1,7 @@
 # 3D physics
 
+[简体中文](physics3d.zh-CN.md) · [Documentation](../README.md)
+
 `physics` provides fixed-step 2D and 3D rigid-body simulation. The 3D solver uses a
 spatial-hash broad phase, filtering, sensors and collision lifecycle messages.
 Generic colliders support Sphere, Box3D, Capsule, ConvexHull, Compound and static

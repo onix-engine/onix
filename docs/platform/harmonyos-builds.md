@@ -1,5 +1,7 @@
 # HarmonyOS builds
 
+[简体中文](harmonyos-builds.zh-CN.md) · [Documentation](../README.md)
+
 Select **HarmonyOS** in **Build Project** for phones and tablets running
 HarmonyOS 5.0 (API 12) or later. **Vulkan · Native ARM64** is the default
 and requires a device with Vulkan 1.1 or later. The build embeds Go code,

@@ -22,26 +22,17 @@ func TestWeChatFrameJitter(t *testing.T) {
 	}
 }
 
-func TestWeChatCatchUpSpansFrames(t *testing.T) {
+func TestWeChatFrameCapsCatchUp(t *testing.T) {
 	app := NewApp()
-	app.SetTargetTPS(60)
+	defer app.Destroy()
 	app.ensureECSResources()
-	now := time.Unix(0, 0)
-	if err := app.runMainFrame(now); err != nil {
-		t.Fatal(err)
-	}
-	tick := app.fixedTime.Timestep
-	now = now.Add(12 * tick)
-	for i, want := range []uint64{4, 8, 12, 15} {
-		if err := app.runMainFrame(now); err != nil {
+	now := time.Now()
+	for i := range 3 {
+		if err := app.runMainFrame(now.Add(time.Duration(i) * time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		if app.fixedTime.Frame != want {
-			t.Fatalf("frame %d: got %d ticks, want %d", i, app.fixedTime.Frame, want)
-		}
-		now = now.Add(tick)
 	}
-	if app.fixedTime.Overstep != 0 {
-		t.Fatalf("remaining time: %v", app.fixedTime.Overstep)
+	if app.fixedTime.Frame != 11 {
+		t.Fatalf("expected one startup tick and two batches of five, got %d", app.fixedTime.Frame)
 	}
 }

@@ -42,10 +42,11 @@ const (
 )
 
 type htmlRenderIdentity struct {
-	Node    *uinode.Node
-	Variant string
-	Context ecs.Entity
-	Role    htmlRenderRole
+	Node        *uinode.Node
+	Variant     string
+	Context     ecs.Entity
+	ShadowIndex uint32
+	Role        htmlRenderRole
 }
 
 type htmlEntityBinding struct {
@@ -132,12 +133,16 @@ func (writer *htmlEntityWriter) reserveText(spawners *htmlPaintSpawners) {
 }
 
 func beginHTMLEntity(world *ecs.World, owner ecs.Entity, node *uinode.Node, role htmlRenderRole, variant string, context ecs.Entity, capacity int) htmlEntityWriter {
+	return beginHTMLPrimitive(world, owner, htmlRenderIdentity{Node: node, Role: role, Variant: variant, Context: context}, capacity)
+}
+
+func beginHTMLPrimitive(world *ecs.World, owner ecs.Entity, key htmlRenderIdentity, capacity int) htmlEntityWriter {
+	node, role := key.Node, key.Role
 	state := world.GetMut[htmlRenderState](owner)
 	writer := htmlEntityWriter{world: world, state: state, node: node, owner: owner, role: role, capacity: capacity}
 	if state.EntityGroups == nil {
 		state.EntityGroups = make(map[htmlRenderIdentity]*htmlEntityGroup)
 	}
-	key := htmlRenderIdentity{Node: node, Role: role, Variant: variant, Context: context}
 	group := state.EntityGroups[key]
 	if group == nil {
 		if n := len(state.PaintCullGroups); n != 0 {

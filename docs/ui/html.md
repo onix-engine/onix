@@ -1,9 +1,11 @@
 # Native HTML and scrolling
 
+[简体中文](html.zh-CN.md) · [Documentation](../README.md)
+
 Onix parses HTML into scene nodes, computes CSS styles and layout, then emits
 retained UI and drawing state. To create a surface, call `html.New(source)` from
 `github.com/onix-engine/onix/ui/html`.
-[CSS animations and transitions](html-css-animations.md)
+See [CSS animations and transitions](html-css-animations.md) for motion and [WebView](webview.md) for pages that need scripts.
 
 ## DOM parsing and attributes
 

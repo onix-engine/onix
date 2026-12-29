@@ -49,13 +49,14 @@ func (a *ModuleEditor) slotValueField(b *editorVNodeView, target DocumentID, poi
 	default:
 		controlKind = "json"
 	}
-	id := workspaceFieldID(target, pointer, "")
+	var id string
 	b.open("div", pointer+"-group", "class", "content-property")
 	b.open("div", "heading", "class", "slot-value-heading")
 	if axes != nil {
+		id = b.fieldID(target, pointer, "")
 		b.text("div", "label", label, "id", id+"-label", "class", "content-field-label")
 	} else {
-		id, text = a.contentFieldValue(target, pointer, controlKind, text)
+		id, text = a.contentFieldValue(b, target, pointer, controlKind, text)
 		field := a.fields[id]
 		field.SlotValue, field.Unset = true, unset
 		a.fields[id] = field

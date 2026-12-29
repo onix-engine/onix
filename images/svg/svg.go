@@ -401,7 +401,7 @@ func presentationProperty(attrs []xml.Attr, name string) string {
 			inline = attr.Value
 		}
 	}
-	for _, property := range strings.Split(inline, ";") {
+	for property := range strings.SplitSeq(inline, ";") {
 		key, candidate, ok := strings.Cut(property, ":")
 		if ok && strings.EqualFold(strings.TrimSpace(key), name) {
 			value = strings.TrimSpace(candidate)

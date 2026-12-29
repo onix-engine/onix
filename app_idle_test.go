@@ -153,7 +153,7 @@ func TestIdleSkipsSchedulesAndWakesForChangesInputAndDeadline(t *testing.T) {
 	now := time.Unix(10, 0)
 	app.now = func() time.Time { return now }
 	updates := 0
-	if err := app.AddSystem(StageUpdate, ecs.SystemConfig{Name: "update", System: func(*ecs.SystemContext) error { updates++; return nil }}); err != nil {
+	if err := app.AddSystem(StageFrameUpdate, ecs.SystemConfig{Name: "update", System: func(*ecs.SystemContext) error { updates++; return nil }}); err != nil {
 		t.Fatal(err)
 	}
 	step := func(want bool) {
@@ -475,13 +475,6 @@ func TestIdleInitializesStaticPhysicsBeforeSleeping(t *testing.T) {
 	}
 	s := app.World.NewSpawner3[physics.RigidBody2D, physics.RigidBody3D, scene.Transform]()
 	e := s.Spawn(physics.NewRigidBody2D(physics.BodyStatic), physics.NewRigidBody3D(physics.BodyStatic), scene.NewTransform())
-	if _, err := app.Step(); err != nil {
-		t.Fatal(err)
-	}
-	if app.idleEligible() {
-		t.Fatal("static scene idled before its first physics tick")
-	}
-	now = now.Add(time.Second / 60)
 	if _, err := app.Step(); err != nil {
 		t.Fatal(err)
 	}

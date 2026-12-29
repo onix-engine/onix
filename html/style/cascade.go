@@ -13,6 +13,7 @@ import (
 	"github.com/onix-engine/onix/html/css"
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/internal/hexcolor"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/smallsort"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -2589,48 +2590,19 @@ func ParseColor(input string) (Color, error) {
 
 		return Color{}, errutil.Quoted("unsupported color ", input)
 	}
-	if len(hex) == 3 || len(hex) == 4 {
-		value, err := strconv.ParseUint(hex, 16, 16)
-		if err != nil {
-			return Color{}, err
+	if c, ok := hexcolor.Parse(hex); ok {
+		return Color(c), nil
+	}
+	// Keep the numeric diagnostics for malformed digits off the hot path.
+	switch len(hex) {
+	case 3, 4, 6, 8:
+		_, err := strconv.ParseUint(hex, 16, 32)
+		if len(hex) > 4 {
+			err = errutil.Wrap("parse color "+strconv.Quote(input)+": ", err)
 		}
-		a := uint8(255)
-		if len(hex) == 4 {
-			a = uint8(value&15) * 17
-			value >>= 4
-		}
-		return Color{R: uint8(value>>8) * 17, G: uint8(value>>4&15) * 17, B: uint8(value&15) * 17, A: a}, nil
+		return Color{}, err
 	}
-
-	if len(hex) == 8 {
-		value, err := strconv.ParseUint(hex, 16, 32)
-		if err != nil {
-			return Color{}, errutil.Wrap("parse color "+strconv.Quote(input)+": ", err)
-		}
-
-		return Color{
-			R: uint8(value >> 24),
-			G: uint8(value >> 16),
-			B: uint8(value >> 8),
-			A: uint8(value),
-		}, nil
-	}
-
-	if len(hex) != 6 {
-		return Color{}, errutil.Quoted("unsupported hex color ", input)
-	}
-
-	value, err := strconv.ParseUint(hex, 16, 32)
-	if err != nil {
-		return Color{}, errutil.Wrap("parse color "+strconv.Quote(input)+": ", err)
-	}
-
-	return Color{
-		R: uint8(value >> 16),
-		G: uint8(value >> 8),
-		B: uint8(value),
-		A: 255,
-	}, nil
+	return Color{}, errutil.Quoted("unsupported hex color ", input)
 }
 
 func parseFunctionalColor(input string) (Color, error) {

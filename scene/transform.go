@@ -52,17 +52,33 @@ func TransformFromXYZ(x, y, z float32) Transform {
 	return TransformFromTranslation(mgl32.Vec3{x, y, z})
 }
 
+func (t Transform) effectiveScale() mgl32.Vec3 {
+	if t.Scale == (mgl32.Vec3{}) {
+		return mgl32.Vec3{1, 1, 1}
+	}
+	return t.Scale
+}
+
+// Interpolate blends two local poses, taking the shorter rotation arc.
+func (t Transform) Interpolate(next Transform, alpha float32) Transform {
+	if alpha <= 0 || t == next {
+		return t
+	}
+	if alpha >= 1 {
+		return next
+	}
+	scale := t.effectiveScale()
+	return Transform{
+		Translation: t.Translation.Add(next.Translation.Sub(t.Translation).Mul(alpha)),
+		Rotation:    mgl32.QuatSlerp(t.Rotation, next.Rotation, alpha),
+		Scale:       scale.Add(next.effectiveScale().Sub(scale).Mul(alpha)),
+	}
+}
+
 func (t Transform) LocalMatrix() mgl32.Mat4 {
-	scale := t.Scale
-	if scale == (mgl32.Vec3{}) {
-		scale = mgl32.Vec3{1, 1, 1}
-	}
-	rotation := t.Rotation
-	if rotation.Len() == 0 {
-		rotation = mgl32.QuatIdent()
-	}
+	scale := t.effectiveScale()
 	return mgl32.Translate3D(t.Translation.X(), t.Translation.Y(), t.Translation.Z()).
-		Mul4(rotation.Normalize().Mat4()).
+		Mul4(t.Rotation.Normalize().Mat4()).
 		Mul4(mgl32.Scale3D(scale.X(), scale.Y(), scale.Z()))
 }
 

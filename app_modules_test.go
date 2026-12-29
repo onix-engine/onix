@@ -299,28 +299,28 @@ func TestAppModulesDispatchPerFixedTickAndDestroy(t *testing.T) {
 	if err := app.Frame(); err != nil {
 		t.Fatal(err)
 	}
-	if updates != 0 || received != 0 {
-		t.Fatal("module ran without a fixed tick")
+	if updates != 2 || received != 2 {
+		t.Fatal("first frame did not dispatch and update both modules")
 	}
-	now = now.Add(app.fixedTime.Timestep / 2)
-	if err := app.Frame(); err != nil {
-		t.Fatal(err)
-	}
-	if updates != 0 {
-		t.Fatal("render frame was treated as a module tick")
-	}
-	now = now.Add(app.fixedTime.Timestep / 2)
+	now = now.Add(app.fixedTime.Timestep / 4)
 	if err := app.Frame(); err != nil {
 		t.Fatal(err)
 	}
 	if updates != 2 || received != 2 {
-		t.Fatalf("expected two instances at one fixed tick, got %d", updates)
+		t.Fatal("render frame was treated as a module tick")
+	}
+	now = now.Add(app.fixedTime.Timestep - app.fixedTime.Timestep/4)
+	if err := app.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if updates != 4 || received != 4 {
+		t.Fatalf("expected two ticks for both instances, got %d updates", updates)
 	}
 	now = now.Add(app.fixedTime.Timestep * 2)
 	if err := app.Frame(); err != nil {
 		t.Fatal(err)
 	}
-	if updates != 6 || received != 6 {
+	if updates != 8 || received != 6 {
 		t.Fatal("fixed catch-up did not update modules once per tick")
 	}
 	if app.World.EntityCount() == 0 || !entry.Alive() {
@@ -385,15 +385,15 @@ func TestAppModuleColorContentInputAndStableFrames(t *testing.T) {
 	if err := app.Frame(); err != nil {
 		t.Fatal(err)
 	}
-	if clicks != 0 {
-		t.Fatal("input event bypassed fixed-tick delivery")
+	if clicks != 1 {
+		t.Fatal("first tick did not deliver the input event")
 	}
 	now = now.Add(app.fixedTime.Timestep)
 	if err := app.Frame(); err != nil {
 		t.Fatal(err)
 	}
 	if clicks != 1 {
-		t.Fatal("pointer input did not reach its module event")
+		t.Fatal("pointer input was delivered twice")
 	}
 	for range 64 {
 		now = now.Add(app.fixedTime.Timestep)

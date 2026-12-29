@@ -112,75 +112,86 @@ type State struct {
 // CSS serializes the stylesheet explicitly. Runtime stylesheets can be
 // inspected through reflection without linking the CSS writer via fmt.Stringer.
 func (s Stylesheet) CSS() string {
-	var builder strings.Builder
-	builder.WriteString(serializeStylesheet(s.Rules))
-	for _, keyframes := range s.Keyframes {
-		builder.WriteByte('\n')
-		body := keyframes.CSS()
-		for i := len(keyframes.Conditions) - 1; i >= 0; i-- {
-			condition := keyframes.Conditions[i]
-			name := "media"
-			if condition.Kind == RuleConditionContainer {
-				name = "container"
-			}
-			body = "@" + name + " " + condition.Prelude + " { " + body + " }"
-		}
-		builder.WriteString(body)
-	}
-	return builder.String()
+	var b strings.Builder
+	s.writeCSS(&b)
+	return b.String()
 }
 
-func (k Keyframes) CSS() string {
-	var builder strings.Builder
-	builder.WriteString("@keyframes " + strconv.Quote(k.Name) + " {")
-	for _, frame := range k.Frames {
-		for i, offset := range frame.Offsets {
-			if i > 0 {
-				builder.WriteString(", ")
-			}
-			builder.WriteString(strconv.FormatFloat(offset*100, 'g', -1, 64) + "%")
-		}
-		builder.WriteString(" {")
-		for _, declaration := range frame.Declarations {
-			builder.WriteString(declaration.Property + ": " + declaration.Value)
-			if declaration.Important {
-				builder.WriteString(" !important")
-			}
-			builder.WriteByte(';')
-		}
-		builder.WriteByte('}')
-	}
-	builder.WriteByte('}')
-	return builder.String()
-}
-
-func serializeStylesheet(rules []Rule) string {
-	var builder strings.Builder
-	for i, rule := range rules {
+func (s Stylesheet) writeCSS(b *strings.Builder) {
+	for i, rule := range s.Rules {
 		if i > 0 {
-			builder.WriteByte('\n')
+			b.WriteByte('\n')
 		}
-		builder.WriteString(serializeRule(rule))
+		count := writeConditions(b, rule.Conditions)
+		rule.writeCSS(b)
+		for range count {
+			b.WriteString(" }")
+		}
 	}
-	return builder.String()
+	for _, k := range s.Keyframes {
+		b.WriteByte('\n')
+		count := writeConditions(b, k.Conditions)
+		k.writeCSS(b)
+		for range count {
+			b.WriteString(" }")
+		}
+	}
 }
 
-func serializeRule(rule Rule) string {
-	body := rule.CSS()
-	for index := len(rule.Conditions) - 1; index >= 0; index-- {
-		condition := rule.Conditions[index]
-		var name string
+func writeConditions(b *strings.Builder, conditions []RuleCondition) int {
+	count := 0
+	for _, condition := range conditions {
 		switch condition.Kind {
 		case RuleConditionMedia:
-			name = "media"
+			b.WriteString("@media ")
 		case RuleConditionContainer:
-			name = "container"
+			b.WriteString("@container ")
 		default:
 			continue
 		}
-		body = "@" + name + " " + condition.Prelude + " { " + body + " }"
+		b.WriteString(condition.Prelude)
+		b.WriteString(" { ")
+		count++
 	}
-	return body
+	return count
+}
+
+func (k Keyframes) CSS() string {
+	var b strings.Builder
+	k.writeCSS(&b)
+	return b.String()
+}
+
+func (k Keyframes) writeCSS(b *strings.Builder) {
+	var buf [32]byte
+	b.WriteString("@keyframes ")
+	b.Write(strconv.AppendQuote(buf[:0], k.Name))
+	b.WriteString(" {")
+	for _, frame := range k.Frames {
+		for i, offset := range frame.Offsets {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.Write(strconv.AppendFloat(buf[:0], offset*100, 'g', -1, 64))
+			b.WriteByte('%')
+		}
+		b.WriteString(" {")
+		for _, declaration := range frame.Declarations {
+			declaration.writeCSS(b)
+			b.WriteByte(';')
+		}
+		b.WriteByte('}')
+	}
+	b.WriteByte('}')
+}
+
+func (d Declaration) writeCSS(b *strings.Builder) {
+	b.WriteString(d.Property)
+	b.WriteString(": ")
+	b.WriteString(d.Value)
+	if d.Important {
+		b.WriteString(" !important")
+	}
 }
 
 // ScopeStylesheet parses CSS and adds className to each selector subject.
@@ -195,7 +206,10 @@ func ScopeStylesheet(input, className string) (string, error) {
 			scopeSelector(&stylesheet.Rules[ruleIndex].Selectors[selectorIndex], className)
 		}
 	}
-	return stylesheet.CSS(), nil
+	var b strings.Builder
+	b.Grow(len(input))
+	stylesheet.writeCSS(&b)
+	return b.String(), nil
 }
 
 func scopeSelector(selector *Selector, className string) {
@@ -215,25 +229,39 @@ func scopeSelector(selector *Selector, className string) {
 }
 
 func (r Rule) CSS() string {
-	selectorParts := make([]string, 0, len(r.Selectors))
-	for _, selector := range r.Selectors {
-		selectorParts = append(selectorParts, selector.CSS())
-	}
+	var b strings.Builder
+	r.writeCSS(&b)
+	return b.String()
+}
 
-	declarationParts := make([]string, 0, len(r.Declarations))
-	for _, declaration := range r.Declarations {
-		value := declaration.Value
-		if declaration.Important {
-			value += " !important"
+func (r Rule) writeCSS(b *strings.Builder) {
+	writeSelectors(b, r.Selectors)
+	b.WriteString(" { ")
+	for i, declaration := range r.Declarations {
+		if i > 0 {
+			b.WriteString("; ")
 		}
-		declarationParts = append(declarationParts, declaration.Property+": "+value)
+		declaration.writeCSS(b)
 	}
+	b.WriteString("; }")
+}
 
-	return strings.Join(selectorParts, ", ") + " { " + strings.Join(declarationParts, "; ") + "; }"
+func writeSelectors(b *strings.Builder, selectors []Selector) {
+	for i, selector := range selectors {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		selector.writeCSS(b)
+	}
 }
 
 func (s Selector) CSS() string {
-	var builder strings.Builder
+	var b strings.Builder
+	s.writeCSS(&b)
+	return b.String()
+}
+
+func (s Selector) writeCSS(builder *strings.Builder) {
 	for index, part := range s.Parts {
 		if index > 0 {
 			if part.Combinator == combinatorChild {
@@ -246,13 +274,17 @@ func (s Selector) CSS() string {
 				builder.WriteByte(' ')
 			}
 		}
-		builder.WriteString(part.CSS())
+		part.writeCSS(builder)
 	}
-	return builder.String()
 }
 
 func (c CompoundSelector) CSS() string {
-	var builder strings.Builder
+	var b strings.Builder
+	c.writeCSS(&b)
+	return b.String()
+}
+
+func (c CompoundSelector) writeCSS(builder *strings.Builder) {
 	if c.Tag != "" {
 		builder.WriteString(c.Tag)
 	}
@@ -284,16 +316,11 @@ func (c CompoundSelector) CSS() string {
 		if pseudoClass.Value != "" || len(pseudoClass.Selectors) > 0 {
 			builder.WriteByte('(')
 			if len(pseudoClass.Selectors) > 0 {
-				parts := make([]string, 0, len(pseudoClass.Selectors))
-				for _, selector := range pseudoClass.Selectors {
-					parts = append(parts, selector.CSS())
-				}
-				builder.WriteString(strings.Join(parts, ", "))
+				writeSelectors(builder, pseudoClass.Selectors)
 			} else {
 				builder.WriteString(pseudoClass.Value)
 			}
 			builder.WriteByte(')')
 		}
 	}
-	return builder.String()
 }

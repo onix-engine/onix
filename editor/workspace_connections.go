@@ -137,8 +137,8 @@ func (a *ModuleEditor) connectionInspector(b *editorVNodeView, target DocumentID
 			index := strconv.Itoa(i)
 			path := "/connections/" + index
 			b.open("div", path, "class", "connection-row")
-			fromID, from := a.contentFieldValue(target, path+"/from", "string", link.From)
-			toID, to := a.contentFieldValue(target, path+"/to", "string", link.To)
+			fromID, from := a.contentFieldValue(b, target, path+"/from", "string", link.From)
+			toID, to := a.contentFieldValue(b, target, path+"/to", "string", link.To)
 			output := ports.outputs[from]
 			b.open("div", "summary", "class", "row")
 			if i == a.activeConnection {

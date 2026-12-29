@@ -261,10 +261,11 @@ func compareHTMLLayout(t *testing.T, got, want *layout.Box) {
 }
 
 type htmlPrimitiveKey struct {
-	variant string
-	slot    int
-	order   uint32
-	role    htmlRenderRole
+	variant     string
+	slot        int
+	order       uint32
+	shadowIndex uint32
+	role        htmlRenderRole
 }
 type htmlPrimitiveValue struct {
 	Text            string
@@ -292,7 +293,7 @@ func htmlPrimitiveSnapshot(world *ecs.World, state htmlRenderState) map[htmlPrim
 	keys := make(map[ecs.Entity]htmlPrimitiveKey)
 	for identity, group := range state.EntityGroups {
 		for slot, binding := range group.Bindings {
-			keys[binding.Entity] = htmlPrimitiveKey{order: identity.Node.Order, role: identity.Role, variant: identity.Variant, slot: slot}
+			keys[binding.Entity] = htmlPrimitiveKey{order: identity.Node.Order, role: identity.Role, variant: identity.Variant, shadowIndex: identity.ShadowIndex, slot: slot}
 		}
 	}
 	result := make(map[htmlPrimitiveKey]htmlPrimitiveValue)

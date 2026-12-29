@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"fmt"
 	"net/url"
 	"path"
 	"slices"
@@ -20,7 +19,10 @@ type workspaceComponentProps struct {
 	Editor *ModuleEditor
 	Fields []html.VNode
 }
-type workspaceComponentState struct{ Inspector, Picker, Animation, AnimationCurve editorVNodeView }
+type workspaceComponentState struct {
+	styles                                       editorViewStrings
+	Inspector, Picker, Animation, AnimationCurve editorVNodeView
+}
 type workspaceListState struct{ View editorVNodeView }
 
 type workspaceFileTile struct {
@@ -122,11 +124,14 @@ func renderWorkspaceShell(context html.RenderContext[workspaceComponentProps, wo
 	state.Animation.reset()
 	state.AnimationCurve.reset()
 	layout := a.layout()
-	view.Attr("scenes", "style", workspaceRectStyle(layout.Files))
-	view.Attr("resources", "style", workspaceRectStyle(layout.Content))
-	view.Attr("inspector", "style", workspaceRectStyle(layout.Inspector))
-	view.Attr("viewport", "style", workspaceRectStyle(layout.Viewport))
-	view.Attr("welcome", "style", workspaceRectStyle(layout.Viewport))
+	styles := &state.styles
+	styles.formattedCount = 0
+	view.Attr("scenes", "style", styles.rectStyle(layout.Files))
+	view.Attr("resources", "style", styles.rectStyle(layout.Content))
+	view.Attr("inspector", "style", styles.rectStyle(layout.Inspector))
+	viewportStyle := styles.rectStyle(layout.Viewport)
+	view.Attr("viewport", "style", viewportStyle)
+	view.Attr("welcome", "style", viewportStyle)
 	edge := a.panelResizeHover
 	if a.panelResizeMode != "" {
 		edge = a.panelResizeMode
@@ -190,7 +195,7 @@ func renderWorkspaceShell(context html.RenderContext[workspaceComponentProps, wo
 		}
 	}
 	x, y := clamp(a.contextX, 0, max(0, a.width-204)), clamp(a.contextY, editorTopBarHeight, max(editorTopBarHeight, a.height-menuHeight))
-	view.Attr("menu", "style", fmt.Sprintf("position:absolute;left:%gpx;top:%gpx;width:200px;z-index:60", x, y))
+	view.Attr("menu", "style", styles.floatPair("position:absolute;left:", x, "px;top:", y, "px;width:200px;z-index:60"))
 	resourceX := x + 200
 	if resourceX+200 > a.width {
 		resourceX = max(0, x-200)
@@ -212,7 +217,7 @@ func renderWorkspaceShell(context html.RenderContext[workspaceComponentProps, wo
 		resourceTop += 28
 	}
 	resourceY := clamp(resourceTop, editorTopBarHeight, max(editorTopBarHeight, a.height-float32(len(workspaceResourceTypes)*28+10)))
-	view.Attr("resource-menu", "style", fmt.Sprintf("position:absolute;left:%gpx;top:%gpx;width:200px;z-index:61", resourceX, resourceY))
+	view.Attr("resource-menu", "style", styles.floatPair("position:absolute;left:", resourceX, "px;top:", resourceY, "px;width:200px;z-index:61"))
 	componentHidden(view, "resource-menu", !open || !a.contextOpen || !a.resourceMenuOpen || a.contextMod == "" || a.editingModule.Scene == "")
 	view.Attr("add-resources", "aria-expanded", strconv.FormatBool(a.resourceMenuOpen))
 	fileMenuHeight := float32(66) // New Folder plus the menu border and padding.
@@ -220,7 +225,7 @@ func renderWorkspaceShell(context html.RenderContext[workspaceComponentProps, wo
 		fileMenuHeight += 28 // Delete.
 	}
 	fileX, fileY := clamp(a.contextX, 0, max(0, a.width-204)), clamp(a.contextY, editorTopBarHeight, max(editorTopBarHeight, a.height-fileMenuHeight))
-	view.Attr("file-menu", "style", fmt.Sprintf("position:absolute;left:%gpx;top:%gpx;width:200px;z-index:60", fileX, fileY))
+	view.Attr("file-menu", "style", styles.floatPair("position:absolute;left:", fileX, "px;top:", fileY, "px;width:200px;z-index:60"))
 	componentHidden(view, "file-menu", !open || !a.fileMenuOpen)
 	componentHidden(view, "file-delete", a.contextFile == "")
 	label := "Create Scene Module"

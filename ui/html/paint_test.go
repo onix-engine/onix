@@ -95,10 +95,10 @@ func TestHTMLRasterizesLayeredBackgroundsIndependentCornersAndShadows(t *testing
 	if !ok {
 		t.Fatal("missing box")
 	}
-	if state.Textures.paint(htmlTextureKey{node: node.node, variant: "background"}) == nil {
+	if state.Textures.paint(htmlTextureKey{node: node.node, variant: htmlTextureBackground}) == nil {
 		t.Fatal("layered background did not create a retained box raster")
 	}
-	shadow := state.EntityGroups[htmlRenderIdentity{Node: node.node, Role: htmlRoleShadow, Variant: "shadow-0"}]
+	shadow := state.EntityGroups[htmlRenderIdentity{Node: node.node, Role: htmlRoleShadow}]
 	if shadow == nil || len(shadow.Bindings) != 1 {
 		t.Fatal("box shadow sprite was not emitted")
 	}
@@ -120,7 +120,7 @@ func TestHTMLPaintTexturesResizeAndReleaseDetachedNodes(t *testing.T) {
 	group := incrementalHTMLNode(t, world, owner, "group")
 	child := incrementalHTMLNode(t, world, owner, "child")
 	state, _ := world.Get[htmlRenderState](owner)
-	key := htmlTextureKey{node: box.node, variant: "background"}
+	key := htmlTextureKey{node: box.node, variant: htmlTextureBackground}
 	old := state.Textures.paint(key).texture
 	box.SetAttribute("style", "width:70px;height:25px;background:linear-gradient(to right,red,blue);box-shadow:0 2px 3px black")
 	incrementalSync(t, world)

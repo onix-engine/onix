@@ -5,7 +5,6 @@ import (
 	"image/color"
 	"math"
 	"slices"
-	"strconv"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -50,7 +49,7 @@ func htmlPaintTextureFor(state *htmlRenderState, node *uinode.Node, computed *st
 	}
 	scale := max(state.Key.RasterScale, 1)
 	w, h := max(1, int(math.Ceil(float64(width)*scale))), max(1, int(math.Ceil(float64(height)*scale)))
-	key := htmlTextureKey{node: node, variant: "background"}
+	key := htmlTextureKey{node: node, variant: htmlTextureBackground}
 	raster := state.Textures.paint(key)
 	if raster == nil {
 		raster = &htmlPaintRaster{}
@@ -337,11 +336,10 @@ func htmlBoxShadowTextureForMode(state *htmlRenderState, node *uinode.Node, comp
 		return nil, 0
 	}
 	w, h := max(1, int(math.Ceil(float64(width)))), max(1, int(math.Ceil(float64(height))))
-	variant := "shadow-" + strconv.Itoa(shadowIndex)
+	key := htmlTextureKey{node: node, variant: htmlTextureShadow, shadowIndex: uint32(shadowIndex)}
 	if maskOnly {
-		variant = "shadow-mask-" + strconv.Itoa(shadowIndex)
+		key.variant = htmlTextureShadowMask
 	}
-	key := htmlTextureKey{node: node, variant: variant}
 	var raster *htmlShadowRaster
 	if entry := state.Textures.entries[key]; entry != nil {
 		raster = entry.shadow

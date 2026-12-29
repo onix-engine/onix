@@ -229,7 +229,7 @@ func contentLabel(name string) string {
 
 // visibilityHeader draws the name with an eye button that toggles a bool field.
 func (a *ModuleEditor) visibilityHeader(b *editorVNodeView, target DocumentID, pointer, name string, visible bool) {
-	id, value := a.contentFieldValue(target, pointer, "bool", strconv.FormatBool(visible))
+	id, value := a.contentFieldValue(b, target, pointer, "bool", strconv.FormatBool(visible))
 	icon, label := "onix-rightbar/eye-off.svg", "Show"
 	if value == "true" {
 		icon, label = "onix-rightbar/eye.svg", "Hide"
@@ -337,7 +337,7 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 	b.text("span", "label", "Add Component")
 	b.close()
 	b.close()
-	picker.open("div", "content-picker-list", "id", "content-picker-list", "class", "content-picker", "role", "menu", "aria-labelledby", "content-picker", "style", workspaceRectStyle(a.contentPickerBounds(a.componentPickerAnchor, count)))
+	picker.open("div", "content-picker-list", "id", "content-picker-list", "class", "content-picker", "role", "menu", "aria-labelledby", "content-picker", "style", picker.rectStyle(a.contentPickerBounds(a.componentPickerAnchor, count)))
 	if !a.componentPickerOpen {
 		picker.attr("hidden", "")
 	}
@@ -383,7 +383,7 @@ func (a *ModuleEditor) definitionComponents(b, picker *editorVNodeView, target D
 	b.text("span", "label", "Add Component")
 	b.close()
 	b.close()
-	picker.open("div", "content-picker-list", "id", "content-picker-list", "class", "content-picker", "role", "menu", "aria-labelledby", "content-picker", "style", workspaceRectStyle(a.contentPickerBounds(a.componentPickerAnchor, count)))
+	picker.open("div", "content-picker-list", "id", "content-picker-list", "class", "content-picker", "role", "menu", "aria-labelledby", "content-picker", "style", picker.rectStyle(a.contentPickerBounds(a.componentPickerAnchor, count)))
 	if !a.componentPickerOpen {
 		picker.attr("hidden", "")
 	}
@@ -461,19 +461,19 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 			b.open("div", pointer+"-fields", "class", "content-fields")
 			b.open("div", "properties", "class", "content-animation-fields")
 			if detail := &a.animation.Detail; detail.ValuePointer != "" && target == detail.Target && pointer == detail.AnimationPointer {
-				a.animationControl(b, "key-time", "Keyframe time (s)", "number", animationNumber(detail.Time))
+				a.animationControl(b, "key-time", "Keyframe time (s)", detail.Time)
 			}
 			b.open("div", "duration", "class", "content-property")
-			a.field(b, target, pointer+"/clip/duration", "Duration (s)", "number", animationNumber(animation.Clip.Duration))
+			a.field(b, target, b.join(pointer, "/clip/duration"), "Duration (s)", "number", b.decimal(float64(animation.Clip.Duration), 32))
 			b.close()
 			b.open("div", "sample-rate", "class", "content-property")
-			a.field(b, target, pointer+"/clip/sampleRate", "Sample Rate", "number", animationNumber(animation.Clip.SampleRate))
+			a.field(b, target, b.join(pointer, "/clip/sampleRate"), "Sample Rate", "number", b.decimal(float64(animation.Clip.SampleRate), 32))
 			b.close()
 			b.open("div", "speed", "class", "content-property")
-			a.field(b, target, pointer+"/speed", "Speed", "number", animationNumber(animation.Speed))
+			a.field(b, target, b.join(pointer, "/speed"), "Speed", "number", b.decimal(float64(animation.Speed), 32))
 			b.close()
 			b.open("div", "loop", "class", "content-property")
-			a.field(b, target, pointer+"/clip/loop", "Loop", "bool", strconv.FormatBool(animation.Clip.Loop))
+			a.field(b, target, b.join(pointer, "/clip/loop"), "Loop", "bool", strconv.FormatBool(animation.Clip.Loop))
 			b.close()
 			b.close()
 			b.open("div", "actions", "class", "content-animation-actions")
@@ -546,7 +546,7 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 	} else {
 		a.contentField(b, target, pointer, p.Label, kind, text, p.Resource)
 		if kind == "number" && (p.Type.Kind() == reflect.Float32 || p.Type.Kind() == reflect.Float64) {
-			id := workspaceFieldID(target, pointer, "")
+			id := b.fieldID(target, pointer, "")
 			field := a.fields[id]
 			field.NumberStep = .1
 			a.fields[id] = field

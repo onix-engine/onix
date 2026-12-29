@@ -1,10 +1,14 @@
 # WebView
 
+[简体中文](webview.zh-CN.md) · [Documentation](../README.md)
+
 `scene.WebView` renders a page using the host browser control and keeps the
 native handle synchronized with the ECS component. Add the component to an
 entity and install the backend before the first frame:
 
 ```go
+package main
+
 import (
 	"github.com/onix-engine/onix"
 	"github.com/onix-engine/onix/ecs"
@@ -12,26 +16,33 @@ import (
 	webview "github.com/onix-engine/onix/window/webview"
 )
 
-app := onix.NewApp()
-webview.Register()
-if err := app.InstallSystems[onix.WebView](); err != nil {
-	panic(err)
-}
-app.SetWindowSize(1024, 720)
+func main() {
+	app := onix.NewApp()
+	webview.Register()
+	if err := app.InstallSystems[onix.WebView](); err != nil {
+		panic(err)
+	}
+	app.SetWindowSize(1024, 720)
 
-page := scene.NewWebViewHTML(`<!doctype html>
-<button onclick="onix.invoke('greet', JSON.stringify({name: 'Onix'}))">
-  Greet
-</button>`)
-page.Bounds = scene.WebViewBounds{X: 20, Y: 20, Width: 640, Height: 360}
-page.Bind("greet", func(payload string) (string, error) {
-	return `{"ok":true,"payload":` + payload + `}`, nil
-})
-entity := app.World.Spawn(ecs.NewBundle(0))
-if err := app.World.Insert(entity, page); err != nil {
-	panic(err)
+	page := scene.NewWebViewHTML(`<!doctype html>
+	<button onclick="onix.invoke('greet', JSON.stringify({name: 'Onix'}))">
+	  Greet
+	</button>`)
+	page.Bounds = scene.WebViewBounds{X: 20, Y: 20, Width: 640, Height: 360}
+	page.Bind("greet", func(payload string) (string, error) {
+		return `{"ok":true,"payload":` + payload + `}`, nil
+	})
+	entity := app.World.Spawn(ecs.NewBundle(0))
+	if err := app.World.Insert(entity, page); err != nil {
+		panic(err)
+	}
+	if err := app.Run(); err != nil {
+		panic(err)
+	}
 }
 ```
+
+## Navigation and scripting
 
 To load a URL instead of inline HTML, construct the component with the target
 URL. The URL is passed directly to the platform browser:
@@ -50,17 +61,8 @@ an already materialized component. URL takes precedence if both `URL` and
 and creates the built-in backend after the window context is ready, so projects
 that do not use WebView do not retain the platform browser implementation in
 their generated system installation. Applications that own a native view can
-call `window.RegisterWebViewBackend` before creating the context, or pass an
+call `window.RegisterWebViewBackend` before creating the context, or pass a
 `scene.WebViewBackend` through `App.SetWebViewBackend`.
-
-When installing the systems manually, import and register the built-in adapter
-for the target before installing the ECS system:
-
-```go
-import "github.com/onix-engine/onix/window/webview"
-
-webview.Register()
-```
 
 The bridge is Promise-based. Inline pages call `onix.invoke(name, payload)`;
 `payload` is passed to the matching `WebView.Bind` handler as raw JSON and its
@@ -76,7 +78,7 @@ the Onix window. Applications that need another embedding policy can provide it
 through the backend factory. Native hosts can obtain the parent surface with
 `Context.NativeHandle` where the platform exposes one.
 
-Platform backends are selected at build time:
+## Platform backends
 
 | Target | Backend |
 | --- | --- |

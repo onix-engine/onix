@@ -11,6 +11,7 @@ import (
 
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/internal/hexcolor"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	"github.com/onix-engine/onix/internal/typedbin"
 	enginephysics "github.com/onix-engine/onix/physics"
@@ -581,99 +582,49 @@ func readJSON[T any](source iofs.FS, path string) (T, error) {
 // ParseColor parses an authored color and applies the opacity multiplier.
 func ParseColor(value string, alpha float32) (graphics.ColorRGBA, error) {
 	value = strings.TrimSpace(value)
-	if strings.HasPrefix(value, "rgb(") || strings.HasPrefix(value, "rgba(") {
-		clr, err := parseFunctionalColor(value)
-		if err != nil {
-			return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
+	if digits, ok := strings.CutPrefix(value, "#"); ok {
+		if c, ok := hexcolor.Parse(digits); ok {
+			clr := graphics.ColorFromRGBA(c.R, c.G, c.B, c.A)
+			clr.A *= alpha
+			return clr, nil
 		}
-		clr.A *= alpha
-		return clr, nil
+	} else if c, ok := parseFunctionalColor(value); ok {
+		c.A *= alpha
+		return c, nil
 	}
-	if !strings.HasPrefix(value, "#") {
-		return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
-	}
-	s := strings.TrimPrefix(value, "#")
-	if !isHexColor(s) {
-		return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
-	}
-	switch len(s) {
-	case 3:
-		s = strings.Repeat(string(s[0]), 2) + strings.Repeat(string(s[1]), 2) + strings.Repeat(string(s[2]), 2) + "ff"
-	case 4:
-		s = strings.Repeat(string(s[0]), 2) + strings.Repeat(string(s[1]), 2) + strings.Repeat(string(s[2]), 2) + strings.Repeat(string(s[3]), 2)
-	case 6:
-		s += "ff"
-	case 8:
-	default:
-		return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
-	}
-
-	n, err := strconv.ParseUint(s, 16, 32)
-	if err != nil {
-		return graphics.ColorRGBA{}, err
-	}
-
-	r := uint8(n >> 24)
-	g := uint8((n >> 16) & 0xff)
-	b := uint8((n >> 8) & 0xff)
-	a := uint8(n & 0xff)
-
-	clr := graphics.ColorFromRGBA(r, g, b, a)
-	clr.A *= alpha
-	return clr, nil
+	return graphics.ColorRGBA{}, errutil.Quoted("unsupported color ", value)
 }
 
-func parseFunctionalColor(value string) (graphics.ColorRGBA, error) {
-	open := strings.IndexByte(value, '(')
-	if open < 0 || !strings.HasSuffix(value, ")") {
-		return graphics.ColorRGBA{}, errors.New("invalid functional color")
+func parseFunctionalColor(value string) (graphics.ColorRGBA, bool) {
+	body, ok := strings.CutSuffix(value, ")")
+	if !ok {
+		return graphics.ColorRGBA{}, false
 	}
-	name := strings.TrimSpace(value[:open])
-	parts := strings.Split(value[open+1:len(value)-1], ",")
-	want := 3
-	if name == "rgba" {
-		want = 4
-	} else if name != "rgb" {
-		return graphics.ColorRGBA{}, errors.New("invalid functional color name")
+	count := 3
+	if strings.HasPrefix(body, "rgb(") {
+		body = body[4:]
+	} else if strings.HasPrefix(body, "rgba(") {
+		body = body[5:]
+		count = 4
+	} else {
+		return graphics.ColorRGBA{}, false
 	}
-	if len(parts) != want {
-		return graphics.ColorRGBA{}, errors.New("invalid functional color fields")
-	}
-	channels := [4]float64{0, 0, 0, 1}
-	for index, part := range parts {
-		parsed, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
-		if err != nil {
-			return graphics.ColorRGBA{}, err
+	channels := [4]float32{0, 0, 0, 1}
+	for i := range count {
+		part, rest, more := strings.Cut(body, ",")
+		if more != (i+1 < count) {
+			return graphics.ColorRGBA{}, false
 		}
-		maximum := float64(255)
-		if index == 3 {
-			maximum = 1
+		scale := 255.0
+		if i == 3 {
+			scale = 1
 		}
-		if parsed < 0 || parsed > maximum {
-			return graphics.ColorRGBA{}, errors.New("functional color channel out of range")
+		n, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil || n < 0 || n > scale {
+			return graphics.ColorRGBA{}, false
 		}
-		channels[index] = parsed
+		channels[i] = float32(n / scale)
+		body = rest
 	}
-	return graphics.ColorRGBA{
-		R: float32(channels[0] / 255), G: float32(channels[1] / 255),
-		B: float32(channels[2] / 255), A: float32(channels[3]),
-	}, nil
-}
-
-func isHexColor(value string) bool {
-	switch len(value) {
-	case 3, 4, 6, 8:
-	default:
-		return false
-	}
-	for _, ch := range value {
-		switch {
-		case ch >= '0' && ch <= '9':
-		case ch >= 'a' && ch <= 'f':
-		case ch >= 'A' && ch <= 'F':
-		default:
-			return false
-		}
-	}
-	return true
+	return graphics.ColorRGBA{R: channels[0], G: channels[1], B: channels[2], A: channels[3]}, true
 }

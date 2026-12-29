@@ -138,7 +138,7 @@ func run() error {
 	}
 
 	app := onix.NewApp()
-	if err := app.AddSystem(onix.StageUpdate, ecs.SystemConfig{
+	if err := app.AddSystem(onix.StageFrameUpdate, ecs.SystemConfig{
 		Name: "animate", System: func(ctx *ecs.SystemContext) error {
 			s, _ := ctx.World.GetResource[*input.State]()
 			clock, _ := ctx.World.GetResource[*scene.Time]()

@@ -32,7 +32,7 @@ func TestWorkspaceTextInputFollowsScrolledCaretAndReusesPreview(t *testing.T) {
 	}
 	frame := func() {
 		t.Helper()
-		for _, stage := range [...]onix.Stage{onix.StageUpdate, onix.StagePostUpdate} {
+		for _, stage := range [...]onix.Stage{onix.StageFrameUpdate, onix.StageFrameEnd} {
 			if err := app.Schedule(stage).Run(app.World); err != nil {
 				t.Fatal(err)
 			}

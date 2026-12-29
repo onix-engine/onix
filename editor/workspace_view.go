@@ -45,8 +45,11 @@ type workspaceTreeRow struct {
 	Index, Depth int
 }
 
-func workspaceRectStyle(bounds rect) string {
-	return fmt.Sprintf("position:absolute;left:%gpx;top:%gpx;width:%gpx;height:%gpx", bounds.X, bounds.Y, bounds.W, bounds.H)
+func (b *editorViewStrings) rectStyle(bounds rect) string {
+	buf := appendEditorFloat(append(b.scratch, "position:absolute;left:"...), bounds.X, "px;top:")
+	buf = appendEditorFloat(buf, bounds.Y, "px;width:")
+	buf = appendEditorFloat(buf, bounds.W, "px;height:")
+	return b.retain(appendEditorFloat(buf, bounds.H, "px"))
 }
 
 func detailHeader(b *editorVNodeView, name string) {
@@ -136,8 +139,9 @@ func (a *ModuleEditor) vector(b *editorVNodeView, target DocumentID, pointer, la
 		seed[i] = defaultValue
 	}
 	copy(seed[:len(axes)], values)
-	b.open("div", pointer+"-group", "class", "transform-property", "role", "group", "aria-labelledby", pointer+"-label")
-	b.text("div", pointer+"-label", label, "id", pointer+"-label", "class", "content-field-label")
+	labelID := b.join(pointer, "-label")
+	b.open("div", b.join(pointer, "-group"), "class", "transform-property", "role", "group", "aria-labelledby", labelID)
+	b.text("div", labelID, label, "id", labelID, "class", "content-field-label")
 	a.vectorInputs(b, target, pointer, seed, axes, false)
 	b.close()
 }
@@ -155,8 +159,8 @@ func (a *ModuleEditor) numericVectorFields(b *editorVNodeView, target DocumentID
 	field.Vector, field.VectorBits, field.VectorSize = seed, bits, len(axes)
 	b.open("div", pointer, "class", "row detail-vector")
 	for i, axis := range axes {
-		id := workspaceFieldID(target, pointer, axis)
-		value := strconv.FormatFloat(seed[i], 'f', -1, bits)
+		id := b.fieldID(target, pointer, axis)
+		value := b.decimal(seed[i], bits)
 		axisField := field
 		axisField.Value, axisField.Axis = value, i
 		axisField = a.animationDetailField(axisField)
@@ -179,31 +183,54 @@ func (a *ModuleEditor) numericVectorFields(b *editorVNodeView, target DocumentID
 
 func (a *ModuleEditor) transform(b *editorVNodeView, target DocumentID, pointer string, value compiler.ModTransformSpec) {
 	b.open("div", pointer, "class", "transform-properties")
-	a.vector(b, target, pointer+"/position", "Position", value.Position, axesXYZ, 0)
+	a.vector(b, target, b.join(pointer, "/position"), "Position", value.Position, axesXYZ, 0)
 	rotation := value.Rotation
 	var planarRotation [3]float32
 	if len(rotation) == 1 {
 		planarRotation[2] = rotation[0]
 		rotation = planarRotation[:]
 	}
-	a.vector(b, target, pointer+"/rotation", "Rotation (radians)", rotation, axesXYZ, 0)
-	a.vector(b, target, pointer+"/scale", "Scale", value.Scale, axesXYZ, 1)
+	a.vector(b, target, b.join(pointer, "/rotation"), "Rotation (radians)", rotation, axesXYZ, 0)
+	a.vector(b, target, b.join(pointer, "/scale"), "Scale", value.Scale, axesXYZ, 1)
 	b.close()
 }
 
-// Resolve the instance and patch path in one traversal. Build
-// path strings only for the matching branch, rather than every visited node.
+// Collect only the matching branch, then write its JSON pointer once.
 func locateWorkspaceInstance(values []compiler.ModInstanceSpec, id string) (*compiler.ModInstanceSpec, string) {
-	for i := range values {
-		instance := &values[i]
-		if instance.ID == id {
-			return instance, "/" + strconv.Itoa(i)
+	var inline [16]int
+	indices := inline[:0]
+	var find func([]compiler.ModInstanceSpec) *compiler.ModInstanceSpec
+	find = func(values []compiler.ModInstanceSpec) *compiler.ModInstanceSpec {
+		for i := range values {
+			instance := &values[i]
+			if instance.ID == id {
+				indices = append(indices, i)
+				return instance
+			}
+			if len(instance.Children) != 0 {
+				if found := find(instance.Children); found != nil {
+					indices = append(indices, i)
+					return found
+				}
+			}
 		}
-		if found, pointer := locateWorkspaceInstance(instance.Children, id); found != nil {
-			return found, "/" + strconv.Itoa(i) + "/children" + pointer
-		}
+		return nil
 	}
-	return nil, ""
+	found := find(values)
+	if found == nil {
+		return nil, ""
+	}
+	var b strings.Builder
+	b.Grow(len(indices) * len("/children/0"))
+	var digits [20]byte
+	for i := len(indices) - 1; i >= 0; i-- {
+		if b.Len() > 0 {
+			b.WriteString("/children")
+		}
+		b.WriteByte('/')
+		b.Write(strconv.AppendInt(digits[:0], int64(indices[i]), 10))
+	}
+	return found, b.String()
 }
 
 func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
@@ -260,7 +287,7 @@ func (a *ModuleEditor) inspector(b, picker *editorVNodeView) {
 			b.text("p", "path", "Path within module: "+resource.Path)
 			a.sectionEnd(b)
 		} else if index, ok := a.selectedElementIndex(view.Spec.Elements); ok {
-			index = a.animationInspectorIndex(view.Spec, index)
+			index = a.animationInspectorIndex(b, view.Spec, index)
 			a.elementInspector(b, picker, target, index, view.Spec.Elements[index], view.Spec.Elements)
 		} else {
 			if a.Local != "" {
@@ -394,7 +421,7 @@ func (a *ModuleEditor) slotInspector(b *editorVNodeView, target DocumentID, name
 	if slot.Type != project.VisualValue {
 		a.slotValueField(b, target, pointer+"/default", "Default value", slot.Type, slot.Default, nil, "Reset")
 	}
-	a.field(b, target, pointer+"/writable", "Allow external writes at runtime", "bool", fmt.Sprint(slot.Writable == nil || *slot.Writable))
+	a.field(b, target, pointer+"/writable", "Allow external writes at runtime", "bool", strconv.FormatBool(slot.Writable == nil || *slot.Writable))
 	b.close()
 	a.sectionEnd(b)
 	if slot.Type == project.VisualValue {
@@ -599,11 +626,20 @@ func (a *ModuleEditor) removeField(value string) error {
 }
 
 func workspaceFieldID(target DocumentID, pointer, axis string) string {
-	id := "field:" + url.PathEscape(string(target)) + ":" + pointer
-	if axis != "" {
-		id += ":" + url.PathEscape(axis)
+	if axis == "" {
+		return "field:" + url.PathEscape(string(target)) + ":" + pointer
 	}
-	return id
+	return "field:" + url.PathEscape(string(target)) + ":" + pointer + ":" + url.PathEscape(axis)
+}
+
+func (b *editorVNodeView) fieldID(target DocumentID, pointer, axis string) string {
+	if b.target != target {
+		b.target, b.escapedTarget = target, url.PathEscape(string(target))
+	}
+	if axis == "" {
+		return b.join("field:", b.escapedTarget, ":", pointer)
+	}
+	return b.join("field:", b.escapedTarget, ":", pointer, ":", url.PathEscape(axis))
 }
 
 func (a *ModuleEditor) addField(group string) error {

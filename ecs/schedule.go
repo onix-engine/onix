@@ -79,6 +79,9 @@ func NewSchedule(name string) *Schedule {
 	}
 }
 
+// Len returns the number of registered systems without compiling the schedule.
+func (s *Schedule) Len() int { return len(s.systems) }
+
 func (s *Schedule) Add(config SystemConfig) error {
 	if s == nil {
 		return errors.New("ecs: schedule is nil")

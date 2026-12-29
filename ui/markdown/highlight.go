@@ -56,7 +56,7 @@ func writeHighlightedCodeBlock(writer util.BufWriter, block *ast.FencedCodeBlock
 	if len(language) == 0 {
 		return false
 	}
-	code := markdownCodeBlockSource(block, source)
+	code := markdownCodeBlockSource(block.Lines(), source)
 	tokens, ok := markdownCodeTokens(language, code)
 	if !ok {
 		return false

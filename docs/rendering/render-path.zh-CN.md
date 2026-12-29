@@ -1,5 +1,7 @@
 # 2D 与 3D 渲染流程
 
+[English](render-path.md) · [文档索引](../README.zh-CN.md)
+
 ## 一帧如何到达屏幕
 
 ```mermaid
@@ -7,7 +9,7 @@ flowchart TD
     W["窗口事件、刷新请求或定时唤醒"] --> S["App.Step：绑定设备和画布，同步视口"]
     S --> I{"符合按需休眠条件？"}
     I -->|是| WAIT["等待事件或截止时间"]
-    I -->|否| U["输入、固定步更新、Update、PostUpdate"]
+    I -->|否| U["输入、固定逻辑步与逐帧更新"]
     U --> G{"达到绘制时机，且需要绘制？"}
     G -->|否| SKIP["本次 Step 结束，跳过 Present"]
     G -->|是| CAM["StageRender：同步最终变换，提取并排列活动相机"]

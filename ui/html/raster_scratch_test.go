@@ -135,12 +135,12 @@ func TestHTMLRasterTextureSharesPixelsAndDetachesOnResize(t *testing.T) {
 	}
 	computed.Background.Image = "linear-gradient(red,blue)"
 	for _, shadow := range []bool{false, true} {
-		var variant string
+		var variant htmlTextureVariant
 		if shadow {
-			variant = "shadow-0"
+			variant = htmlTextureShadow
 			computed.BoxShadow = []style.Shadow{{BlurRadius: style.LengthPx(8), Color: style.Color{A: 128}}}
 		} else {
-			variant = "background"
+			variant = htmlTextureBackground
 		}
 		pixels := func() []byte {
 			entry := state.Textures.entries[htmlTextureKey{node: box.Node, variant: variant}]

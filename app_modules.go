@@ -213,7 +213,7 @@ func (app *App) installModuleSystems() error {
 	if app.hasSystemSet(systemSetInput2D) {
 		ui.Before = []string{"dispatch_pointer_events_2d"}
 	}
-	if err := app.AddSystem(StagePreUpdate, ui); err != nil {
+	if err := app.AddSystem(StageFrameStart, ui); err != nil {
 		return err
 	}
 	if err := app.ensureRenderUITransform(); err != nil {
@@ -244,7 +244,7 @@ func (app *App) installModuleSystems() error {
 	if err := app.AddSystem(StageBeforeFixedUpdateLoop, ecs.SystemConfig{Name: "dispatch_module_input", System: app.dispatchModuleInput}); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StageAfterFixedUpdateLoop, ecs.SystemConfig{Name: "update_module_frame", System: func(context *ecs.SystemContext) error {
+	if err := app.AddSystem(StageFrameUpdate, ecs.SystemConfig{Name: "update_module_frame", System: func(context *ecs.SystemContext) error {
 		runtime := app.Modules()
 		if runtime == nil {
 			return nil

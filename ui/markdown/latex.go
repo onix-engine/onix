@@ -78,6 +78,7 @@ func parseMarkdownMath(value []byte) mathNode {
 
 func (parser *mathParser) sequence(stop byte) mathNode {
 	children := make([]mathNode, 0, 8)
+	var text strings.Builder
 	space := false
 	for parser.index < len(parser.value) {
 		character := parser.value[parser.index]
@@ -106,7 +107,7 @@ func (parser *mathParser) sequence(stop byte) mathNode {
 			continue
 		}
 		if space {
-			children = appendMathText(children, " ")
+			children = appendMathText(&text, children, " ")
 			space = false
 		}
 
@@ -145,7 +146,7 @@ func (parser *mathParser) sequence(stop byte) mathNode {
 			parser.index = beforeScripts
 		}
 		if node.kind == mathText {
-			children = appendMathText(children, node.value)
+			children = appendMathText(&text, children, node.value)
 		} else {
 			children = append(children, node)
 		}
@@ -388,14 +389,20 @@ func (parser *mathParser) skipSpaces() {
 	}
 }
 
-func appendMathText(nodes []mathNode, value string) []mathNode {
+func appendMathText(text *strings.Builder, nodes []mathNode, value string) []mathNode {
 	if value == "" {
 		return nodes
 	}
 	if len(nodes) > 0 && nodes[len(nodes)-1].kind == mathText {
-		nodes[len(nodes)-1].value += value
+		last := &nodes[len(nodes)-1]
+		if text.Len() == 0 {
+			text.WriteString(last.value)
+		}
+		text.WriteString(value)
+		last.value = text.String()
 		return nodes
 	}
+	text.Reset()
 	return append(nodes, mathNode{kind: mathText, value: value})
 }
 

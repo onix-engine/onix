@@ -337,3 +337,20 @@ func assertNear(t *testing.T, got, want color.NRGBA) {
 		}
 	}
 }
+
+func TestSVGColorChannelsAndAllocations(t *testing.T) {
+	for _, raw := range []string{"#FA08", "#FFaa0088", "RGBA(255, 170, 0, 0.53333333)", "rgb(100% 170 0 / 53.333%)"} {
+		want := color.NRGBA{R: 255, G: 170, A: 136}
+		if c, ok := parseColor(raw); !ok || c != want {
+			t.Fatalf("parseColor(%q) = %v, %v", raw, c, ok)
+		}
+		if allocs := testing.AllocsPerRun(100, func() { parseColor(raw) }); allocs != 0 {
+			t.Fatalf("%q allocated %g times", raw, allocs)
+		}
+	}
+	for _, raw := range []string{"rgb(1 2)", "rgba(1 2 3 / 0.5 1)", "#00x", "#ffeeddgg"} {
+		if _, ok := parseColor(raw); ok {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+}

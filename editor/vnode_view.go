@@ -1,15 +1,29 @@
 package editor
 
-import "github.com/onix-engine/onix/ui/html"
+import (
+	"strconv"
+
+	"github.com/onix-engine/onix/ui/html"
+)
 
 // editorVNodeView retains VNode slices for each group. It builds typed nodes,
 // never markup; user values reach the DOM as text or attribute values.
 // A group's key is independent of its position in the parent's child list.
 type editorVNodeView struct {
-	groups []editorVNodeGroup
-	stack  []int
-	used   int
+	target        DocumentID
+	escapedTarget string
+	groups        []editorVNodeGroup
+	stack         []int
+	editorViewStrings
+	used int
 }
+
+type editorViewStrings struct {
+	formatted      []string
+	scratch        []byte
+	formattedCount int
+}
+
 type editorVNodeGroup struct {
 	children []html.VNode
 	attrs    []html.VNodeAttribute
@@ -28,7 +42,7 @@ func editorVNodeKey(tag, value string) uint64 {
 	return key
 }
 func (b *editorVNodeView) reset() {
-	b.used = 0
+	b.used, b.formattedCount = 0, 0
 	b.stack = b.stack[:0]
 	b.open("", "root")
 }
@@ -70,6 +84,8 @@ func (b *editorVNodeView) text(tag, key, value string, attrs ...string) {
 	b.close()
 }
 func (b *editorVNodeView) nodes() []html.VNode {
+	clear(b.formatted[b.formattedCount:])
+	b.formatted = b.formatted[:b.formattedCount]
 	clear(b.groups[b.used:])
 	b.groups = b.groups[:b.used]
 	return b.groups[0].children
@@ -90,4 +106,48 @@ func (b *editorVNodeView) input(id, label, value string) {
 func (b *editorVNodeView) append(nodes []html.VNode) {
 	parent := &b.groups[b.stack[len(b.stack)-1]]
 	parent.children = append(parent.children, nodes...)
+}
+
+// Keep one immutable string per formatting call in the last render. Compare
+// bytes before publishing so a changed order can only cause a cache miss.
+func (b *editorViewStrings) retain(data []byte) string {
+	b.scratch = data[:0]
+	i := b.formattedCount
+	b.formattedCount++
+	if i == len(b.formatted) {
+		b.formatted = append(b.formatted, string(data))
+	} else if b.formatted[i] != string(data) {
+		b.formatted[i] = string(data)
+	}
+	return b.formatted[i]
+}
+
+func (b *editorViewStrings) join(parts ...string) string {
+	buf := b.scratch
+	for _, part := range parts {
+		buf = append(buf, part...)
+	}
+	return b.retain(buf)
+}
+
+func (b *editorViewStrings) indexed(prefix string, index int) string {
+	return b.retain(strconv.AppendInt(append(b.scratch, prefix...), int64(index), 10))
+}
+
+func (b *editorViewStrings) decimal(value float64, bits int) string {
+	return b.retain(strconv.AppendFloat(b.scratch, value, 'f', -1, bits))
+}
+
+func appendEditorFloat(buf []byte, value float32, suffix string) []byte {
+	buf = strconv.AppendFloat(buf, float64(value), 'g', -1, 32)
+	return append(buf, suffix...)
+}
+
+func (b *editorViewStrings) floatText(prefix string, value float32, suffix string) string {
+	return b.retain(appendEditorFloat(append(b.scratch, prefix...), value, suffix))
+}
+
+func (b *editorViewStrings) floatPair(prefix string, x float32, middle string, y float32, suffix string) string {
+	buf := appendEditorFloat(append(b.scratch, prefix...), x, middle)
+	return b.retain(appendEditorFloat(buf, y, suffix))
 }

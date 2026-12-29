@@ -23,7 +23,7 @@ func TestAppNewHTMLDescendantsApplyScrollInSameFrame(t *testing.T) {
 	owner := spawner.Spawn(surface)
 	sync := func() {
 		t.Helper()
-		if err := app.runStages([]Stage{StagePostUpdate}); err != nil {
+		if err := app.runStages([]Stage{StageFrameEnd}); err != nil {
 			t.Fatal(err)
 		}
 	}

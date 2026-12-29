@@ -4,8 +4,10 @@ import (
 	"encoding/xml"
 	"image/color"
 	"math"
-	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/onix-engine/onix/internal/hexcolor"
 )
 
 type paintKind int
@@ -142,7 +144,7 @@ func parseStylePatch(attrs []xml.Attr) stylePatch {
 		patch.applyProperty(localName(attr.Name), attr.Value)
 	}
 	if inline != "" {
-		for _, property := range strings.Split(inline, ";") {
+		for property := range strings.SplitSeq(inline, ";") {
 			key, value, ok := strings.Cut(property, ":")
 			if !ok {
 				continue
@@ -236,10 +238,10 @@ func parsePaint(raw string) (paint, bool) {
 		}
 		return paint{kind: paintNone}, true
 	}
-	switch strings.ToLower(value) {
-	case "none":
+	switch {
+	case strings.EqualFold(value, "none"):
 		return paint{kind: paintNone}, true
-	case "currentcolor":
+	case strings.EqualFold(value, "currentcolor"):
 		return paint{kind: paintCurrentColor}, true
 	}
 	clr, ok := parseColor(value)
@@ -250,139 +252,60 @@ func parsePaint(raw string) (paint, bool) {
 }
 
 func parseColor(raw string) (color.NRGBA, bool) {
-	value := strings.TrimSpace(strings.ToLower(raw))
-	if value == "" {
-		return color.NRGBA{}, false
+	value := strings.TrimSpace(raw)
+	if digits, ok := strings.CutPrefix(value, "#"); ok {
+		return hexcolor.Parse(digits)
 	}
-	if named, ok := namedColors[value]; ok {
-		return named, true
-	}
-	if strings.HasPrefix(value, "#") {
-		return parseHexColor(value[1:])
-	}
-	if strings.HasPrefix(value, "rgb(") && strings.HasSuffix(value, ")") {
-		return parseFunctionalColor(value[4 : len(value)-1])
-	}
-	if strings.HasPrefix(value, "rgba(") && strings.HasSuffix(value, ")") {
-		return parseFunctionalColor(value[5 : len(value)-1])
-	}
-	return color.NRGBA{}, false
-}
-
-func parseHexColor(value string) (color.NRGBA, bool) {
-	var r, g, b, a uint8 = 0, 0, 0, 255
-	switch len(value) {
-	case 3, 4:
-		nibbles := make([]uint8, len(value))
-		for i := range value {
-			v, ok := hexNibble(value[i])
-			if !ok {
-				return color.NRGBA{}, false
-			}
-			nibbles[i] = v*16 + v
+	if strings.HasSuffix(value, ")") {
+		if len(value) > 4 && strings.EqualFold(value[:4], "rgb(") {
+			return parseFunctionalColor(value[4 : len(value)-1])
 		}
-		r, g, b = nibbles[0], nibbles[1], nibbles[2]
-		if len(nibbles) == 4 {
-			a = nibbles[3]
+		if len(value) > 5 && strings.EqualFold(value[:5], "rgba(") {
+			return parseFunctionalColor(value[5 : len(value)-1])
 		}
-	case 6, 8:
-		bytes := make([]uint8, len(value)/2)
-		for i := range bytes {
-			parsed, err := strconv.ParseUint(value[i*2:i*2+2], 16, 8)
-			if err != nil {
-				return color.NRGBA{}, false
-			}
-			bytes[i] = uint8(parsed)
-		}
-		r, g, b = bytes[0], bytes[1], bytes[2]
-		if len(bytes) == 4 {
-			a = bytes[3]
-		}
-	default:
-		return color.NRGBA{}, false
 	}
-	return color.NRGBA{R: r, G: g, B: b, A: a}, true
+	clr, ok := namedColors[strings.ToLower(value)]
+	return clr, ok
 }
 
 func parseFunctionalColor(raw string) (color.NRGBA, bool) {
-	parts := splitColorArgs(raw)
-	if len(parts) != 3 && len(parts) != 4 {
-		return color.NRGBA{}, false
-	}
-	r, ok := parseColorComponent(parts[0])
-	if !ok {
-		return color.NRGBA{}, false
-	}
-	g, ok := parseColorComponent(parts[1])
-	if !ok {
-		return color.NRGBA{}, false
-	}
-	b, ok := parseColorComponent(parts[2])
-	if !ok {
-		return color.NRGBA{}, false
-	}
-	a := uint8(255)
-	if len(parts) == 4 {
-		alpha, ok := parseAlphaComponent(parts[3])
+	channels := [4]uint8{0, 0, 0, 255}
+	n := 0
+	for part := range strings.FieldsFuncSeq(raw, func(r rune) bool {
+		return r == ',' || r == '/' || unicode.IsSpace(r)
+	}) {
+		if n == len(channels) {
+			return color.NRGBA{}, false
+		}
+		channel, ok := parseColorChannel(part, n == 3)
 		if !ok {
 			return color.NRGBA{}, false
 		}
-		a = alpha
+		channels[n] = channel
+		n++
 	}
-	return color.NRGBA{R: r, G: g, B: b, A: a}, true
-}
-
-func splitColorArgs(raw string) []string {
-	replacer := strings.NewReplacer(",", " ", "/", " ")
-	return strings.Fields(replacer.Replace(raw))
-}
-
-func parseColorComponent(raw string) (uint8, bool) {
-	value := strings.TrimSpace(raw)
-	if strings.HasSuffix(value, "%") {
-		number, err := parseFloat(strings.TrimSuffix(value, "%"))
-		if err != nil {
-			return 0, false
-		}
-		return uint8(math.Round(clamp01(number/100) * 255)), true
+	if n < 3 {
+		return color.NRGBA{}, false
 	}
-	number, err := parseFloat(value)
-	if err != nil {
-		return 0, false
-	}
-	return uint8(math.Round(math.Max(0, math.Min(255, number)))), true
+	return color.NRGBA{R: channels[0], G: channels[1], B: channels[2], A: channels[3]}, true
 }
 
 func parseAlphaComponent(raw string) (uint8, bool) {
-	value := strings.TrimSpace(raw)
-	if strings.HasSuffix(value, "%") {
-		number, err := parseFloat(strings.TrimSuffix(value, "%"))
-		if err != nil {
-			return 0, false
-		}
-		return uint8(math.Round(clamp01(number/100) * 255)), true
-	}
-	number, err := parseFloat(value)
+	return parseColorChannel(strings.TrimSpace(raw), true)
+}
+
+func parseColorChannel(value string, alpha bool) (uint8, bool) {
+	raw, percent := strings.CutSuffix(value, "%")
+	number, err := parseFloat(raw)
 	if err != nil {
 		return 0, false
 	}
-	if number > 1 {
-		number /= 255
+	if percent {
+		number = number / 100 * 255
+	} else if alpha && number <= 1 {
+		number *= 255
 	}
-	return uint8(math.Round(clamp01(number) * 255)), true
-}
-
-func hexNibble(b byte) (uint8, bool) {
-	switch {
-	case '0' <= b && b <= '9':
-		return b - '0', true
-	case 'a' <= b && b <= 'f':
-		return b - 'a' + 10, true
-	case 'A' <= b && b <= 'F':
-		return b - 'A' + 10, true
-	default:
-		return 0, false
-	}
+	return uint8(math.Round(min(255, max(0, number)))), true
 }
 
 func multiplyAlpha(clr color.NRGBA, opacity float64) color.NRGBA {

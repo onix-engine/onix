@@ -43,15 +43,15 @@ func (a *ModuleEditor) renderAnimationCurvePopup(b *editorVNodeView) {
 		height += 130
 	}
 	panel := a.dialogPanel(480, height)
-	b.open("div", "animation-curve-overlay", "class", "animation-curve-overlay", "style", workspaceRectStyle(rect{W: a.width, H: a.height}))
-	b.open("section", "animation-curve-dialog", "id", "animation-curve-dialog", "class", "animation-curve-popup", "role", "dialog", "aria-modal", "true", "aria-labelledby", "animation-curve-title", "style", workspaceRectStyle(panel))
+	b.open("div", "animation-curve-overlay", "class", "animation-curve-overlay", "style", b.rectStyle(rect{W: a.width, H: a.height}))
+	b.open("section", "animation-curve-dialog", "id", "animation-curve-dialog", "class", "animation-curve-popup", "role", "dialog", "aria-modal", "true", "aria-labelledby", "animation-curve-title", "style", b.rectStyle(panel))
 	b.open("header", "header", "class", "animation-curve-header")
 	b.text("h2", "title", title, "id", "animation-curve-title")
 	b.open("button", "animation:close-curve", "id", "animation:close-curve", "type", "button", "class", "animation-curve-close icon-only", "aria-label", "Close dialog", "title", "Close")
 	b.text("img", "icon", "", "src", "onix-titlebar/close.svg", "alt", "")
 	b.close()
 	b.close()
-	b.text("p", "track", animationTrackLabel(binding), "class", "animation-curve-track")
+	b.text("p", "track", b.animationTrackLabel(binding), "class", "animation-curve-track")
 	switch s.Kind {
 	case "float":
 		a.renderAnimationInterpolation(b, clip.FloatTracks[s.Track].Keyframes)
@@ -70,7 +70,7 @@ func (a *ModuleEditor) renderAnimationCurvePopup(b *editorVNodeView) {
 	b.close()
 }
 
-func animationTrackLabel(binding scene.AnimationBinding) string {
+func (b *editorVNodeView) animationTrackLabel(binding scene.AnimationBinding) string {
 	name := string(binding.Target)
 	for _, target := range animationTargets {
 		if target.Value == name {
@@ -79,7 +79,7 @@ func animationTrackLabel(binding scene.AnimationBinding) string {
 		}
 	}
 	if binding.Path != "" {
-		name = binding.Path + " / " + name
+		name = b.join(binding.Path, " / ", name)
 	}
 	return name
 }
@@ -100,7 +100,10 @@ func editableAnimationCurve(s *workspaceAnimation, clip *project.AnimationClipSp
 
 func (a *ModuleEditor) renderAnimationSequenceCurve(b *editorVNodeView, track project.AnimationTrackSpec[project.TextureSpec]) {
 	keys := track.Keyframes
-	b.text("p", "interval", fmt.Sprintf("Whole sequence: %g → %g s · %d frames", keys[0].Time, keys[len(keys)-1].Time, len(keys)))
+	buf := appendEditorFloat(append(b.scratch, "Whole sequence: "...), keys[0].Time, " → ")
+	buf = appendEditorFloat(buf, keys[len(keys)-1].Time, " s · ")
+	buf = strconv.AppendInt(buf, int64(len(keys)), 10)
+	b.text("p", "interval", b.retain(append(buf, " frames"...)))
 	b.text("p", "scope", "Controls playback speed across the entire sequence. A steeper curve advances frames faster.", "class", "animation-curve-help")
 	tween := track.TimeTween
 	if tween == "" {
@@ -118,16 +121,16 @@ func (a *ModuleEditor) renderAnimationSequenceCurve(b *editorVNodeView, track pr
 func (a *ModuleEditor) renderAnimationBezierControls(b *editorVNodeView, curve scene.AnimationCurve) {
 	b.text("p", "drag-help", "Drag the two handles to shape the curve, or enter their coordinates.", "class", "animation-curve-help")
 	b.open("div", "handles", "class", "animation-curve-controls")
-	a.animationControl(b, "x1", "Handle 1 X", "number", animationNumber(curve.X1))
-	a.animationControl(b, "y1", "Handle 1 Y", "number", animationNumber(curve.Y1))
-	a.animationControl(b, "x2", "Handle 2 X", "number", animationNumber(curve.X2))
-	a.animationControl(b, "y2", "Handle 2 Y", "number", animationNumber(curve.Y2))
+	a.animationControl(b, "x1", "Handle 1 X", curve.X1)
+	a.animationControl(b, "y1", "Handle 1 Y", curve.Y1)
+	a.animationControl(b, "x2", "Handle 2 X", curve.X2)
+	a.animationControl(b, "y2", "Handle 2 Y", curve.Y2)
 	b.close()
 }
 
 func (a *ModuleEditor) renderAnimationStepTransition[T project.AnimationSpecValue](b *editorVNodeView, s *workspaceAnimation, tracks []project.AnimationTrackSpec[T]) {
 	keys := tracks[s.Track].Keyframes
-	b.text("p", "interval", fmt.Sprintf("Interval: %g → %g s", keys[s.Key].Time, keys[s.Key+1].Time))
+	b.text("p", "interval", b.floatPair("Interval: ", keys[s.Key].Time, " → ", keys[s.Key+1].Time, " s"))
 	b.text("p", "discrete", "This track switches values at keyframes and uses Step interpolation.")
 	a.renderAnimationCurve(b, scene.AnimationStep, scene.AnimationCurve{}, [3]float32{})
 }
@@ -199,23 +202,23 @@ func (a *ModuleEditor) renderAnimationCurve(b *editorVNodeView, tween scene.Anim
 	position := func(point [2]float32) [2]float32 {
 		return [2]float32{point[0] * width, (high - point[1]) / (high - low) * height}
 	}
-	b.open("div", "curve", "id", "animation-curve", "class", "animation-curve", "role", "group", "aria-label", "Interpolation curve: "+string(tween), "style", fmt.Sprintf("width:%gpx;height:%gpx", width+2, height+2))
+	b.open("div", "curve", "id", "animation-curve", "class", "animation-curve", "role", "group", "aria-label", b.join("Interpolation curve: ", string(tween)), "style", b.floatPair("width:", width+2, "px;height:", height+2, "px"))
 	for i := 0; i <= 4; i++ {
 		y := (high - float32(i)/4) / (high - low) * 100
-		b.text("span", "grid:y:"+strconv.Itoa(i), "", "class", "animation-curve-grid", "style", fmt.Sprintf("left:0;top:%g%%;width:100%%;height:1px", y))
-		b.text("span", "grid:x:"+strconv.Itoa(i), "", "class", "animation-curve-grid", "style", fmt.Sprintf("left:%g%%;top:0;width:1px;height:100%%", float32(i)*25))
+		b.text("span", b.indexed("grid:y:", i), "", "class", "animation-curve-grid", "style", b.floatText("left:0;top:", y, "%;width:100%;height:1px"))
+		b.text("span", b.indexed("grid:x:", i), "", "class", "animation-curve-grid", "style", b.floatText("left:", float32(i)*25, "%;top:0;width:1px;height:100%"))
 	}
 	for _, value := range [...]float32{0, 1} {
-		b.text("span", "axis:y:"+animationNumber(value), fmt.Sprintf("%g%%", value*100), "class", "animation-curve-axis-y", "style", fmt.Sprintf("top:%g%%", (high-value)/(high-low)*100))
+		b.text("span", b.indexed("axis:y:", int(value)), b.floatText("", value*100, "%"), "class", "animation-curve-axis-y", "style", b.floatText("top:", (high-value)/(high-low)*100, "%"))
 	}
 	for i := 1; i < count; i++ {
-		renderAnimationCurveLine(b, strconv.Itoa(i), "animation-curve-line", position(points[i-1]), position(points[i]))
+		renderAnimationCurveLine(b, b.indexed("", i), "animation-curve-line", position(points[i-1]), position(points[i]))
 	}
 	if tween == scene.AnimationBezier {
 		renderAnimationCurveLine(b, "guide:1", "animation-curve-guide", position([2]float32{0, 0}), position([2]float32{curve.X1, curve.Y1}))
 		renderAnimationCurveLine(b, "guide:2", "animation-curve-guide", position([2]float32{1, 1}), position([2]float32{curve.X2, curve.Y2}))
-		b.button("animation:handle:1", "", "class", "animation-curve-handle", "aria-label", "Bezier handle 1; edit its X and Y values below", "style", fmt.Sprintf("left:%g%%;bottom:%g%%", curve.X1*100, (curve.Y1-low)/(high-low)*100))
-		b.button("animation:handle:2", "", "class", "animation-curve-handle", "aria-label", "Bezier handle 2; edit its X and Y values below", "style", fmt.Sprintf("left:%g%%;bottom:%g%%", curve.X2*100, (curve.Y2-low)/(high-low)*100))
+		b.button("animation:handle:1", "", "class", "animation-curve-handle", "aria-label", "Bezier handle 1; edit its X and Y values below", "style", b.floatPair("left:", curve.X1*100, "%;bottom:", (curve.Y1-low)/(high-low)*100, "%"))
+		b.button("animation:handle:2", "", "class", "animation-curve-handle", "aria-label", "Bezier handle 2; edit its X and Y values below", "style", b.floatPair("left:", curve.X2*100, "%;bottom:", (curve.Y2-low)/(high-low)*100, "%"))
 	}
 	b.close()
 	b.open("div", "axis:x", "class", "animation-curve-axis-x")
@@ -227,12 +230,16 @@ func (a *ModuleEditor) renderAnimationCurve(b *editorVNodeView, tween scene.Anim
 	if a.animation.Kind == "texture" {
 		axis = "Sequence progress"
 	}
-	b.text("p", "axes", "Y: "+axis+" · X: Elapsed time", "class", "animation-curve-help")
+	b.text("p", "axes", b.join("Y: ", axis, " · X: Elapsed time"), "class", "animation-curve-help")
 }
 
 func renderAnimationCurveLine(b *editorVNodeView, key, class string, start, end [2]float32) {
 	dx, dy := float64(end[0]-start[0]), float64(end[1]-start[1])
-	b.text("span", key, "", "class", class, "style", fmt.Sprintf("left:%gpx;top:%gpx;width:%gpx;transform:rotate(%gdeg)", start[0], start[1]-1, math.Hypot(dx, dy)+.5, math.Atan2(dy, dx)*180/math.Pi))
+	buf := appendEditorFloat(append(b.scratch, "left:"...), start[0], "px;top:")
+	buf = appendEditorFloat(buf, start[1]-1, "px;width:")
+	buf = strconv.AppendFloat(buf, math.Hypot(dx, dy)+.5, 'g', -1, 64)
+	buf = strconv.AppendFloat(append(buf, "px;transform:rotate("...), math.Atan2(dy, dx)*180/math.Pi, 'g', -1, 64)
+	b.text("span", key, "", "class", class, "style", b.retain(append(buf, "deg)"...)))
 }
 
 func (a *ModuleEditor) closeAnimationCurve() {

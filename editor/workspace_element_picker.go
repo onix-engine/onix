@@ -39,7 +39,7 @@ func (p *workspaceElementPicker) read(value string) error {
 }
 
 func (a *ModuleEditor) contentElementsField(b *editorVNodeView, target DocumentID, pointer, label, value string) {
-	id, value := a.contentFieldValue(target, pointer, "json", value)
+	id, value := a.contentFieldValue(b, target, pointer, "json", value)
 	p := &a.elementPicker
 	if err := p.read(value); err != nil {
 		return
@@ -130,7 +130,7 @@ func (a *ModuleEditor) renderElementPicker(b *editorVNodeView) {
 	bounds := a.contentPickerBounds(p.Anchor, count)
 	bounds.W = min(p.Anchor.W, max(0, a.width-16))
 	bounds.X = clamp(p.Anchor.X, 8, max(8, a.width-bounds.W-8))
-	b.attr("style", workspaceRectStyle(bounds))
+	b.attr("style", b.rectStyle(bounds))
 	b.close()
 }
 

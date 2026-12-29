@@ -185,19 +185,19 @@ func (a *ModuleEditor) installSystems(app *onix.App) error {
 	app.World.InsertResource(editorUITheme(a.font))
 	camera := scene.SpawnCamera2D(app.World)
 	app.World.GetMut[scene.Camera](camera).Clear = false
-	if err := app.AddSystems(onix.StagePreUpdate,
+	if err := app.AddSystems(onix.StageFrameStart,
 		scene.SyncGlobalTransformSystem("mod_editor_transform"),
 		ecs.SystemConfig{Name: "mod_editor_input", After: []string{"mod_editor_transform"}, System: scene.DispatchInputEvents2DSystem("").System},
 	); err != nil {
 		return err
 	}
-	if err := app.AddSystems(onix.StageUpdate,
+	if err := app.AddSystems(onix.StageFrameUpdate,
 		engineui.UpdateSystem("mod_editor_ui_update"),
 		ecs.SystemConfig{Name: "mod_editor_events", After: []string{"mod_editor_ui_update"}, System: a.update},
 	); err != nil {
 		return err
 	}
-	if err := app.AddSystems(onix.StagePostUpdate,
+	if err := app.AddSystems(onix.StageFrameEnd,
 		ecs.SystemConfig{Name: "mod_editor_view", System: a.sync},
 		ecs.SystemConfig{Name: "mod_editor_ui_sync", After: []string{"mod_editor_view"}, System: engineui.SyncSystem("").System},
 		ecs.SystemConfig{Name: "mod_editor_restore_scroll", After: []string{"mod_editor_ui_sync"}, System: a.restoreOutlinerScroll},

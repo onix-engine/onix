@@ -41,7 +41,7 @@ func TestIdleFlushesHTMLChangesAfterLayoutBeforeTimer(t *testing.T) {
 				}
 			}
 			late := false
-			if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+			if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 				Name: "late_html_change", After: []string{"sync_ui_global_transform_after_layout"},
 				System: func(*ecs.SystemContext) error {
 					if late {
@@ -125,7 +125,7 @@ func TestIdlePublishesFirstFrameSurfaceLifecycle(t *testing.T) {
 			bundle.Put(scene.Visibility{Visible: change != "show"})
 			owner := app.World.Spawn(bundle)
 			changed := false
-			if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+			if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 				Name: "first_layout_surface_change", After: []string{"sync_ui_global_transform_after_layout"},
 				System: func(*ecs.SystemContext) error {
 					if changed {
@@ -215,7 +215,7 @@ func TestIdleFlushesScrollPaintAfterLayout(t *testing.T) {
 				t.Fatal("missing scroll container")
 			}
 			late := true
-			if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+			if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 				Name: "late_scroll", After: []string{"sync_ui_global_transform_after_layout"},
 				System: func(*ecs.SystemContext) error {
 					if late {

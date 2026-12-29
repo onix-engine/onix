@@ -144,7 +144,7 @@ func TestText2DMaxWidthEllipsizesLongLines(t *testing.T) {
 	if !ok {
 		t.Fatal("expected constrained text to be measurable")
 	}
-	value := text.ellipsizedText().String()
+	value := text.ellipsizedText(text.validInlineObjects()).String()
 	if value == text.Value.String() || !strings.HasSuffix(value, "...") {
 		t.Fatalf("expected ellipsized text, got %q", value)
 	}
@@ -153,7 +153,7 @@ func TestText2DMaxWidthEllipsizesLongLines(t *testing.T) {
 	}
 
 	text.MaxWidth = 0
-	if got := text.ellipsizedText().String(); got != text.Value.String() {
+	if got := text.ellipsizedText(text.validInlineObjects()).String(); got != text.Value.String() {
 		t.Fatalf("zero max width should preserve text, got %q", got)
 	}
 }
@@ -309,7 +309,7 @@ func TestText2DEllipsizedValueDoesNotAllocateWhenTextFits(t *testing.T) {
 	text.MaxWidth = 200
 	text.ensureFace()
 	if allocations := testing.AllocsPerRun(100, func() {
-		if got := text.ellipsizedText().String(); got != text.Value.String() {
+		if got := text.ellipsizedText(text.validInlineObjects()).String(); got != text.Value.String() {
 			t.Fatalf("ellipsized value = %q, want %q", got, text.Value.String())
 		}
 	}); allocations != 0 {
@@ -497,7 +497,7 @@ func TestText2DInlineObjectsParticipateInEllipsis(t *testing.T) {
 	if !text.ensureFace() {
 		t.Fatal("expected text face")
 	}
-	if got := text.ellipsizedText().String(); !strings.HasSuffix(got, "...") || strings.Contains(got, "\ufffc") {
+	if got := text.ellipsizedText(text.validInlineObjects()).String(); !strings.HasSuffix(got, "...") || strings.Contains(got, "\ufffc") {
 		t.Fatalf("ellipsized inline text = %q", got)
 	}
 	width, _, ok := MeasureText2D(&text)
@@ -1212,7 +1212,7 @@ func BenchmarkText2DEllipsizedLongLine(b *testing.B) {
 	text.ensureFace()
 	b.ReportAllocs()
 	for range b.N {
-		benchmarkTextResult = text.ellipsizedText().String()
+		benchmarkTextResult = text.ellipsizedText(text.validInlineObjects()).String()
 	}
 }
 
@@ -1689,5 +1689,43 @@ func BenchmarkText2DWindowRefit(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		refit()
+	}
+}
+
+func TestText2DEllipsisPreservesLineBoundaries(t *testing.T) {
+	text := NewText2D("A\rBBBBBBBBBBBB\r\n\nB\r\n")
+	text.Font = notosanssc.NotoSansSCRegular
+	text.LetterSpacing = 2
+	text.ensureFace()
+	text.MaxWidth = textWidthWithInlineObjects(text.face, "A...", 0, nil, text.LetterSpacing, 0)
+	// Force a piece boundary inside the truncated line.
+	text.Value = text.Value.Replace(5, 6, "界")
+	if got := text.ellipsizedText(nil).String(); got != "A...\n\nB\n" {
+		t.Fatalf("truncated lines = %q", got)
+	}
+	if text.Value.Materialized() {
+		t.Fatal("truncation flattened the input snapshot")
+	}
+}
+
+func TestInlineObjectValidationBorrowsOnlyUnchangedRanges(t *testing.T) {
+	text := NewText2D("abc")
+	text.Font = notosanssc.NotoSansSCRegular
+	text.MaxWidth = 300
+	first := TextInlineObject2D{Start: 0, End: 1, Width: 12, Height: 12}
+	last := TextInlineObject2D{Start: 2, End: 3, Width: 12, Height: 12}
+	text.InlineObjects = []TextInlineObject2D{first, first, last}
+	if got := text.validInlineObjects(); !slices.Equal(got, []TextInlineObject2D{first, last}) || text.InlineObjects[1] != first {
+		t.Fatalf("filtered objects %v, source %v", got, text.InlineObjects)
+	}
+	text.InlineObjects = []TextInlineObject2D{first, last}
+	text.ensureLayout()
+	if allocs := testing.AllocsPerRun(50, func() {
+		text.MaxWidth = 601 - text.MaxWidth
+		if !text.ensureLayout() || len(text.layoutObjects) != 2 {
+			t.Fatal("lost inline objects")
+		}
+	}); allocs != 0 {
+		t.Fatalf("warm inline layout allocated %g times", allocs)
 	}
 }

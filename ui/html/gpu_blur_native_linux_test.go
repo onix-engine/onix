@@ -163,14 +163,14 @@ func TestNativeHTMLGPUEffectsBindToDOM(t *testing.T) {
 	if source := state.Textures.entries[htmlTextureKey{node: blur.node}]; source == nil || !source.texture.ValidFor(context.Device) {
 		t.Fatal("blur source was released while its GPU output was in use")
 	}
-	if source := state.Textures.entries[htmlTextureKey{node: shadow.node, variant: "shadow-mask-0"}]; source == nil || !source.texture.ValidFor(context.Device) {
+	if source := state.Textures.entries[htmlTextureKey{node: shadow.node, variant: htmlTextureShadowMask}]; source == nil || !source.texture.ValidFor(context.Device) {
 		t.Fatal("shadow mask was released while its GPU output was in use")
 	}
 	if sprite := world.GetRef[scene.Sprite2D](shadowEntity); sprite.Texture.Format() != render.TextureFormatR8 {
 		t.Fatal("DOM shadow output is not R8")
 	}
 	blurKey := htmlTextureKey{node: blur.node}
-	shadowKey := htmlTextureKey{node: shadow.node, variant: "shadow-mask-0"}
+	shadowKey := htmlTextureKey{node: shadow.node, variant: htmlTextureShadowMask}
 	beforeBlur := state.Textures.gpuBlur[blurKey]
 	beforeShadow := state.Textures.gpuBlur[shadowKey]
 	blurVersion, shadowVersion := beforeBlur.version, beforeShadow.version

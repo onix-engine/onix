@@ -51,3 +51,26 @@ func tinyPNG(t *testing.T) []byte {
 	}
 	return buf.Bytes()
 }
+
+func TestProjectColorChannelsAndAllocations(t *testing.T) {
+	for _, value := range []string{"#f07", "#FF0077", " rgb(255, 0, 119) "} {
+		got, err := ParseColor(value, .5)
+		if err != nil || got.R != 1 || got.G != 0 || got.B != float32(119)/255 || got.A != .5 {
+			t.Fatalf("%q = %+v, %v", value, got, err)
+		}
+	}
+	for _, value := range []string{"#F07a", "#ff0077AA", "rgba(255,0,119,0.66666667)"} {
+		got, err := ParseColor(value, .5)
+		if err != nil || got.R != 1 || got.G != 0 || got.B != float32(119)/255 || got.A != float32(85)/255 {
+			t.Fatalf("%q = %+v, %v", value, got, err)
+		}
+		if allocs := testing.AllocsPerRun(100, func() { ParseColor(value, 1) }); allocs != 0 {
+			t.Fatalf("%q allocated %g times", value, allocs)
+		}
+	}
+	for _, value := range []string{"#", "#+45", "#ff00g0", "#abcde", "rgb(1,2,3,4)", "rgba(10,20,30)", "rgba(1,,2,0.5)", "rgb(0,0,256)", "rgba(1,2,3,-1)", "rgba(1,2,3,1.1)", "rgba(1,2,3,1,)", "rgb(0,0,0"} {
+		if _, err := ParseColor(value, 1); err == nil {
+			t.Fatalf("accepted %q", value)
+		}
+	}
+}

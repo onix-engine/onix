@@ -696,3 +696,29 @@ func TestSelectorAnalysisIncludesNestedDependencies(t *testing.T) {
 		t.Fatalf("selector analysis = %+v", got)
 	}
 }
+
+func TestSerializeNestedConditionsAndKeyframes(t *testing.T) {
+	sheet, err := Parse(`@media screen { @container card (width > 1px) {
+		a:is(.x, .y) > b, c { color: red !important; width: 1px }
+		@keyframes slide { 0%, 50% { opacity: 0 } to { opacity: 1 } }
+	} }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `@media screen { @container card (width > 1px) { a:is(.x, .y) > b, c { color: red !important; width: 1px; } } }
+@media screen { @container card (width > 1px) { @keyframes "slide" {0%, 50% {opacity: 0;}100% {opacity: 1;}} } }`
+	if got := sheet.CSS(); got != want {
+		t.Fatalf("serialized CSS = %q, want %q", got, want)
+	}
+}
+
+func BenchmarkSerializeStylesheet(b *testing.B) {
+	sheet, err := Parse(strings.Repeat(".card > a, .link { color: red; margin: 0; padding: 2px !important; }\n", 1000))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		sheet.CSS()
+	}
+}

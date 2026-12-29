@@ -1,5 +1,7 @@
 # 2D Physics
 
+[简体中文](physics2d.zh-CN.md) · [Documentation](../README.md)
+
 The `physics` package provides fixed-step rigid bodies with generic `Circle`,
 oriented `Box`, and rounded `Segment` colliders. Positions use world units;
 rotations and angular velocities use radians and radians per second.

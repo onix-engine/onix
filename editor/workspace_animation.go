@@ -75,7 +75,7 @@ func (s *workspaceAnimation) selectedAnimationKey[T project.AnimationSpecValue](
 
 // Details edits the selected key's value through the target component's controls.
 // The authored component remains untouched, including its unanimated vector axes.
-func (a *ModuleEditor) animationInspectorIndex(mod compiler.ModSpec, index int) int {
+func (a *ModuleEditor) animationInspectorIndex(b *editorVNodeView, mod compiler.ModSpec, index int) int {
 	s := &a.animation
 	s.Detail = workspaceAnimationDetail{}
 	if !s.Active || !s.Open || s.Mod != a.selectedMod() || s.Element != a.selectedElement {
@@ -90,12 +90,12 @@ func (a *ModuleEditor) animationInspectorIndex(mod compiler.ModSpec, index int) 
 	normalizeAnimationSelection(s, clip)
 	var binding scene.AnimationBinding
 	var valid bool
-	detail := workspaceAnimationDetail{Target: modDocumentID(s.Mod), Axis: -1}
+	detail := workspaceAnimationDetail{Target: a.Document.Mods[s.Mod].file, Axis: -1}
 	switch s.Kind {
 	case "float":
 		var key project.AnimationKeyframeSpec[float32]
 		binding, key, valid = s.selectedAnimationKey(clip.FloatTracks)
-		detail.Value = animationNumber(key.Value)
+		detail.Value = b.decimal(float64(key.Value), 32)
 		detail.Time = key.Time
 	case "texture":
 		var key project.AnimationKeyframeSpec[project.TextureSpec]
@@ -111,29 +111,31 @@ func (a *ModuleEditor) animationInspectorIndex(mod compiler.ModSpec, index int) 
 	if !valid {
 		return index
 	}
-	detail.Animation, detail.AnimationPointer = animation, "/elements/"+strconv.Itoa(index)+"/components/animation"
-	detail.ValuePointer = detail.AnimationPointer + fmt.Sprintf("/clip/%sTracks/%d/keyframes/%d/value", s.Kind, s.Track, s.Key)
+	base := b.indexed("/elements/", index)
+	detail.Animation, detail.AnimationPointer = animation, b.join(base, "/components/animation")
+	detail.ValuePointer = b.animationPointer(s, "value")
 	if binding.Path != "" && binding.Path != s.Element {
 		index = slices.IndexFunc(mod.Elements, func(element compiler.ModElementSpec) bool { return element.ID == binding.Path })
 		if index < 0 {
 			return s.ElementIndex
 		}
+		base = b.indexed("/elements/", index)
 	}
-	base := "/elements/" + strconv.Itoa(index)
 	target := string(binding.Target)
 	switch binding.Target {
 	case scene.AnimationTargetSpriteTexture:
-		detail.Pointer = base + "/components/sprite/texture"
+		detail.Pointer = b.join(base, "/components/sprite/texture")
 	case scene.AnimationTargetSpriteAlpha:
-		detail.Pointer = base + "/components/sprite/alpha"
+		detail.Pointer = b.join(base, "/components/sprite/alpha")
 	case scene.AnimationTargetVisibility:
-		detail.Pointer = base + "/visible"
+		detail.Pointer = b.join(base, "/visible")
 	default:
-		if !strings.HasPrefix(target, "transform.") {
+		property, ok := strings.CutPrefix(target, "transform.")
+		if !ok || len(property) < 2 {
 			return index
 		}
 		detail.Axis = strings.IndexByte("xyz", target[len(target)-1])
-		detail.Pointer = base + "/" + strings.ReplaceAll(target[:len(target)-2], ".", "/")
+		detail.Pointer = b.join(base, "/transform/", property[:len(property)-2])
 	}
 	s.Detail = detail
 	return index
@@ -340,7 +342,7 @@ func (a *ModuleEditor) updateAnimationPlaybackUI() {
 	}
 	s.UITime = s.Time
 	start, end := s.timelineRange(animator.Clip.Duration)
-	style := animationPlayheadStyle(s.Time, start, end)
+	style := animationPlayheadStyle(nil, s.Time, start, end)
 	for _, node := range s.Playheads {
 		node.SetAttribute("style", style)
 	}
@@ -513,8 +515,6 @@ func (a *ModuleEditor) updateAnimationPointer(pointer input.Pointer) bool {
 	return true
 }
 
-func animationNumber(value float32) string { return strconv.FormatFloat(float64(value), 'f', -1, 32) }
-
 // A zero end follows the full clip; an invalidated view falls back to that range.
 func (s *workspaceAnimation) timelineRange(duration float32) (float32, float32) {
 	end := s.RangeEnd
@@ -528,11 +528,16 @@ func (s *workspaceAnimation) timelineRange(duration float32) (float32, float32) 
 	return s.RangeStart, end
 }
 
-func animationPlayheadStyle(time, start, end float32) string {
+func animationPlayheadStyle(b *editorVNodeView, time, start, end float32) string {
 	if time < start || time > end {
 		return "display:none"
 	}
-	return fmt.Sprintf("left:%g%%", (time-start)/(end-start)*100)
+	percent := (time - start) / (end - start) * 100
+	if b != nil {
+		return b.floatText("left:", percent, "%")
+	}
+	var buf [32]byte
+	return string(appendEditorFloat(append(buf[:0], "left:"...), percent, "%"))
 }
 
 func animationTickStep(duration, zoom float32) float32 {
@@ -546,53 +551,54 @@ func animationTickStep(duration, zoom float32) float32 {
 	return float32(unit * 10)
 }
 
-func (a *ModuleEditor) animationFieldValue(name, kind, value string) string {
-	s := &a.animation
-	pointer := fmt.Sprintf("/elements/%d/components/animation/clip", s.ElementIndex)
+func (b *editorVNodeView) animationPointer(s *workspaceAnimation, name string) string {
+	buf := strconv.AppendInt(append(b.scratch, "/elements/"...), int64(s.ElementIndex), 10)
+	buf = append(buf, "/components/animation/clip/"...)
+	buf = append(buf, s.Kind...)
+	buf = strconv.AppendInt(append(buf, "Tracks/"...), int64(s.Track), 10)
+	// Sequence timing belongs to the track, while each key owns its time and value.
+	if s.Kind == "texture" && name != "key-time" && name != "value" {
+		if name == "tween" {
+			return b.retain(append(buf, "/timeTween"...))
+		}
+		return b.retain(append(append(buf, "/timeCurve/"...), name...))
+	}
+	key := s.Key
+	if name == "inTangent" {
+		key++
+	}
+	buf = strconv.AppendInt(append(buf, "/keyframes/"...), int64(key), 10)
+	buf = append(buf, '/')
 	switch name {
-	case "key-time", "x1", "y1", "x2", "y2", "inTangent", "outTangent", "tween":
-		if s.Kind == "texture" && name != "key-time" {
-			property := "timeTween"
-			if name != "tween" {
-				property = "timeCurve/" + name
-			}
-			pointer += fmt.Sprintf("/textureTracks/%d/%s", s.Track, property)
-			break
-		}
-		key, property := s.Key, name
-		switch name {
-		case "key-time":
-			property = "time"
-		case "x1", "y1", "x2", "y2":
-			property = "curve/" + name
-		case "inTangent":
-			key++
-		}
-		pointer += fmt.Sprintf("/%sTracks/%d/keyframes/%d/%s", s.Kind, s.Track, key, property)
-	default:
-		return value
+	case "key-time":
+		name = "time"
+	case "x1", "y1", "x2", "y2":
+		buf = append(buf, "curve/"...)
 	}
-	id := "animation:" + name
-	a.fields[id] = workspaceField{Target: modDocumentID(s.Mod), Pointer: pointer, Kind: kind, Value: value, Axis: -1, Animation: true}
-	if draft, ok := a.drafts[id]; ok {
-		return draft
-	}
-	return value
+	return b.retain(append(buf, name...))
 }
 
-func (a *ModuleEditor) animationControl(b *editorVNodeView, name, label, kind, value string) {
-	id := "animation:" + name
-	value = a.animationFieldValue(name, kind, value)
+func (a *ModuleEditor) animationField(b *editorVNodeView, name, kind, value string) (string, string) {
+	s := &a.animation
+	id := b.join("animation:", name)
+	a.fields[id] = workspaceField{Target: a.Document.Mods[s.Mod].file, Pointer: b.animationPointer(s, name), Kind: kind, Value: value, Axis: -1, Animation: true}
+	if draft, ok := a.drafts[id]; ok {
+		value = draft
+	}
 	a.controlValues[id] = value
+	return id, value
+}
+
+func (a *ModuleEditor) animationControl(b *editorVNodeView, name, label string, number float32) {
+	id, value := a.animationField(b, name, "number", b.decimal(float64(number), 32))
 	b.open("div", id, "class", "animation-control")
 	b.text("label", "label", label, "for", id)
-	b.text("input", "input", "", "id", id, "type", kind, "value", value, "step", "any")
+	b.text("input", "input", "", "id", id, "type", "number", "value", value, "step", "any")
 	b.close()
 }
+
 func (a *ModuleEditor) animationSelect(b *editorVNodeView, name, label, value string, options *workspaceContentProperty) {
-	id := "animation:" + name
-	value = a.animationFieldValue(name, "string", value)
-	a.controlValues[id] = value
+	id, value := a.animationField(b, name, "string", value)
 	b.open("div", id, "class", "animation-control")
 	b.text("label", "label", label, "for", id)
 	b.open("select", "select", "id", id)
@@ -614,11 +620,12 @@ func animationIconButton(b *editorVNodeView, id, label string, icon icons.Name, 
 	if caption {
 		class = "animation-action-button"
 	}
-	iconSource := "onix-rightbar/" + string(icon) + ".svg"
+	suffix := ".svg"
 	if strings.HasPrefix(id, "animation:delete") {
-		class += " danger"
-		iconSource += "#danger"
+		class = "animation-action-button danger"
+		suffix = ".svg#danger"
 	}
+	iconSource := b.join("onix-rightbar/", string(icon), suffix)
 	b.open("button", id, "id", id, "type", "button", "class", class, "aria-label", label, "title", label)
 	for i := 0; i < len(attrs); i += 2 {
 		b.attr(attrs[i], attrs[i+1])
@@ -677,7 +684,7 @@ func (a *ModuleEditor) renderAnimation(b *editorVNodeView) bool {
 		if i == 1 {
 			b.text("span", "separator", "–", "aria-hidden", "true")
 		}
-		text := animationNumber(value)
+		text := b.decimal(float64(value), 32)
 		a.controlValues[id] = text
 		b.text("input", id, "", "id", id, "type", "number", "value", text, "step", "any", "aria-label", label, "title", label)
 	}
@@ -686,11 +693,11 @@ func (a *ModuleEditor) renderAnimation(b *editorVNodeView) bool {
 	b.close()
 	b.open("div", "body", "class", "animation-body")
 	b.open("div", "timeline", "id", "animation-timeline", "class", "animation-timeline", "title", "Scroll to zoom the timeline")
-	b.open("div", "timeline-content", "class", "animation-timeline-content", "style", fmt.Sprintf("width:calc(148px + (100%% - 148px) * %g)", s.Zoom))
+	b.open("div", "timeline-content", "class", "animation-timeline-content", "style", b.floatText("width:calc(148px + (100% - 148px) * ", s.Zoom, ")"))
 	b.open("div", "ruler-row", "class", "animation-track-row")
 	b.text("span", "label", "Tracks / seconds", "class", "animation-track-label")
 	b.open("div", "ruler", "id", "animation-ruler", "class", "animation-lane animation-ruler")
-	b.button("animation:seek-start", animationNumber(start), "style", "position:absolute;left:0;top:0;transform:none")
+	b.button("animation:seek-start", b.decimal(float64(start), 32), "style", "position:absolute;left:0;top:0;transform:none")
 	step := animationTickStep(span, s.Zoom)
 	lastTick := start
 	for i := 1; float32(i)*step < span; i++ {
@@ -702,16 +709,19 @@ func (a *ModuleEditor) renderAnimation(b *editorVNodeView) bool {
 			continue
 		}
 		lastTick = time
-		style := fmt.Sprintf("position:absolute;left:%g%%;top:0", (time-start)/span*100)
-		b.button("animation:seek:"+animationNumber(time), animationNumber(time), "style", style)
+		style := b.floatText("position:absolute;left:", (time-start)/span*100, "%;top:0")
+		label := b.decimal(float64(time), 32)
+		b.button(b.join("animation:seek:", label), label, "style", style)
 	}
-	b.button("animation:seek:"+animationNumber(end), animationNumber(end), "style", "position:absolute;right:0;top:0;transform:none")
-	b.text("div", "cursor", "", "id", "animation:playhead:ruler", "class", "animation-playhead", "style", animationPlayheadStyle(s.Time, start, end))
+	endLabel := b.decimal(float64(end), 32)
+	b.button(b.join("animation:seek:", endLabel), endLabel, "style", "position:absolute;right:0;top:0;transform:none")
+	playhead := animationPlayheadStyle(b, s.Time, start, end)
+	b.text("div", "cursor", "", "id", "animation:playhead:ruler", "class", "animation-playhead", "style", playhead)
 	b.close()
 	b.close()
-	b.renderAnimationTracks(s, "float", clip.FloatTracks, start, end)
-	b.renderAnimationTracks(s, "texture", clip.TextureTracks, start, end)
-	b.renderAnimationTracks(s, "bool", clip.BoolTracks, start, end)
+	b.renderAnimationTracks(s, "float", clip.FloatTracks, start, end, playhead)
+	b.renderAnimationTracks(s, "texture", clip.TextureTracks, start, end, playhead)
+	b.renderAnimationTracks(s, "bool", clip.BoolTracks, start, end, playhead)
 	b.close()
 	b.close()
 	b.close()
@@ -764,17 +774,25 @@ func normalizeAnimationSelection(s *workspaceAnimation, clip *project.AnimationC
 	s.CurveOpen = s.CurveOpen && s.Segment
 	s.Time = min(max(s.Time, 0), clip.Duration)
 }
-func (b *editorVNodeView) renderAnimationTracks[T project.AnimationSpecValue](s *workspaceAnimation, kind string, tracks []project.AnimationTrackSpec[T], start, end float32) {
+func (b *editorVNodeView) renderAnimationTracks[T project.AnimationSpecValue](s *workspaceAnimation, kind string, tracks []project.AnimationTrackSpec[T], start, end float32, playhead string) {
 	span := end - start
 	title := "Double-click to edit transition"
 	if kind == "texture" {
 		title = "Double-click to edit sequence playback speed"
 	}
+	if len(tracks) == 0 {
+		return
+	}
+	trackPrefix := b.join(kind, ":")
 	for i, track := range tracks {
-		prefix := kind + ":" + strconv.Itoa(i)
+		prefix := b.indexed(trackPrefix, i)
 		b.open("div", prefix, "class", "animation-track-row")
-		name := animationTrackLabel(track.Binding)
-		b.button("animation:track:"+prefix, name, "class", "animation-track-label", "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i))
+		name := b.animationTrackLabel(track.Binding)
+		interval := b.join(name, " interval ")
+		keyframe := b.join(name, " keyframe at ")
+		segmentID := b.join("animation:segment:", prefix, ":")
+		keyID := b.join("animation:key:", prefix, ":")
+		b.button(b.join("animation:track:", prefix), name, "class", "animation-track-label", "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i))
 		b.open("div", "lane", "class", "animation-lane")
 		for j, key := range track.Keyframes {
 			if key.Time > end {
@@ -783,19 +801,24 @@ func (b *editorVNodeView) renderAnimationTracks[T project.AnimationSpecValue](s 
 			if key.Time < start && (j+1 == len(track.Keyframes) || track.Keyframes[j+1].Time <= start) {
 				continue
 			}
-			id := prefix + ":" + strconv.Itoa(j)
 			if j+1 < len(track.Keyframes) && key.Time < end && track.Keyframes[j+1].Time > start {
 				next := track.Keyframes[j+1].Time
 				left, right := max(key.Time, start), min(next, end)
-				b.open("button", "animation:segment:"+id, "id", "animation:segment:"+id, "type", "button", "class", "animation-segment", "title", title, "aria-haspopup", "dialog", "aria-label", fmt.Sprintf("%s interval %g to %g seconds", name, key.Time, next), "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i && s.Key == j && s.Segment), "style", fmt.Sprintf("left:%g%%;width:%g%%", (left-start)/span*100, (right-left)/span*100))
+				id := b.indexed(segmentID, j)
+				label := b.floatPair(interval, key.Time, " to ", next, " seconds")
+				style := b.floatPair("left:", (left-start)/span*100, "%;width:", (right-left)/span*100, "%")
+				b.open("button", id, "id", id, "type", "button", "class", "animation-segment", "title", title, "aria-haspopup", "dialog", "aria-label", label, "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i && s.Key == j && s.Segment), "style", style)
 				b.text("span", "line", "", "class", "animation-segment-line")
 				b.close()
 			}
 			if key.Time >= start && key.Time <= end {
-				b.button("animation:key:"+id, "◆", "class", "animation-key", "aria-label", fmt.Sprintf("%s keyframe at %g seconds", name, key.Time), "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i && s.Key == j && !s.Segment), "style", fmt.Sprintf("left:%g%%", (key.Time-start)/span*100))
+				id := b.indexed(keyID, j)
+				label := b.floatText(keyframe, key.Time, " seconds")
+				style := b.floatText("left:", (key.Time-start)/span*100, "%")
+				b.button(id, "◆", "class", "animation-key", "aria-label", label, "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i && s.Key == j && !s.Segment), "style", style)
 			}
 		}
-		b.text("div", "cursor", "", "id", "animation:playhead:"+prefix, "class", "animation-playhead", "style", animationPlayheadStyle(s.Time, start, end))
+		b.text("div", "cursor", "", "id", b.join("animation:playhead:", prefix), "class", "animation-playhead", "style", playhead)
 		b.close()
 		b.close()
 	}
@@ -803,7 +826,7 @@ func (b *editorVNodeView) renderAnimationTracks[T project.AnimationSpecValue](s 
 func (a *ModuleEditor) renderAnimationInterpolation(b *editorVNodeView, keys []project.AnimationKeyframeSpec[float32]) {
 	s := &a.animation
 	key := keys[s.Key]
-	b.text("p", "interval", fmt.Sprintf("Interval: %g → %g s", key.Time, keys[s.Key+1].Time))
+	b.text("p", "interval", b.floatPair("Interval: ", key.Time, " → ", keys[s.Key+1].Time, " s"))
 	tween := key.EffectiveAnimationTween(scene.AnimationLinear)
 	a.animationSelect(b, "tween", "Interpolation", string(tween), &animationTweens)
 	var spline [3]float32
@@ -822,8 +845,8 @@ func (a *ModuleEditor) renderAnimationInterpolation(b *editorVNodeView, keys []p
 		a.renderAnimationBezierControls(b, key.Curve)
 	}
 	if tween == scene.AnimationCubicSpline {
-		a.animationControl(b, "outTangent", "Start tangent", "number", animationNumber(key.OutTangent))
-		a.animationControl(b, "inTangent", "End tangent", "number", animationNumber(keys[s.Key+1].InTangent))
+		a.animationControl(b, "outTangent", "Start tangent", key.OutTangent)
+		a.animationControl(b, "inTangent", "End tangent", keys[s.Key+1].InTangent)
 	}
 }
 

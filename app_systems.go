@@ -108,7 +108,7 @@ func (Transforms) install(app *App) error {
 	if app.hasSystemSet(systemSetTransforms) {
 		return nil
 	}
-	if err := app.AddSystem(StagePreUpdate, scene.SyncGlobalTransformSystem("sync_global_transform")); err != nil {
+	if err := app.AddSystem(StageFrameStart, scene.SyncGlobalTransformSystem("sync_global_transform")); err != nil {
 		return err
 	}
 	if err := app.AddSystem(StageRender, scene.SyncGlobalTransformSystem("sync_render_transform")); err != nil {
@@ -262,13 +262,13 @@ func (Input2D) install(app *App) error {
 }
 
 func (app *App) refreshInput2D() error {
-	schedule := app.Schedule(StagePreUpdate)
+	schedule := app.Schedule(StageFrameStart)
 	schedule.Remove("dispatch_pointer_events_2d")
 	after := "sync_global_transform"
 	if app.hasSystemSet(systemSetSpriteTrails2D) {
 		after = "update_sprite_trail_2d"
 	}
-	return app.AddSystem(StagePreUpdate, ecs.SystemConfig{
+	return app.AddSystem(StageFrameStart, ecs.SystemConfig{
 		Name: "dispatch_pointer_events_2d", After: []string{after}, System: scene.DispatchInputEvents2DSystem("").System,
 	})
 }
@@ -284,7 +284,7 @@ func (Animations2D) install(app *App) error {
 	// global transform propagation.
 	worldAnimation := scene.UpdateWorldAnimatorSystem("update_world_animator")
 	worldAnimation.Before = []string{"sync_global_transform"}
-	if err := app.AddSystem(StagePreUpdate, worldAnimation); err != nil {
+	if err := app.AddSystem(StageFrameStart, worldAnimation); err != nil {
 		return err
 	}
 	app.addIdleTaskCounter(scene.AnimationTaskCount)
@@ -303,7 +303,7 @@ func (SpriteTrails2D) install(app *App) error {
 		return err
 	}
 	scene.RegisterSpriteTrailRenderer2D(app.World)
-	if err := app.AddSystem(StagePreUpdate, ecs.SystemConfig{
+	if err := app.AddSystem(StageFrameStart, ecs.SystemConfig{
 		Name: "update_sprite_trail_2d", After: []string{"sync_global_transform"}, System: scene.UpdateSpriteTrail2DSystem("").System,
 	}); err != nil {
 		return err
@@ -352,7 +352,7 @@ func (Rigby2D) install(app *App) error {
 		return err
 	}
 	scene.RegisterRigby2DRenderer(app.World)
-	if err := app.AddSystem(StageUpdate, scene.UpdateRigby2DSystem("update_rigby2d")); err != nil {
+	if err := app.AddSystem(StageFrameUpdate, scene.UpdateRigby2DSystem("update_rigby2d")); err != nil {
 		return err
 	}
 	app.addIdleTaskCounter(scene.Rigby2DTaskCount)
@@ -421,12 +421,12 @@ func (app *App) installUIAnimatorSystem() error {
 		return nil
 	}
 	uiAnimation := scene.UpdateUIAnimatorSystem("update_ui_animator")
-	if err := app.AddSystem(StagePostUpdate, uiAnimation); err != nil {
+	if err := app.AddSystem(StageFrameEnd, uiAnimation); err != nil {
 		return err
 	}
 	animatedTransform := scene.SyncUIGlobalTransformSystem("sync_ui_animated_transform")
 	animatedTransform.After = []string{"update_ui_animator"}
-	if err := app.AddSystem(StagePostUpdate, animatedTransform); err != nil {
+	if err := app.AddSystem(StageFrameEnd, animatedTransform); err != nil {
 		return err
 	}
 	app.installedSystemSets |= systemSetUIAnimator
@@ -480,18 +480,18 @@ func (app *App) ensureUIRuntime() error {
 	if err := app.InstallSystems[Input2D](); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StageUpdate, engineui.UpdateSystem("update_ui")); err != nil {
+	if err := app.AddSystem(StageFrameUpdate, engineui.UpdateSystem("update_ui")); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StagePostUpdate, scene.UIScrollSystem("ui_scroll")); err != nil {
+	if err := app.AddSystem(StageFrameEnd, scene.UIScrollSystem("ui_scroll")); err != nil {
 		return err
 	}
 	sync := engineui.SyncSystem("sync_ui")
 	sync.After = []string{"ui_scroll"}
-	if err := app.AddSystem(StagePostUpdate, sync); err != nil {
+	if err := app.AddSystem(StageFrameEnd, sync); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+	if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 		Name: "sync_ui_layout", After: []string{"sync_ui"},
 		System: func(context *ecs.SystemContext) error {
 			// UI reconciliation can create descendants after the stage's scope
@@ -504,17 +504,17 @@ func (app *App) ensureUIRuntime() error {
 	}); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+	if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 		Name: "sync_ui_global_transform", After: []string{"sync_ui_layout"}, System: scene.SyncUIGlobalTransformSystem("").System,
 	}); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+	if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 		Name: "sync_ui_after_layout", After: []string{"sync_ui_global_transform"}, System: engineui.SyncAfterLayoutSystem("").System,
 	}); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{
+	if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{
 		Name: "sync_ui_global_transform_after_layout", After: []string{"sync_ui_after_layout"}, System: scene.SyncUIGlobalTransformSystem("").System,
 	}); err != nil {
 		return err
@@ -550,7 +550,7 @@ func (app *App) ensureFocusedTextInput() error {
 	}
 	textInput := engineui.SyncTextInputSystem("sync_ui_text_input")
 	textInput.After = []string{"sync_ui_global_transform_after_layout"}
-	if err := app.AddSystem(StagePostUpdate, textInput); err != nil {
+	if err := app.AddSystem(StageFrameEnd, textInput); err != nil {
 		return err
 	}
 	app.installedSystemSets |= systemSetUITextInput
@@ -609,7 +609,7 @@ func (WebView) install(app *App) error {
 	if app.hasSystemSet(systemSetWebView) {
 		return nil
 	}
-	if err := app.AddSystem(StageUpdate, scene.WebViewSystem("")); err != nil {
+	if err := app.AddSystem(StageFrameUpdate, scene.WebViewSystem("")); err != nil {
 		return err
 	}
 	app.addIdleTaskCounter(scene.WebViewTaskCount)

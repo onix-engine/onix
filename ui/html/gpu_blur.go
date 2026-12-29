@@ -164,7 +164,9 @@ func (cache *htmlTextureCache) blurTexture(canvas *graphics.Canvas2D, key htmlTe
 			_ = target.Dispose()
 			return nil
 		}
-		entry := cache.add(htmlTextureKey{node: key.node, variant: "gpu-" + key.variant}, texture)
+		outputKey := key
+		outputKey.gpu = true
+		entry := cache.add(outputKey, texture)
 		entry.target = target
 		if effect != nil {
 			cache.scratchForBlur(effect.target.Descriptor().ColorFormat).effects--

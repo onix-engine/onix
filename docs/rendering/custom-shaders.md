@@ -1,5 +1,7 @@
 # Custom 2D and 3D shaders
 
+[简体中文](custom-shaders.zh-CN.md) · [Documentation](../README.md)
+
 Attach generic `scene.Shader[T]` components to elements, with T equal to
 `graphics.Material2DShader` or `graphics.MeshShader`. Program points to a shared
 GPU program; Custom stores four independent vec4 groups per element.
@@ -32,8 +34,7 @@ Builds use pure-Go github.com/gogpu/naga for DirectX HLSL, Vulkan SPIR-V, Metal 
 and OpenGL/WebGL2 GLSL ES 3.00. Desktop OpenGL converts GLSL to 3.30 core.
 WebGPU consumes WGSL. Each package contains shaders for one compiler target.
 OpenGL and WebGL2 share the GLSL target. The loader checks the target before
-opening stage files. Rebuild the compiled project and its resource packages
-when migrating from the previous shader layout and GL uniform names.
+opening stage files. Rebuild the project and packages after changing shader layouts.
 
 `render.ShaderDescriptor` accepts `Vertex` and `Fragment` byte slices for the
 compiled backend. Supply at least one stage. An omitted stage uses its built-in
@@ -161,7 +162,7 @@ corrected for mirrored model/skin transforms. Custom vertex stages paired with
 builtin fragments must provide it (zero if unavailable); custom fragments may
 ignore it. Rebuild assets and shaders using an older layout.
 
-Material varying location 5 is vec4<f32> with @interpolate(flat) on both stages
+Material varying location 5 is `vec4<f32>` with `@interpolate(flat)` on both stages
 (flat on GLSL/Metal). W contains integer flags that interpolation would corrupt.
 Material.y is actual IOR: default 1.5, zero for infinite IOR. Reflectance was removed.
 EmissiveStrength multiplies RGB during packing; custom Material3DData producers
@@ -252,7 +253,7 @@ textures fit GLES3/WebGPU minimum sampler limits.
 MeshDraw3D.SurfaceTextures is AO, emissive, specular, specular color, then the six
 extensions. ExtraTextures inserts environment/shadow/AO after the first four.
 Extension flags are 65536, 131072, 262144, 524288, 1048576, 2097152. See
-render/shaders/mesh.frag.wgsl and [lighting](render-lighting.md).
+[mesh.frag.wgsl](../../render/shaders/mesh.frag.wgsl) and [lighting](render-lighting.md).
 
 Fragment-only overrides retain the vertex Custom outputs at locations 6–9.
 Vulkan uses flat fragCustom0..3, OpenGL and WebGL2 use flat `_vs2fs_location6`

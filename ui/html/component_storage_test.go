@@ -116,3 +116,80 @@ func TestHTMLComponentCSSReferencesPreserveOrderAndBase(t *testing.T) {
 		t.Fatal("component removal lost the base stylesheet")
 	}
 }
+
+func TestComponentCSSAppendAfterTruncate(t *testing.T) {
+	world := ecs.NewWorld()
+	pages := world.NewSpawner1[Surface]()
+	page := pages.Spawn(New("<main></main>"))
+	var definitions [5]htmlDefinitionRuntime
+	attach := func(i int, css string) {
+		if err := attachHTMLComponentCSS(world, page, &definitions[i], css); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detach := func(i int) {
+		if err := detachHTMLComponentCSS(world, page, &definitions[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string { return world.GetRef[Surface](page).CSS }
+	attach(0, "a{}")
+	attach(1, "b{}")
+	attach(2, "c{}")
+	attach(3, "d{}")
+	published := read()
+	detach(3)
+	detach(2)
+	attach(4, "e{}")
+	if read() != "a{}\nb{}\ne{}" || published != "a{}\nb{}\nc{}\nd{}" {
+		t.Fatalf("current=%q previous=%q", read(), published)
+	}
+	SetBaseCSS(world, page, "base{}")
+	detach(1)
+	attach(3, "d{}")
+	SetBaseCSS(world, page, "")
+	detach(3)
+	if read() != "a{}\ne{}" {
+		t.Fatalf("after base and middle removal: %q", read())
+	}
+}
+
+func TestComponentCSSReuseAfterPageMove(t *testing.T) {
+	world := ecs.NewWorld()
+	pages := world.NewSpawner1[Surface]()
+	page := pages.Spawn(New("<main></main>"))
+	SetBaseCSS(world, page, "base{}")
+	var first, second htmlDefinitionRuntime
+	attach := func(def *htmlDefinitionRuntime, css string) {
+		if err := attachHTMLComponentCSS(world, page, def, css); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detach := func(def *htmlDefinitionRuntime) {
+		if err := detachHTMLComponentCSS(world, page, def); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string { return world.GetRef[Surface](page).CSS }
+	attach(&first, "a{}")
+	// Moving the page to another archetype must not copy the active builder.
+	type marker struct{}
+	if err := world.Insert(page, marker{}); err != nil {
+		t.Fatal(err)
+	}
+	attach(&second, "b{}")
+	published := read()
+	if allocs := testing.AllocsPerRun(100, func() {
+		detach(&second)
+		detach(&first)
+		attach(&first, "a{}")
+		attach(&second, "b{}")
+	}); allocs != 0 {
+		t.Fatalf("remount allocated %g times", allocs)
+	}
+	detach(&second)
+	attach(&second, "c{}")
+	if published != "base{}\na{}\nb{}" || read() != "base{}\na{}\nc{}" {
+		t.Fatalf("previous=%q current=%q", published, read())
+	}
+}

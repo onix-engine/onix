@@ -1,6 +1,6 @@
 # Engine Design
 
-[English](design.md) | [简体中文](design.zh-CN.md)
+[简体中文](design.zh-CN.md) · [Documentation](../README.md)
 
 ## Ownership and boundaries
 
@@ -45,6 +45,39 @@ keep their local settings. An overlay background can render while simulation
 and input are paused. Use `scene.IsVisible`, `scene.IsActive` and
 `scene.IsInteractive` to read the effective flags inherited from the hierarchy.
 
+## Fixed ticks and drawing
+
+An application has one `app.World`. All callbacks run serially on the window
+loop. `StageStartup` runs once. Each awake frame then follows this order.
+
+1. Process input and run `StageFrameStart` and `StageBeforeFixedUpdateLoop`
+   once. Pointer hit testing and module input use the current layout.
+2. Run zero or more fixed ticks. Each tick runs `StagePreUpdate`, the fixed
+   stages (including module dispatch, physics and particles), `StageUpdate`
+   and `StagePostUpdate`. During these stages `scene.Time` uses the tick's
+   fixed delta, elapsed time and index. A button press on a frame with no
+   ticks stays pending for the next tick. Catch-up ticks see held buttons
+   without repeating the press. Fetch `*input.State` inside each callback.
+   Use `state.Enqueue` for synthetic platform events.
+3. Restore the frame clock and frame input. Run `StageAfterFixedUpdateLoop`,
+   `StageFrameUpdate` and `StageFrameEnd` once for UI and presentation.
+   Run `StageRender` at most once, subject to pacing and render requests.
+
+The default is 60 ticks per second and VSync with no software FPS cap.
+`SetTargetTPS` sets the fixed rate and `SetTargetFPS(0)` removes the software
+drawing limit. On-demand desktop windows without an explicit FPS limit pace
+their loop at the tick rate because skipped presentations cannot wait for VSync.
+The first frame and viewport changes force at least one tick. The
+clock smooths regular display intervals and limits accumulated time to the
+larger of five ticks and 1/12 second. At 60 TPS a frame can run at most five
+ticks. Sustained overload slows simulation time and delays drawing.
+
+For interpolation, keep the previous and current poses in the same world
+and use `previous.Interpolate(current, fixed.OverstepFraction())` in a frame
+system. The [example](../../examples/simulation/main.go) shows both the
+latest pose and an interpolated pose. Run `go run ./examples/simulation` and
+press Space to toggle a 30 ms delay per tick. The title shows FPS and TPS.
+
 ## Rendering and HTML
 
 Transforms are synchronized before camera extraction. Extraction determines
@@ -61,10 +94,10 @@ than silently approximated.
 ## Further reading
 
 - [ECS API design](ecs-api-design.md)
-- [Module authoring and lifecycle](../project/module-system-authoring.md)
+- [Module authoring and lifecycle](../project/module-runtime.md)
 - [Resource package ownership](../project/resource-packages.md)
 - [Rendering and lighting](../rendering/render-lighting.md)
-- [Rendering pipeline (简体中文)](../rendering/render-path.zh-CN.md)
+- [Rendering pipeline](../rendering/render-path.md)
 - [Native HTML and scrolling](../ui/html.md)
 - [HTML compatibility fixtures](../../tests/htmlcompat/README.md)
 - [Performance contracts](performance.md)

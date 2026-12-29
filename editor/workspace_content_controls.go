@@ -53,8 +53,8 @@ func workspaceSectionIcon(key string) string {
 	return "onix-rightbar/" + icon + ".svg"
 }
 
-func (a *ModuleEditor) contentFieldValue(target DocumentID, pointer, kind, value string) (string, string) {
-	id := workspaceFieldID(target, pointer, "")
+func (a *ModuleEditor) contentFieldValue(b *editorVNodeView, target DocumentID, pointer, kind, value string) (string, string) {
+	id := b.fieldID(target, pointer, "")
 	field := a.animationDetailField(workspaceField{Target: target, Pointer: pointer, Kind: kind, Value: value, Axis: -1})
 	a.fields[id] = field
 	value = field.Value
@@ -66,7 +66,7 @@ func (a *ModuleEditor) contentFieldValue(target DocumentID, pointer, kind, value
 }
 
 func (a *ModuleEditor) contentField(b *editorVNodeView, target DocumentID, pointer, label, kind, value, resource string) {
-	id, value := a.contentFieldValue(target, pointer, kind, value)
+	id, value := a.contentFieldValue(b, target, pointer, kind, value)
 	if kind == "bool" {
 		b.open("label", id+"-label", "for", id, "class", "content-check")
 		a.contentFieldControl(b, id, label, kind, value, resource)
@@ -133,7 +133,7 @@ func (a *ModuleEditor) contentFieldControl(b *editorVNodeView, id, label, kind, 
 // contentParentField lists the module's elements as parent options, hiding the
 // edited element and its descendants so the tree cannot be cycled.
 func (a *ModuleEditor) contentParentField(b *editorVNodeView, target DocumentID, pointer, elementID, parent string, elements []compiler.ModElementSpec) {
-	id, value := a.contentFieldValue(target, pointer, "string", parent)
+	id, value := a.contentFieldValue(b, target, pointer, "string", parent)
 	b.text("label", id, "Parent", "for", id)
 	b.open("select", id, "id", id)
 	b.open("option", "default", "value", "")
@@ -177,8 +177,8 @@ func contentStepButtons(b *editorVNodeView, id, label string) {
 		if direction == "-1" {
 			arrow, name = "onix-rightbar/arrow.svg", "Decrease "
 		}
-		button := "content-step:" + id + ":" + direction
-		b.open("button", button, "id", button, "type", "button", "class", "content-step", "aria-label", name+label)
+		button := b.join("content-step:", id, ":", direction)
+		b.open("button", button, "id", button, "type", "button", "class", "content-step", "aria-label", b.join(name, label))
 		b.text("img", "icon", "", "src", arrow, "alt", "")
 		b.close()
 	}
@@ -211,7 +211,7 @@ func (a *ModuleEditor) contentPickerBounds(anchor rect, count int) rect {
 }
 
 func (a *ModuleEditor) contentOptions(b *editorVNodeView, target DocumentID, pointer string, p *workspaceContentProperty, kind, value string) {
-	id, value := a.contentFieldValue(target, pointer, kind, value)
+	id, value := a.contentFieldValue(b, target, pointer, kind, value)
 	if p.Segmented {
 		b.text("div", id+"-label", p.Label, "id", id+"-label", "class", "content-field-label")
 		b.open("div", id, "class", "content-segments", "role", "group", "aria-labelledby", id+"-label")
@@ -239,7 +239,7 @@ func (a *ModuleEditor) contentOptions(b *editorVNodeView, target DocumentID, poi
 }
 
 func (a *ModuleEditor) contentChoice(b *editorVNodeView, target DocumentID, pointer, label, value, kind string, selected bool) {
-	id := "content-choice:" + workspaceFieldID(target, pointer, "") + ":" + label
+	id := b.join("content-choice:", b.fieldID(target, pointer, ""), ":", label)
 	if kind != "number" {
 		value = encodeFormJSON(value)
 	}
@@ -287,9 +287,13 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 	b.open("div", "source", "class", "content-property")
 	b.text("div", "label", "Texture", "id", pointer+"-source-label", "class", "content-field-label")
 	b.open("div", "modes", "class", "content-segments", "role", "group", "aria-labelledby", pointer+"-source-label")
+	textureID := b.fieldID(target, pointer, "")
+	if selected := a.textureModes[textureID]; selected != "" {
+		mode = selected
+	}
 	for _, option := range [...]string{"Image", "Atlas", "Color"} {
-		id := "content-texture:" + workspaceFieldID(target, pointer, "") + ":" + option
-		selected := a.contentTextureMode(target, pointer, mode) == option
+		id := b.join("content-texture:", textureID, ":", option)
+		selected := mode == option
 		a.fields[id] = workspaceField{Target: target, Pointer: pointer, Kind: "content-texture", Value: option, Axis: -1, Selected: selected}
 		// The empty image/atlas is an editable draft, so the chosen source is
 		// recorded separately until its resource field has a value.
@@ -297,7 +301,6 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 	}
 	b.close()
 	b.close()
-	mode = a.contentTextureMode(target, pointer, mode)
 	switch mode {
 	case "Image":
 		a.contentTextureField(b, target, pointer+"/image", "Image", "string", texture.Image, "image")
@@ -314,21 +317,23 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 		b.open("div", "scale", "class", "content-property")
 		b.text("div", "label", "Scale Mode", "id", pointer+"-scale-label", "class", "content-field-label")
 		b.open("div", "modes", "class", "content-segments", "role", "group", "aria-labelledby", pointer+"-scale-label")
+		slicePointer := b.join(pointer, "/slice")
+		sliceID := b.fieldID(target, slicePointer, "")
 		for _, option := range [...]string{"Stretch", "9-Slice"} {
-			id := "content-scale:" + workspaceFieldID(target, pointer+"/slice", "") + ":" + option
+			id := b.join("content-scale:", sliceID, ":", option)
 			kind, value := "content-remove", ""
 			if option == "9-Slice" {
 				kind = "content-nine-slice"
 			}
 			selected := (texture.Slice != nil) == (option == "9-Slice")
-			a.fields[id] = workspaceField{Target: target, Pointer: pointer + "/slice", Kind: kind, Value: value, Axis: -1, Selected: selected}
+			a.fields[id] = workspaceField{Target: target, Pointer: slicePointer, Kind: kind, Value: value, Axis: -1, Selected: selected}
 			b.button(id, option, "aria-pressed", strconv.FormatBool(selected))
 		}
 		b.close()
 		b.close()
 		if texture.Slice != nil {
-			id := "content-nine-slice:" + workspaceFieldID(target, pointer+"/slice", "")
-			a.fields[id] = workspaceField{Target: target, Pointer: pointer + "/slice", Kind: "content-nine-slice", Axis: -1}
+			id := b.join("content-nine-slice:", sliceID)
+			a.fields[id] = workspaceField{Target: target, Pointer: slicePointer, Kind: "content-nine-slice", Axis: -1}
 			b.button(id, "Edit 9-Slice...", "aria-haspopup", "dialog")
 			b.open("div", "margins", "class", "content-margins")
 			for _, field := range [...]struct {
@@ -417,13 +422,6 @@ func (a *ModuleEditor) atlasFrameNames(target DocumentID, atlas string) []string
 	}
 	a.atlasFrames[name] = workspaceAtlasFrames{size: info.Size(), modified: info.ModTime(), names: names}
 	return names
-}
-
-func (a *ModuleEditor) contentTextureMode(target DocumentID, pointer, mode string) string {
-	if selected := a.textureModes[workspaceFieldID(target, pointer, "")]; selected != "" {
-		return selected
-	}
-	return mode
 }
 
 func (a *ModuleEditor) contentAction(id string) (bool, error) {

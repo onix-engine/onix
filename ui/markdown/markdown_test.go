@@ -585,3 +585,40 @@ func markdownHTMLChildren(world *ecs.World, owner ecs.Entity) []ecs.Entity {
 	slices.Sort(children)
 	return children
 }
+
+func TestMarkdownMergedTextRuns(t *testing.T) {
+	lines := strings.Repeat("one\n", 256)
+	source := lines + "**bold**\ntwo\nthree\n\n" + strings.Repeat("    code\n", 256)
+	root := markdownToDocument(source)
+	if len(root.Children) != 2 {
+		t.Fatal("expected a paragraph and indented code")
+	}
+	paragraph := root.Children[0]
+	if len(paragraph.Children) != 3 || paragraph.Children[0].Data != lines || paragraph.Children[1].TextContent() != "bold" || paragraph.Children[2].Data != "\ntwo\nthree" {
+		t.Fatalf("unexpected text around emphasis: %s", paragraph)
+	}
+	if got := root.Children[1].TextContent(); got != strings.Repeat("code\n", 256) {
+		t.Fatalf("indented code = %q", got)
+	}
+	math := parseMarkdownMath([]byte(`a + b\frac{1}{2}c + d\alpha`))
+	if len(math.children) != 3 || math.children[0].value != "a + b" || math.children[1].kind != mathFraction || math.children[2].value != "c + dα" {
+		t.Fatalf("math text crossed fraction: %+v", math.children)
+	}
+}
+
+func BenchmarkMarkdownTextRuns(b *testing.B) {
+	paragraph := strings.Repeat("return value + 1234\n", 1024)
+	equation := []byte(strings.Repeat("x + ", 1024))
+	b.Run("paragraph", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			markdownToDocument(paragraph)
+		}
+	})
+	b.Run("math", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			parseMarkdownMath(equation)
+		}
+	})
+}

@@ -1371,4 +1371,72 @@ func TestWorkspaceAnimationDisplayRangePreviewPlayhead(t *testing.T) {
 	}); allocations != 0 {
 		t.Fatalf("idle preview with a display range allocated %g", allocations)
 	}
+	if allocations := testing.AllocsPerRun(20, func() {
+		a.animation.Time += .001
+		a.updateAnimationPlaybackUI()
+	}); allocations != 0 {
+		t.Fatalf("hidden playhead allocated %g times during playback", allocations)
+	}
+}
+
+func TestWorkspaceRepeatedViewAllocations(t *testing.T) {
+	tracks := []project.AnimationTrackSpec[float32]{{Binding: scene.AnimationBinding{Path: "root/child", Target: scene.AnimationTargetTransformPositionX}, Keyframes: make([]project.AnimationKeyframeSpec[float32], 100)}}
+	for i := range tracks[0].Keyframes {
+		tracks[0].Keyframes[i].Time = float32(i) * .1
+	}
+	tracks[0].Keyframes[0].Tween = scene.AnimationBezier
+	tracks[0].Keyframes[0].Curve = scene.AnimationCurve{X1: .25, Y1: .1, X2: .25, Y2: 1}
+	clip := project.AnimationClipSpec{Duration: 10, FloatTracks: tracks}
+	element := compiler.ModElementSpec{ID: "face", Components: project.ModComponents{Animation: &project.AnimationComponentSpec{Clip: clip}}}
+	a := ModuleEditor{
+		width: 1280, height: 800, fields: make(map[string]workspaceField), controlValues: make(map[string]string),
+		Local: "button", selectedElement: "face",
+		Document: &WorkspaceDocument{Mods: map[project.ModID]*ModDocument{
+			"button": {file: modDocumentID("button"), Spec: compiler.ModSpec{Elements: []compiler.ModElementSpec{element}}},
+		}},
+		animation: workspaceAnimation{Mod: "button", Element: "face", Open: true, Active: true, Kind: "float", Segment: true, CurveOpen: true, Zoom: 1},
+	}
+	var view editorVNodeView
+	draw := func() {
+		view.reset()
+		if !a.renderAnimation(&view) {
+			t.Fatal("missing timeline")
+		}
+		a.renderAnimationCurvePopup(&view)
+		a.transform(&view, "foo/bar/mod.json", "/elements/13/transform", compiler.ModTransformSpec{})
+		view.nodes()
+	}
+	draw()
+	if a.controlValues["animation:x1"] != "0.25" {
+		t.Fatal("missing Bezier controls")
+	}
+	if allocs := testing.AllocsPerRun(20, draw); allocs != 0 {
+		t.Fatalf("unchanged animation and transform views allocated %g times", allocs)
+	}
+	id := workspaceFieldID("foo/bar/mod.json", "/elements/13/transform/position", "X")
+	if _, ok := a.fields[id]; !ok {
+		t.Fatalf("missing field %q", id)
+	}
+	a.drafts = map[string]string{id: "5"}
+	tracks[0].Keyframes = tracks[0].Keyframes[:2]
+	tracks[0].Keyframes[1].Time = 5
+	draw()
+	if a.controlValues[id] != "5" || !slices.Contains(view.formatted, "left:0%;width:50%") {
+		t.Fatal("updated inputs reused stale formatted values")
+	}
+}
+
+func TestLocateWorkspaceInstancePointer(t *testing.T) {
+	leaf := []compiler.ModInstanceSpec{{ID: "leaf"}}
+	values := leaf
+	for range 40 {
+		values = []compiler.ModInstanceSpec{{ID: "other"}, {ID: "parent", Children: values}}
+	}
+	got, path := locateWorkspaceInstance(values, "leaf")
+	if got != &leaf[0] || path != strings.Repeat("/1/children", 40)+"/0" {
+		t.Fatalf("unexpected path %q", path)
+	}
+	if got, path := locateWorkspaceInstance(values, "missing"); got != nil || path != "" {
+		t.Fatalf("missing instance returned path %q", path)
+	}
 }

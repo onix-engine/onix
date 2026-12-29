@@ -64,7 +64,7 @@ func TestLateUITransformIsPropagatedBeforeExtraction(t *testing.T) {
 	}
 	spawner := app.World.NewSpawner1[scene.UITransform]()
 	entity := spawner.Spawn(scene.NewUITransform())
-	if err := app.AddSystem(StagePostUpdate, ecs.SystemConfig{Name: "late_ui_move", After: []string{"sync_ui_global_transform_after_layout"}, System: func(context *ecs.SystemContext) error {
+	if err := app.AddSystem(StageFrameEnd, ecs.SystemConfig{Name: "late_ui_move", After: []string{"sync_ui_global_transform_after_layout"}, System: func(context *ecs.SystemContext) error {
 		pose := context.World.GetMut[scene.UITransform](entity)
 		pose.Translation.X = scene.Px(42)
 		return nil

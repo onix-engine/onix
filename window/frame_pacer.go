@@ -2,7 +2,8 @@ package window
 
 import "time"
 
-const DefaultTargetFPS = 30
+// DefaultTargetFPS leaves presentation pacing to VSync or the platform.
+const DefaultTargetFPS = 0
 
 type framePacer struct {
 	nextFrame time.Time

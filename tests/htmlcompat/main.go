@@ -79,7 +79,7 @@ func main() {
 	bundle.Put(html)
 	app.World.Spawn(bundle)
 	frames := 0
-	if err := app.AddSystem(onix.StageUpdate, ecs.SystemConfig{Name: "compat_ready", System: func(*ecs.SystemContext) error {
+	if err := app.AddSystem(onix.StageFrameUpdate, ecs.SystemConfig{Name: "compat_ready", System: func(*ecs.SystemContext) error {
 		frames++
 		if frames == 3 {
 			fmt.Println("htmlcompat-ready")

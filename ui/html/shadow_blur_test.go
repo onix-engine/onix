@@ -18,7 +18,7 @@ func TestHTMLShadowR8MatchesRGBAAndReusesColor(t *testing.T) {
 			state := htmlRenderState{}
 			node := &uinode.Node{}
 			texture, version := htmlBoxShadowTextureForMode(&state, node, computed, 0, 73, 65, 41, 33, 16, false)
-			raster := state.Textures.entries[htmlTextureKey{node: node, variant: "shadow-0"}].shadow
+			raster := state.Textures.entries[htmlTextureKey{node: node, variant: htmlTextureShadow}].shadow
 			var want image.RGBA
 			var scratch htmlFilterScratch
 			rasterHTMLBoxShadow(&want, computed, computed.BoxShadow[0], 41, 33, 16, &scratch)
@@ -136,5 +136,32 @@ func TestHTMLShadowMaskBlurReusesBuffers(t *testing.T) {
 		if dst.Pix[index] != 0 {
 			t.Fatal("reused scratch retained a previous shadow")
 		}
+	}
+}
+
+func TestShadowCacheHitAllocations(t *testing.T) {
+	var state htmlRenderState
+	defer state.Textures.dispose()
+	node := &uinode.Node{}
+	computed := &style.ComputedStyle{BoxShadow: make([]style.Shadow, 2)}
+	for index := range computed.BoxShadow {
+		computed.BoxShadow[index].Color.A = 127
+		for _, mask := range []bool{false, true} {
+			texture, version := htmlBoxShadowTextureForMode(&state, node, computed, index, 32, 32, 24, 24, 4, mask)
+			if texture == nil {
+				t.Fatal("missing shadow")
+			}
+			if allocs := testing.AllocsPerRun(100, func() {
+				got, v := htmlBoxShadowTextureForMode(&state, node, computed, index, 32, 32, 24, 24, 4, mask)
+				if got != texture || v != version {
+					t.Fatal("shadow cache miss")
+				}
+			}); allocs != 0 {
+				t.Fatalf("cache hit allocated %g times", allocs)
+			}
+		}
+	}
+	if len(state.Textures.entries) != 4 {
+		t.Fatal("distinct shadows or masks shared a cache key")
 	}
 }

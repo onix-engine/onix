@@ -1,5 +1,15 @@
 # CSS animations and transitions
 
+[简体中文](html-css-animations.zh-CN.md) · [Documentation](../README.md)
+
+```html
+<style>
+  @keyframes pulse { from { opacity: .4 } to { opacity: 1 } }
+  .status { animation: pulse 1s ease-in-out infinite alternate }
+</style>
+<div class="status">Loading</div>
+```
+
 Each animated DOM node advances its clock once per frame using `scene.Time.Delta`.
 Repeated `html.Sync` calls in the same frame share that clock. `html.Animating`
 reports running or delayed animations. Same-name animations preserve elapsed

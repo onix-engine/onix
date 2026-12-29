@@ -167,7 +167,9 @@ func Define[P, S any](template Template, cssText string, behavior Behavior[P, S]
 	}
 	definition := &Definition[P, S]{Template: template, CSS: cssText, Behavior: behavior}
 	definition.CSS = joinHTMLComponentCSS(cssText, compiled.EmbeddedCSS)
-	definition.runtime = &htmlDefinitionRuntime{template: compiled}
+	// Keep DOM and stylesheet cleanup with the definition that mounts them.
+	// Static pages can then omit both even when they share the sync system.
+	definition.runtime = &htmlDefinitionRuntime{template: compiled, detach: detachHTMLComponentView}
 	definition.runtime.mountChild = func(world *ecs.World, parent ecs.Entity, slot string, key uint64, values any) (ecs.Entity, error) {
 		child := values.(*htmlComponentChildValues[P, S])
 		return definition.MountComponentInto(world, parent, slot, child.Props, child.State, key)
@@ -545,6 +547,7 @@ type htmlDefinitionRuntime struct {
 	mount       func(*ecs.World, ecs.Entity)
 	update      func(*ecs.World, ecs.Entity)
 	unmount     func(*ecs.World, ecs.Entity)
+	detach      func(*ecs.World, ecs.Entity, *htmlComponentInstance)
 	scopeClass  string
 }
 
@@ -1004,11 +1007,9 @@ func unmountComponent(world *ecs.World, entity ecs.Entity, detached bool) bool {
 			return false
 		}
 	}
-	for key := range instance.Current.Events {
-		removeHTMLComponentEventBinding(world, instance.Page, instance.EventNodes[key], key, entity)
+	if def := instance.Definition; def != nil && def.detach != nil {
+		def.detach(world, entity, instance)
 	}
-	removeHTMLComponentRoots(world, instance.Page, instance.Roots)
-	_ = detachHTMLComponentCSS(world, instance.Page, instance.Definition)
 	if !detached && instance.Parent != 0 {
 		if parent := world.GetMut[htmlComponentInstance](instance.Parent); parent != nil {
 			for index, child := range parent.Children {
@@ -1023,6 +1024,14 @@ func unmountComponent(world *ecs.World, entity ecs.Entity, detached bool) bool {
 		}
 	}
 	return world.Despawn(entity)
+}
+
+func detachHTMLComponentView(world *ecs.World, entity ecs.Entity, instance *htmlComponentInstance) {
+	for key := range instance.Current.Events {
+		removeHTMLComponentEventBinding(world, instance.Page, instance.EventNodes[key], key, entity)
+	}
+	removeHTMLComponentRoots(world, instance.Page, instance.Roots)
+	_ = detachHTMLComponentCSS(world, instance.Page, instance.Definition)
 }
 
 // Root removal follows lifecycle callbacks. Filter each affected sibling list
@@ -1942,15 +1951,26 @@ func reconcileHTMLComponentChildren(parent *uinode.Node, list *htmlComponentKeye
 	return changed
 }
 
+// A page owns one stable builder even when ECS moves its component row.
+// Published stylesheets and their prefixes must stay immutable.
 type htmlComponentPageCSS struct {
-	Entries map[*htmlDefinitionRuntime]htmlComponentCSSEntry
-	Base    string
-	Order   []*htmlDefinitionRuntime
+	refs           map[*htmlDefinitionRuntime]int
+	base           string
+	order          []htmlComponentCSSEntry
+	joined         strings.Builder
+	componentBytes int // includes one separator per component
 }
 
 type htmlComponentCSSEntry struct {
-	CSS   string
-	Count int
+	definition *htmlDefinitionRuntime
+	css        string
+}
+
+func componentPageCSS(world *ecs.World, page ecs.Entity) *htmlComponentPageCSS {
+	if p := world.GetMut[*htmlComponentPageCSS](page); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // SetBaseCSS replaces the page stylesheet while preserving mounted component
@@ -1960,12 +1980,12 @@ func SetBaseCSS(world *ecs.World, page ecs.Entity, cssText string) bool {
 	if surface == nil {
 		return false
 	}
-	if state := world.GetMut[htmlComponentPageCSS](page); state != nil {
-		if state.Base == cssText {
+	if state := componentPageCSS(world, page); state != nil {
+		if state.base == cssText {
 			return false
 		}
-		state.Base = cssText
-		_ = rebuildHTMLComponentCSS(world, page, state)
+		state.base = cssText
+		surface.CSS = state.rebuild()
 		return true
 	}
 	if surface.CSS == cssText {
@@ -1979,89 +1999,110 @@ func attachHTMLComponentCSS(world *ecs.World, page ecs.Entity, definition *htmlD
 	if cssText == "" {
 		return nil
 	}
-	html, ok := world.Get[Surface](page)
-	if !ok {
-		return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
-	}
-	state := world.GetMut[htmlComponentPageCSS](page)
+	state := componentPageCSS(world, page)
 	if state == nil {
-		state = &htmlComponentPageCSS{Base: html.CSS, Entries: make(map[*htmlDefinitionRuntime]htmlComponentCSSEntry)}
-		if err := world.Insert(page, *state); err != nil {
+		surface := world.GetRef[Surface](page)
+		if surface == nil {
+			return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
+		}
+		state = &htmlComponentPageCSS{base: surface.CSS, refs: make(map[*htmlDefinitionRuntime]int)}
+		if err := world.Insert(page, state); err != nil {
 			return err
 		}
-		state = world.GetMut[htmlComponentPageCSS](page)
 	}
-	entry := state.Entries[definition]
-	if entry.Count == 0 {
-		state.Order = append(state.Order, definition)
-		entry.CSS = cssText
-	}
-	entry.Count++
-	state.Entries[definition] = entry
-	if entry.Count > 1 {
+	if count := state.refs[definition]; count > 0 {
+		state.refs[definition] = count + 1
 		return nil
 	}
-	return rebuildHTMLComponentCSS(world, page, state)
+	surface := world.GetMut[Surface](page)
+	if surface == nil {
+		return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
+	}
+	state.refs[definition] = 1
+	state.order = append(state.order, htmlComponentCSSEntry{definition, cssText})
+	state.componentBytes += len(cssText) + 1
+	surface.CSS = state.appendCSS(cssText)
+	return nil
 }
 
 func detachHTMLComponentCSS(world *ecs.World, page ecs.Entity, definition *htmlDefinitionRuntime) error {
-	state := world.GetMut[htmlComponentPageCSS](page)
-	if state == nil || definition == nil {
-		return nil
-	}
-	entry, exists := state.Entries[definition]
-	if !exists {
-		return nil
-	}
-	if entry.Count > 1 {
-		entry.Count--
-		state.Entries[definition] = entry
-		return nil
-	}
-	delete(state.Entries, definition)
-	for index, candidate := range state.Order {
-		if candidate == definition {
-			copy(state.Order[index:], state.Order[index+1:])
-			state.Order[len(state.Order)-1] = nil
-			state.Order = state.Order[:len(state.Order)-1]
-			break
-		}
-	}
-	return rebuildHTMLComponentCSS(world, page, state)
-}
-
-func rebuildHTMLComponentCSS(world *ecs.World, page ecs.Entity, state *htmlComponentPageCSS) error {
+	state := componentPageCSS(world, page)
 	if state == nil {
 		return nil
 	}
-	html := world.GetMut[Surface](page)
-	if html == nil {
-		return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
-	}
-	if len(state.Order) == 0 {
-		html.CSS = state.Base
+	count := state.refs[definition]
+	if count == 0 {
 		return nil
 	}
-	size := len(state.Base)
-	for _, definition := range state.Order {
-		if cssText := state.Entries[definition].CSS; cssText != "" {
-			if size > 0 {
-				size++
-			}
-			size += len(cssText)
-		}
+	if count > 1 {
+		state.refs[definition] = count - 1
+		return nil
 	}
-	var builder strings.Builder
-	builder.Grow(size)
-	builder.WriteString(state.Base)
-	for _, definition := range state.Order {
-		if cssText := state.Entries[definition].CSS; cssText != "" {
-			if builder.Len() != 0 {
-				builder.WriteByte('\n')
-			}
-			builder.WriteString(cssText)
-		}
+	surface := world.GetMut[Surface](page)
+	if surface == nil {
+		return errors.New("ecs: HTML page " + strconv.FormatUint(uint64(page), 10) + " is missing")
 	}
-	html.CSS = builder.String()
+	delete(state.refs, definition)
+	// Unmounts usually follow reverse mount order.
+	last := len(state.order) - 1
+	index := last
+	for state.order[index].definition != definition {
+		index--
+	}
+	state.componentBytes -= len(state.order[index].css) + 1
+	state.order = slices.Delete(state.order, index, index+1)
+	size := state.length()
+	if index == last && size > 0 && state.joined.Cap() <= max(4096, 4*size) {
+		surface.CSS = state.joined.String()[:size]
+	} else {
+		surface.CSS = state.rebuild()
+	}
 	return nil
+}
+
+func (state *htmlComponentPageCSS) length() int {
+	if state.base == "" {
+		return max(0, state.componentBytes-1)
+	}
+	return len(state.base) + state.componentBytes
+}
+
+func (state *htmlComponentPageCSS) appendCSS(cssText string) string {
+	end := state.length()
+	start := end - len(cssText)
+	if start == 0 {
+		return cssText
+	}
+	b := &state.joined
+	if b.Len() == start-1 {
+		b.Grow(len(cssText) + 1)
+		b.WriteByte('\n')
+		b.WriteString(cssText)
+		return b.String()
+	}
+	// A recently unmounted suffix can be published again without a copy.
+	if full := b.String(); end <= len(full) && full[start-1] == '\n' && full[start:end] == cssText {
+		return full[:end]
+	}
+	return state.rebuild()
+}
+
+func (state *htmlComponentPageCSS) rebuild() string {
+	b := &state.joined
+	b.Reset()
+	if len(state.order) == 0 {
+		return state.base
+	}
+	if state.base == "" && len(state.order) == 1 {
+		return state.order[0].css
+	}
+	b.Grow(state.length())
+	b.WriteString(state.base)
+	for _, entry := range state.order {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(entry.css)
+	}
+	return b.String()
 }

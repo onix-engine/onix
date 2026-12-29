@@ -42,7 +42,7 @@ func TestApplicationKeepsSiblingWindowsAlive(t *testing.T) {
 	first.SetWindowSize(160, 120)
 	first.SetRenderMode(RenderOnDemand)
 	first.SetIdleEnabled(true)
-	if err := first.AddSystem(StageUpdate, ecs.SystemConfig{Name: "first_window", System: func(*ecs.SystemContext) error {
+	if err := first.AddSystem(StageFrameUpdate, ecs.SystemConfig{Name: "first_window", System: func(*ecs.SystemContext) error {
 		firstFrames++
 		pending = second == nil
 		if secondFrames > 0 {
@@ -69,7 +69,7 @@ func TestApplicationKeepsSiblingWindowsAlive(t *testing.T) {
 		if second.Context == first.Context || second.Context.Device == first.Context.Device {
 			t.Fatal("windows shared a render context or device")
 		}
-		if err := second.AddSystem(StageUpdate, ecs.SystemConfig{Name: "second_window", System: func(*ecs.SystemContext) error {
+		if err := second.AddSystem(StageFrameUpdate, ecs.SystemConfig{Name: "second_window", System: func(*ecs.SystemContext) error {
 			secondFrames++
 			if len(closed) == 1 {
 				second.RequestClose()
