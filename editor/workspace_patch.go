@@ -72,7 +72,8 @@ func applyDocumentPatches(data []byte, patches []DocumentPatch) ([]byte, error) 
 	if value.raw != nil {
 		return value.raw, nil
 	}
-	raw := value.appendJSON(make([]byte, 0, len(data)))
+	var keys [16]string
+	raw := value.appendJSON(make([]byte, 0, len(data)), keys[:0])
 	// Commit and staging own canonical formatting; compilation only needs JSON.
 	return append(raw, '\n'), nil
 }
@@ -155,14 +156,14 @@ func (r *documentPatchReader) expand(value *documentPatchValue) error {
 	return nil
 }
 
-func (value documentPatchValue) appendJSON(data []byte) []byte {
+func (value documentPatchValue) appendJSON(data []byte, scratch []string) []byte {
 	if a := value.array; a != nil {
 		data = append(data, '[')
 		for i, child := range a.values {
 			if i != 0 {
 				data = append(data, ',')
 			}
-			data = child.appendJSON(data)
+			data = child.appendJSON(data, scratch)
 		}
 		tail := a.reader.raw[a.reader.decoder.InputOffset():]
 		if len(a.values) == 0 {
@@ -174,14 +175,19 @@ func (value documentPatchValue) appendJSON(data []byte) []byte {
 		return append(data, value.raw...)
 	}
 	data = append(data, '{')
-	for i, key := range sortedWorkspaceKeys(value.object) {
+	// Children borrow the unused tail, keeping the parent keys intact.
+	keys := slices.Grow(scratch, len(value.object))
+	for key := range value.object {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for i, key := range keys {
 		if i != 0 {
 			data = append(data, ',')
 		}
-		encoded, _ := json.Marshal(key)
-		data = append(data, encoded...)
+		data, _ = jsontext.AppendQuote(data, key)
 		data = append(data, ':')
-		data = value.object[key].appendJSON(data)
+		data = value.object[key].appendJSON(data, keys[len(keys):])
 	}
 	return append(data, '}')
 }

@@ -354,39 +354,32 @@ func listMarkerText(ordinal int, marker style.Value) string {
 		return "\u25e6"
 	case "square":
 		return "\u25aa"
-	case "decimal-leading-zero":
-		decimal := strconv.Itoa(ordinal)
-		if ordinal > -10 && ordinal < 0 {
-			decimal = "-0" + decimal[1:]
-		} else if len(decimal) < 2 {
-			decimal = "0" + decimal
+	case "lower-alpha", "lower-latin", "upper-alpha", "upper-latin":
+		if ordinal > 0 {
+			return alphaMarker(ordinal, marker.Keyword[0] == 'u')
 		}
-		return decimal + "."
-	case "lower-alpha", "lower-latin":
-		if ordinal <= 0 {
-			return strconv.Itoa(ordinal) + "."
+	case "lower-roman", "upper-roman":
+		if ordinal > 0 && ordinal <= 3999 {
+			return romanMarker(ordinal, marker.Keyword[0] == 'u')
 		}
-		return alphaMarker(ordinal, false) + "."
-	case "upper-alpha", "upper-latin":
-		if ordinal <= 0 {
-			return strconv.Itoa(ordinal) + "."
-		}
-		return alphaMarker(ordinal, true) + "."
-	case "lower-roman":
-		return romanMarker(ordinal, false) + "."
-	case "upper-roman":
-		return romanMarker(ordinal, true) + "."
-	default:
-		return strconv.Itoa(ordinal) + "."
 	}
+	var buf [24]byte
+	out := buf[:0]
+	if marker.Keyword == "decimal-leading-zero" && ordinal > -10 && ordinal < 10 {
+		if ordinal < 0 {
+			out = append(out, '-')
+			ordinal = -ordinal
+		}
+		out = append(out, '0')
+	}
+	out = strconv.AppendInt(out, int64(ordinal), 10)
+	return string(append(out, '.'))
 }
 
 func alphaMarker(value int, upper bool) string {
-	if value <= 0 {
-		return ""
-	}
 	var result [16]byte
-	index := len(result)
+	index := len(result) - 1
+	result[index] = '.'
 	for value > 0 {
 		value--
 		index--
@@ -401,24 +394,24 @@ func alphaMarker(value int, upper bool) string {
 }
 
 func romanMarker(value int, upper bool) string {
-	if value <= 0 || value > 3999 {
-		return strconv.Itoa(value)
-	}
-	var result strings.Builder
+	// The longest Roman numeral in 1..3999 is 3888 (15 letters).
+	var buf [16]byte
+	result := buf[:0]
 	for _, item := range [...]struct {
 		text  string
 		value int
 	}{{value: 1000, text: "m"}, {value: 900, text: "cm"}, {value: 500, text: "d"}, {value: 400, text: "cd"}, {value: 100, text: "c"}, {value: 90, text: "xc"}, {value: 50, text: "l"}, {value: 40, text: "xl"}, {value: 10, text: "x"}, {value: 9, text: "ix"}, {value: 5, text: "v"}, {value: 4, text: "iv"}, {value: 1, text: "i"}} {
 		for value >= item.value {
-			result.WriteString(item.text)
+			result = append(result, item.text...)
 			value -= item.value
 		}
 	}
-	text := result.String()
 	if upper {
-		return strings.ToUpper(text)
+		for i := range result {
+			result[i] -= 'a' - 'A'
+		}
 	}
-	return text
+	return string(append(result, '.'))
 }
 
 func layoutInlineChildren(box *Box, layoutContaining Rect, absoluteContaining Rect, face *font.Face, styles style.Map, ctx *layoutContext) ([]*Box, map[*uinode.Node]*Box) {

@@ -113,6 +113,12 @@ type State struct {
 // inspected through reflection without linking the CSS writer via fmt.Stringer.
 func (s Stylesheet) CSS() string {
 	var b strings.Builder
+	// Estimate from the first rule without another traversal. Bound the
+	// estimate in case the first rule is much larger than the others.
+	if len(s.Rules) > 0 {
+		first := &s.Rules[0]
+		b.Grow(len(s.Rules) * min(128, 8+8*len(first.Selectors)+16*len(first.Declarations)))
+	}
 	s.writeCSS(&b)
 	return b.String()
 }
@@ -201,13 +207,15 @@ func ScopeStylesheet(input, className string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	size := len(input)
 	for ruleIndex := range stylesheet.Rules {
+		size += len(stylesheet.Rules[ruleIndex].Selectors) * (len(className) + 1)
 		for selectorIndex := range stylesheet.Rules[ruleIndex].Selectors {
 			scopeSelector(&stylesheet.Rules[ruleIndex].Selectors[selectorIndex], className)
 		}
 	}
 	var b strings.Builder
-	b.Grow(len(input))
+	b.Grow(size)
 	stylesheet.writeCSS(&b)
 	return b.String(), nil
 }

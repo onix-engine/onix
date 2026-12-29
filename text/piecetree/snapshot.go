@@ -115,27 +115,31 @@ func snapshotJoin(l, r *snapshotNode) *snapshotNode {
 	}
 	return snapshotBranch(l, r)
 }
-func snapshotSplit(n *snapshotNode, offset int) (*snapshotNode, *snapshotNode) {
-	if offset <= 0 {
-		return nil, n
-	}
-	if offset >= n.bytes {
-		return n, nil
+
+// Rebuild only the paths to the edit boundaries. A spanning edit inserts
+// value on the left and removes the remaining prefix on the right.
+func snapshotReplace(n *snapshotNode, start, end int, value string) *snapshotNode {
+	if n == nil || start == 0 && end == n.bytes {
+		return snapshotBuild(strings.Clone(value))
 	}
 	if n.left == nil {
-		return snapshotLeafRange(n.origin, n.offset, n.offset+offset), snapshotLeafRange(n.origin, n.offset+offset, n.offset+n.bytes)
+		if n.bytes-(end-start)+len(value) <= pieceBytes {
+			return snapshotLeaf(n.text[:start] + value + n.text[end:])
+		}
+		left := snapshotLeafRange(n.origin, n.offset, n.offset+start)
+		right := snapshotLeafRange(n.origin, n.offset+end, n.offset+n.bytes)
+		return snapshotJoin(snapshotJoin(left, snapshotBuild(strings.Clone(value))), right)
 	}
-	left := n.left.bytes
-	if offset < left {
-		a, b := snapshotSplit(n.left, offset)
-		return a, snapshotJoin(b, n.right)
+	mid := n.left.bytes
+	if end <= mid {
+		return snapshotJoin(snapshotReplace(n.left, start, end, value), n.right)
 	}
-	if offset == left {
-		return n.left, n.right
+	if start >= mid {
+		return snapshotJoin(n.left, snapshotReplace(n.right, start-mid, end-mid, value))
 	}
-	a, b := snapshotSplit(n.right, offset-left)
-	return snapshotJoin(n.left, a), b
+	return snapshotJoin(snapshotReplace(n.left, start, mid, value), snapshotReplace(n.right, 0, end-mid, ""))
 }
+
 func snapshotBuild(value string) *snapshotNode {
 	if len(value) <= pieceBytes {
 		return snapshotLeaf(value)
@@ -192,12 +196,6 @@ func snapshotLeafRange(origin string, start, end int) *snapshotNode {
 	return &snapshotNode{text: value, origin: origin, offset: start, bytes: end - start, runes: utf8.RuneCountInString(value), breaks: strings.Count(value, "\n"), height: 1}
 }
 
-func (s Snapshot) root() *snapshotNode {
-	if s.state != nil {
-		return s.state.root
-	}
-	return snapshotBuild(s.flat)
-}
 func (s Snapshot) check(start, end int) {
 	if start < 0 || end < start || end > s.Len() {
 		panic("piecetree: invalid snapshot range")
@@ -217,15 +215,13 @@ func (s Snapshot) Replace(start, end int, value string) Snapshot {
 	if end-start == len(value) && s.rangeEqual(start, end, value) {
 		return s
 	}
-	root := s.root()
-	var l, r *snapshotNode
-	if root != nil {
-		l, r = snapshotSplit(root, start)
-		if r != nil {
-			_, r = snapshotSplit(r, end-start)
-		}
+	var root *snapshotNode
+	if s.state != nil {
+		root = s.state.root
+	} else if start != 0 || end != len(s.flat) {
+		root = snapshotBuild(s.flat)
 	}
-	root = snapshotJoin(snapshotJoin(l, snapshotBuild(strings.Clone(value))), r)
+	root = snapshotReplace(root, start, end, value)
 	if root == nil {
 		return Snapshot{}
 	}

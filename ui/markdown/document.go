@@ -83,11 +83,47 @@ func markdownAttributes(node ast.Node) []uinode.Attribute {
 
 func (b *markdownNodeBuilder) appendMarkdownChildren(parent *uinode.Node, node ast.Node, source []byte) bool {
 	for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+		if text, ok := child.(*ast.Text); ok {
+			child = b.appendTextRun(parent, text, source)
+			continue
+		}
 		if !b.appendMarkdownNode(parent, child, source) {
 			return false
 		}
 	}
 	return true
+}
+
+func (b *markdownNodeBuilder) appendTextRun(parent *uinode.Node, text *ast.Text, source []byte) *ast.Text {
+	// Borrow a single span for adjacent text, including soft breaks
+	// only when the source has exactly the newline we would emit.
+	segment := text.Segment
+	for !text.HardLineBreak() && !segment.ForceNewline {
+		next, ok := text.NextSibling().(*ast.Text)
+		if !ok || next.Segment.Padding != 0 || next.Segment.ForceNewline {
+			break
+		}
+		start := segment.Stop
+		if text.SoftLineBreak() {
+			if start >= len(source) || source[start] != '\n' {
+				break
+			}
+			start++
+		}
+		if next.Segment.Start != start {
+			break
+		}
+		segment.Stop = next.Segment.Stop
+		text = next
+	}
+	b.markdownText(parent, segment.Value(source))
+	if text.HardLineBreak() {
+		b.markdownElement(parent, "br")
+	}
+	if text.HardLineBreak() || text.SoftLineBreak() {
+		b.markdownText(parent, "\n")
+	}
+	return text
 }
 
 func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.Node, source []byte) bool {
@@ -114,7 +150,9 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 		item := b.markdownElement(parent, "li", markdownAttributes(node)...)
 		marker := b.markdownElement(item, "span", uinode.Attribute{Name: "class", Value: "markdown-list-marker"})
 		if list, ok := node.Parent().(*ast.List); ok && list.IsOrdered() {
-			b.markdownText(marker, strconv.Itoa(markdownListItemNumber(value))+". ")
+			ordinal := max(list.Start, 1) + len(parent.Children) - 1
+			var buf [24]byte
+			b.markdownText(marker, append(strconv.AppendInt(buf[:0], int64(ordinal), 10), '.', ' '))
 		} else {
 			b.markdownText(marker, "• ")
 		}
@@ -128,15 +166,6 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 		return true
 	case *ast.FencedCodeBlock:
 		b.appendMarkdownCodeBlock(parent, value, source)
-		return true
-	case *ast.Text:
-		b.markdownText(parent, value.Segment.Value(source))
-		if value.HardLineBreak() {
-			b.markdownElement(parent, "br")
-			b.markdownText(parent, "\n")
-		} else if value.SoftLineBreak() {
-			b.markdownText(parent, "\n")
-		}
 		return true
 	case *ast.String:
 		b.markdownText(parent, value.Value)

@@ -2059,6 +2059,8 @@ func TestNumberInputStepUsesStableDecimalPrecision(t *testing.T) {
 		{value: "-27.9", step: 0.1, direction: 1, want: "-27.8"},
 		{value: "0.3", step: 0.1, direction: -1, want: "0.2"},
 		{value: "1.23", step: 0.01, direction: 1, want: "1.24"},
+		{value: "0", step: 0.00000045, direction: 1, want: "0.00000045"},
+		{value: "-0.1", step: 0.1, direction: 1, want: "0"},
 	}
 	for _, test := range tests {
 		got, changed := StepNumberInputValue(test.value, NumberInput{Step: test.step}, test.direction)
@@ -3911,5 +3913,12 @@ func TestTabBorderRectsFollowSelectedItem(t *testing.T) {
 		if count != 2 || world.EntityCount() != entities {
 			t.Fatalf("switching tab borders changed item or entity count: %d, %d", count, world.EntityCount())
 		}
+	}
+}
+
+func BenchmarkNumberInputStep(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		StepNumberInputValue("12.34", NumberInput{Step: 0.01}, 1)
 	}
 }

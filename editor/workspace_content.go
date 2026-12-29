@@ -3,7 +3,6 @@ package editor
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -277,8 +276,8 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 			animationProperty = p
 		}
 		v := value.Field(p.Index)
-		path := pointer + "/" + p.Name
 		if p.Name == "size" || p.Name == "anchor" {
+			path := b.join(pointer, "/", p.Name)
 			if p.Name == "size" {
 				if v.IsNil() {
 					v = reflect.ValueOf([2]float32{})
@@ -316,18 +315,18 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 	a.transform(b, target, base+"/transform", element.Transform)
 	a.sectionEnd(b)
 	for _, p := range attached[:attachedCount] {
-		path := pointer + "/" + p.Name
+		path := b.join(pointer, "/", p.Name)
 		if implicit && p.Name == "sprite" {
-			a.section(b, "content:"+path, p.Label)
+			a.section(b, b.join("content:", path), p.Label)
 		} else {
-			a.sectionWithRemove(b, "content:"+path, p.Label, "remove:"+url.PathEscape(string(target))+"|"+path)
+			a.sectionWithRemove(b, b.join("content:", path), p.Label, b.join("remove:", b.escapeTarget(target), "|", path))
 		}
 		a.contentProperty(b, target, path, p, value.Field(p.Index))
 		a.sectionEnd(b)
 	}
 	if detail := &a.animation.Detail; detail.Animation != nil && index != a.animation.ElementIndex {
 		path := detail.AnimationPointer
-		a.sectionWithRemove(b, "content:"+path, animationProperty.Label, "remove:"+url.PathEscape(string(target))+"|"+path)
+		a.sectionWithRemove(b, b.join("content:", path), animationProperty.Label, b.join("remove:", b.escapeTarget(target), "|", path))
 		a.contentProperty(b, target, path, animationProperty, reflect.ValueOf(detail.Animation))
 		a.sectionEnd(b)
 	}
@@ -345,7 +344,7 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 		picker.text("p", "empty", "All components are already added.", "class", "muted")
 	}
 	for _, p := range available[:count] {
-		a.contentAddButton(picker, target, pointer+"/"+p.Name, p, p.Label, "role", "menuitem")
+		a.contentAddButton(picker, target, picker.join(pointer, "/", p.Name), p, p.Label, "role", "menuitem")
 	}
 	picker.close()
 }
@@ -372,8 +371,8 @@ func (a *ModuleEditor) definitionComponents(b, picker *editorVNodeView, target D
 		attachedCount++
 	}
 	for _, p := range attached[:attachedCount] {
-		path := "/components/" + p.Name
-		a.sectionWithRemove(b, "content:"+path, p.Label, "remove:"+url.PathEscape(string(target))+"|"+path)
+		path := b.join("/components/", p.Name)
+		a.sectionWithRemove(b, b.join("content:", path), p.Label, b.join("remove:", b.escapeTarget(target), "|", path))
 		a.contentProperty(b, target, path, p, value.Field(p.Index))
 		a.sectionEnd(b)
 	}
@@ -391,19 +390,19 @@ func (a *ModuleEditor) definitionComponents(b, picker *editorVNodeView, target D
 		picker.text("p", "empty", "All components are already added.", "class", "muted")
 	}
 	for _, p := range available[:count] {
-		a.contentAddButton(picker, target, "/components/"+p.Name, p, p.Label, "role", "menuitem")
+		a.contentAddButton(picker, target, picker.join("/components/", p.Name), p, p.Label, "role", "menuitem")
 	}
 	picker.close()
 }
 
 func (a *ModuleEditor) contentAddButton(b *editorVNodeView, target DocumentID, pointer string, p *workspaceContentProperty, label string, attrs ...string) {
-	id := "content-add:" + url.PathEscape(string(target)) + "|" + pointer
+	id := b.join("content-add:", b.escapeTarget(target), "|", pointer)
 	a.fields[id] = workspaceField{Target: target, Pointer: pointer, Kind: "content-add", Value: p.Initial, Axis: -1}
 	b.open("button", id, "id", id, "type", "button")
 	for i := 0; i < len(attrs); i += 2 {
 		b.attr(attrs[i], attrs[i+1])
 	}
-	b.text("img", "icon", "", "src", workspaceSectionIcon("content:/components/"+p.Name), "alt", "")
+	b.text("img", "icon", "", "src", b.sectionIcon(p.Name), "alt", "")
 	b.text("span", "label", label)
 	b.close()
 }
@@ -570,7 +569,7 @@ func (a *ModuleEditor) contentGroup(b *editorVNodeView, target DocumentID, point
 	b.open("legend", "label", "class", "content-properties-title")
 	b.text("span", "label", p.Label)
 	if p.Optional && !value.IsNil() {
-		detailRemoveButton(b, "remove:"+url.PathEscape(string(target))+"|"+pointer, p.Label)
+		detailRemoveButton(b, b.join("remove:", b.escapeTarget(target), "|", pointer), p.Label)
 	}
 	b.close()
 	if p.Optional && value.IsNil() {

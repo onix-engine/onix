@@ -9,6 +9,38 @@ import (
 	"github.com/onix-engine/onix/internal/errutil"
 )
 
+// Each list owns its block until it publishes a capped slice. Nested
+// selectors cannot append into a list still being parsed.
+type sheetParser struct {
+	selectors []Selector
+	parts     []CompoundSelector
+	classes   []string
+	decls     []Declaration
+	Tokenizer
+}
+
+type ruleItem interface {
+	Selector | CompoundSelector | string | Declaration
+}
+
+func (p *sheetParser) beginList[T ruleItem](spare *[]T) []T {
+	items := *spare
+	*spare = nil
+	// A nil tail means the first list or an outer list still in progress.
+	// Only batch allocations after a completed list exhausts its block.
+	if items != nil && cap(items) == 0 {
+		return make([]T, 0, min(64, 1+(len(p.input)-p.pos)/40))
+	}
+	return items
+}
+
+func endList[T ruleItem](spare *[]T, items []T) []T {
+	if cap(items)-len(items) >= cap(*spare) {
+		*spare = items[len(items):]
+	}
+	return items[:len(items):len(items)]
+}
+
 func Parse(input string) (*Stylesheet, error) {
 	return ParseParts(input)
 }
@@ -17,11 +49,12 @@ func Parse(input string) (*Stylesheet, error) {
 // source has its own token boundaries and appends directly to the result.
 func ParseParts(parts ...string) (*Stylesheet, error) {
 	stylesheet := &Stylesheet{}
+	var tokenizer sheetParser
 	for _, part := range parts {
 		if part == "" {
 			continue
 		}
-		tokenizer := Tokenizer{input: part}
+		tokenizer.Tokenizer = Tokenizer{input: part}
 		rules, err := parseRuleList(&tokenizer, stylesheet, stylesheet.Rules, nil, false)
 		if err != nil {
 			return nil, err
@@ -31,7 +64,7 @@ func ParseParts(parts ...string) (*Stylesheet, error) {
 	return stylesheet, nil
 }
 
-func parseRuleList(tokenizer *Tokenizer, stylesheet *Stylesheet, rules []Rule, inherited []RuleCondition, stopOnRBrace bool) ([]Rule, error) {
+func parseRuleList(tokenizer *sheetParser, stylesheet *Stylesheet, rules []Rule, inherited []RuleCondition, stopOnRBrace bool) ([]Rule, error) {
 	for {
 		token, err := tokenizer.Peek()
 		if err != nil {
@@ -84,7 +117,7 @@ func parseRuleList(tokenizer *Tokenizer, stylesheet *Stylesheet, rules []Rule, i
 
 // recoverRule discards a malformed qualified rule and resumes after its
 // balanced block. CSS syntax errors do not invalidate unrelated later rules.
-func recoverRule(tokenizer *Tokenizer) (bool, error) {
+func recoverRule(tokenizer *sheetParser) (bool, error) {
 	depth, foundBlock := 0, false
 	for {
 		token, err := tokenizer.Next()
@@ -113,8 +146,8 @@ func recoverRule(tokenizer *Tokenizer) (bool, error) {
 	}
 }
 
-func parseRule(tokenizer *Tokenizer, inherited []RuleCondition) (Rule, error) {
-	selectors, err := parseSelectorList(tokenizer)
+func parseRule(tokenizer *sheetParser, inherited []RuleCondition) (Rule, error) {
+	selectors, err := parseSelectorList(tokenizer, false)
 	if err != nil {
 		return Rule{}, err
 	}
@@ -132,7 +165,7 @@ func parseRule(tokenizer *Tokenizer, inherited []RuleCondition) (Rule, error) {
 	return Rule{Selectors: selectors, Declarations: declarations, Conditions: cloneConditions(inherited)}, nil
 }
 
-func parseAtRule(tokenizer *Tokenizer, stylesheet *Stylesheet, inherited []RuleCondition) ([]Rule, error) {
+func parseAtRule(tokenizer *sheetParser, stylesheet *Stylesheet, inherited []RuleCondition) ([]Rule, error) {
 	token, err := tokenizer.Next()
 	if err != nil {
 		return nil, err
@@ -172,7 +205,7 @@ func parseAtRule(tokenizer *Tokenizer, stylesheet *Stylesheet, inherited []RuleC
 	}
 }
 
-func parseAtRulePrelude(tokenizer *Tokenizer) (string, TokenType, error) {
+func parseAtRulePrelude(tokenizer *sheetParser) (string, TokenType, error) {
 	var builder strings.Builder
 	depthParen := 0
 	depthBracket := 0
@@ -222,7 +255,7 @@ func parseAtRulePrelude(tokenizer *Tokenizer) (string, TokenType, error) {
 	}
 }
 
-func skipAtRuleBlock(tokenizer *Tokenizer) ([]Rule, error) {
+func skipAtRuleBlock(tokenizer *sheetParser) ([]Rule, error) {
 	depth := 1
 	for depth > 0 {
 		token, err := tokenizer.Next()
@@ -254,48 +287,48 @@ func cloneConditions(input []RuleCondition) []RuleCondition {
 	return append([]RuleCondition(nil), input...)
 }
 
-func parseSelectorList(tokenizer *Tokenizer) ([]Selector, error) {
-	selectors := []Selector{}
+func parseSelectorList(tokenizer *sheetParser, nested bool) ([]Selector, error) {
+	var selectors []Selector
 	for {
-		if err := skipWhitespace(tokenizer); err != nil {
+		if err := tokenizer.skipWhitespace(); err != nil {
 			return nil, err
 		}
-
 		selector, err := parseSelector(tokenizer)
 		if err != nil {
 			return nil, err
 		}
+		if selectors == nil {
+			selectors = tokenizer.beginList(&tokenizer.selectors)
+		}
 		selectors = append(selectors, selector)
-
+		if err := tokenizer.skipWhitespace(); err != nil {
+			return nil, err
+		}
 		token, err := tokenizer.Peek()
 		if err != nil {
 			return nil, err
 		}
-
-		if token.Type == TokenWhitespace {
+		if token.Type == TokenComma {
 			if _, err := tokenizer.Next(); err != nil {
 				return nil, err
 			}
-			token, err = tokenizer.Peek()
-			if err != nil {
-				return nil, err
-			}
+			continue
 		}
-
-		switch token.Type {
-		case TokenComma:
+		if nested {
+			if token.Type != TokenDelim || token.Value != ")" {
+				return nil, errutil.Quoted("expected ',' or ')' in pseudo-class, got ", token.Value)
+			}
 			if _, err := tokenizer.Next(); err != nil {
 				return nil, err
 			}
-		case TokenLBrace:
-			return selectors, nil
-		default:
+		} else if token.Type != TokenLBrace {
 			return nil, errutil.Quoted("expected ',' or '{' after selector, got ", token.Value)
 		}
+		return endList(&tokenizer.selectors, selectors), nil
 	}
 }
 
-func skipWhitespace(tokenizer *Tokenizer) error {
+func (tokenizer *Tokenizer) skipWhitespace() error {
 	for {
 		token, err := tokenizer.Peek()
 		if err != nil {
@@ -310,13 +343,12 @@ func skipWhitespace(tokenizer *Tokenizer) error {
 	}
 }
 
-func parseSelector(tokenizer *Tokenizer) (Selector, error) {
-	parts := make([]CompoundSelector, 0, 2)
+func parseSelector(tokenizer *sheetParser) (Selector, error) {
 	part, err := parseCompoundSelector(tokenizer)
 	if err != nil {
 		return Selector{}, err
 	}
-	parts = append(parts, part)
+	parts := append(tokenizer.beginList(&tokenizer.parts), part)
 
 	for {
 		token, err := tokenizer.Peek()
@@ -329,7 +361,7 @@ func parseSelector(tokenizer *Tokenizer) (Selector, error) {
 			if _, err := tokenizer.Next(); err != nil {
 				return Selector{}, err
 			}
-			if err := skipWhitespace(tokenizer); err != nil {
+			if err := tokenizer.skipWhitespace(); err != nil {
 				return Selector{}, err
 			}
 			token, err = tokenizer.Peek()
@@ -337,7 +369,7 @@ func parseSelector(tokenizer *Tokenizer) (Selector, error) {
 				return Selector{}, err
 			}
 			if selectorBoundary(token) {
-				return Selector{Parts: parts}, nil
+				break
 			}
 			if token.Type == TokenDelim && (token.Value == ">" || token.Value == "+" || token.Value == "~") {
 				if _, err := tokenizer.Next(); err != nil {
@@ -368,11 +400,11 @@ func parseSelector(tokenizer *Tokenizer) (Selector, error) {
 				relation = combinatorSibling
 			}
 		} else {
-			return Selector{Parts: parts}, nil
+			break
 		}
 
 		if relation != combinatorDescendant {
-			if err := skipWhitespace(tokenizer); err != nil {
+			if err := tokenizer.skipWhitespace(); err != nil {
 				return Selector{}, err
 			}
 		}
@@ -383,16 +415,18 @@ func parseSelector(tokenizer *Tokenizer) (Selector, error) {
 		part.Combinator = relation
 		parts = append(parts, part)
 	}
+	return Selector{Parts: endList(&tokenizer.parts, parts)}, nil
 }
 
 func selectorBoundary(token Token) bool {
 	return token.Type == TokenLBrace || token.Type == TokenComma || (token.Type == TokenDelim && token.Value == ")")
 }
 
-func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
+func parseCompoundSelector(tokenizer *sheetParser) (CompoundSelector, error) {
 	part := CompoundSelector{}
 	consumed := false
 
+tokens:
 	for {
 		token, err := tokenizer.Peek()
 		if err != nil {
@@ -414,7 +448,7 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 				if !consumed {
 					return CompoundSelector{}, errutil.Quoted("expected selector, got ", token.Value)
 				}
-				return part, nil
+				break tokens
 			}
 			if _, err := tokenizer.Next(); err != nil {
 				return CompoundSelector{}, err
@@ -444,6 +478,9 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 			if classToken.Type != TokenIdent {
 				return CompoundSelector{}, errors.New("expected class name after '.'")
 			}
+			if part.Classes == nil {
+				part.Classes = tokenizer.beginList(&tokenizer.classes)
+			}
 			part.Classes = append(part.Classes, classToken.Value)
 			consumed = true
 		case TokenLBracket:
@@ -464,16 +501,20 @@ func parseCompoundSelector(tokenizer *Tokenizer) (CompoundSelector, error) {
 			if !consumed {
 				return CompoundSelector{}, errutil.Quoted("expected selector, got ", token.Value)
 			}
-			return part, nil
+			break tokens
 		}
 	}
+	if part.Classes != nil {
+		part.Classes = endList(&tokenizer.classes, part.Classes)
+	}
+	return part, nil
 }
 
-func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
+func parseAttributeSelector(tokenizer *sheetParser) (AttributeSelector, error) {
 	if _, err := tokenizer.Next(); err != nil {
 		return AttributeSelector{}, err
 	}
-	if err := skipWhitespace(tokenizer); err != nil {
+	if err := tokenizer.skipWhitespace(); err != nil {
 		return AttributeSelector{}, err
 	}
 	name, err := tokenizer.Next()
@@ -483,7 +524,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 	if name.Type != TokenIdent {
 		return AttributeSelector{}, errors.New("expected attribute name after '['")
 	}
-	if err := skipWhitespace(tokenizer); err != nil {
+	if err := tokenizer.skipWhitespace(); err != nil {
 		return AttributeSelector{}, err
 	}
 	selector := AttributeSelector{Name: strings.ToLower(name.Value)}
@@ -507,7 +548,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 	if selector.Operator != "=" && selector.Operator != "~=" && selector.Operator != "|=" && selector.Operator != "^=" && selector.Operator != "$=" && selector.Operator != "*=" {
 		return AttributeSelector{}, errutil.Quoted("unsupported attribute operator ", selector.Operator)
 	}
-	if err := skipWhitespace(tokenizer); err != nil {
+	if err := tokenizer.skipWhitespace(); err != nil {
 		return AttributeSelector{}, err
 	}
 	value, err := tokenizer.Next()
@@ -518,7 +559,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		return AttributeSelector{}, errutil.Quoted("expected attribute value after ", selector.Operator)
 	}
 	selector.Value = value.Value
-	if err := skipWhitespace(tokenizer); err != nil {
+	if err := tokenizer.skipWhitespace(); err != nil {
 		return AttributeSelector{}, err
 	}
 	modifier, err := tokenizer.Peek()
@@ -534,7 +575,7 @@ func parseAttributeSelector(tokenizer *Tokenizer) (AttributeSelector, error) {
 		default:
 			return AttributeSelector{}, errutil.Quoted("unsupported attribute modifier ", modifier.Value)
 		}
-		if err := skipWhitespace(tokenizer); err != nil {
+		if err := tokenizer.skipWhitespace(); err != nil {
 			return AttributeSelector{}, err
 		}
 	}
@@ -557,7 +598,7 @@ func isAttributeOperatorStart(value string) bool {
 	}
 }
 
-func parsePseudoClass(tokenizer *Tokenizer) (PseudoClass, error) {
+func parsePseudoClass(tokenizer *sheetParser) (PseudoClass, error) {
 	if _, err := tokenizer.Next(); err != nil {
 		return PseudoClass{}, err
 	}
@@ -580,7 +621,7 @@ func parsePseudoClass(tokenizer *Tokenizer) (PseudoClass, error) {
 		return PseudoClass{}, err
 	}
 	if pseudoClass.Name == "not" || pseudoClass.Name == "is" || pseudoClass.Name == "where" {
-		selectors, err := parsePseudoSelectorList(tokenizer)
+		selectors, err := parseSelectorList(tokenizer, true)
 		if err != nil {
 			return PseudoClass{}, err
 		}
@@ -602,41 +643,7 @@ func parsePseudoClass(tokenizer *Tokenizer) (PseudoClass, error) {
 	return pseudoClass, nil
 }
 
-func parsePseudoSelectorList(tokenizer *Tokenizer) ([]Selector, error) {
-	selectors := []Selector{}
-	for {
-		if err := skipWhitespace(tokenizer); err != nil {
-			return nil, err
-		}
-		selector, err := parseSelector(tokenizer)
-		if err != nil {
-			return nil, err
-		}
-		selectors = append(selectors, selector)
-		if err := skipWhitespace(tokenizer); err != nil {
-			return nil, err
-		}
-		token, err := tokenizer.Peek()
-		if err != nil {
-			return nil, err
-		}
-		if token.Type == TokenComma {
-			if _, err := tokenizer.Next(); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if token.Type == TokenDelim && token.Value == ")" {
-			if _, err := tokenizer.Next(); err != nil {
-				return nil, err
-			}
-			return selectors, nil
-		}
-		return nil, errutil.Quoted("expected ',' or ')' in pseudo-class, got ", token.Value)
-	}
-}
-
-func readPseudoFunctionValue(tokenizer *Tokenizer) (string, error) {
+func readPseudoFunctionValue(tokenizer *sheetParser) (string, error) {
 	var builder strings.Builder
 	depth := 1
 	for {
@@ -662,12 +669,15 @@ func readPseudoFunctionValue(tokenizer *Tokenizer) (string, error) {
 	}
 }
 
-func parseDeclarations(tokenizer *Tokenizer) []Declaration {
+func parseDeclarations(tokenizer *sheetParser) []Declaration {
 	var declarations []Declaration
 	for declaration := range tokenizer.declarations(true) {
+		if declarations == nil {
+			declarations = tokenizer.beginList(&tokenizer.decls)
+		}
 		declarations = append(declarations, declaration)
 	}
-	return declarations
+	return endList(&tokenizer.decls, declarations)
 }
 
 // InlineDeclarations streams a style attribute with the same declaration

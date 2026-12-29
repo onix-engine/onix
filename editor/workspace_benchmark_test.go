@@ -102,3 +102,63 @@ func BenchmarkWorkspaceDraftField(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkWorkspaceSceneTree(b *testing.B) {
+	a := ModuleEditor{Document: &WorkspaceDocument{Active: "main.json"}, rowByID: make(map[string]int)}
+	var view editorVNodeView
+	modules := make([]compiler.ModInstanceSpec, 1000)
+	for i := range modules {
+		modules[i].ID = fmt.Sprintf("demoModule%d", i)
+	}
+	update := func() {
+		clear(a.rowByID)
+		a.rows = a.rows[:0]
+		view.reset()
+		a.sceneTree(&view, "main.json", modules, "", 0, false)
+		view.nodes()
+	}
+	update()
+	b.ReportAllocs()
+	for b.Loop() {
+		update()
+	}
+}
+
+func TestWorkspaceRetainedFormatting(t *testing.T) {
+	a := ModuleEditor{Document: &WorkspaceDocument{Active: "main.json"}, rowByID: make(map[string]int), fields: make(map[string]workspaceField), controlValues: make(map[string]string)}
+	frame := &editorDialogFrame{}
+	a.dialogUI.htmlDialogFrames = map[string]*editorDialogFrame{"test": frame}
+	var view editorVNodeView
+	modules := []compiler.ModInstanceSpec{{ID: "one"}, {ID: "two"}}
+	update := func() {
+		clear(a.fields)
+		clear(a.controlValues)
+		clear(a.rowByID)
+		a.rows = a.rows[:0]
+		view.reset()
+		a.sceneTree(&view, "main.json", modules, "", 0, false)
+		a.sectionWithRemove(&view, "content:/components/sprite", "Sprite", "remove:sprite")
+		a.vector(&view, "test", "/position", "Position", nil, axesXYZ, 0)
+		a.sectionEnd(&view)
+		view.nodes()
+		frame.reset(rect{}, rect{})
+		a.dialogElement("test", "label", 24, 32, 380, 64)
+	}
+	update()
+	if n := testing.AllocsPerRun(100, update); n != 0 {
+		t.Fatalf("stable rows, fields and dialog allocated %g times", n)
+	}
+	if got := frame.Elements["label"].Style; got != "position:absolute;left:24px;top:32px;width:380px;height:64px" {
+		t.Fatal(got)
+	}
+	a.Document.Active = "other.json"
+	update()
+	if a.rows[0].Control != "tree-select:main.json/one" || len(a.rowByID) != 0 {
+		t.Fatalf("wrong inactive row: %+v", a.rows[0])
+	}
+	modules[0], modules[1] = modules[1], modules[0]
+	update()
+	if a.rows[0].Control != "tree-select:main.json/two" {
+		t.Fatal("reused a displaced control")
+	}
+}

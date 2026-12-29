@@ -64,3 +64,17 @@ func TestTextContentSingleValueAllocations(t *testing.T) {
 		t.Fatalf("nested single text allocated %g times", allocs)
 	}
 }
+
+func TestNodeStringEscaping(t *testing.T) {
+	doc := NewDocument()
+	p := NewElement("p")
+	p.SetAttr("title", "a\"b")
+	p.SetAttr("id", "foo")
+	p.AppendChild(NewText("a\nb\\c"))
+	p.AppendChild(NewText("界"))
+	doc.AppendChild(p)
+	want := "#document\n  <p id=\"foo\" title=\"a\\\"b\">\n    \"a\\nb\\\\c\"\n    \"界\""
+	if got := doc.String(); got != want {
+		t.Fatalf("node dump = %q, want %q", got, want)
+	}
+}

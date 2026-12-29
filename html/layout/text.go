@@ -1466,8 +1466,8 @@ func shapeToken(face *font.Face, token textToken, fontSize, letterSpacing float6
 		key = textShapeKey{face: weak.Make(face), text: token.Text, fontSizeBits: math.Float64bits(fontSize), letterSpacingBits: math.Float64bits(letterSpacing)}
 		textShapeCache.Lock()
 		result, ok := textShapeCache.entries[key]
-		if !ok && token.preformatted && ctx != nil {
-			// One-off IDs in logs and code use the line workspace. Only a
+		if !ok && ctx != nil && (token.preformatted || ctx.retained != nil && ctx.retained.pass > 1 || token.Text[0] >= '0' && token.Text[0] <= '9') {
+			// Changing counters and one-off IDs use the line workspace. Only a
 			// repeated token earns a cloned key and an immutable glyph slice.
 			// Fingerprints control admission; lookup always checks the full key.
 			hash := maphash.String(textShapeCache.seed, token.Text)

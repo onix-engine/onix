@@ -569,3 +569,27 @@ func BenchmarkContinuousTextEdit(b *testing.B) {
 		continuousTextEditResult = value
 	})
 }
+
+func TestSanitizeTextSpansAndLimits(t *testing.T) {
+	const mixed = "x\xff\xfe界\r\ny\r\t\x00z\u0085\ufffd"
+	for _, tc := range []struct {
+		want      string
+		limit     int
+		multiline bool
+	}{{"x�界\ny\n\tz�", -1, true}, {"x�界yz�", -1, false}, {"x�界\n", 4, true}, {"x�界y", 4, false}, {"", 0, true}} {
+		got, n := cleanText(mixed, tc.multiline, tc.limit)
+		if got != tc.want || n != utf8.RuneCountInString(tc.want) {
+			t.Fatalf("cleanText(%t,%d) = %q, %d", tc.multiline, tc.limit, got, n)
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() { sanitizeText("Hello, 世界\n", true) }); n != 0 {
+		t.Fatalf("unchanged text allocated %g times", n)
+	}
+}
+func BenchmarkSanitizePaste(b *testing.B) {
+	value := strings.Repeat("abc\r\ndef\rghi\t\x01j\n", 4096)
+	b.ReportAllocs()
+	for b.Loop() {
+		sanitizeText(value, true)
+	}
+}

@@ -27,9 +27,19 @@ func NewOpenGLDriver(surface NativeSurface) (Driver, error) {
 	}
 	return initializeGLDriver(&openGLESDriver{glContext: glContext{native: native}, width: surface.Width, height: surface.Height, viewport: Rect{Width: int32(surface.Width), Height: int32(surface.Height)}, frameIndex: glesFramesInFlight - 1})
 }
+
+var desktopShaderReplacer = strings.NewReplacer(
+	"#version 300 es", "#version 330 core",
+	"precision highp float;", "", "precision highp int;", "",
+	"precision mediump float;", "", "precision mediump int;", "",
+	"precision lowp float;", "", "precision lowp int;", "",
+	"highp ", "", "mediump ", "", "lowp ", "",
+)
+
 func platformGLShaderSource(source string) string {
-	return strings.NewReplacer("#version 300 es", "#version 330 core", "precision highp float;", "", "precision highp int;", "", "precision mediump float;", "", "precision mediump int;", "", "precision lowp float;", "", "precision lowp int;", "", "highp ", "", "mediump ", "", "lowp ", "").Replace(source)
+	return desktopShaderReplacer.Replace(source)
 }
+
 func (d *openGLESDriver) swapContextBuffers() error {
 	if C.onix_gl_context_swap(d.native) == 0 {
 		return errors.New("render: OpenGL swap failed")

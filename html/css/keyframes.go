@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func parseKeyframes(tokenizer *Tokenizer, prelude string, conditions []RuleCondition) (Keyframes, error) {
+func parseKeyframes(tokenizer *sheetParser, prelude string, conditions []RuleCondition) (Keyframes, error) {
 	result := Keyframes{Conditions: cloneConditions(conditions)}
 	nameToken := NewTokenizer(prelude)
 	name, err := nameToken.Next()
@@ -23,14 +23,14 @@ func parseKeyframes(tokenizer *Tokenizer, prelude string, conditions []RuleCondi
 			result.Name = ""
 		}
 	}
-	if err := skipWhitespace(nameToken); err != nil {
+	if err := nameToken.skipWhitespace(); err != nil {
 		return result, err
 	}
 	if end, _ := nameToken.Next(); end.Type != TokenEOF {
 		result.Name = ""
 	}
 	for {
-		if err := skipWhitespace(tokenizer); err != nil {
+		if err := tokenizer.skipWhitespace(); err != nil {
 			return result, err
 		}
 		token, err := tokenizer.Peek()
@@ -54,7 +54,7 @@ func parseKeyframes(tokenizer *Tokenizer, prelude string, conditions []RuleCondi
 		declarations := parseDeclarations(tokenizer)
 		frame := Keyframe{Declarations: declarations}
 		valid := true
-		for _, selector := range strings.Split(selectors, ",") {
+		for selector := range strings.SplitSeq(selectors, ",") {
 			selector = strings.TrimSpace(selector)
 			var offset float64
 			switch strings.ToLower(selector) {

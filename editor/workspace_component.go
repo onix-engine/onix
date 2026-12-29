@@ -281,6 +281,7 @@ func renderWorkspaceScenes(context html.RenderContext[workspaceComponentProps, w
 		view.Keyed("rows", b.nodes())
 		return
 	}
+	sceneCount := b.indexed("", len(a.Document.Spec.Scenes))
 	for index, id := range a.Document.Spec.Scenes {
 		doc := a.Document.Scenes[id]
 		dirty := ""
@@ -290,13 +291,13 @@ func renderWorkspaceScenes(context html.RenderContext[workspaceComponentProps, w
 		expanded := !a.collapsedScenes[id]
 		arrow := "onix-leftbar/arrow.svg"
 		if !expanded {
-			arrow += "#right"
+			arrow = "onix-leftbar/arrow.svg#right"
 		}
-		control := "scene:" + url.PathEscape(string(id))
+		control := b.join("scene:", url.PathEscape(string(id)))
 		b.open("li", control, "role", "none")
-		b.open("button", control, "id", control, "type", "button", "class", "scene-tree-heading", "role", "treeitem", "aria-label", string(id), "aria-selected", strconv.FormatBool(id == a.Document.Active && a.Selected == ""), "aria-level", "1", "aria-posinset", strconv.Itoa(index+1), "aria-setsize", strconv.Itoa(len(a.Document.Spec.Scenes)), "aria-expanded", strconv.FormatBool(expanded))
+		b.open("button", control, "id", control, "type", "button", "class", "scene-tree-heading", "role", "treeitem", "aria-label", string(id), "aria-selected", strconv.FormatBool(id == a.Document.Active && a.Selected == ""), "aria-level", "1", "aria-posinset", b.indexed("", index+1), "aria-setsize", sceneCount, "aria-expanded", strconv.FormatBool(expanded))
 		b.text("img", "icon", "", "src", arrow, "alt", "")
-		b.text("span", "label", strings.TrimSuffix(string(id), ".json")+dirty)
+		b.text("span", "label", b.join(strings.TrimSuffix(string(id), ".json"), dirty))
 		b.close()
 		b.close()
 		if expanded {
@@ -306,22 +307,53 @@ func renderWorkspaceScenes(context html.RenderContext[workspaceComponentProps, w
 	view.Keyed("rows", b.nodes())
 }
 
+func (b *editorVNodeView) treeLevel(depth, size int) (level, padding, count string) {
+	level = b.indexed("", depth+1)
+	buf := strconv.AppendInt(append(b.scratch, "padding-left:"...), int64(depth*14+5), 10)
+	padding = b.retain(append(buf, "px"...))
+	if size > 0 {
+		count = b.indexed("", size)
+	}
+	return
+}
+
+// The active scene uses unescaped select IDs. A reordered row or a change
+// of active scene must not reuse a different control's ID.
+func (a *ModuleEditor) appendTreeRow(row workspaceTreeRow) string {
+	i := len(a.rows)
+	if i < cap(a.rows) {
+		prev := a.rows[:i+1][i]
+		row.Control = prev.Control
+		if row != prev || row.isModule() && strings.HasPrefix(row.Control, "select:") != (row.Scene == a.Document.Active) {
+			row.Control = ""
+		}
+	}
+	if row.Control == "" {
+		row.Control = a.treeRowControlID(row)
+	}
+	a.rows = append(a.rows, row)
+	return row.Control
+}
+
 func (a *ModuleEditor) sceneTree(b *editorVNodeView, sceneID project.SceneID, values []compiler.ModInstanceSpec, parent string, depth int, edit bool) {
+	if len(values) == 0 {
+		return
+	}
+	level, padding, count := b.treeLevel(depth, len(values))
 	for i, instance := range values {
 		row := workspaceTreeRow{Scene: sceneID, ID: instance.ID, Parent: parent, Index: i, Depth: depth, Mod: instance.Mod}
-		a.rows = append(a.rows, row)
 		if sceneID == a.Document.Active {
-			a.rowByID[instance.ID] = row
+			a.rowByID[instance.ID] = len(a.rows)
 		}
 		collapsed := a.moduleCollapsed(workspaceModuleKey{Scene: sceneID, ID: instance.ID})
 		icon := "onix-leftbar/component.svg"
-		control := a.treeRowControlID(row)
-		b.open("li", string(sceneID)+"/"+instance.ID, "role", "none")
-		b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", instance.ID, "aria-selected", strconv.FormatBool(sceneID == a.Document.Active && a.isSelected(instance.ID) && a.selectedElement == "" && a.selectedResource == "" && a.selectedSlot == "" && !a.slotCreating), "aria-level", strconv.Itoa(depth+1), "aria-posinset", strconv.Itoa(i+1), "aria-setsize", strconv.Itoa(len(values)), "style", "padding-left:"+strconv.Itoa(depth*14+5)+"px")
+		control := a.appendTreeRow(row)
+		b.open("li", b.join(string(sceneID), "/", instance.ID), "role", "none")
+		b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", instance.ID, "aria-selected", strconv.FormatBool(sceneID == a.Document.Active && a.isSelected(instance.ID) && a.selectedElement == "" && a.selectedResource == "" && a.selectedSlot == "" && !a.slotCreating), "aria-level", level, "aria-posinset", b.indexed("", i+1), "aria-setsize", count, "style", padding)
 		if len(instance.Children) != 0 || edit {
 			icon = "onix-leftbar/arrow.svg"
 			if collapsed {
-				icon += "#right"
+				icon = "onix-leftbar/arrow.svg#right"
 			}
 			b.attr("aria-expanded", strconv.FormatBool(!collapsed))
 		}
@@ -352,15 +384,15 @@ func (a *ModuleEditor) sceneTree(b *editorVNodeView, sceneID project.SceneID, va
 
 func (a *ModuleEditor) moduleTreeGroup(b *editorVNodeView, sceneID project.SceneID, owner string, mod project.ModID, group, label string, depth int) bool {
 	row := workspaceTreeRow{Scene: sceneID, ID: owner, Mod: mod, Depth: depth, Group: group}
-	a.rows = append(a.rows, row)
-	control := a.treeRowControlID(row)
+	control := a.appendTreeRow(row)
+	level, padding, _ := b.treeLevel(depth, 0)
 	expanded := !a.sectionsCollapsed[control]
 	arrow := "onix-leftbar/arrow.svg"
 	if !expanded {
-		arrow += "#right"
+		arrow = "onix-leftbar/arrow.svg#right"
 	}
 	b.open("li", control, "role", "none")
-	b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", label, "aria-level", strconv.Itoa(depth+1), "aria-expanded", strconv.FormatBool(expanded), "style", "padding-left:"+strconv.Itoa(depth*14+5)+"px")
+	b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", label, "aria-level", level, "aria-expanded", strconv.FormatBool(expanded), "style", padding)
 	b.text("img", "icon", "", "src", arrow, "alt", "")
 	b.text("span", "label", label)
 	b.close()
@@ -374,6 +406,7 @@ func (a *ModuleEditor) moduleDeclarationTree[V any](b *editorVNodeView, row work
 		a.declarationNames = append(a.declarationNames, name)
 	}
 	slices.Sort(a.declarationNames)
+	level, padding, count := b.treeLevel(row.Depth, len(values))
 	for i, name := range a.declarationNames {
 		label, icon, title := describe(values[name])
 		row.Index = i
@@ -382,10 +415,9 @@ func (a *ModuleEditor) moduleDeclarationTree[V any](b *editorVNodeView, row work
 		} else {
 			row.Resource = name
 		}
-		a.rows = append(a.rows, row)
-		control := a.treeRowControlID(row)
+		control := a.appendTreeRow(row)
 		b.open("li", control, "role", "none")
-		b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", name+" ("+label+")", "aria-selected", strconv.FormatBool(row.Scene == a.Document.Active && a.Selected == row.ID && selected == name), "aria-level", strconv.Itoa(row.Depth+1), "aria-posinset", strconv.Itoa(i+1), "aria-setsize", strconv.Itoa(len(values)), "title", title, "style", "padding-left:"+strconv.Itoa(row.Depth*14+5)+"px")
+		b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", b.join(name, " (", label, ")"), "aria-selected", strconv.FormatBool(row.Scene == a.Document.Active && a.Selected == row.ID && selected == name), "aria-level", level, "aria-posinset", b.indexed("", i+1), "aria-setsize", count, "title", title, "style", padding)
 		b.text("img", "icon", "", "src", icon, "alt", "")
 		b.text("span", "label", name)
 		b.close()
@@ -416,21 +448,21 @@ func (a *ModuleEditor) elementTree(b *editorVNodeView, sceneID project.SceneID, 
 	if depth == 0 && a.editingElement != "" {
 		siblings.First, siblings.Count = a.editingIndex, 1
 	}
+	level, padding, count := b.treeLevel(depth, siblings.Count)
 	for index, position := siblings.First, 1; index != 0 && position <= siblings.Count; index, position = a.elementTreeIndex.next[index-1], position+1 {
 		i := index - 1
 		element := elements[i]
 		branch := a.elementTreeIndex.branches[element.ID]
 		expanded := a.expandedElements[workspaceElementKey{workspaceModuleKey: workspaceModuleKey{Scene: sceneID, ID: owner}, Element: element.ID}]
 		row := workspaceTreeRow{Scene: sceneID, ID: owner, Parent: element.Parent, Index: i, Depth: depth, Mod: mod, Element: element.ID}
-		a.rows = append(a.rows, row)
-		control := a.treeRowControlID(row)
-		b.open("li", string(sceneID)+"/"+owner+"/"+element.ID, "role", "none")
-		b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", element.ID, "aria-selected", strconv.FormatBool(sceneID == a.Document.Active && a.Selected == owner && a.selectedElement == element.ID), "aria-level", strconv.Itoa(depth+1), "aria-posinset", strconv.Itoa(position), "aria-setsize", strconv.Itoa(siblings.Count), "style", "padding-left:"+strconv.Itoa(depth*14+5)+"px")
+		control := a.appendTreeRow(row)
+		b.open("li", b.join(string(sceneID), "/", owner, "/", element.ID), "role", "none")
+		b.open("button", "row", "id", control, "type", "button", "class", "module-tree-row", "role", "treeitem", "aria-label", element.ID, "aria-selected", strconv.FormatBool(sceneID == a.Document.Active && a.Selected == owner && a.selectedElement == element.ID), "aria-level", level, "aria-posinset", b.indexed("", position), "aria-setsize", count, "style", padding)
 		icon := "onix-leftbar/component.svg"
 		if branch.Count != 0 {
 			icon = "onix-leftbar/arrow.svg"
 			if !expanded {
-				icon += "#right"
+				icon = "onix-leftbar/arrow.svg#right"
 			}
 			b.attr("aria-expanded", strconv.FormatBool(expanded))
 		}

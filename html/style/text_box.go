@@ -1,26 +1,26 @@
 package style
 
 import (
-	"github.com/onix-engine/onix/internal/errutil"
 	"strings"
+
+	"github.com/onix-engine/onix/html/css"
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 func parseTextBoxEdge(raw string) (Value, error) {
-	parts := strings.Fields(strings.ToLower(raw))
-	if len(parts) == 1 && (parts[0] == "auto" || parts[0] == "text") {
-		return Keyword(parts[0]), nil
-	}
-	if len(parts) != 2 {
+	var parts [2]string
+	n, ok := cssValuesInto(raw, css.Whitespace, parts[:])
+	if !ok || n == 0 {
 		return Value{}, errutil.Quoted("invalid text-box-edge ", raw)
 	}
-	switch parts[0] {
-	case "text", "cap", "ex":
-	default:
-		return Value{}, errutil.Quoted("unsupported text-box-edge ", raw)
+	for _, keyword := range [...]string{
+		"auto", "text", "text text", "text alphabetic",
+		"cap text", "cap alphabetic", "ex text", "ex alphabetic",
+	} {
+		over, under, _ := strings.Cut(keyword, " ")
+		if strings.EqualFold(parts[0], over) && strings.EqualFold(parts[1], under) {
+			return Keyword(keyword), nil
+		}
 	}
-	under := parts[1]
-	if under != "text" && under != "alphabetic" {
-		return Value{}, errutil.Quoted("unsupported text-box-edge ", raw)
-	}
-	return Keyword(parts[0] + " " + under), nil
+	return Value{}, errutil.Quoted("unsupported text-box-edge ", raw)
 }

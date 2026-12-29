@@ -888,3 +888,31 @@ func TestWorkspaceNativeCloseFromBuildDialogCanSavePendingChanges(t *testing.T) 
 		t.Fatal("build dialog blocked saving before close")
 	}
 }
+
+func TestWorkspaceWelcomeRowUpdates(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	a.Document = nil
+	a.showWorkspaceDialog("welcome")
+	world := ecs.NewWorld()
+	for _, paths := range [][]string{{"first", "second"}, {"replacement"}, nil} {
+		a.settings.RecentProjects = paths
+		a.changed()
+		syncWorkspaceTest(t, a, world)
+		surface, _ := world.Get[htmlui.Surface](a.dialogUI.htmlDialogs["welcome"])
+		text := surface.Document.TextContent()
+		for _, name := range []string{"first", "second", "replacement"} {
+			if strings.Contains(text, name) != slices.Contains(paths, name) {
+				t.Fatalf("recent projects %q gave %q", paths, text)
+			}
+		}
+	}
+}
+
+func TestWorkspaceWelcomeRowAllocations(t *testing.T) {
+	props := welcomeComponentProps{Paths: []string{"dir/one", "dir/two"}, Panel: rect{W: 760, H: 640}}
+	ctx := htmlui.RenderContext[welcomeComponentProps, welcomeComponentState]{Props: &props, State: &welcomeComponentState{}}
+	var view htmlui.View
+	if n := testing.AllocsPerRun(50, func() { renderWelcome(ctx, &view) }); n != 0 {
+		t.Fatalf("warm welcome row formatting allocated %g times", n)
+	}
+}

@@ -72,12 +72,16 @@ type mathParser struct {
 }
 
 func parseMarkdownMath(value []byte) mathNode {
-	parser := mathParser{value: strings.TrimSpace(string(value))}
+	return parseMathString(string(value))
+}
+
+func parseMathString(value string) mathNode {
+	parser := mathParser{value: strings.TrimSpace(value)}
 	return parser.sequence(0)
 }
 
 func (parser *mathParser) sequence(stop byte) mathNode {
-	children := make([]mathNode, 0, 8)
+	var children []mathNode
 	var text strings.Builder
 	space := false
 	for parser.index < len(parser.value) {
@@ -146,6 +150,10 @@ func (parser *mathParser) sequence(stop byte) mathNode {
 			parser.index = beforeScripts
 		}
 		if node.kind == mathText {
+			// A plain cell needs no sequence wrapper or child backing array.
+			if stop == 0 && len(children) == 0 && parser.index == len(parser.value) {
+				return node
+			}
 			children = appendMathText(&text, children, node.value)
 		} else {
 			children = append(children, node)
@@ -287,12 +295,12 @@ func (parser *mathParser) optionalArgument() mathNode {
 			if braces == 0 {
 				value := parser.value[start:parser.index]
 				parser.index++
-				return parseMarkdownMath([]byte(value))
+				return parseMathString(value)
 			}
 		}
 		parser.index++
 	}
-	return parseMarkdownMath([]byte(parser.value[start:]))
+	return parseMathString(parser.value[start:])
 }
 
 func (parser *mathParser) rawArgument() string {
@@ -365,14 +373,15 @@ func (parser *mathParser) environment() mathNode {
 		body, alignments = parseMathArrayAlignment(body)
 	}
 	rows := make([][]mathNode, 0, 4)
-	for _, rawRow := range splitMathTopLevel(body, `\\`) {
+	var rawCells []string
+	for _, rawRow := range splitMathTopLevel(nil, body, `\\`) {
 		if strings.TrimSpace(rawRow) == "" {
 			continue
 		}
-		rawCells := splitMathTopLevel(rawRow, "&")
+		rawCells = splitMathTopLevel(rawCells[:0], rawRow, "&")
 		row := make([]mathNode, len(rawCells))
 		for index, cell := range rawCells {
-			row[index] = parseMarkdownMath([]byte(cell))
+			row[index] = parseMathString(cell)
 		}
 		rows = append(rows, row)
 	}
@@ -460,8 +469,7 @@ func knownMathEnvironment(name string) bool {
 	}
 }
 
-func splitMathTopLevel(value, delimiter string) []string {
-	result := make([]string, 0, 4)
+func splitMathTopLevel(result []string, value, delimiter string) []string {
 	start, braces, environments := 0, 0, 0
 	for index := 0; index < len(value); {
 		if _, next, ok := mathEnvironmentToken(value, index, `\begin{`); ok {

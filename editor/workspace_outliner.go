@@ -412,7 +412,7 @@ func (a *ModuleEditor) updateOutlinerMenu(in *input.State) {
 	a.contextScene, a.contextParent, a.contextElement, a.contextResource, a.contextMod = a.Document.Active, "", "", "", ""
 	a.contextSlot = ""
 	for _, row := range a.rows {
-		if a.outlinerContains(a.treeRowControlID(row), x, y) {
+		if a.outlinerContains(row.Control, x, y) {
 			a.contextScene, a.contextParent = row.Scene, row.ID
 			a.contextElement, a.contextMod = row.Element, row.Mod
 			a.contextResource = row.Resource

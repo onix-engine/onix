@@ -257,7 +257,7 @@ func validateAnimationBindingPath(path string) error {
 	if path == "" {
 		return nil
 	}
-	for _, segment := range strings.Split(path, "/") {
+	for segment := range strings.SplitSeq(path, "/") {
 		if segment == "" || segment == "." || segment == ".." || strings.TrimSpace(segment) != segment {
 			return errors.New("animation binding path " + strconv.Quote(path) + " is invalid")
 		}

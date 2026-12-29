@@ -183,3 +183,18 @@ func BenchmarkImmutableMiddleEdit(b *testing.B) {
 		s = s.Replace(mid, mid+1, "x")
 	}
 }
+
+func TestSnapshotReplaceSharesUntouchedSubtrees(t *testing.T) {
+	original := strings.Repeat("abc\n", 4096)
+	before := FromString(original).Replace(1, 2, "x")
+	after := before.Replace(2, 3, "界")
+	if before.state.root.right != after.state.root.right || after.Materialized() {
+		t.Fatal("local edit lost the unchanged subtree or materialized text")
+	}
+	mid := after.state.root.left.bytes
+	spanning := after.Replace(mid-1, mid+2, "🙂\n")
+	want := "ax界" + original[3:]
+	if spanning.String() != want[:mid-1]+"🙂\n"+want[mid+2:] || after.String() != want || before.String() != "ax"+original[2:] {
+		t.Fatal("spanning edit changed a retained version or misplaced the insertion")
+	}
+}

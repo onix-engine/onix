@@ -93,3 +93,22 @@ func TestListMarkerCacheOrdinalAndStyleChanges(t *testing.T) {
 	styles.Exclusive(second).ListStyleType = style.Keyword("decimal-leading-zero")
 	check("e.", "04.")
 }
+
+func TestListMarkerFormatting(t *testing.T) {
+	for _, tc := range []struct {
+		style, want string
+		ordinal     int
+	}{
+		{"decimal-leading-zero", "-09.", -9}, {"decimal-leading-zero", "00.", 0},
+		{"decimal-leading-zero", "10.", 10}, {"upper-latin", "AA.", 27},
+		{"lower-alpha", "-1.", -1}, {"lower-roman", "cmxliv.", 944},
+		{"upper-roman", "MMMDCCCLXXXVIII.", 3888}, {"upper-roman", "4000.", 4000},
+	} {
+		marker := style.Keyword(tc.style)
+		var got string
+		allocs := testing.AllocsPerRun(25, func() { got = listMarkerText(tc.ordinal, marker) })
+		if got != tc.want || allocs > 1 {
+			t.Errorf("%s %d produced %q with %g allocations, want %q with at most one", tc.style, tc.ordinal, got, allocs, tc.want)
+		}
+	}
+}

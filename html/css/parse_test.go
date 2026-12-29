@@ -722,3 +722,31 @@ func BenchmarkSerializeStylesheet(b *testing.B) {
 		sheet.CSS()
 	}
 }
+
+func TestStylesheetListsOwnTheirRanges(t *testing.T) {
+	const nested = ".a.b:is(.c, .d > .e:not(.f)).g, .h > .i { color: red; padding: 1px; }"
+	sheet, err := ParseParts(strings.Repeat(nested, 100), ".tail { width: 2px; }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sheet.Rules) != 101 {
+		t.Fatalf("got %d rules", len(sheet.Rules))
+	}
+	for i := range 100 {
+		rule := &sheet.Rules[i]
+		if got := rule.CSS(); got != ".a.b.g:is(.c, .d > .e:not(.f)), .h > .i { color: red; padding: 1px; }" {
+			t.Fatalf("rule %d: %s", i, got)
+		}
+		rule.Selectors = append(rule.Selectors, Selector{})
+		rule.Declarations = append(rule.Declarations, Declaration{})
+		sel := &rule.Selectors[0]
+		sel.Parts = append(sel.Parts, CompoundSelector{})
+		sel.Parts[0].Classes = append(sel.Parts[0].Classes, "new")
+		if rule.Selectors[1].CSS() != ".h > .i" || sel.Parts[0].PseudoClasses[0].Selectors[0].CSS() != ".c" {
+			t.Fatal("append overwrote adjacent data")
+		}
+	}
+	if got := sheet.Rules[100].CSS(); got != ".tail { width: 2px; }" {
+		t.Fatal(got)
+	}
+}

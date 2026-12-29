@@ -48,7 +48,7 @@ type ModuleEditor struct {
 	buildProgress         *buildProgressFeed
 	atlasFrames           map[string]workspaceAtlasFrames
 	fields                map[string]workspaceField
-	rowByID               map[string]workspaceTreeRow
+	rowByID               map[string]int
 	controlValues         map[string]string
 	requestRender         func()
 	viewScenes            map[DocumentID]stagedViewEntry[compiler.SceneSpec]
@@ -128,7 +128,7 @@ func NewModuleEditor(directory string) (*ModuleEditor, error) {
 		return nil, err
 	}
 	a := &ModuleEditor{font: font, dirty: true, status: "Create or open a project", zoom: 1, dimension: previewDimension2D,
-		fields: make(map[string]workspaceField), sectionsCollapsed: make(map[string]bool), controlValues: make(map[string]string), drafts: make(map[string]string), staged: make(map[DocumentID][]byte), additions: make(map[string]string), rowByID: make(map[string]workspaceTreeRow)}
+		fields: make(map[string]workspaceField), sectionsCollapsed: make(map[string]bool), controlValues: make(map[string]string), drafts: make(map[string]string), staged: make(map[DocumentID][]byte), additions: make(map[string]string), rowByID: make(map[string]int)}
 	a.settings, err = loadEditorSettings()
 	if err != nil {
 		return nil, err

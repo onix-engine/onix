@@ -277,9 +277,10 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 }
 
 func (a *ModuleEditor) dialogElement(dialog, id string, x, y, w, h float32) *editorDialogElement {
-	e := a.dialogUI.htmlDialogFrames[dialog].element(id)
+	frame := a.dialogUI.htmlDialogFrames[dialog]
+	e := frame.element(id)
 	e.Hidden, e.HiddenSet = false, true
-	e.Style = fmt.Sprintf("position:absolute;left:%gpx;top:%gpx;width:%gpx;height:%gpx", x, y, w, h)
+	e.Style = frame.styles.rectStyle(rect{X: x, Y: y, W: w, H: h})
 	return e
 }
 

@@ -1,7 +1,9 @@
 package markdown
 
 import (
+	"bufio"
 	"bytes"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +110,7 @@ func markdownRuntimeFor() *markdownRuntime {
 				renderer.WithNodeRenderers(util.Prioritized(markdownHTMLNodeRenderer{}, 900)),
 			),
 		)
+		runtime.document.SetRenderer(markdownHTMLRenderer{runtime.document.Renderer()})
 		markdownRuntimeValue = *runtime
 	})
 	return &markdownRuntimeValue
@@ -414,8 +417,20 @@ func (markdownDisplayMathParser) CanInterruptParagraph() bool { return true }
 
 func (markdownDisplayMathParser) CanAcceptIndentedLine() bool { return false }
 
-// The HTML layout engine does not synthesize list markers, so emit markers as
-// ordinary HTML text while Goldmark walks list item nodes.
+// The Goldmark renderer is shared. Keep nested list counters local to
+// the output so concurrent renders can walk their trees independently.
+type markdownHTMLRenderer struct{ renderer.Renderer }
+
+type markdownHTMLWriter struct {
+	*bufio.Writer
+	ordinals []int
+}
+
+func (r markdownHTMLRenderer) Render(dst io.Writer, source []byte, node ast.Node) error {
+	out := markdownHTMLWriter{Writer: bufio.NewWriter(dst)}
+	return r.Renderer.Render(&out, source, node)
+}
+
 func renderMarkdownListItem(writer util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 	item := node.(*ast.ListItem)
 	if entering {
@@ -424,9 +439,17 @@ func renderMarkdownListItem(writer util.BufWriter, _ []byte, node ast.Node, ente
 		if list == nil || !list.IsOrdered() {
 			_, _ = writer.WriteString("&bull; ")
 		} else {
-			var number [20]byte
-			_, _ = writer.Write(strconv.AppendInt(number[:0], int64(markdownListItemNumber(item)), 10))
-			_, _ = writer.WriteString(". ")
+			out := writer.(*markdownHTMLWriter)
+			if item.PreviousSibling() == nil {
+				out.ordinals = append(out.ordinals, max(list.Start, 1))
+			}
+			i := len(out.ordinals) - 1
+			number := strconv.AppendInt(out.AvailableBuffer(), int64(out.ordinals[i]), 10)
+			_, _ = out.Write(append(number, '.', ' '))
+			out.ordinals[i]++
+			if item.NextSibling() == nil {
+				out.ordinals = out.ordinals[:i]
+			}
 		}
 		_, _ = writer.WriteString("</span>")
 	} else {
@@ -507,24 +530,8 @@ func writeMarkdownCodeBlockStart(writer util.BufWriter, language []byte, highlig
 	_ = writer.WriteByte('>')
 }
 
-func markdownListItemNumber(item *ast.ListItem) int {
-	list, ok := item.Parent().(*ast.List)
-	if !ok {
-		return 1
-	}
-	number := max(list.Start, 1)
-	for child := list.FirstChild(); child != nil; child = child.NextSibling() {
-		if child == item {
-			break
-		}
-		if _, ok := child.(*ast.ListItem); ok {
-			number++
-		}
-	}
-	return number
-}
-
 func markdownStylesheet(style MarkdownStyle, runtime *markdownRuntime) string {
+	quote, mathColor := style.Quote.String(), style.Math.String()
 	radius := strconv.FormatFloat(float64(style.Radius), 'g', -1, 64)
 	return `
 *,html,body{color:` + style.Text.String() + `}
@@ -535,31 +542,31 @@ h1{font-size:2em}h2{font-size:1.5em}h3{font-size:1.25em}h4{font-size:1.1em}h5,h6
 p{margin:0 0 0.75em 0}
 strong{color:` + style.Bold.String() + `;font-weight:700}em{color:` + style.Italic.String() + `;font-style:italic}del{color:` + style.Strike.String() + `;text-decoration-line:line-through}
 a{color:` + style.Link.String() + `}
-blockquote{margin:0.75em 0;padding:0.65em 0.9em;border-left:` + strconv.FormatFloat(float64(style.QuoteWidth), 'g', -1, 32) + `px solid ` + style.Quote.String() + `;color:` + style.Quote.String() + `;background-color:` + style.QuoteBackground.String() + `;border-radius:` + radius + `px}
+blockquote{margin:0.75em 0;padding:0.65em 0.9em;border-left:` + strconv.FormatFloat(float64(style.QuoteWidth), 'g', -1, 32) + `px solid ` + quote + `;color:` + quote + `;background-color:` + style.QuoteBackground.String() + `;border-radius:` + radius + `px}
 blockquote > p{margin:0}
 pre{margin:0.75em 0;padding:0.75em 0.9em;background-color:` + runtime.background + `;border-radius:` + radius + `px;white-space:pre-wrap}
 code{padding:0.1em 0.3em;color:` + style.Code.String() + `;background-color:` + style.CodeBackground.String() + `;border-radius:` + radius + `px;white-space:pre-wrap}
 pre code{display:block;padding:0;background-color:rgba(0,0,0,0)}
-ul,ol{margin:0.5em 0 0.75em 0;padding:0}li{margin:0.25em 0}.markdown-list-marker{color:` + style.Quote.String() + `}
-hr{display:block;width:100%;height:1px;margin:0.8em 0;background-color:` + style.Quote.String() + `}
+ul,ol{margin:0.5em 0 0.75em 0;padding:0}li{margin:0.25em 0}.markdown-list-marker{color:` + quote + `}
+hr{display:block;width:100%;height:1px;margin:0.8em 0;background-color:` + quote + `}
 table{display:block;width:100%;margin:0.75em 0;font-size:` + strconv.FormatFloat(style.TableFontSize, 'g', -1, 64) + `px}
 thead,tbody,tfoot{display:block}tr{display:flex;width:100%}
 th,td{display:block;flex:1;padding:0.45em 0.6em}
 th{color:` + style.TableHeader.String() + `;background-color:` + style.TableHeaderBackground.String() + `;font-weight:700}
 tbody tr:nth-child(odd) td{background-color:` + style.TableOddBackground.String() + `}tbody tr:nth-child(even) td{background-color:` + style.TableEvenBackground.String() + `}
 .math{align-items:center;white-space:nowrap;line-height:1.15}
-.math.inline{display:inline-flex;color:` + style.Math.String() + `;font-size:` + strconv.FormatFloat(style.InlineMathFontSize, 'g', -1, 64) + `px}
-.math.display{display:flex;justify-content:center;margin:0.75em 0;padding:0.65em;color:` + style.Math.String() + `;background-color:` + style.MathBackground.String() + `;border-radius:` + radius + `px;font-size:` + strconv.FormatFloat(style.DisplayMathFontSize, 'g', -1, 64) + `px}
+.math.inline{display:inline-flex;color:` + mathColor + `;font-size:` + strconv.FormatFloat(style.InlineMathFontSize, 'g', -1, 64) + `px}
+.math.display{display:flex;justify-content:center;margin:0.75em 0;padding:0.65em;color:` + mathColor + `;background-color:` + style.MathBackground.String() + `;border-radius:` + radius + `px;font-size:` + strconv.FormatFloat(style.DisplayMathFontSize, 'g', -1, 64) + `px}
 .math-frac,.math-radical,.math-scripts,.math-style,.math-matrix,.math-row{display:inline-flex;align-items:center}
 .math-frac{flex-direction:column;padding:0 0.12em}.math-num,.math-den{display:flex;justify-content:center;padding:0 0.12em}
-.math-den{border-top:1px solid ` + style.Math.String() + `}.math-frac-no-bar .math-den{border-top-style:none}
+.math-den{border-top:1px solid ` + mathColor + `}.math-frac-no-bar .math-den{border-top-style:none}
 .math-script-stack,.math-grid{display:inline-flex;flex-direction:column}.math-script-stack{font-size:0.72em;line-height:1}
 .math-script-stack sup,.math-script-stack sub{display:block;line-height:1}
-.math-base,.math-radicand,.math-radicand-body,.math-cell{display:flex;align-items:center}.math-radicand{border-top:1px solid ` + style.Math.String() + `;padding:0 0.08em}.math-radicand-body{position:relative;left:-0.32em}
+.math-base,.math-radicand,.math-radicand-body,.math-cell{display:flex;align-items:center}.math-radicand{border-top:1px solid ` + mathColor + `;padding:0 0.08em}.math-radicand-body{position:relative;left:-0.32em}
 .math-root-index{font-size:0.62em}.math-root-symbol,.math-delimiter{font-size:1.25em}
 .math-grid{row-gap:0.18em}.math-row{column-gap:0.45em}.math-cell{flex:1}.math-align-left{justify-content:flex-start}.math-align-center{justify-content:center}.math-align-right{justify-content:flex-end}
 .math-italic{font-style:italic}.math-bold{font-weight:700}.math-mono{font-family:monospace}
-.math-bar,.math-overline{border-top:1px solid ` + style.Math.String() + `}.math-underline{border-bottom:1px solid ` + style.Math.String() + `}
+.math-bar,.math-overline{border-top:1px solid ` + mathColor + `}.math-underline{border-bottom:1px solid ` + mathColor + `}
 
 ` + runtime.css + `
 `

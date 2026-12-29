@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,7 +12,7 @@ func TestFileBrowserListsDirectoriesThenFilteredFiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(directory, "Folder"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"z.txt", "a.json", "skip.png"} {
+	for _, name := range []string{"Z.TXT", "a.json", "skip.png"} {
 		if err := os.WriteFile(filepath.Join(directory, name), []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -24,7 +25,7 @@ func TestFileBrowserListsDirectoriesThenFilteredFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 3 || !entries[0].IsDir || entries[0].Name != "Folder" || entries[1].Name != "a.json" || entries[2].Name != "z.txt" {
+	if len(entries) != 3 || !entries[0].IsDir || entries[0].Name != "Folder" || entries[1].Name != "a.json" || entries[2].Name != "Z.TXT" || entries[2].Path != filepath.Join(directory, "Z.TXT") {
 		t.Fatalf("entries = %#v", entries)
 	}
 	entries[0].Name = "mutated"
@@ -114,4 +115,29 @@ func TestFileBrowserStartsFromFileAndFollowsDirectorySymlink(t *testing.T) {
 		}
 	}
 	t.Fatal("directory symlink was not listed as a directory")
+}
+
+func BenchmarkFileBrowserMixedNames(b *testing.B) {
+	dir := b.TempDir()
+	for i := range 1000 {
+		prefix := "image"
+		if i%2 == 0 {
+			prefix = "Image"
+		}
+		name := fmt.Sprintf("%s%04d.png", prefix, i)
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	browser, err := NewFileBrowser(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		browser.invalidate()
+		if rows, err := browser.Entries(); err != nil || len(rows) != 1000 {
+			b.Fatalf("entries=%d, err=%v", len(rows), err)
+		}
+	}
 }

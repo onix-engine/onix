@@ -130,3 +130,25 @@ func BenchmarkPackMeshDeformations(b *testing.B) {
 		}
 	}
 }
+
+func TestMeshDeformationBatchCapacity(t *testing.T) {
+	var source deformationTestSource
+	mesh := source.layouts.Insert(meshDeformationLayout{targetCount: 4})
+	batch := MeshBatch3D{Deformations: make([]MeshDeformationData, 64)}
+	for i := range batch.Deformations {
+		batch.Deformations[i] = MeshDeformationData{Mesh: mesh, JointMatrices: make([]mgl32.Mat4, i+1), MorphWeights: []float32{1, 2, 3, 4}}
+	}
+	if n := testing.AllocsPerRun(10, func() {
+		words, err := packMeshDeformations(nil, batch, &source)
+		if err != nil || math.Float32frombits(words[len(words)-1]) != 4 {
+			t.Fatalf("invalid batch of %d words, %v", len(words), err)
+		}
+	}); n > 1 {
+		t.Fatalf("cold batch allocated %g times", n)
+	}
+	batch.Deformations[1].MorphWeights = nil
+	words, err := packMeshDeformations(nil, batch, &source)
+	if err != nil || words[words[meshDeformationHeaderWords+3]+3] != 0 {
+		t.Fatalf("omitted weights were not zero padded, %v", err)
+	}
+}

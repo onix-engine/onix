@@ -44,9 +44,19 @@ func packRGBA(c color.RGBA) int {
 	return int(c.R)<<24 | int(c.G)<<16 | int(c.B)<<8 | int(c.A)
 }
 
-// String converts the color to a string.
+// AppendCSS appends the CSS rgba() representation of clr.
+func (clr ColorRGBA) AppendCSS(dst []byte) []byte {
+	dst = append(dst, "rgba("...)
+	dst = strconv.AppendInt(dst, int64(int(clr.R*255)), 10)
+	dst = strconv.AppendInt(append(dst, ','), int64(int(clr.G*255)), 10)
+	dst = strconv.AppendInt(append(dst, ','), int64(int(clr.B*255)), 10)
+	dst = strconv.AppendFloat(append(dst, ','), float64(clr.A), 'f', -1, 32)
+	return append(dst, ')')
+}
+
 func (clr ColorRGBA) String() string {
-	return "rgba(" + strconv.Itoa(int(clr.R*255)) + "," + strconv.Itoa(int(clr.G*255)) + "," + strconv.Itoa(int(clr.B*255)) + "," + strconv.FormatFloat(float64(clr.A), 'f', -1, 32) + ")"
+	var buf [32]byte
+	return string(clr.AppendCSS(buf[:0]))
 }
 
 var (

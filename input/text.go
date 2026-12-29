@@ -258,37 +258,8 @@ func (b *TextBuffer) delete(start, end int) {
 }
 
 func (b *TextBuffer) replaceSanitized(start, end int, text string, multiline bool, limit int) int {
-	b.scratch = b.scratch[:0]
-	inserted := 0
-	for offset := 0; offset < len(text) && (limit < 0 || inserted < limit); {
-		current, size := utf8.DecodeRuneInString(text[offset:])
-		offset += size
-		if current == utf8.RuneError && size == 1 {
-			for offset < len(text) {
-				next, width := utf8.DecodeRuneInString(text[offset:])
-				if next != utf8.RuneError || width != 1 {
-					break
-				}
-				offset += width
-			}
-		}
-		if current == '\r' {
-			if offset < len(text) && text[offset] == '\n' {
-				offset++
-			}
-			current = '\n'
-		}
-		if current == '\n' || current == '\t' {
-			if !multiline {
-				continue
-			}
-		} else if unicode.IsControl(current) {
-			continue
-		}
-		b.scratch = utf8.AppendRune(b.scratch, current)
-		inserted++
-	}
-	b.replace(b.ByteOffset(start), b.ByteOffset(end), string(b.scratch))
+	clean, inserted := cleanText(text, multiline, limit)
+	b.replace(b.ByteOffset(start), b.ByteOffset(end), clean)
 	return inserted
 }
 
@@ -303,8 +274,7 @@ func (b *TextBuffer) finish() {
 		b.value = piecetree.FromString(b.Tree.String())
 	}
 	b.valid = true
-	// A large paste must not leave its temporary sanitization buffer attached
-	// to the document. Ordinary typing keeps its warmed capacity.
+	// Bound temporary storage used to repair invalid external snapshots.
 	if cap(b.scratch) > 64<<10 {
 		b.scratch = nil
 	}
@@ -362,26 +332,60 @@ func (b *TextBuffer) replace(start, end int, text string) {
 	}
 }
 
-func normalizeText(text string) string {
-	return strings.ToValidUTF8(text, "\uFFFD")
+func sanitizeText(text string, multiline bool) string {
+	clean, _ := cleanText(text, multiline, -1)
+	return clean
 }
 
-func sanitizeText(text string, multiline bool) string {
-	text = normalizeText(text)
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			if multiline {
-				return r
+// Borrow unchanged spans. Count accepted runes as we go so a limited edit
+// need not scan or reserve space for the rest of a large paste.
+func cleanText(text string, multiline bool, limit int) (string, int) {
+	var out strings.Builder
+	start, pos, count := 0, 0, 0
+	for pos < len(text) && count != limit {
+		at := pos
+		r, n := utf8.DecodeRuneInString(text[pos:])
+		pos += n
+		switch {
+		case r == utf8.RuneError && n == 1:
+			// Collapse each run of invalid bytes to one replacement character.
+			for pos < len(text) {
+				next, size := utf8.DecodeRuneInString(text[pos:])
+				if next != utf8.RuneError || size != 1 {
+					break
+				}
+				pos++
 			}
-			return -1
+		case r == '\r':
+			if pos < len(text) && text[pos] == '\n' {
+				pos++
+			}
+			r = '\n'
+		case !unicode.IsControl(r) || multiline && (r == '\n' || r == '\t'):
+			count++
+			continue
+		default:
+			r = -1
 		}
-		if unicode.IsControl(r) {
-			return -1
+		if start == 0 {
+			size := len(text)
+			if limit >= 0 && limit < size/utf8.UTFMax {
+				size = limit * utf8.UTFMax
+			}
+			out.Grow(size)
 		}
-		return r
-	}, text)
+		out.WriteString(text[start:at])
+		if r >= 0 && (r != '\n' || multiline) {
+			out.WriteRune(r)
+			count++
+		}
+		start = pos
+	}
+	if start == 0 {
+		return text[:pos], count
+	}
+	out.WriteString(text[start:pos])
+	return out.String(), count
 }
 
 // Snapshot returns the current immutable version, independent of future edits.

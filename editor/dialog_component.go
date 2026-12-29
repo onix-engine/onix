@@ -13,7 +13,7 @@ import (
 type editorDialogComponentProps struct {
 	Frame *editorDialogFrame
 }
-type editorDialogComponentState struct{}
+type editorDialogComponentState struct{ styles editorViewStrings }
 
 type editorDialogAttr struct {
 	Name  string
@@ -78,12 +78,14 @@ type editorDialogFrame struct {
 	Dynamic  []editorDialogDynamic
 	Selects  []editorDialogSelect
 	Scratch  []html.VNode
+	styles   editorViewStrings
 	Root     rect
 	Panel    rect
 }
 
 func (f *editorDialogFrame) reset(root, panel rect) {
 	f.Root, f.Panel = root, panel
+	f.styles.reset()
 	// Authored controls stay in the component tree for the lifetime of the
 	// dialog. Mark every previously bound node inactive first, then let the
 	// current layout pass re-enable the nodes it uses. Keeping the descriptor
@@ -139,12 +141,10 @@ func editorDialogDynamicKey(id string) uint64 {
 	return value
 }
 
-func editorDialogStyle(root, panel rect) string {
-	return fmt.Sprintf("position:absolute;left:%gpx;top:%gpx;width:%gpx;height:%gpx", panel.X-root.X, panel.Y-root.Y, panel.W, panel.H)
-}
-
-func editorDialogRootStyle(root rect) string {
-	return fmt.Sprintf("position:absolute;left:0;top:0;width:%gpx;height:%gpx", root.W, root.H)
+func (b *editorViewStrings) dialogRoot(view *html.View, root rect) {
+	style := b.floatPair("position:absolute;left:0;top:0;width:", root.W, "px;height:", root.H, "px")
+	view.Attr("root", "style", style)
+	view.Attr("overlay", "style", strings.TrimPrefix(style, "position:absolute;"))
 }
 
 func renderEditorDialogComponent(context html.RenderContext[editorDialogComponentProps, editorDialogComponentState], view *html.View) {
@@ -152,9 +152,10 @@ func renderEditorDialogComponent(context html.RenderContext[editorDialogComponen
 	if frame == nil {
 		return
 	}
-	view.Attr("root", "style", editorDialogRootStyle(frame.Root))
-	view.Attr("overlay", "style", fmt.Sprintf("left:0;top:0;width:%gpx;height:%gpx", frame.Root.W, frame.Root.H))
-	view.Attr("panel", "style", editorDialogStyle(frame.Root, frame.Panel))
+	styles := &context.State.styles
+	styles.reset()
+	styles.dialogRoot(view, frame.Root)
+	view.Attr("panel", "style", styles.rectStyle(relativeRect(frame.Panel, frame.Root)))
 	for _, element := range frame.Elements {
 		if element.Button && !element.Authored {
 			continue

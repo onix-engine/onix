@@ -38,12 +38,6 @@ type rect struct {
 	H float32
 }
 
-type recentProjectRow struct {
-	Path       string
-	Rect       rect
-	RemoveRect rect
-}
-
 func computeEditorLayout(root rect, leftWidth, rightWidth, contentHeight float32) editorLayout {
 	topH := float32(editorTopBarHeight)
 	bodyW := max(0, root.W-editorPanelGap*4)

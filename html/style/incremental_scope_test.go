@@ -30,3 +30,23 @@ func TestContainerQueriesUseMeasuredLayoutInvalidation(t *testing.T) {
 		t.Fatal("container queries should use measured layout invalidation")
 	}
 }
+
+func TestContainerQueryTokens(t *testing.T) {
+	names := normalizeContainerName("  Card\t sidebar  ")
+	if names != "card sidebar" || containerNameMatches(names, "side") {
+		t.Fatalf("invalid container names %q", names)
+	}
+	for _, input := range []string{"16 / 0", "16 / 9 / 2", " / 9"} {
+		if _, ok := parseQueryValue(input); ok {
+			t.Errorf("accepted invalid ratio %q", input)
+		}
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		ratio, ok := parseQueryValue("16 / 9")
+		if !ok || ratio != 16.0/9 || !containerNameMatches(names, "sidebar") {
+			t.Fatal("container query mismatch")
+		}
+	}); n != 0 {
+		t.Fatalf("container query allocated %g times", n)
+	}
+}

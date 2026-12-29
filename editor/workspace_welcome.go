@@ -15,16 +15,11 @@ func (a *ModuleEditor) layoutWorkspaceWelcome(world *ecs.World) {
 	u.htmlDialog(world, "welcome", p, 82)
 	registerEditorHTMLDialogTexture(world, "welcome-logo", editorresources.LogoTexture(editorresources.Logo64))
 	paths := a.settings.RecentProjects[:min(len(a.settings.RecentProjects), recentProjectLimit)]
-	rows := make([]recentProjectRow, len(paths))
-	for i, path := range paths {
-		row := rect{X: p.X + 24, Y: p.Y + 136 + float32(i)*48, W: p.W - 48, H: 42}
-		rows[i] = recentProjectRow{Path: path, Rect: row, RemoveRect: rect{X: row.X + row.W - 34, Y: row.Y + 8, W: editorCompactControlHeight, H: editorCompactControlHeight}}
-	}
 	open := rect{X: p.X + p.W - 24 - buttonTextWidth("Open Project", true), Y: p.Y + p.H - 48, W: buttonTextWidth("Open Project", true), H: editorCompactControlHeight}
 	newWidth := buttonTextWidth("New Project", true)
 	htmlui.UpdateComponentProps[welcomeComponentProps, welcomeComponentState](world, u.htmlDialogComponents["welcome"], welcomeComponentProps{
 		Root: u.rootRect, Panel: p, CloseRect: panelCloseRect(p), OpenRect: open,
-		NewRect: rect{X: open.X - newWidth - 12, Y: open.Y, W: newWidth, H: open.H}, Rows: rows,
+		NewRect: rect{X: open.X - newWidth - 12, Y: open.Y, W: newWidth, H: open.H}, Paths: paths,
 	})
 }
 

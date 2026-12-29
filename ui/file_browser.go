@@ -2,13 +2,14 @@ package ui
 
 import (
 	"errors"
-	"github.com/onix-engine/onix/internal/errutil"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/internal/errutil"
 )
 
 const MaxFileBrowserEntries = 2000
@@ -122,32 +123,32 @@ func (browser *FileBrowser) Entries() ([]FileBrowserEntry, error) {
 	if err != nil {
 		return nil, errutil.Wrap("read directory: ", err)
 	}
-	sort.Slice(entries, func(left, right int) bool {
-		leftDir := fileBrowserEntryIsDir(browser.CurrentDir, entries[left])
-		rightDir := fileBrowserEntryIsDir(browser.CurrentDir, entries[right])
-		if leftDir != rightDir {
-			return leftDir
-		}
-		return strings.ToLower(entries[left].Name()) < strings.ToLower(entries[right].Name())
-	})
-	rows := make([]FileBrowserEntry, 0, min(len(entries), MaxFileBrowserEntries))
-	truncated := false
+	// Until the final order is known, Path holds the lowercase sort key.
+	// Resolve symlinks once and only join paths for the visible entries.
+	rows := make([]FileBrowserEntry, 0, len(entries))
 	for _, entry := range entries {
-		path := filepath.Join(browser.CurrentDir, entry.Name())
-		isDir := fileBrowserEntryIsDir(browser.CurrentDir, entry)
-		if !isDir && !browser.acceptsExtension(path) {
-			continue
+		dir := fileBrowserEntryIsDir(browser.CurrentDir, entry)
+		name := entry.Name()
+		if dir || browser.acceptsExtension(name) {
+			rows = append(rows, FileBrowserEntry{Name: name, Path: strings.ToLower(name), IsDir: dir})
 		}
-		if len(rows) == MaxFileBrowserEntries {
-			truncated = true
-			break
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].IsDir != rows[j].IsDir {
+			return rows[i].IsDir
 		}
-		rows = append(rows, FileBrowserEntry{Name: entry.Name(), Path: path, IsDir: isDir})
+		return rows[i].Path < rows[j].Path
+	})
+	browser.Truncated = len(rows) > MaxFileBrowserEntries
+	if cap(rows) > MaxFileBrowserEntries {
+		rows = slices.Clone(rows[:min(len(rows), MaxFileBrowserEntries)])
+	}
+	for i := range rows {
+		rows[i].Path = filepath.Join(browser.CurrentDir, rows[i].Name)
 	}
 	browser.loadedDir = browser.CurrentDir
 	browser.loadedExtensions = slices.Clone(browser.Extensions)
 	browser.entries = rows
-	browser.Truncated = truncated
 	return slices.Clone(rows), nil
 }
 

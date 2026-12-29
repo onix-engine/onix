@@ -887,7 +887,7 @@ func StepNumberInputValue(value string, input NumberInput, direction int) (strin
 	if input.Integer {
 		return strconv.FormatInt(int64(math.Round(next)), 10), true
 	}
-	return formatNumberInputFloat(next, step), true
+	return formatNumberInputFloat(next, step, trimmed), true
 }
 
 func NormalizeNumberInputValue(value string, input NumberInput) (string, bool) {
@@ -902,36 +902,45 @@ func NormalizeNumberInputValue(value string, input NumberInput) (string, bool) {
 	if step == 0 {
 		step = 1
 	}
-	return formatNumberInputFloat(current, step), true
+	return formatNumberInputFloat(current, step, value), true
 }
 
-func formatNumberInputFloat(value, step float64) string {
+func formatNumberInputFloat(value, step float64, previous string) string {
+	var buf [32]byte
 	precision := numberInputFractionDigits(step)
-	formatted := strconv.FormatFloat(value, 'f', precision, 64)
-	if precision == 0 {
-		if formatted == "-0" {
-			return "0"
+	text := strconv.AppendFloat(buf[:0], value, 'f', precision, 64)
+	if precision > 0 {
+		for text[len(text)-1] == '0' {
+			text = text[:len(text)-1]
 		}
-		return formatted
+		if text[len(text)-1] == '.' {
+			text = text[:len(text)-1]
+		}
 	}
-	formatted = strings.TrimRight(formatted, "0")
-	formatted = strings.TrimRight(formatted, ".")
-	if formatted == "-0" {
+	if string(text) == "-0" {
 		return "0"
 	}
-	return formatted
+	if string(text) == previous {
+		return previous
+	}
+	return string(text)
 }
 
 func numberInputFractionDigits(step float64) int {
-	fraction := strconv.FormatFloat(math.Abs(step), 'f', -1, 64)
-	dot := strings.IndexByte(fraction, '.')
-	if dot < 0 {
+	if math.Trunc(step) == step {
 		return 0
 	}
-	fraction = strings.TrimRight(fraction[dot+1:], "0")
-	leadingZeros := 0
-	for leadingZeros < len(fraction) && fraction[leadingZeros] == '0' {
-		leadingZeros++
+	var buf [32]byte
+	text := strconv.AppendFloat(buf[:0], math.Abs(step), 'f', -1, 64)
+	for i, c := range text {
+		if c == '.' {
+			fraction := text[i+1:]
+			zeros := 0
+			for zeros < len(fraction) && fraction[zeros] == '0' {
+				zeros++
+			}
+			return min(len(fraction), zeros+6)
+		}
 	}
-	return min(len(fraction), leadingZeros+6)
+	return 0
 }

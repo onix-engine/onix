@@ -787,12 +787,14 @@ func (s workspaceFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	}
 	for id, state := range s.w.states {
 		if strings.HasSuffix(string(id), "/mod.json") && state.data != nil {
-			names[strings.SplitN(string(id), "/", 2)[0]] = true
+			name, _, _ := strings.Cut(string(id), "/")
+			names[name] = true
 		}
 	}
 	for id, data := range s.overrides {
 		if strings.HasSuffix(string(id), "/mod.json") && data != nil {
-			names[strings.SplitN(string(id), "/", 2)[0]] = true
+			name, _, _ := strings.Cut(string(id), "/")
+			names[name] = true
 		}
 	}
 	entries := make([]fs.DirEntry, 0, len(names))

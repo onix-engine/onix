@@ -79,7 +79,7 @@ func (a *ModuleEditor) slotValueField(b *editorVNodeView, target DocumentID, poi
 		b.open("div", "vector", "role", "group", "aria-labelledby", id+"-label")
 		a.numericVectorFields(b, target, pointer, [4]float64{float64(vector[0]), float64(vector[1]), float64(vector[2])}, axes, 32, workspaceField{SlotValue: true, Unset: unset})
 		// The reset action addresses the entire vector, including invalid drafts.
-		a.fields[id] = workspaceField{Target: target, Pointer: pointer, Axis: -1, VectorSize: len(axes), SlotValue: true, Unset: unset}
+		a.fields[id] = workspaceField{Target: target, Pointer: pointer, Axis: -1, VectorSize: uint8(len(axes)), SlotValue: true, Unset: unset}
 		b.close()
 	} else if kind != project.BoolValue {
 		a.contentFieldControl(b, id, label, controlKind, text, "")

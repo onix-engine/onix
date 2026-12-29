@@ -93,3 +93,30 @@ func TestShapeTokenCacheDoesNotRetainFont(t *testing.T) {
 	}
 	t.Fatal("global shaping cache kept an unused font alive")
 }
+
+func TestChangingLabelsBorrowGlyphs(t *testing.T) {
+	face := loadLayoutTestFace(t)
+	defer face.Close()
+	// Admission fingerprints span all faces, including previous test runs.
+	textShapeCache.Lock()
+	clear(textShapeCache.recent[:])
+	textShapeCache.Unlock()
+	var ctx layoutContext
+	for _, text := range []string{"271895", "score-271895"} {
+		if text == "score-271895" {
+			ctx.retained = &Cache{pass: 2}
+		}
+		glyphs, width, err := shapeToken(face, textToken{Text: text}, 16, 0, &ctx)
+		if err != nil || len(glyphs) == 0 || width <= 0 {
+			t.Fatalf("shape %q: %v", text, err)
+		}
+		if len(ctx.shapeGlyphs) == 0 || &glyphs[0] != &ctx.shapeGlyphs[0] {
+			t.Fatalf("%q did not borrow layout storage", text)
+		}
+		ctx.shapeGlyphs = ctx.shapeGlyphs[:0]
+		cached, w, err := shapeToken(face, textToken{Text: text}, 16, 0, &ctx)
+		if err != nil || w != width || len(cached) != len(glyphs) || &glyphs[0] == &cached[0] {
+			t.Fatalf("%q failed cache admission", text)
+		}
+	}
+}

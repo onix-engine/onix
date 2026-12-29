@@ -21,7 +21,7 @@ import (
 
 // These are the legacy inspector's presentation choices, applied to module
 // document fields. The controls never depend on runtime scene entities.
-func workspaceSectionIcon(key string) string {
+func (b *editorViewStrings) sectionIcon(key string) string {
 	_, name, content := strings.Cut(key, "/components/")
 	if !content {
 		name = key
@@ -50,7 +50,7 @@ func workspaceSectionIcon(key string) string {
 	case "input":
 		icon = "input"
 	}
-	return "onix-rightbar/" + icon + ".svg"
+	return b.join("onix-rightbar/", icon, ".svg")
 }
 
 func (a *ModuleEditor) contentFieldValue(b *editorVNodeView, target DocumentID, pointer, kind, value string) (string, string) {

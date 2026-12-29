@@ -37,3 +37,19 @@ func TestTextBoxEdgesCascadeAndInherit(t *testing.T) {
 		}
 	}
 }
+
+func TestTextBoxEdgeTokens(t *testing.T) {
+	for input, want := range map[string]string{
+		"  AUTO ": "auto", "text": "text", "Cap\t ALPHABETIC": "cap alphabetic",
+		"ex\ntext": "ex text", "text\ftext": "text text",
+		"cap": "", "cap\u00a0text": "", "auto text": "", "ex text text": "",
+	} {
+		got, err := parseTextBoxEdge(input)
+		if (err != nil) != (want == "") || got.Keyword != want {
+			t.Errorf("parseTextBoxEdge(%q) = %q, %v", input, got.Keyword, err)
+		}
+	}
+	if n := testing.AllocsPerRun(50, func() { _, _ = parseTextBoxEdge("cap alphabetic") }); n != 0 {
+		t.Fatalf("text-box-edge allocated %g times", n)
+	}
+}

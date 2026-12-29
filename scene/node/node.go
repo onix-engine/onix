@@ -116,12 +116,14 @@ func appendDescendantText(builder *strings.Builder, first *string, node *Node) {
 
 func (n *Node) String() string {
 	var builder strings.Builder
-	n.writeTo(&builder, 0)
+	n.writeTo(&builder, 0, nil)
 	return strings.TrimRight(builder.String(), "\n")
 }
 
-func (n *Node) writeTo(builder *strings.Builder, depth int) {
-	builder.WriteString(strings.Repeat("  ", depth))
+func (n *Node) writeTo(builder *strings.Builder, depth int, scratch []byte) []byte {
+	for range depth {
+		builder.WriteString("  ")
+	}
 
 	switch n.Type {
 	case DocumentNode:
@@ -130,16 +132,22 @@ func (n *Node) writeTo(builder *strings.Builder, depth int) {
 		builder.WriteString("<")
 		builder.WriteString(n.Data)
 		for name, value := range n.SortedAttributes() {
-			builder.WriteString(" " + name + "=" + strconv.Quote(value))
+			builder.WriteByte(' ')
+			builder.WriteString(name)
+			builder.WriteByte('=')
+			scratch = strconv.AppendQuote(scratch[:0], value)
+			builder.Write(scratch)
 		}
 		builder.WriteString(">")
 	case TextNode:
-		builder.WriteString(strconv.Quote(n.Data))
+		scratch = strconv.AppendQuote(scratch[:0], n.Data)
+		builder.Write(scratch)
 	}
 
 	builder.WriteByte('\n')
 
 	for _, child := range n.Children {
-		child.writeTo(builder, depth+1)
+		scratch = child.writeTo(builder, depth+1, scratch)
 	}
+	return scratch
 }

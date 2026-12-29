@@ -99,6 +99,9 @@ func TestMarkdownDirectDOMMatchesHTMLTree(t *testing.T) {
 		"3. three\n4. four\n\n- [x] done\n- [ ] open",
 		"| Name | Value |\n| :--- | ---: |\n| A | 10 |",
 		"line  \nbreak\nsoft",
+		"return value + 1234\n**bold**\nend  \nlast",
+		"one\r\ntwo\r\nthree",
+		"> one\n> two\n> three",
 		"~~~go\nvar x = \"<&>\"\n~~~",
 		"<div>raw HTML</div>\n\n~~~go\nvar x = \"<&>\"\n~~~",
 		"`a\nb`\n\n```unknown\nraw <code>\n```",
@@ -621,4 +624,67 @@ func BenchmarkMarkdownTextRuns(b *testing.B) {
 			parseMarkdownMath(equation)
 		}
 	})
+}
+
+func BenchmarkMarkdownStylesheet(b *testing.B) {
+	style := DefaultMarkdownStyle(engineui.DefaultTheme())
+	runtime := markdownRuntimeFor()
+	b.ReportAllocs()
+	for b.Loop() {
+		markdownStylesheet(style, runtime)
+	}
+}
+
+func TestMarkdownNestedOrderedMarkers(t *testing.T) {
+	const source = "3. outer\n\n   7. inner\n   1. next\n1. last"
+	for _, raw := range []string{source, source + "\n\n<div>raw</div>"} {
+		root := markdownToDocument(raw)
+		if len(root.Children) == 0 {
+			t.Fatal("missing list")
+		}
+		var markers []string
+		var visit func(*uinode.Node)
+		visit = func(node *uinode.Node) {
+			if node.AttrValue("class") == "markdown-list-marker" {
+				markers = append(markers, node.TextContent())
+			}
+			for _, child := range node.Children {
+				visit(child)
+			}
+		}
+		visit(root)
+		if !slices.Equal(markers, []string{"3. ", "7. ", "8. ", "4. "}) {
+			t.Fatalf("unexpected markers for %q: %q", raw, markers)
+		}
+	}
+}
+
+func TestMarkdownMatrixCells(t *testing.T) {
+	root := parseMarkdownMath([]byte("\\begin{matrix}abc & \\sqrt[3]{x} \\\\ & 界 \\end{matrix}"))
+	if len(root.children) != 1 || root.children[0].kind != mathMatrix {
+		t.Fatal("missing matrix")
+	}
+	rows := root.children[0].rows
+	if len(rows) != 2 || len(rows[0]) != 2 || len(rows[1]) != 2 ||
+		rows[0][0].value != "abc" || rows[1][1].value != "界" || len(rows[1][0].children) != 0 {
+		t.Fatalf("unexpected cells: %+v", rows)
+	}
+	rootCell := rows[0][1].children[0]
+	if rootCell.kind != mathRadical || rootCell.children[1].value != "3" {
+		t.Fatalf("unexpected radical: %+v", rootCell)
+	}
+}
+
+func BenchmarkMarkdownMatrix(b *testing.B) {
+	source := []byte("\\begin{matrix}" + strings.Repeat("abc & abc & abc \\\\ ", 100) + "\\end{matrix}")
+	for b.Loop() {
+		parseMarkdownMath(source)
+	}
+}
+
+func BenchmarkMarkdownOrderedList(b *testing.B) {
+	source := strings.Repeat("1. item\n", 4000)
+	for b.Loop() {
+		markdownToDocument(source)
+	}
 }

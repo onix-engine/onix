@@ -223,7 +223,7 @@ func TestWorkspaceInspectorShowsNestedInstanceProperties(t *testing.T) {
 	if _, ok := a.fields[id]; !ok {
 		t.Fatal("nested instance fields lost their scene patch path")
 	}
-	if row := a.rowByID["again"]; row.Parent != "start" || row.Index != 1 {
+	if i, ok := a.rowByID["again"]; !ok || a.rows[i].Parent != "start" || a.rows[i].Index != 1 {
 		t.Fatal("the scene tree lost the instance's parent or sibling order")
 	}
 	for _, removed := range []string{`id="instance-hierarchy-title"`, `id="add/parent"`, `id="add/index"`, `id="add:move"`, `id="instance-actions-title"`, `id="new-instance"`, `id="duplicate"`, `id="delete-instance"`} {

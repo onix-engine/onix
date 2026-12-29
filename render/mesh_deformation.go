@@ -68,11 +68,17 @@ func packMeshDeformations[S meshDeformationSource](dst []uint32, batch MeshBatch
 		if !ok || uint64(len(value.JointMatrices)) < uint64(layout.requiredJoints) || uint64(len(value.MorphWeights)) > uint64(layout.targetCount) {
 			return dst[:0], errors.New("deformation " + strconv.Itoa(index) + " mesh or animated parameters are invalid")
 		}
-		// Reserve the headers with the first payload, avoiding a separate cold
-		// allocation. Subsequent payloads grow once, before writing components.
 		payloadWords := len(value.JointMatrices)*16 + int(layout.targetCount)
 		if index == 0 {
-			dst = slices.Grow(dst, headerWords+payloadWords)[:headerWords]
+			// On a cold buffer include the remaining payloads without looking up
+			// their layouts twice. Missing morph weights are padded below.
+			words := headerWords + payloadWords
+			if words > cap(dst) {
+				for _, next := range batch.Deformations[1:] {
+					words += len(next.JointMatrices)*16 + len(next.MorphWeights)
+				}
+			}
+			dst = slices.Grow(dst, words)[:headerWords]
 		} else {
 			dst = slices.Grow(dst, payloadWords)
 		}

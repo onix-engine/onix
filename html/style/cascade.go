@@ -533,7 +533,7 @@ func containerNameMatches(names string, target string) bool {
 	if target == "" {
 		return true
 	}
-	for _, candidate := range splitCSSValues(strings.ToLower(names), css.Whitespace) {
+	for candidate := range css.Values(strings.ToLower(names), css.Whitespace) {
 		if candidate == target {
 			return true
 		}
@@ -565,10 +565,7 @@ func containerTypeSupportsQuery(containerType string, required containerRequirem
 }
 
 func splitQueryFeature(feature string) (string, string) {
-	before, after, ok := strings.Cut(strings.ToLower(strings.TrimSpace(feature)), ":")
-	if !ok {
-		return strings.TrimSpace(strings.ToLower(feature)), ""
-	}
+	before, after, _ := strings.Cut(strings.ToLower(feature), ":")
 	return strings.TrimSpace(before), strings.TrimSpace(after)
 }
 
@@ -577,13 +574,9 @@ func parseQueryValue(raw string) (float64, bool) {
 	if raw == "" {
 		return 0, false
 	}
-	if strings.Contains(raw, "/") {
-		parts := strings.SplitN(raw, "/", 2)
-		if len(parts) != 2 {
-			return 0, false
-		}
-		left, errLeft := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-		right, errRight := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	if lhs, rhs, ok := strings.Cut(raw, "/"); ok {
+		left, errLeft := strconv.ParseFloat(strings.TrimSpace(lhs), 64)
+		right, errRight := strconv.ParseFloat(strings.TrimSpace(rhs), 64)
 		if errLeft != nil || errRight != nil || right == 0 {
 			return 0, false
 		}
@@ -1422,8 +1415,20 @@ func parseContainerShorthand(input string) (string, Value, error) {
 }
 
 func normalizeContainerName(input string) string {
-	names := splitCSSValues(strings.ToLower(strings.TrimSpace(input)), css.Whitespace)
-	return strings.Join(names, " ")
+	input = strings.ToLower(strings.TrimSpace(input))
+	var out strings.Builder
+	for name := range css.Values(input, css.Whitespace) {
+		if len(name) == len(input) {
+			return name
+		}
+		if out.Len() == 0 {
+			out.Grow(len(input))
+		} else {
+			out.WriteByte(' ')
+		}
+		out.WriteString(name)
+	}
+	return out.String()
 }
 
 func parseLength(input string, ctx parseContext) (Value, error) {

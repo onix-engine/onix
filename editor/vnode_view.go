@@ -108,6 +108,12 @@ func (b *editorVNodeView) append(nodes []html.VNode) {
 	parent.children = append(parent.children, nodes...)
 }
 
+func (b *editorViewStrings) reset() {
+	clear(b.formatted[b.formattedCount:])
+	b.formatted = b.formatted[:b.formattedCount]
+	b.formattedCount = 0
+}
+
 // Keep one immutable string per formatting call in the last render. Compare
 // bytes before publishing so a changed order can only cause a cache miss.
 func (b *editorViewStrings) retain(data []byte) string {

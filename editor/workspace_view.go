@@ -18,38 +18,45 @@ import (
 )
 
 type workspaceField struct {
-	Pointer, Kind, Value string
-	Target               DocumentID
-	Vector               [4]float64
-	VectorBits           int
-	Axis                 int
-	VectorSize           int
-	NumberStep           float64
-	CommitOnChange       bool
-	Selected             bool
-	SlotValue            bool
-	Unset                bool
-	Animation            bool
+	Pointer, Kind, Value   string
+	Target                 DocumentID
+	Vector                 [4]float64
+	Axis                   int
+	NumberStep             float64
+	VectorBits, VectorSize uint8
+	CommitOnChange         bool
+	Selected               bool
+	SlotValue              bool
+	Unset                  bool
+	Animation              bool
 }
 
 func (f workspaceField) modified(value string) bool { return f.Unset || value != f.Value }
 
 type workspaceTreeRow struct {
-	Scene        project.SceneID
-	ID, Parent   string
-	Mod          project.ModID
-	Element      string // non-empty for private module element rows
-	Resource     string
-	Slot         string
-	Group        string
-	Index, Depth int
+	Scene               project.SceneID
+	ID, Parent, Control string
+	Mod                 project.ModID
+	Element             string // non-empty for private module element rows
+	Resource            string
+	Slot                string
+	Group               string
+	Index, Depth        int
+}
+
+func (row workspaceTreeRow) isModule() bool {
+	return row.Element == "" && row.Resource == "" && row.Slot == "" && row.Group == ""
 }
 
 func (b *editorViewStrings) rectStyle(bounds rect) string {
-	buf := appendEditorFloat(append(b.scratch, "position:absolute;left:"...), bounds.X, "px;top:")
+	return b.retain(appendRectStyle(b.scratch, bounds))
+}
+
+func appendRectStyle(dst []byte, bounds rect) []byte {
+	buf := appendEditorFloat(append(dst, "position:absolute;left:"...), bounds.X, "px;top:")
 	buf = appendEditorFloat(buf, bounds.Y, "px;width:")
 	buf = appendEditorFloat(buf, bounds.W, "px;height:")
-	return b.retain(appendEditorFloat(buf, bounds.H, "px"))
+	return appendEditorFloat(buf, bounds.H, "px")
 }
 
 func detailHeader(b *editorVNodeView, name string) {
@@ -70,26 +77,32 @@ func (a *ModuleEditor) sectionWithRemove(b *editorVNodeView, key, title, removeI
 	if collapsed {
 		titleClass = "detail-section-title collapsed"
 	}
-	b.open("section", "section:"+key, "class", "detail-section", "aria-labelledby", key+"-title")
+	titleID := b.join(key, "-title")
+	toggleID := b.join("toggle:", key)
+	bodyID := b.join("body:", key)
+	b.open("section", b.join("section:", key), "class", "detail-section", "aria-labelledby", titleID)
 	b.open("h3", "title", "class", titleClass)
-	b.open("button", "toggle:"+key, "id", "toggle:"+key, "type", "button", "class", "detail-section-toggle", "aria-expanded", strconv.FormatBool(!collapsed), "aria-controls", "body:"+key)
+	b.open("button", toggleID, "id", toggleID, "type", "button", "class", "detail-section-toggle", "aria-expanded", strconv.FormatBool(!collapsed), "aria-controls", bodyID)
 	arrow := "onix-rightbar/arrow.svg"
 	if collapsed {
 		arrow = "onix-rightbar/arrow.svg#right"
 	}
 	b.text("img", "arrow", "", "src", arrow, "alt", "")
-	b.text("img", "icon", "", "src", workspaceSectionIcon(key), "alt", "")
-	b.text("span", "label", title, "id", key+"-title")
+	b.text("img", "icon", "", "src", b.sectionIcon(key), "alt", "")
+	b.text("span", "label", title, "id", titleID)
 	b.close()
+	var menuID, actions string
 	if removeID != "" {
-		menuID := "content-menu:" + removeID
-		b.open("button", menuID, "id", menuID, "type", "button", "class", "detail-component-menu", "aria-label", title+" actions", "aria-haspopup", "menu", "aria-expanded", strconv.FormatBool(a.componentMenu == removeID), "aria-controls", "menu:"+key)
+		menuID = b.join("menu:", key)
+		actions = b.join(title, " actions")
+		buttonID := b.join("content-menu:", removeID)
+		b.open("button", buttonID, "id", buttonID, "type", "button", "class", "detail-component-menu", "aria-label", actions, "aria-haspopup", "menu", "aria-expanded", strconv.FormatBool(a.componentMenu == removeID), "aria-controls", menuID)
 		b.text("img", "icon", "", "src", "onix-rightbar/more-horizontal.svg", "alt", "")
 		b.close()
 	}
 	b.close()
 	if removeID != "" {
-		b.open("div", "menu", "id", "menu:"+key, "class", "content-component-menu", "role", "menu", "aria-label", title+" actions")
+		b.open("div", "menu", "id", menuID, "class", "content-component-menu", "role", "menu", "aria-label", actions)
 		if a.componentMenu != removeID {
 			b.attr("hidden", "")
 		}
@@ -99,14 +112,15 @@ func (a *ModuleEditor) sectionWithRemove(b *editorVNodeView, key, title, removeI
 		b.close()
 		b.close()
 	}
-	b.open("div", "body:"+key, "id", "body:"+key, "class", "detail-section-body")
+	b.open("div", bodyID, "id", bodyID, "class", "detail-section-body")
 	if collapsed {
 		b.attr("hidden", "")
 	}
 }
 
 func detailRemoveButton(b *editorVNodeView, id, label string) {
-	b.open("button", id, "id", id, "type", "button", "class", "detail-remove", "aria-label", "Remove "+label, "title", "Remove "+label)
+	title := b.join("Remove ", label)
+	b.open("button", id, "id", id, "type", "button", "class", "detail-remove", "aria-label", title, "title", title)
 	b.text("img", "icon", "", "src", "onix-rightbar/trash-2.svg#danger", "alt", "")
 	b.close()
 }
@@ -156,7 +170,7 @@ func (a *ModuleEditor) numericVectorInputs(b *editorVNodeView, target DocumentID
 
 func (a *ModuleEditor) numericVectorFields(b *editorVNodeView, target DocumentID, pointer string, seed [4]float64, axes []string, bits int, field workspaceField) {
 	field.Target, field.Pointer, field.Kind = target, pointer, "number"
-	field.Vector, field.VectorBits, field.VectorSize = seed, bits, len(axes)
+	field.Vector, field.VectorBits, field.VectorSize = seed, uint8(bits), uint8(len(axes))
 	b.open("div", pointer, "class", "row detail-vector")
 	for i, axis := range axes {
 		id := b.fieldID(target, pointer, axis)
@@ -507,7 +521,7 @@ func (a *ModuleEditor) formPatches() (map[DocumentID][]DocumentPatch, error) {
 				vector = slices.Clone(field.Vector[:field.VectorSize])
 				vectors[key], vectorFields[key] = vector, field
 			}
-			number, err := strconv.ParseFloat(value, field.VectorBits)
+			number, err := strconv.ParseFloat(value, int(field.VectorBits))
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", id, err)
 			}
@@ -632,14 +646,19 @@ func workspaceFieldID(target DocumentID, pointer, axis string) string {
 	return "field:" + url.PathEscape(string(target)) + ":" + pointer + ":" + url.PathEscape(axis)
 }
 
-func (b *editorVNodeView) fieldID(target DocumentID, pointer, axis string) string {
+func (b *editorVNodeView) escapeTarget(target DocumentID) string {
 	if b.target != target {
 		b.target, b.escapedTarget = target, url.PathEscape(string(target))
 	}
+	return b.escapedTarget
+}
+
+func (b *editorVNodeView) fieldID(target DocumentID, pointer, axis string) string {
+	escaped := b.escapeTarget(target)
 	if axis == "" {
-		return b.join("field:", b.escapedTarget, ":", pointer)
+		return b.join("field:", escaped, ":", pointer)
 	}
-	return b.join("field:", b.escapedTarget, ":", pointer, ":", url.PathEscape(axis))
+	return b.join("field:", escaped, ":", pointer, ":", url.PathEscape(axis))
 }
 
 func (a *ModuleEditor) addField(group string) error {
@@ -781,21 +800,26 @@ func (a *ModuleEditor) viewScene(id project.SceneID) compiler.SceneSpec {
 }
 
 func (a *ModuleEditor) bindTree(root htmlui.Node) {
+	handler := a.treePointer
 	for _, row := range a.rows {
-		if row.Element != "" || row.Resource != "" || row.Slot != "" || row.Group != "" {
+		if !row.isModule() {
 			continue
 		}
-		row := row
-		if node, ok := root.FindByID(a.treeRowControlID(row)); ok {
-			node.OnPointer(func(event *htmlui.PointerEvent) {
-				if a.modalVisible() {
-					event.Consume()
-					return
-				}
-				if event.Kind == scene.InputEventPress && row.Scene == a.Document.Active {
-					a.dragID, a.dragX, a.dragY, a.dragMoved = row.ID, event.X, event.Y, false
-				}
-			})
+		if node, ok := root.FindByID(row.Control); ok {
+			node.OnPointer(handler)
+		}
+	}
+}
+
+func (a *ModuleEditor) treePointer(event *htmlui.PointerEvent) {
+	if a.modalVisible() {
+		event.Consume()
+		return
+	}
+	if event.Kind == scene.InputEventPress {
+		control, _ := event.Target.Attribute("id")
+		if id, ok := strings.CutPrefix(control, "select:"); ok {
+			a.dragID, a.dragX, a.dragY, a.dragMoved = id, event.X, event.Y, false
 		}
 	}
 }
@@ -820,7 +844,7 @@ func (a *ModuleEditor) updateTreeDrag(pointer input.Pointer) {
 		if control.Owner != a.shell {
 			continue
 		}
-		row, ok := a.rowByID[strings.TrimPrefix(control.ID, "select:")]
+		rowIndex, ok := a.rowByID[strings.TrimPrefix(control.ID, "select:")]
 		if !ok {
 			continue
 		}
@@ -835,13 +859,14 @@ func (a *ModuleEditor) updateTreeDrag(pointer input.Pointer) {
 		if clip, ok := global.ClipRect(); ok && (pointer.X < clip.X || pointer.Y < clip.Y || pointer.X > clip.X+clip.Width || pointer.Y > clip.Y+clip.Height) {
 			continue
 		}
+		row := &a.rows[rowIndex]
 		parent, index := row.Parent, row.Index
 		if pointer.X > x+float32(row.Depth*14)+80 {
 			parent, index = row.ID, len(a.Document.Instance(row.ID).Children)
 		} else if pointer.Y > y+height*.5 {
 			index++
 		}
-		if source := a.rowByID[id]; source.Parent == parent && source.Index < index {
+		if source, found := a.rowByID[id]; found && a.rows[source].Parent == parent && a.rows[source].Index < index {
 			index--
 		}
 		a.report(a.Document.MoveInstance(id, parent, index))
