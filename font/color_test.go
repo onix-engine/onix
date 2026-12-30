@@ -148,19 +148,24 @@ func TestInstalledEmojiFontLoadsWithoutOutlines(t *testing.T) {
 	t.Skip("no installed color emoji font")
 }
 
-func TestUnicodeSbixFontFallback(t *testing.T) {
-	if !pngGlyphsEnabled {
-		t.Skip("embedded PNG glyphs disabled")
-	}
-	// Exercise loading, coverage discovery, fallback and rasterization together:
-	// a bitmap-only font with Unicode-platform cmap records, as used on Apple.
+func testSbixFont(t *testing.T, name string, bottom int16) []byte {
+	sbix := testColorTables(t, "sbix").sbix
+	binary.BigEndian.PutUint16(sbix[12+18:], uint16(bottom))
+	// One Macintosh PostScript name record.
+	names := make([]byte, 18)
+	put := binary.BigEndian.PutUint16
+	put(names[2:], 1)
+	put(names[4:], 18)
+	put(names[6:], 1)
+	put(names[12:], 6)
+	put(names[14:], uint16(len(name)))
 	tables := []struct {
 		tag  string
 		data []byte
 	}{
 		{"head", buildTestHeadTable()}, {"hhea", buildTestHheaTable()},
 		{"maxp", buildTestMaxpTable()}, {"hmtx", buildTestHmtxTable()},
-		{"cmap", testUnicodeEmojiCmap()}, {"sbix", testColorTables(t, "sbix").sbix},
+		{"cmap", testUnicodeEmojiCmap()}, {"sbix", sbix}, {"name", append(names, name...)},
 	}
 	data := make([]byte, 12+len(tables)*16)
 	binary.BigEndian.PutUint32(data, 0x00010000)
@@ -173,6 +178,42 @@ func TestUnicodeSbixFontFallback(t *testing.T) {
 		data = append(data, table.data...)
 		data = append(data, make([]byte, align4(len(data))-len(data))...)
 	}
+	return data
+}
+
+func TestAppleColorEmojiBaseline(t *testing.T) {
+	if !pngGlyphsEnabled {
+		t.Skip("embedded PNG glyphs disabled")
+	}
+	for _, tc := range []struct {
+		name    string
+		descent int
+		bottom  int16
+	}{
+		{name: "AppleColorEmoji", descent: 2},
+		{name: "AppleColorEmoji", bottom: -2, descent: 4}, // Explicit offset in an 8 ppem strike.
+		{name: "OtherEmoji"},
+	} {
+		face, err := Parse(testSbixFont(t, tc.name, tc.bottom))
+		if err != nil {
+			t.Fatal(err)
+		}
+		scaled, _ := NewFace(face, &FaceOptions{Size: 16})
+		want := image.Rect(0, tc.descent-16, 16, tc.descent)
+		bounds, advance, ok := scaled.GlyphBounds('🙂')
+		dr, _, _, drawnAdvance, drawn := scaled.Glyph(Point26_6{}, '🙂')
+		if !ok || !drawn || bounds != want || dr != want || advance != drawnAdvance {
+			t.Fatalf("%s bottom=%d: measured %v, drew %v, want %v", tc.name, tc.bottom, bounds, dr, want)
+		}
+	}
+}
+
+func TestUnicodeSbixFontFallback(t *testing.T) {
+	if !pngGlyphsEnabled {
+		t.Skip("embedded PNG glyphs disabled")
+	}
+	// Exercise loading, coverage discovery, fallback and rasterization together.
+	data := testSbixFont(t, "AppleColorEmoji", 0)
 	path := filepath.Join(t.TempDir(), "unicode-sbix.ttf")
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
@@ -185,7 +226,7 @@ func TestUnicodeSbixFontFallback(t *testing.T) {
 			_ = face.Close()
 		}
 	})
-	scaled, _ := NewFace(primary, &FaceOptions{Size: 16})
+	scaled, _ := NewFace(primary, &FaceOptions{Size: 15})
 	for _, r := range "✅❌🙂" {
 		owner, id := primary.ResolveGlyph(r)
 		if owner == primary || id == 0 {
@@ -195,6 +236,10 @@ func TestUnicodeSbixFontFallback(t *testing.T) {
 		bitmap, colored := mask.(*image.RGBA)
 		if !ok || !colored || dr.Empty() || advance == 0 {
 			t.Fatalf("%U lost its sbix bitmap or metrics", r)
+		}
+		// A 15 px square lowered by 1.875 px covers 1/8 of its first row.
+		if dr != image.Rect(0, -14, 15, 2) || bitmap.RGBAAt(7, 0).A != 32 || bitmap.RGBAAt(7, 15).A != 223 {
+			t.Fatalf("%U lost its fractional baseline offset: %v", r, dr)
 		}
 		pixel := bitmap.RGBAAt(bitmap.Rect.Dx()/2, bitmap.Rect.Dy()/2)
 		if pixel.R == 0 || pixel.R <= pixel.G || pixel.A == 0 {

@@ -15,11 +15,23 @@ import (
 
 // Borrow table storage from the face. Glyph lookup and measurement do not
 // decode PNGs or allocate; rasterized color glyphs use the regular bounded cache.
-type colorGlyphTables struct{ sbix, cblc, cbdt, colr, cpal []byte }
+type colorGlyphTables struct {
+	sbix, cblc, cbdt, colr, cpal []byte
+	appleColorEmoji              bool
+}
 
 func (c *colorGlyphTables) load(s *sfnt) {
 	if pngGlyphsEnabled {
 		c.sbix, _ = s.table("sbix")
+		if len(c.sbix) != 0 {
+			names, _ := s.lookup("name")
+			for _, name := range fontNames(names) {
+				if name == "AppleColorEmoji" || name == "Apple Color Emoji" {
+					c.appleColorEmoji = true
+					break
+				}
+			}
+		}
 		c.cblc, _ = s.table("CBLC")
 		c.cbdt, _ = s.table("CBDT")
 	}
@@ -49,8 +61,9 @@ func colorSlice(data []byte, start, end int) []byte {
 }
 
 type embeddedColorGlyph struct {
-	png                       []byte
-	x, y, width, height, ppem int // y is the bottom edge, positive upwards
+	png                    []byte
+	x, width, height, ppem int
+	y                      float64 // bottom edge in strike pixels, positive upwards
 }
 
 func strikeDistance(ppem int, size float64) float64 {
@@ -93,7 +106,14 @@ func (c *colorGlyphTables) embedded(id uint16, size float64) (best embeddedColor
 		if string(pngData[:8]) != "\x89PNG\r\n\x1a\n" {
 			continue
 		}
-		best = embeddedColorGlyph{png: pngData, ppem: ppem, x: int(int16(colorU16(data, 0))), y: int(int16(colorU16(data, 2))), width: colorU32(pngData, 16), height: colorU32(pngData, 20)}
+		y := float64(int16(colorU16(data, 2)))
+		if c.appleColorEmoji && y == 0 {
+			// Core Text lowers Apple Color Emoji by 1/8 em on macOS.
+			// Keep the fractional strike offset through scaling and sampling.
+			// https://wh0.github.io/2024/12/31/emoji-metrics.html
+			y = -float64(ppem) / 8
+		}
+		best = embeddedColorGlyph{png: pngData, ppem: ppem, x: int(int16(colorU16(data, 0))), y: y, width: colorU32(pngData, 16), height: colorU32(pngData, 20)}
 		distance = strikeDistance(ppem, size)
 	}
 	for i, count := 0, min(colorU32(c.cblc, 4), max(0, len(c.cblc)-8)/48); i < count; i++ {
@@ -139,7 +159,7 @@ func (c *colorGlyphTables) embedded(id uint16, size float64) (best embeddedColor
 			if len(pngData) == 0 {
 				continue
 			}
-			best = embeddedColorGlyph{png: pngData, ppem: ppem, width: int(data[1]), height: int(data[0]), x: int(int8(data[2])), y: int(int8(data[3])) - int(data[0])}
+			best = embeddedColorGlyph{png: pngData, ppem: ppem, width: int(data[1]), height: int(data[0]), x: int(int8(data[2])), y: float64(int8(data[3])) - float64(data[0])}
 			distance = strikeDistance(ppem, size)
 			break
 		}
@@ -173,10 +193,10 @@ func (c *colorGlyphTables) layers(id uint16) []byte {
 	return colorSlice(c.colr, start, start+n*4)
 }
 
-func colorPixelBounds(x, y, width, height, ppem int, size float64, phaseX, phaseY uint8) image.Rectangle {
+func colorPixelBounds(x int, y float64, width, height, ppem int, size float64, phaseX, phaseY uint8) image.Rectangle {
 	scale := size / float64(ppem)
 	sx, sy := float64(phaseX&3)/4, -float64(phaseY&3)/4
-	return image.Rect(int(math.Floor(float64(x)*scale+sx)), int(math.Floor(float64(y)*scale+sy)), int(math.Ceil(float64(x+width)*scale+sx)), int(math.Ceil(float64(y+height)*scale+sy)))
+	return image.Rect(int(math.Floor(float64(x)*scale+sx)), int(math.Floor(y*scale+sy)), int(math.Ceil(float64(x+width)*scale+sx)), int(math.Ceil((y+float64(height))*scale+sy)))
 }
 
 func (f *Face) colorBounds(id uint16, size float64, phaseX, phaseY uint8) (image.Rectangle, bool) {
@@ -201,7 +221,7 @@ func (f *Face) colorGlyph(id uint16, size float64, phaseX, phaseY uint8) (image.
 		if err != nil {
 			return image.Rectangle{}, embeddedColorGlyph{}, nil
 		}
-		bounds = bounds.Union(colorPixelBounds(int(b.XMin), int(b.YMin), int(b.XMax)-int(b.XMin), int(b.YMax)-int(b.YMin), int(f.Head.UnitsPerEm), size, phaseX, phaseY))
+		bounds = bounds.Union(colorPixelBounds(int(b.XMin), float64(b.YMin), int(b.XMax)-int(b.XMin), int(b.YMax)-int(b.YMin), int(f.Head.UnitsPerEm), size, phaseX, phaseY))
 	}
 	return bounds, embeddedColorGlyph{}, layers
 }
@@ -267,7 +287,7 @@ func (f *Face) rasterizeColorGlyph(id uint16, size float64, phaseX, phaseY uint8
 func resizeColorGlyph(dst *image.RGBA, src image.Image, g embeddedColorGlyph, bounds image.Rectangle, size float64, phaseX, phaseY uint8) {
 	scale := size / float64(g.ppem)
 	left := float64(g.x)*scale + float64(phaseX&3)/4
-	top := -float64(g.y+g.height)*scale + float64(phaseY&3)/4
+	top := -(g.y+float64(g.height))*scale + float64(phaseY&3)/4
 	for y := 0; y < dst.Rect.Dy(); y++ {
 		y0 := max(0, (float64(y-bounds.Max.Y)-top)/scale)
 		y1 := min(float64(g.height), (float64(y+1-bounds.Max.Y)-top)/scale)

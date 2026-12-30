@@ -22,13 +22,13 @@ type Face struct {
 	SFNT             *sfnt
 	fallback         *fallbackSet
 	CFF              *cffFont
-	color            colorGlyphTables
 	Glyf             []byte
 	Data             []byte
 	bitmapOrder      []glyphBitmapCacheKey
 	Loca             []uint32
 	pairLookups      []pairLookup
 	Metrics          []LongHorMetric
+	color            colorGlyphTables
 	cacheKey         uint64
 	weight           int
 	bitmapBytes      int
