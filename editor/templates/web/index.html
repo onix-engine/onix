@@ -6,8 +6,19 @@
 	<link rel="icon" type="__WEB_FAVICON_TYPE__" href="__WEB_FAVICON__">
 	<link rel="apple-touch-icon" href="__WEB_APPLE_TOUCH_ICON__">
 	<link rel="manifest" href="manifest.webmanifest">
+	<style>
+		body { margin: 0 }
+__WEB_LAUNCH_CSS__
+	</style>
 </head>
 <body>
+	__WEB_LAUNCH__
+	<script>
+		globalThis.__onixGamePresented = () => {
+			document.getElementById("onix-launch")?.remove();
+			delete globalThis.__onixGamePresented;
+		};
+	</script>
 	__WEB_RENDERER_SCRIPT__
 	<script src="runtime/wasm_exec.js"></script>
 	<script>
@@ -115,10 +126,12 @@
 			loadResources(),
 			WebAssembly.instantiateStreaming(fetch("resources/__WASM_FILENAME__"), go.importObject),
 		]);
-		return go.run(wasm.instance);
+		await go.run(wasm.instance);
+		if (document.getElementById("onix-launch")) throw new Error("Game exited during startup");
 	};
 	start().catch((error) => {
 		console.error(error);
+		globalThis.__onixGamePresented?.();
 		const message = document.createElement("pre");
 		message.setAttribute("role", "alert");
 		message.style.whiteSpace = "pre-wrap";

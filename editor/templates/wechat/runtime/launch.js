@@ -16,56 +16,91 @@ module.exports = function launch(options) {
   globalThis.__onixWeChatSurface = {canvas, gl};
 
   const bg = options.background;
-  const light = bg[0]*0.21 + bg[1]*0.72 + bg[2]*0.07 > 0.55;
-  const ink = bg.map(c => 0.36*c + (light ? 0 : 0.64));
-  const track = bg.map((c, i) => 0.76*c + 0.24*ink[i]);
-  const side = Math.max(1, Math.round(Math.min(width, height)*0.24));
-  const x = Math.round((width-side)/2);
-  const y = Math.round((height-side)/2);
-  const thickness = Math.max(1, Math.round(3*scale));
-  let image, logo, progress = 0;
+  const size = Math.min(width, height);
+  const side = size * options.logoScale;
+  const showAt = Date.now() + options.delay;
+  const layers = [];
+  let timer, released = false;
 
-  function draw(fraction) {
-    progress = fraction;
+  function draw() {
+    if (released) return;
     gl.clearColor(...bg, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (logo) {
-      gl.viewport(x, y, side, side);
-      gl.useProgram(logo.program);
-      gl.bindTexture(gl.TEXTURE_2D, logo.texture);
+    for (const layer of layers) {
+      if (!layer.gpu) continue;
+      const {program, texture} = layer.gpu;
+      const {width: w, height: h} = layer.image;
+      let dw = layer.logo ? side : width, dh = layer.logo ? side : height;
+      if (layer.logo || options.fit !== "stretch") {
+        const fit = layer.logo || options.fit === "contain" ? Math.min : Math.max;
+        const ratio = fit(dw / w, dh / h);
+        dw = Math.round(w * ratio);
+        dh = Math.round(h * ratio);
+      }
+      gl.viewport(Math.round((width-dw)/2), Math.round((height-dh)/2), dw, dh);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(program);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.useProgram(null);
+      gl.disable(gl.BLEND);
       gl.viewport(0, 0, width, height);
     }
-    gl.enable(gl.SCISSOR_TEST);
-    const bar = (color, length) => {
-      gl.scissor(x, Math.round(y-side*0.22), length, thickness);
-      gl.clearColor(...color, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    };
-    bar(track, side);
-    bar(ink, Math.max(1, Math.round(side*fraction)));
-    gl.disable(gl.SCISSOR_TEST);
+    const elapsed = Date.now() - showAt;
+    if (elapsed >= 0 && options.style !== "none") {
+      gl.enable(gl.SCISSOR_TEST);
+      const x = width / 2;
+      const y = options.logo ? Math.max(height*.08, (height-side)/2-size*.075) : height/2;
+      const d = Math.max(2, Math.round(size*.006));
+      const phase = elapsed * Math.PI / 500;
+      const rect = (color, left, bottom, length, alpha) => {
+        const a = color[3] * alpha;
+        gl.scissor(Math.round(left), Math.round(bottom), Math.round(length), d);
+        gl.clearColor(bg[0]+(color[0]-bg[0])*a, bg[1]+(color[1]-bg[1])*a, bg[2]+(color[2]-bg[2])*a, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      };
+      if (options.style === "bar") {
+        const length = size*.32;
+        rect(options.track, x-length/2, y, length, 1);
+        rect(options.ink, x+length*(.375*Math.sin(phase)-.125), y, length/4, 1);
+      } else {
+        for (let i = 0; i < 10; i++) {
+          const a = phase - i*Math.PI/5;
+          rect(options.ink, x+size*.024*Math.cos(a)-d/2, y-size*.024*Math.sin(a)-d/2, d, 1-i*.09);
+        }
+      }
+      gl.disable(gl.SCISSOR_TEST);
+    }
     gl.flush();
   }
-  draw(0.12);
-
-  // The bundled icon is optional. Never wait on an image callback or allow
-  // a late callback to draw over the running game.
-  if (typeof wx.createImage === "function") {
+  draw();
+  if (options.style !== "none") {
+    timer = setTimeout(function animate() {
+      if (released) return;
+      draw();
+      timer = setTimeout(animate, 33);
+    }, options.delay);
+  }
+  function load(src, logo) {
+    if (typeof wx.createImage !== "function") return;
     try {
-      image = wx.createImage();
+      const image = wx.createImage();
+      const layer = {image, logo};
+      layers.push(layer);
       image.onload = () => {
-        if (!image) return;
-        logo = uploadIcon(gl, image, bg);
-        draw(progress);
+        if (released || !image.width || !image.height) return;
+        layer.gpu = uploadImage(gl, image);
+        draw();
       };
-      image.src = "icon.png";
+      image.src = src;
     } catch (error) {
-      console.warn("Onix launch icon unavailable", error);
+      console.warn("Onix launch image unavailable", error);
     }
   }
+  if (options.image) load("launch_background.png", false);
+  if (options.logo) load("launch_logo.png", true);
   return {
     draw,
     // Returning to the host after the animation callback lets it composite
@@ -74,18 +109,20 @@ module.exports = function launch(options) {
       return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
     },
     release() {
-      if (image) image.onload = null;
-      image = null;
-      if (logo) {
-        gl.deleteTexture(logo.texture);
-        gl.deleteProgram(logo.program);
-        logo = null;
+      released = true;
+      clearTimeout(timer);
+      for (const layer of layers) {
+        layer.image.onload = null;
+        if (!layer.gpu) continue;
+        gl.deleteTexture(layer.gpu.texture);
+        gl.deleteProgram(layer.gpu.program);
       }
+      layers.length = 0;
     }
   };
 };
 
-function uploadIcon(gl, image, background) {
+function uploadImage(gl, image) {
   const program = gl.createProgram();
   const texture = gl.createTexture();
   const attach = (type, source) => {
@@ -107,18 +144,13 @@ function uploadIcon(gl, image, background) {
       precision mediump float;
       in vec2 uv;
       uniform sampler2D icon;
-      uniform vec3 background;
       out vec4 color;
       void main() {
-        vec4 src = texture(icon, uv);
-        float d = length(max(abs(uv-0.5)-0.31, 0.0));
-        float mask = 1.0-smoothstep(0.18, 0.19, d);
-        color = vec4(mix(background, src.rgb, src.a*mask), 1.0);
+        color = texture(icon, uv);
       }`);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
-    gl.uniform3f(gl.getUniformLocation(program, "background"), ...background);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);

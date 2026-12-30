@@ -2,6 +2,9 @@
   "entry": "main.json",
   "scenes": ["main.json"],
   "clearColor": "#faf8ef",
+  "launch": {
+    "progress": {"style": "bar", "delay": 0, "color": "#8f7a66", "trackColor": "#eee4da"}
+  },
   "window": {"width": 540, "height": 850, "title": "Onix · 2048"},
   "viewport": {"width": 540, "height": 850, "mode": "contain"},
   "engine": {}

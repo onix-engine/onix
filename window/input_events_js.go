@@ -95,7 +95,6 @@ func (c *Context) LoopGame(frame func() (bool, error)) error {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
-	first := true
 	callback := js.FuncOf(func(js.Value, []js.Value) interface{} {
 		go func() {
 			c.ActivateRender()
@@ -103,8 +102,10 @@ func (c *Context) LoopGame(frame func() (bool, error)) error {
 			err = frameErr
 			if err == nil && rendered {
 				err = c.Device.Present()
-				if first && err == nil {
-					first = false
+				if err == nil && c.didPresent() {
+					if done := js.Global().Get("__onixGamePresented"); done.Type() == js.TypeFunction {
+						done.Invoke()
+					}
 					startup.Mark("first frame")
 				}
 			}

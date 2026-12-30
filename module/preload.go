@@ -39,6 +39,21 @@ type ScenePreloader struct {
 	compiled *project.CompiledScene
 	startup  project.SlotValue
 	closed   bool
+	entry    bool
+}
+
+// BeginEntry uses the preloader's worker and upload budget, including resources
+// created by Enter. Advance commits the foreground only once all uploads finish.
+func (m *SceneManager) BeginEntry() (*ScenePreloader, error) {
+	if m.active != nil {
+		return nil, ErrBusy
+	}
+	compiled := m.runtime.compiled
+	p, err := m.BeginPreload(ScenePreloadRequest{Scene: compiled.Scenes[compiled.Entry].ID})
+	if err == nil {
+		p.entry = true
+	}
+	return p, err
 }
 
 func (m *SceneManager) BeginPreload(request ScenePreloadRequest) (*ScenePreloader, error) {
@@ -177,7 +192,7 @@ func (p *ScenePreloader) AdvanceFor(device *render.Device, budget graphics.Uploa
 		}
 		r.preparedContent = content
 		m.switching = true
-		p.scene, err = m.prepareScene(nil, p.compiled, SceneStartup{Value: p.startup}, false)
+		p.scene, err = m.prepareScene(nil, p.compiled, SceneStartup{Value: p.startup}, p.entry)
 		m.switching = false
 		r.preparedContent = nil
 		clear(content.items)
@@ -211,13 +226,19 @@ func (p *ScenePreloader) AdvanceFor(device *render.Device, budget graphics.Uploa
 		if p.scene.state == SceneLoading {
 			p.scene.state = SceneReady
 		}
-		if ready {
-			p.cpu.Finish(nil)
-		}
 		if m.preload == p {
 			m.preload = nil
 		}
-		return true, nil
+		if p.entry {
+			p.entry = false
+			m.switching = true
+			err = m.activate(p.scene, false)
+			m.switching = false
+		}
+		if ready || err != nil {
+			p.cpu.Finish(err)
+		}
+		return err == nil, err
 	}
 	return false, nil
 }

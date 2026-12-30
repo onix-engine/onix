@@ -40,3 +40,19 @@ func OnixModuleOptions(source iofs.FS) module.Options {
 func OnixOpenWindow(app *onix.App, spec project.ProjectSpec, source iofs.FS) error {
 	return app.OpenProjectWindow(spec)
 }
+
+func OnixLaunch() onix.ModuleLaunch {
+	config := onix.ModuleLaunch{Registry: OnixRegistry, Install: OnixInstallSystems, Options: OnixModuleOptions,
+		Window:   project.WindowConfig{Title: "Onix CSS animations", Height: 900, Width: 1280},
+		Viewport: project.SizeConfig{Mode: "contain", Width: 1280, Height: 900},
+	}
+	if !onix.HostLaunchScreen {
+		config.Screen = &onix.LaunchScreen{
+			Background: graphics.ColorRGBA{R: 0.078431375, G: 0.08627451, B: 0.105882354, A: 1}, LogoScale: 0.24, Fit: "cover", Style: "spinner", Delay: 0,
+			Color: graphics.ColorRGBA{R: 1, G: 1, B: 1, A: 1}, TrackColor: graphics.ColorRGBA{R: 1, G: 1, B: 1, A: 0.23},
+		}
+	}
+	return config
+}
+
+func OnixRun(app *onix.App) error { return app.RunModules[OnixContentProfile](OnixLaunch()) }

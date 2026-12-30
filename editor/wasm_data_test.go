@@ -54,7 +54,7 @@ func TestPackedWebWASM(t *testing.T) {
 		0, 0x41, 0x8a, 1, 0x0b, 1, 'F'}
 	check := func(t *testing.T, module, want []byte) {
 		t.Helper()
-		reader, err := packedWebWASM(bytes.NewReader(module), int64(len(module)))
+		reader, err := packedWebWASM(bytes.NewReader(module), int64(len(module)), wasmDataWithStart)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,9 +106,9 @@ func TestPackedWebWASMStartMemory(t *testing.T) {
 	values := slices.Concat(bytes.Repeat([]byte{'x'}, 513), make([]byte, 300<<10), []byte("end"))
 	data := section(11, slices.Concat([]byte{2}, run(1001, values), run(480, bytes.Repeat([]byte{'a'}, 512))))
 	original := slices.Concat(prefix, code, data, section(0, []byte{1, 'x', 42}))
-	pack := func(module []byte) []byte {
+	pack := func(module []byte, packing wasmDataPacking) []byte {
 		t.Helper()
-		reader, err := packedWebWASM(bytes.NewReader(module), int64(len(module)))
+		reader, err := packedWebWASM(bytes.NewReader(module), int64(len(module)), packing)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,16 +118,20 @@ func TestPackedWebWASMStartMemory(t *testing.T) {
 		}
 		return result
 	}
-	packed := pack(original)
-	if len(packed) >= len(original)/10 || !bytes.Equal(pack(packed), packed) {
+	active := pack(original, wasmDataActive)
+	if len(active) >= len(original)/10 || !bytes.HasPrefix(active, slices.Concat(prefix, code, []byte{11})) {
+		t.Fatal("expected smaller active segments with unchanged code and no start function")
+	}
+	packed := pack(original, wasmDataWithStart)
+	if len(packed) >= len(original)/10 || !bytes.Equal(pack(packed, wasmDataWithStart), packed) {
 		t.Fatal("large initializer was not packed exactly once")
 	}
 	withStart := slices.Concat(prefix, section(8, []byte{1}), code, data)
-	if !bytes.Equal(pack(withStart), withStart) {
+	if !bytes.Equal(pack(withStart, wasmDataWithStart), withStart) {
 		t.Fatal("rewrote a module with a start function")
 	}
 	full := slices.Concat(prefix, code, section(11, append([]byte{1}, run(8<<16-len(values), values)...)))
-	if !bytes.Equal(pack(full), full) {
+	if !bytes.Equal(pack(full, wasmDataWithStart), full) {
 		t.Fatal("used scratch space past the memory limit")
 	}
 	node, err := exec.LookPath("node")
@@ -142,9 +146,12 @@ func TestPackedWebWASMStartMemory(t *testing.T) {
             return Buffer.from(instance.exports.mem.buffer)
         }
         const n = Number(process.argv[1])
-        if (!memory(bytes.subarray(0,n)).equals(memory(bytes.subarray(n)))) throw Error("initial memory changed")
-    `, strconv.Itoa(len(original)))
-	cmd.Stdin = io.MultiReader(bytes.NewReader(original), bytes.NewReader(packed))
+        const end = n + Number(process.argv[2])
+        const original = memory(bytes.subarray(0,n))
+        if (!original.equals(memory(bytes.subarray(n,end)))) throw Error("active segments changed initial memory")
+        if (!original.equals(memory(bytes.subarray(end)))) throw Error("start changed initial memory")
+    `, strconv.Itoa(len(original)), strconv.Itoa(len(active)))
+	cmd.Stdin = io.MultiReader(bytes.NewReader(original), bytes.NewReader(active), bytes.NewReader(packed))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("instantiate packed module: %v\n%s", err, out)
 	}

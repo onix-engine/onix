@@ -6,6 +6,22 @@ import (
 	"sync"
 )
 
+var openDefault func() error
+
+// RegisterDefaultLoader is called once by the generated package initializer.
+// Defer catalog verification and required package I/O until the host is visible.
+func RegisterDefaultLoader(load func() error) {
+	openDefault = sync.OnceValue(load)
+}
+
+// OpenDefault mounts the generated project once, sharing the result across callers.
+func OpenDefault() error {
+	if openDefault != nil {
+		return openDefault()
+	}
+	return nil
+}
+
 var defaultSource struct {
 	source fs.FS
 	sync.RWMutex

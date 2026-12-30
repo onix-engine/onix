@@ -69,6 +69,12 @@ func StraightRGBA8(src image.Image) *image.RGBA {
 	return decodedRGBA(src, false)
 }
 
+// PremultipliedRGBA8 gives build tools the same pixel conversion as the
+// premultiplied texture loader, including its rounding of partial alpha.
+func PremultipliedRGBA8(src image.Image) *image.RGBA {
+	return decodedRGBA(src, true)
+}
+
 func decodedRGBA(src image.Image, premultipliedAlpha bool) *image.RGBA {
 	bounds := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))

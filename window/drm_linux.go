@@ -196,6 +196,7 @@ func (c *Context) LoopGame(frame func() (bool, error)) error {
 			if err := c.Device.Present(); err != nil {
 				return err
 			}
+			c.didPresent()
 		}
 	}
 	return nil

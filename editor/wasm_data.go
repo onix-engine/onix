@@ -9,10 +9,18 @@ import (
 	"slices"
 )
 
+type wasmDataPacking uint8
+
+const (
+	wasmDataOriginal wasmDataPacking = iota
+	wasmDataActive
+	wasmDataWithStart
+)
+
 // packedWebWASM streams the Go executable with repacked data initializers. The
 // linker can exhaust its segment budget early and emit large zero-filled runs
 // at the end. Only the data section needs to be resident during compression.
-func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
+func packedWebWASM(source io.ReaderAt, size int64, packing wasmDataPacking) (io.Reader, error) {
 	original := io.NewSectionReader(source, 0, size)
 	var header [8]byte
 	if _, err := source.ReadAt(header[:], 0); err != nil || string(header[:]) != "\x00asm\x01\x00\x00\x00" {
@@ -75,8 +83,10 @@ func packedWebWASM(source io.ReaderAt, size int64) (io.Reader, error) {
 				if runs == nil {
 					return original, nil
 				}
-				if packed := layout.pack(source, size, pos, end, memoryBytes, runs); packed != nil {
-					return packed, nil
+				if packing == wasmDataWithStart {
+					if packed := layout.pack(source, size, pos, end, memoryBytes, runs); packed != nil {
+						return packed, nil
+					}
 				}
 				packed := packActiveWASMData(payload, runs, count)
 				if packed == nil {

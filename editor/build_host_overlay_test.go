@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	onixproject "github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/render"
 )
 
@@ -159,14 +160,14 @@ func TestGenerateMobileProjectsApplyHostOverlayAfterIcons(t *testing.T) {
 					JavaPackage: "dev.onix.my_app", JavaPackagePath: filepath.Join("dev", "onix", "my_app"),
 				}
 				writeBuildTestFile(t, filepath.Join(project, hostOverlayDir, "android", "jni.txt"), "__JNI_PACKAGE_PREFIX__Custom")
-				if err := generateAndroidProject(config, render.BackendVulkan, project, ""); err != nil {
+				if err := generateAndroidProject(config, render.BackendVulkan, project, onixproject.ProjectSpec{}); err != nil {
 					t.Fatal(err)
 				}
 				prefix, err := os.ReadFile(filepath.Join(host, "jni.txt"))
 				if err != nil || string(prefix) != "Java_dev_onix_my_1app_Custom" {
 					t.Fatalf("unexpected custom JNI symbol %q: %v", prefix, err)
 				}
-			} else if err := generateIOSProject(iosProjectConfig{HostDir: host, NativePkgDir: native}, project, ""); err != nil {
+			} else if err := generateIOSProject(iosProjectConfig{HostDir: host, NativePkgDir: native}, project, onixproject.ProjectSpec{}); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(filepath.Join(host, iconPath))

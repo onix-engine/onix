@@ -19,6 +19,8 @@ my-game/
   onix_generated.go
   resources/
     project.json
+    launch/
+      logo.png
     scenes/
       main.json
 ```
@@ -28,6 +30,41 @@ The scene ID is its filename, here `main.json`. The new scene starts with an emp
 Creation stops if entry files already exist. Outside a parent Go module, the tool creates `go.mod` with a local engine replacement. Use `-module example.com/game -engine-dir /path/to/onix` for explicit paths or `-engine-version VERSION` for a published dependency. Projects inside a Go module use it directly.
 
 You own `main.go`. **Save**, **Play**, **Build** and `generate` maintain `onix_generated.go`.
+
+## Launch screen
+
+New projects use `OnixRun` to show a launch screen before mounting packages. Replace `resources/launch/logo.png`, open **Project Settings → Launch Screen**, or add the following fields to `resources/project.json`.
+
+```json
+{
+  "launch": {
+    "enabled": true,
+    "background": "#14161b",
+    "logo": "launch/logo.png",
+    "logoScale": 0.24,
+    "fit": "cover",
+    "progress": {"style": "spinner", "delay": 500, "color": "#ffffff"}
+  }
+}
+```
+
+- The screen is enabled by default. The background defaults to `clearColor` and the logo to `window.icon`. The logo's longest side takes up a fraction of the shorter screen dimension, set by `logoScale`. Use a small logo to keep the first draw fast.
+- Both `logo` and the optional `backgroundImage` accept PNG, WebP or SVG paths relative to `resources/`. For the background, `cover` crops to fill, `contain` fits the whole image and `stretch` scales each axis independently.
+- Set `progress.style` to `spinner`, `bar` or `none`. Both animations indicate activity. Set their foreground and track colors with `color` and `trackColor`. The animation delay in milliseconds defaults to 500 with artwork and 0 otherwise. The game can take over before the delay expires.
+
+Set `launch.enabled` to `false` and regenerate to skip the screen and load the scene synchronously through `OnixRun`. In desktop, WeChat and HarmonyOS Vulkan releases, the builder can omit the PNG decoder if only the logo needs it. For logos up to 512 × 512, it tries lossless compression of the premultiplied pixels and keeps the original PNG if the result is too large.
+
+For an existing project, run `go run ./editor/cmd/onix generate ../my-game` from the engine checkout. Replace the window, loading and run calls in `main.go` with this entry point, preserving custom app settings. Regenerate after changing window or launch settings and rebuild the host before publishing.
+
+```go
+func main() {
+    if err := OnixRun(onix.NewApp()); err != nil {
+        panic(err)
+    }
+}
+```
+
+Use a [custom entry point](module-runtime.md#mounting-and-scheduling) to record the first game presentation.
 
 ## Show your first sprite
 

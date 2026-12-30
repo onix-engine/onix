@@ -22,6 +22,8 @@ import (
 type workspaceDialogField struct{ Name, Kind, Value string }
 
 const projectWindowIconField = "project.window.icon"
+const launchLogoField = "project.launch.logo"
+const launchImageField = "project.launch.backgroundImage"
 
 // editorDialogBrowseButtonWidth is the picker button appended to a path field.
 const editorDialogBrowseButtonWidth = float32(34)
@@ -41,6 +43,8 @@ var dialogPathPickers = map[string]dialogPathPicker{
 	buildAndroidNDKField:   {title: "Android NDK", folder: true},
 	buildHarmonyToolsField: {title: "HarmonyOS Command Line Tools", folder: true},
 	buildHarmonyGoField:    {title: "OpenHarmony Go Root", folder: true},
+	launchLogoField:        {title: "Launch Logo", filters: []window.FileDialogFilter{{Name: "Image", Extensions: []string{"png", "webp", "svg"}}}, underResources: true},
+	launchImageField:       {title: "Launch Background", filters: []window.FileDialogFilter{{Name: "Image", Extensions: []string{"png", "webp", "svg"}}}, underResources: true},
 	projectWindowIconField: {title: "App Icon", filters: []window.FileDialogFilter{{Name: "Icon", Extensions: []string{"png", "svg"}}}, underResources: true},
 }
 

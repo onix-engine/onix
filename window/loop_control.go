@@ -7,10 +7,13 @@ import (
 )
 
 type loopControl struct {
-	wake         func()
-	idleDeadline func() (time.Time, bool)
-	wakeMutex    sync.Mutex
-	frameRequest atomic.Bool
+	firstGameFrame func()
+	wake           func()
+	idleDeadline   func() (time.Time, bool)
+	wakeMutex      sync.Mutex
+	frameRequest   atomic.Bool
+	launching      bool
+	gamePresented  bool
 }
 
 func (c *loopControl) RequestFrame()          { c.frameRequest.Store(true); c.Wake() }
@@ -53,4 +56,30 @@ func idleTimeoutMillis(wait time.Duration) int {
 		milliseconds++
 	}
 	return int(min(milliseconds, time.Duration(2147483647)))
+}
+
+// BeginLaunch excludes cover submissions from the first game frame notification.
+// All launch transitions run on the owning loop thread.
+func (c *loopControl) BeginLaunch(afterPresent func()) {
+	c.launching, c.gamePresented, c.firstGameFrame = true, false, afterPresent
+}
+
+func (c *loopControl) EndLaunch() { c.launching = false }
+
+// CancelLaunch drops the pending callback when the window closes during loading.
+func (c *loopControl) CancelLaunch() {
+	c.launching, c.firstGameFrame = false, nil
+}
+
+// didPresent is called only after a successful swap on a live surface.
+func (c *loopControl) didPresent() bool {
+	if c.gamePresented || c.launching {
+		return false
+	}
+	c.gamePresented = true
+	if callback := c.firstGameFrame; callback != nil {
+		c.firstGameFrame = nil
+		callback()
+	}
+	return true
 }

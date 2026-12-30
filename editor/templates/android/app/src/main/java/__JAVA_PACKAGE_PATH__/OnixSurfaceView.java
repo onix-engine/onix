@@ -25,6 +25,7 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
     private static final int TEXT_COMMAND_BACKSPACE = 1;
     private static final int TEXT_COMMAND_ENTER = 2;
 
+    Runnable onFirstGameFrame;
     private boolean started;
     private boolean surfaceReady;
     private boolean resumed;
@@ -102,7 +103,10 @@ public final class OnixSurfaceView extends SurfaceView implements SurfaceHolder.
         if (!resumed || !surfaceReady || !started) {
             return;
         }
-        NativeBridge.update();
+        if (NativeBridge.update() && onFirstGameFrame != null) {
+            onFirstGameFrame.run();
+            onFirstGameFrame = null;
+        }
         final long nextTextInputConfig = NativeBridge.textInputConfig();
         if (nextTextInputConfig != textInputConfig) {
             textInputConfig = nextTextInputConfig;

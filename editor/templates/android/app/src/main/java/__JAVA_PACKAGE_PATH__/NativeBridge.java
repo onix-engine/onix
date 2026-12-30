@@ -41,9 +41,10 @@ public final class NativeBridge {
         nativeSetDevicePixelRatio(ratio);
     }
 
-	public static void update() {
-		nativeUpdate();
+	public static boolean update() {
+		boolean presented = nativeUpdate();
 		if (systemWebView != null) systemWebView.sync();
+		return presented;
     }
 
     public static long textInputConfig() {
@@ -121,7 +122,7 @@ public final class NativeBridge {
 
     private static native void nativeSetDevicePixelRatio(float ratio);
 
-    private static native void nativeUpdate();
+    private static native boolean nativeUpdate();
 
     private static native long nativeTextInputConfig();
 

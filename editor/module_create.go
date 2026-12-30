@@ -47,6 +47,7 @@ func CreateModuleProject(directory string, options CreateProjectOptions) (*proje
 		Entry:      project.SceneID(project.DefaultSceneFile),
 		Scenes:     []project.SceneID{project.SceneID(project.DefaultSceneFile)},
 		ClearColor: "#14161b",
+		Launch:     &project.LaunchConfig{Logo: "launch/logo.png"},
 		Window:     project.WindowConfig{Width: options.Width, Height: options.Height, Title: options.Title},
 		Viewport:   project.SizeConfig{Width: options.Width, Height: options.Height, Mode: window.ViewportModeContain},
 	}
@@ -61,7 +62,16 @@ func CreateModuleProject(directory string, options CreateProjectOptions) (*proje
 		name string
 		data []byte
 	}
+	icon, err := loadBuildIcon(absolute, "")
+	if err != nil {
+		return nil, err
+	}
+	logo, err := icon.png(256)
+	if err != nil {
+		return nil, err
+	}
 	files := []entry{
+		{"resources/launch/logo.png", logo},
 		{"resources/project.json", append(manifest, '\n')},
 		{project.ScenePath(project.SceneID(project.DefaultSceneFile)), []byte("{\n  \"modules\": []\n}\n")},
 		{"main.go", []byte(moduleProjectMain)},
@@ -142,6 +152,9 @@ func CreateModuleProject(directory string, options CreateProjectOptions) (*proje
 	if err := os.MkdirAll(filepath.Join(absolute, filepath.FromSlash(project.SceneDirectory)), 0o755); err != nil {
 		return nil, err
 	}
+	if err := os.MkdirAll(filepath.Join(absolute, "resources", "launch"), 0o755); err != nil {
+		return nil, err
+	}
 	created := make([]string, 0, len(files))
 	rollback := func() {
 		for _, name := range created {
@@ -182,24 +195,10 @@ func CreateModuleProject(directory string, options CreateProjectOptions) (*proje
 // authoring operations do not rewrite this user-owned entry.
 const moduleProjectMain = `package main
 
-import (
-	"github.com/onix-engine/onix"
-)
+import "github.com/onix-engine/onix"
 
 func main() {
-	compiled, source, err := onix.OpenModuleProject()
-	if err != nil {
-		panic(err)
-	}
-	app := onix.NewApp()
-	registry, err := OnixRegistry()
-	if err != nil { panic(err) }
-	if err := OnixInstallSystems(app); err != nil { panic(err) }
-	if err := OnixOpenWindow(app, compiled.Spec, source); err != nil { panic(err) }
-	if _, err := app.LoadModules[OnixContentProfile](compiled, registry, OnixModuleOptions(source)); err != nil {
-		panic(err)
-	}
-	if err := app.Run(); err != nil {
+	if err := OnixRun(onix.NewApp()); err != nil {
 		panic(err)
 	}
 }

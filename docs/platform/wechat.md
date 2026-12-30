@@ -2,10 +2,17 @@
 
 [简体中文](wechat.zh-CN.md) · [Documentation](../README.md)
 
-The launcher draws the app icon and a progress bar on the project's clear
-color before loading packages and WebAssembly. It passes the visible canvas
+The launcher uses the project's [launch screen settings](../project/module-system-authoring.md#launch-screen)
+to draw the background, logo and loading animation before loading packages
+and WebAssembly. It passes the visible canvas
 and its WebGL 2 context to the game. Deploy the entire `dist/wechat/` folder
 together so the launcher, runtime and game agree on the canvas handoff.
+
+With `launch.enabled` set to `false`, the build omits the launch script.
+The loader starts compiling Wasm immediately and Go creates the canvas.
+Release builds merge nearby active Wasm data segments to improve Brotli
+compression. The uncompressed module can grow slightly while the initial
+memory contents stay the same.
 
 `editor.DefaultBuildOptions` sets `WeChatInitialMemoryMiB` to 96 and
 `WeChatMemoryLimitMiB` to 72. The first setting requests a single Wasm
@@ -26,5 +33,6 @@ CPU-readable textures still use the configured decoder.
 
 In the console, `native WebP` reports how many images decoded successfully.
 The `total` value on `first frame` measures elapsed time from the game entry
-point through the first successful present. The preceding stage times separate
+point through the first successful game presentation. Launch frames do not
+trigger this marker. The preceding stage times separate
 Go and project initialization, WebGL setup, resource loading and module setup.

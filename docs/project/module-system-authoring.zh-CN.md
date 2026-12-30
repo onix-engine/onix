@@ -19,6 +19,8 @@ my-game/
   onix_generated.go
   resources/
     project.json
+    launch/
+      logo.png
     scenes/
       main.json
 ```
@@ -28,6 +30,41 @@ my-game/
 已有入口文件时创建会停止。若上级目录没有 Go 模块，工具创建 `go.mod` 并通过 replace 引用本地引擎。可用 `-module example.com/game -engine-dir /path/to/onix` 指定路径，或用 `-engine-version VERSION` 选择已发布版本。位于已有 Go 模块内的项目直接使用该模块。
 
 应用入口 `main.go` 由你维护。**Save**、**Play**、**Build** 和 `generate` 会更新 `onix_generated.go`。
+
+## 启动画面
+
+新项目用 `OnixRun` 在挂载资源包之前显示启动画面。可直接替换 `resources/launch/logo.png`，或在 **Project Settings → Launch Screen** 中配置。也可以在 `resources/project.json` 中加入以下字段。
+
+```json
+{
+  "launch": {
+    "enabled": true,
+    "background": "#14161b",
+    "logo": "launch/logo.png",
+    "logoScale": 0.24,
+    "fit": "cover",
+    "progress": {"style": "spinner", "delay": 500, "color": "#ffffff"}
+  }
+}
+```
+
+- 默认启用。背景色默认取 `clearColor`，Logo 默认取 `window.icon`。`logoScale` 指 Logo 最长边占屏幕短边的比例。建议用小图，让首帧尽早显示。
+- 可选的 `backgroundImage` 和 `logo` 都相对 `resources/`，支持 PNG、WebP 和 SVG。`fit` 控制背景图如何适应窗口，`cover` 等比铺满并裁剪，`contain` 等比完整显示，`stretch` 拉伸铺满。
+- `progress.style` 可选 `spinner`、`bar` 或 `none`。动画只表示仍在加载。`color` 和 `trackColor` 分别设置前景和轨道颜色。`delay` 是动画延迟的毫秒数，有图时默认 500，无图时默认 0。游戏就绪后立即交接，无需等满延迟。
+
+将 `launch.enabled` 设为 `false` 并重新生成代码，默认入口就会跳过启动画面、同步加载场景。桌面、微信和鸿蒙 Vulkan 发布时，如果只有 Logo 需要 PNG 解码器，构建器会尝试把不超过 512 × 512 的 Logo 预处理为无损压缩的预乘像素，省去运行时 PNG 解码器。压缩结果过大时保留原图。
+
+已有项目先在引擎根目录执行 `go run ./editor/cmd/onix generate ../my-game`，然后手动把 `main.go` 中的开窗、加载和运行流程替换为下方入口，保留自己的 App 设置。修改窗口或启动设置后重新生成代码，发布时重新构建宿主。
+
+```go
+func main() {
+    if err := OnixRun(onix.NewApp()); err != nil {
+        panic(err)
+    }
+}
+```
+
+需要记录第一帧游戏画面的提交时间时，可使用[自定义启动入口](module-runtime.zh-CN.md#挂载与调度)。
 
 ## 显示第一个精灵
 

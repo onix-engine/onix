@@ -3,11 +3,14 @@ package editor
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/resource"
 )
 
@@ -121,9 +124,6 @@ func TestWeChatReleaseEntry(t *testing.T) {
 	dir := t.TempDir()
 	options := DefaultBuildOptions(dir)
 	options.Platform, options.Mode = BuildPlatformWeChat, BuildModeRelease
-	if err := copyTemplateDir("templates/wechat", dir, wasmTemplateVars(options, false), true); err != nil {
-		t.Fatal(err)
-	}
 	catalog, err := resource.MarshalCatalog(resource.Catalog{
 		Version: resource.CatalogVersion,
 		Packages: []resource.PackageInfo{
@@ -147,15 +147,19 @@ const canvas = {
     return gl;
   }
 };
+const enabled = process.argv[1] !== "disabled";
 let paints = 0, presented = 0, compiling = false, warning;
-globalThis.requestAnimationFrame = cb => setImmediate(() => { presented = paints; cb(); });
+globalThis.requestAnimationFrame = cb => {
+  assert.ok(enabled, "disabled launch waited for a frame");
+  setImmediate(() => { presented = paints; cb(); });
+};
 globalThis.wx = {
   getWindowInfo: () => ({windowWidth: 375, windowHeight: 800, pixelRatio: 3}),
   createCanvas: () => canvas,
   onMemoryWarning(cb) { warning = cb; },
   getFileSystemManager: () => ({
     readFileSync(path) {
-      assert.ok(presented && compiling, "read resources before presenting or starting compilation");
+      assert.ok((!enabled || presented) && compiling, "read resources before presenting or starting compilation");
       if (path === "resources/catalog.bin") return catalog.buffer;
       assert.equal(path, "resources/base.dat");
       return new Uint8Array(256).fill(42).buffer;
@@ -165,7 +169,7 @@ globalThis.wx = {
 let started = false;
 globalThis.WXWebAssembly = {
   async instantiate(path, imports) {
-    assert.ok(presented, "compiled before presenting");
+    assert.ok(!enabled || presented, "compiled before presenting");
     compiling = true;
     assert.equal(path, "resources/main.wasm.br");
     assert.equal(typeof imports.gojs["runtime.wasmExit"], "function");
@@ -174,10 +178,14 @@ globalThis.WXWebAssembly = {
     return {instance: {exports: {
       mem,
       run() {
-        assert.ok(presented >= 2);
-        assert.equal(globalThis.__onixWeChatSurface.canvas, canvas);
-        assert.equal(globalThis.__onixWeChatSurface.gl, gl);
-        assert.deepEqual([canvas.width,canvas.height], [750,1600]);
+        if (enabled) {
+          assert.ok(presented >= 2);
+          assert.equal(globalThis.__onixWeChatSurface.canvas, canvas);
+          assert.equal(globalThis.__onixWeChatSurface.gl, gl);
+          assert.deepEqual([canvas.width,canvas.height], [750,1600]);
+        } else {
+          assert.equal(globalThis.__onixWeChatSurface, undefined);
+        }
         assert.equal(mem.buffer.byteLength, limited ? 65536 : 96 * 1048576);
         assert.ok(Buffer.from(mem.buffer,4096,512).includes("GOMEMLIMIT=72MiB"));
         warning();
@@ -209,7 +217,15 @@ process.on("beforeExit", () => assert.ok(started, "WeChat entry did not start Go
 `
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, mode := range []string{"default", "limited"} {
+	for _, mode := range []string{"default", "limited", "disabled"} {
+		dir := t.TempDir()
+		spec := project.ProjectSpec{Launch: &project.LaunchConfig{Enabled: new(mode != "disabled")}}
+		if err := copyWeChatTemplates(dir, wasmTemplateVars(options, false), &spec); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "runtime", "launch.js")); mode == "disabled" && !os.IsNotExist(err) {
+			t.Fatal("disabled launch still ships runtime/launch.js")
+		}
 		cmd := exec.CommandContext(ctx, node, "--disallow-code-generation-from-strings", "-e", script, mode)
 		cmd.Dir = dir
 		cmd.Stdin = bytes.NewReader(catalog)

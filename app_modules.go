@@ -27,20 +27,27 @@ func (app *App) OpenModuleWindow(spec project.ProjectSpec, source fs.FS, decoder
 	if app == nil {
 		return module.ErrInvalid
 	}
-	var icon []byte
-	if spec.Window.Icon != "" {
-		if !fs.ValidPath(spec.Window.Icon) || source == nil {
-			return errutil.Quoted("invalid project window icon ", spec.Window.Icon)
-		}
-		var err error
-		icon, err = fs.ReadFile(source, path.Join("resources", spec.Window.Icon))
-		if err != nil {
-			return err
-		}
+	icon, err := readModuleIcon(spec.Window.Icon, source)
+	if err != nil {
+		return err
 	}
 	if err := app.OpenProjectWindow(spec); err != nil {
 		return err
 	}
+	return app.setModuleIcon(icon, decoder)
+}
+
+func readModuleIcon(name string, source fs.FS) ([]byte, error) {
+	if name == "" {
+		return nil, nil
+	}
+	if !fs.ValidPath(name) || source == nil {
+		return nil, errutil.Quoted("invalid project window icon ", name)
+	}
+	return fs.ReadFile(source, path.Join("resources", name))
+}
+
+func (app *App) setModuleIcon(icon []byte, decoder window.IconDecoder) error {
 	if decoder != nil {
 		app.Context.SetIconDecoder(decoder)
 	}
@@ -55,6 +62,22 @@ func (app *App) OpenModuleWindow(spec project.ProjectSpec, source fs.FS, decoder
 // LoadModules mounts the entry of the new module format. It does not open a
 // native window, so loading and logic tests work independently of rendering.
 func (app *App) LoadModules[P module.ContentProfile](compiled *project.CompiledProject, registry module.Registry, options module.Options) (*module.Scene, error) {
+	runtime, err := app.newModuleRuntime[P](compiled, registry, options)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := runtime.Manager().StartEntry()
+	if err == nil {
+		err = app.attachModules(runtime, compiled)
+	}
+	if err != nil {
+		_ = runtime.Close()
+		return nil, err
+	}
+	return entry, nil
+}
+
+func (app *App) newModuleRuntime[P module.ContentProfile](compiled *project.CompiledProject, registry module.Registry, options module.Options) (*module.Runtime, error) {
 	if app == nil || compiled == nil {
 		return nil, module.ErrInvalid
 	}
@@ -120,33 +143,25 @@ func (app *App) LoadModules[P module.ContentProfile](compiled *project.CompiledP
 			},
 		}
 	}
-	runtime, err := module.New[P](app.World, compiled, registry, options)
-	if err != nil {
-		return nil, err
+	return module.New[P](app.World, compiled, registry, options)
+}
+
+func (app *App) attachModules(runtime *module.Runtime, compiled *project.CompiledProject) error {
+	if err := app.installModuleSystems(); err != nil {
+		return err
 	}
-	entry, err := runtime.Manager().StartEntry()
-	if err != nil {
-		_ = runtime.Close()
-		return nil, err
-	}
-	if err = app.installModuleSystems(); err != nil {
-		_ = runtime.Close()
-		return nil, err
-	}
-	app.moduleRuntime = runtime
 	if compiled.Spec.ClearColor != "" {
 		color, err := project.ParseColor(compiled.Spec.ClearColor, 1)
 		if err != nil {
-			_ = runtime.Close()
-			app.moduleRuntime = nil
-			return nil, err
+			return err
 		}
 		app.World.InsertResource(scene.RenderSettings2D{ClearColor: color})
 		if app.hasSystemSet(systemSetRenderText2D) {
 			app.configureCamera2D(false)
 		}
 	}
-	return entry, nil
+	app.moduleRuntime = runtime
+	return nil
 }
 
 func (app *App) Modules() *module.Runtime {

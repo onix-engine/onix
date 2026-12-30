@@ -13,6 +13,76 @@
                 Features</span></button><button id="project-category-resources" data-ref="project-category-resources"
                 type="button"><img id="project-category-resources-icon" data-ref="project-category-resources-icon" class="dialog-button-icon" alt="" src="onix-titlebar/resource.svg"><span id="project-category-resources-label" data-ref="project-category-resources-label" class="dialog-button-label">Resources &amp; Decoders</span></button><button id="project-category-resource-packages"
                 data-ref="project-category-resource-packages" type="button"><img id="project-category-resource-packages-icon" data-ref="project-category-resource-packages-icon" class="dialog-button-icon" alt="" src="onix-titlebar/folder.svg"><span id="project-category-resource-packages-label" data-ref="project-category-resource-packages-label" class="dialog-button-label">Resource Packages</span></button>
+            <button id="project-category-launch" data-ref="project-category-launch" type="button">
+                <img id="project-category-launch-icon" data-ref="project-category-launch-icon" class="dialog-button-icon" alt="" src="onix-titlebar/play.svg">
+                <span id="project-category-launch-label" data-ref="project-category-launch-label" class="dialog-button-label">Launch Screen</span>
+            </button>
+            <section id="project-launch" data-ref="project-launch" class="settings-page" hidden>
+                <h3>Startup</h3>
+                <div class="engine-options">
+                    <div class="engine-option">
+                        <input id="dialog-field-project-project-launch-enabled" data-ref="dialog-field-project-project-launch-enabled" type="checkbox" class="checkbox" aria-label="Show Launch Screen">
+                        <label id="project-label-project.launch.enabled" data-ref="project-label-project.launch.enabled" for="dialog-field-project-project-launch-enabled">Show Launch Screen</label>
+                    </div>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.logo" for="dialog-field-project-project-launch-logo">Logo</label>
+                        <div class="setting-joined">
+                            <input id="dialog-field-project-project-launch-logo" data-ref="dialog-field-project-project-launch-logo" type="text" aria-label="Logo">
+                            <button id="dialog-field-project-project-launch-logo-browse" data-ref="dialog-field-project-project-launch-logo-browse" type="button" aria-label="Choose Logo">
+                                <img id="dialog-field-project-project-launch-logo-browse-icon" data-ref="dialog-field-project-project-launch-logo-browse-icon" class="dialog-button-icon" alt="" src="onix-titlebar/folder.svg">
+                                <span id="dialog-field-project-project-launch-logo-browse-label" data-ref="dialog-field-project-project-launch-logo-browse-label" class="dialog-button-label"></span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.backgroundImage" for="dialog-field-project-project-launch-backgroundImage">Background Image</label>
+                        <div class="setting-joined">
+                            <input id="dialog-field-project-project-launch-backgroundImage" data-ref="dialog-field-project-project-launch-backgroundImage" type="text" aria-label="Background Image">
+                            <button id="dialog-field-project-project-launch-backgroundImage-browse" data-ref="dialog-field-project-project-launch-backgroundImage-browse" type="button" aria-label="Choose Background Image">
+                                <img id="dialog-field-project-project-launch-backgroundImage-browse-icon" data-ref="dialog-field-project-project-launch-backgroundImage-browse-icon" class="dialog-button-icon" alt="" src="onix-titlebar/folder.svg">
+                                <span id="dialog-field-project-project-launch-backgroundImage-browse-label" data-ref="dialog-field-project-project-launch-backgroundImage-browse-label" class="dialog-button-label"></span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.background" for="dialog-field-project-project-launch-background">Background Color</label>
+                        <input id="dialog-field-project-project-launch-background" data-ref="dialog-field-project-project-launch-background" type="text" placeholder="Use clear color" aria-label="Background Color">
+                    </div>
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.logoScale" for="dialog-field-project-project-launch-logoScale">Logo Scale (0 – 1)</label>
+                        <input id="dialog-field-project-project-launch-logoScale" data-ref="dialog-field-project-project-launch-logoScale" type="number" min="0" max="1" step="0.01" aria-label="Logo Scale (0 – 1)">
+                    </div>
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.fit" for="project-input-project.launch.fit">Image Fit</label>
+                        <select id="project-input-project.launch.fit" data-ref="project-input-project.launch.fit" aria-label="Image Fit"></select>
+                    </div>
+                </div>
+                <h3>Loading Indicator</h3>
+                <div class="setting-row">
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.progress.style" for="project-input-project.launch.progress.style">Indicator</label>
+                        <select id="project-input-project.launch.progress.style" data-ref="project-input-project.launch.progress.style" aria-label="Indicator"></select>
+                    </div>
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.progress.delay" for="dialog-field-project-project-launch-progress-delay">Delay (ms)</label>
+                        <input id="dialog-field-project-project-launch-progress-delay" data-ref="dialog-field-project-project-launch-progress-delay" type="number" min="0" step="1" aria-label="Delay (ms)">
+                    </div>
+                </div>
+                <div class="setting-row">
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.progress.color" for="dialog-field-project-project-launch-progress-color">Indicator Color</label>
+                        <input id="dialog-field-project-project-launch-progress-color" data-ref="dialog-field-project-project-launch-progress-color" type="text" placeholder="Auto" aria-label="Indicator Color">
+                    </div>
+                    <div class="setting-field">
+                        <label data-ref="project-label-project.launch.progress.trackColor" for="dialog-field-project-project-launch-progress-trackColor">Track Color</label>
+                        <input id="dialog-field-project-project-launch-progress-trackColor" data-ref="dialog-field-project-project-launch-progress-trackColor" type="text" placeholder="Auto" aria-label="Track Color">
+                    </div>
+                </div>
+            </section>
             <section id="project-window" data-ref="project-window" class="settings-page" hidden>
                 <h3>Application</h3>
                 <div class="setting-row">

@@ -6,7 +6,22 @@
 
 ## 挂载与调度
 
-参考[项目入口](../../examples/flappybird/main.go)。`onix.OpenModuleProject()` 打开已挂载的二进制项目，开发时也可读取源目录。编译结果在运行期间保持只读，向 `OnixModuleOptions` 传入相同的资源根。先调用 `OnixInstallSystems(app)`，再用 `app.LoadModules[OnixContentProfile]` 加载。宿主负责开窗，加载时校验 `compiled.Systems` 并启动入口场景。
+默认入口 `OnixRun(app)` 先开窗，再准备项目和入口场景。加载期间游戏时钟与逻辑暂停。第一帧游戏画面成功提交后，引擎释放启动图、绑定游戏输入，在宿主线程调用一次可选回调。可在 `main` 中自定义该回调。
+
+```go
+app := onix.NewApp()
+launch := OnixLaunch()
+launch.FirstGameFrame = func() { println("first game frame") }
+if err := app.RunModules[OnixContentProfile](launch); err != nil {
+    panic(err)
+}
+```
+
+关闭启动画面并重新生成代码后，`OnixRun` 通过 `LoadModules` 同步加载入口场景，构建时可裁剪未使用的预加载代码。上面自定义入口直接调用的 `RunModules` 始终异步加载，即使 `launch.enabled` 为 `false`。
+
+后台任务负责挂载资源包和准备场景内容。`Install` 和 `Enter` 在主线程运行，入口场景通过 `BeginEntry` 分帧上传资源后激活。每次推进的预算为 4 ms、4 MiB 和 16 个资源。单个回调或上传无法中断，可能超过预算。Web 和微信的 Wasm 任务还与宿主共享执行时间。
+
+需要在运行前同步预热其他场景时，参考[手动入口](../../examples/flappybird/main.go)。`onix.OpenModuleProject()` 首次调用会挂载二进制项目，开发时也可读取源目录。编译结果在运行期间保持只读，向 `OnixModuleOptions` 传入相同的资源根。先调用 `OnixInstallSystems(app)`，再用 `app.LoadModules[OnixContentProfile]` 加载。宿主负责开窗，加载时校验 `compiled.Systems` 并启动入口场景。
 
 无窗口宿主可用 `module.New[P]`，并调用一次 `runtime.Manager().StartEntry()`。用 `module.WithContent[P, F]` 组合能力，或使用 `module.FullContent`。缺少能力时挂载与预加载会失败。仅用基础配置创建 `scene.Text2D` 时需调用 `scene.RegisterTextLayout2D(world)`。工具通过 `project/compiler` 编译源码，游戏通过 `project` 加载运行时数据。
 

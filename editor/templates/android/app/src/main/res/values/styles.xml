@@ -2,5 +2,6 @@
 <resources>
 	<style name="Theme.Onix" parent="android:Theme.Material.Light.NoActionBar">
 		<item name="android:windowFullscreen">true</item>
+		<item name="android:windowBackground">__LAUNCH_RGB__</item>
 	</style>
 </resources>

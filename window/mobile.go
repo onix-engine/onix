@@ -181,7 +181,7 @@ func (c *Context) Destroy() {
 }
 
 func Update() {
-	if context == nil || context.update == nil {
+	if context == nil || context.update == nil || context.Device.Driver() == nil {
 		return
 	}
 	if !context.framePacer.ready(time.Now()) {
@@ -196,6 +196,7 @@ func Update() {
 		if err := context.Device.Present(); err != nil {
 			panic(err)
 		}
+		context.didPresent()
 	}
 }
 
@@ -352,3 +353,6 @@ func DispatchTouchEnd(x, y float64) {
 	}
 	context.onTouchEnd(x, y)
 }
+
+// GamePresented tells mobile hosts when it is safe to remove their cover.
+func GamePresented() bool { return context != nil && context.gamePresented }

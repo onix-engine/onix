@@ -1,0 +1,24 @@
+		#onix-launch {
+			position: fixed; inset: 0; z-index: 2147483647; overflow: hidden;
+			display: grid; place-items: center; pointer-events: auto;
+		}
+		#onix-launch > img { position: absolute }
+		#onix-launch > div {
+			position: absolute; top: min(92%, calc(50% + var(--offset)));
+			opacity: 0; animation: onix-show 0s var(--delay) forwards;
+		}
+		#onix-launch .spinner {
+			width: 4vmin; height: 4vmin; border: max(2px,.5vmin) solid var(--track);
+			border-top-color: var(--ink); border-radius: 50%;
+			animation: onix-show 0s var(--delay) forwards, onix-spin 1s linear infinite;
+		}
+		#onix-launch .bar {
+			width: 32vmin; height: max(2px,.6vmin); background: var(--track); overflow: hidden;
+		}
+		#onix-launch .bar::after {
+			content: ""; display: block; width: 25%; height: 100%; background: var(--ink);
+			animation: onix-slide .65s ease-in-out infinite alternate;
+		}
+		@keyframes onix-show { to { opacity: 1 } }
+		@keyframes onix-spin { to { transform: rotate(360deg) } }
+		@keyframes onix-slide { to { transform: translateX(300%) } }

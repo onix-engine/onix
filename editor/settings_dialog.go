@@ -26,6 +26,7 @@ const (
 	projectSettingsFeatures
 	projectSettingsResources
 	projectSettingsResourcePackages
+	projectSettingsLaunch
 	projectSettingsCategoryCount
 )
 
@@ -50,6 +51,7 @@ var preferencesCategories = [preferencesCategoryCount]settingsCategoryItem{
 }
 
 var projectSettingsCategories = [projectSettingsCategoryCount]settingsCategoryItem{
+	projectSettingsLaunch:           {Key: "launch", Label: "Launch Screen"},
 	projectSettingsWindow:           {Key: "window", Label: "Window"},
 	projectSettingsRendering:        {Key: "rendering", Label: "Rendering & Viewport"},
 	projectSettingsFeatures:         {Key: "features", Label: "Runtime Features"},

@@ -238,3 +238,58 @@ func TestBeginPreloadRejectsQueuedTransition(t *testing.T) {
 		t.Fatal("preload started alongside a queued transition", err)
 	}
 }
+
+func TestBeginEntryBudgetsUploadsAndActivatesOnce(t *testing.T) {
+	compiled, source := compileFixture(t, map[string]string{
+		"resources/project.json":     `{"entry":"main.json","scenes":["main.json"]}`,
+		"resources/scenes/main.json": `{"modules":[{"id":"a","mod":"images"}]}`,
+		"images/mod.json":            `{"behavior":"Mod","components":{"sprite":{"texture":{"image":"a.png"}}},"elements":[{"id":"other","components":{"sprite":{"texture":{"image":"b.png"}}}}]}`,
+		"images/mod.go":              "package images; type Mod struct{}",
+		"images/a.png":               "image one", "images/b.png": "image two",
+	})
+	driver := &preloadDriver{}
+	device, _ := render.NewDevice(driver)
+	t.Cleanup(device.Destroy)
+	feature := &preloadFeature{started: make(chan struct{}), release: make(chan struct{})}
+	var once sync.Once
+	release := func() { once.Do(func() { close(feature.release) }) }
+	t.Cleanup(release)
+	reg := Registry{}
+	var installs, enters, updates int
+	must(t, reg.RegisterMod("images", func() struct{} { return struct{}{} }, Lifecycle[struct{}]{
+		Install: func(*Context, *struct{}) error { installs++; return nil },
+		Enter:   func(*Context, *struct{}, SceneStartup) error { enters++; return nil },
+		Update:  func(*Context, *struct{}, Tick) error { updates++; return nil },
+	}))
+	r := newFixtureWith[Render2D](t, compiled, reg, Options{Source: source, Resources: feature})
+	graphics.BindFrame(r.world, graphics.NewCanvas2D(device, 320, 200))
+	m := r.Manager()
+	p, err := m.BeginEntry()
+	must(t, err)
+	if _, err := m.BeginEntry(); !errors.Is(err, ErrBusy) {
+		t.Fatal("duplicate entry", err)
+	}
+	if ready, err := p.Advance(time.Second); err != nil || ready || m.Active() != nil || installs != 0 {
+		t.Fatal("entry blocked or leaked before worker completed", err)
+	}
+	release()
+	waitPreloadCPU(t, p)
+	budget := graphics.UploadBudget{Resources: 1, Time: time.Second}
+	ready, err := p.AdvanceFor(device, budget)
+	must(t, err)
+	must(t, r.Update(1))
+	if ready || m.Active() != nil || driver.uploads.Load() != 1 || installs != 1 || enters != 1 || updates != 0 {
+		t.Fatal("partial entry reached the foreground")
+	}
+	ready, err = p.AdvanceFor(device, budget)
+	must(t, err)
+	if !ready || m.Active() != p.Scene() || p.Scene().State() != SceneActive || driver.uploads.Load() != 2 {
+		t.Fatal("entry not activated after last upload")
+	}
+	_, err = p.AdvanceFor(device, budget)
+	must(t, err)
+	must(t, r.Update(1))
+	if installs != 1 || enters != 1 || updates != 1 {
+		t.Fatal("entry lifecycle repeated", installs, enters, updates)
+	}
+}

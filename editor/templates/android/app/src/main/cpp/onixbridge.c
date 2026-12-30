@@ -8,7 +8,7 @@ void OnixSetNativeWindow(uintptr_t surface, int width, int height);
 void OnixClearNativeWindow(void);
 void OnixResize(int width, int height);
 void OnixSetDevicePixelRatio(float ratio);
-void OnixUpdate(void);
+int OnixUpdate(void);
 uint64_t OnixTextInputConfig(void);
 int OnixTextInputValue(uint16_t *buffer, int capacity);
 int OnixTextInputSelectionStart(void);
@@ -118,11 +118,11 @@ __JNI_NATIVE_BRIDGE_PREFIX___nativeSetDevicePixelRatio(JNIEnv *env, jclass clazz
     OnixSetDevicePixelRatio((float)ratio);
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 __JNI_NATIVE_BRIDGE_PREFIX___nativeUpdate(JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
-    OnixUpdate();
+    return OnixUpdate() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jlong JNICALL

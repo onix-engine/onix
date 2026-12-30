@@ -6,7 +6,22 @@ Start with [project setup and typed connections](module-system-authoring.md). A 
 
 ## Mounting and scheduling
 
-Follow the [example entry point](../../examples/flappybird/main.go). `onix.OpenModuleProject()` opens a mounted binary project or, in development, the source directory. Keep the compiled project immutable and pass the same source root to `OnixModuleOptions`. Call `OnixInstallSystems(app)` before `app.LoadModules[OnixContentProfile]`. The host opens the window. Loading checks `compiled.Systems` and starts the entry scene.
+The default `OnixRun(app)` entry opens the window before preparing the project and entry scene. Game time and simulation pause during loading. After the first successful game presentation, the engine releases launch textures, binds game input and invokes an optional callback once on the host thread. Customize the callback in `main`.
+
+```go
+app := onix.NewApp()
+launch := OnixLaunch()
+launch.FirstGameFrame = func() { println("first game frame") }
+if err := app.RunModules[OnixContentProfile](launch); err != nil {
+    panic(err)
+}
+```
+
+With `launch.enabled` set to `false`, regenerate the project to make `OnixRun` load the entry synchronously via `LoadModules`. The linker can then drop unused preload code. Calling `RunModules` directly as above always selects asynchronous loading, even with the screen disabled.
+
+Workers mount packages and prepare scene content. The host thread runs `Install` and `Enter`. The `BeginEntry` preloader spreads uploads across frames before activation. Each advance budgets 4 ms, 4 MiB and 16 resources. Individual callbacks and uploads can exceed the budget. On Web and WeChat, Wasm tasks also share execution time with the host.
+
+To preload another scene synchronously before running, follow the [manual entry point](../../examples/flappybird/main.go). The first call to `onix.OpenModuleProject()` mounts the binary project or, in development, reads the source directory. Keep the compiled project immutable and pass the same source root to `OnixModuleOptions`. Call `OnixInstallSystems(app)` before `app.LoadModules[OnixContentProfile]`. The host opens the window. Loading checks `compiled.Systems` and starts the entry scene.
 
 Headless hosts can use `module.New[P]` and call `runtime.Manager().StartEntry()` once. Compose capabilities with `module.WithContent[P, F]` or use `module.FullContent`. Mount and preload fail on missing capabilities. Call `scene.RegisterTextLayout2D(world)` if creating `scene.Text2D` with only a base profile. Tools compile sources with `project/compiler`. Games load runtime data through `project`.
 

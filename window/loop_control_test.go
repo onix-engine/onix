@@ -27,3 +27,27 @@ func TestIdleDeadlineAndTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestLaunchPresentsAreNotGameFrames(t *testing.T) {
+	var control loopControl
+	calls := 0
+	control.BeginLaunch(func() { calls++ })
+	for range 3 {
+		if control.didPresent() || calls != 0 {
+			t.Fatal("a cover frame dismissed the launch screen")
+		}
+	}
+	control.EndLaunch()
+	if calls != 0 || !control.didPresent() || control.didPresent() || calls != 1 || control.firstGameFrame != nil {
+		t.Fatal("first game frame was not delivered exactly once")
+	}
+	control.BeginLaunch(func() { calls++ })
+	control.CancelLaunch()
+	if control.firstGameFrame != nil || control.launching || calls != 1 {
+		t.Fatal("closed window retained a launch callback")
+	}
+	var direct loopControl
+	if !direct.didPresent() || direct.didPresent() {
+		t.Fatal("direct application lost first game presentation")
+	}
+}

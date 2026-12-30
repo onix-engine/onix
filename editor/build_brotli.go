@@ -11,7 +11,7 @@ import (
 
 // compressWasmBrotli streams the raw WASM into its transport artifact so the
 // build does not retain both the raw and compressed modules in memory.
-func compressWasmBrotli(sourcePath string, packData bool) (string, error) {
+func compressWasmBrotli(sourcePath string, packing wasmDataPacking) (string, error) {
 	targetPath := sourcePath + ".br"
 	source, err := os.Open(sourcePath)
 	if err != nil {
@@ -19,12 +19,12 @@ func compressWasmBrotli(sourcePath string, packData bool) (string, error) {
 	}
 
 	var input io.Reader = source
-	if packData {
+	if packing != wasmDataOriginal {
 		info, err := source.Stat()
 		if err != nil {
 			return "", errors.Join(err, source.Close())
 		}
-		input, err = packedWebWASM(source, info.Size())
+		input, err = packedWebWASM(source, info.Size(), packing)
 		if err != nil {
 			return "", errors.Join(err, source.Close())
 		}

@@ -134,3 +134,19 @@ func OnixModuleOptions(source iofs.FS) module.Options {
 func OnixOpenWindow(app *onix.App, spec project.ProjectSpec, source iofs.FS) error {
 	return app.OpenProjectWindow(spec)
 }
+
+func OnixLaunch() onix.ModuleLaunch {
+	config := onix.ModuleLaunch{Registry: OnixRegistry, Install: OnixInstallSystems, Options: OnixModuleOptions,
+		Window:   project.WindowConfig{TPS: new(60), Vsync: new(true), Border: new(true), FPS: new(30), Title: "Flappy Bird", Height: 667, Width: 375},
+		Viewport: project.SizeConfig{Width: 750, Height: 1334},
+	}
+	if !onix.HostLaunchScreen {
+		config.Screen = &onix.LaunchScreen{
+			Background: graphics.ColorRGBA{R: 0.5294118, G: 0.8117647, B: 0.92156863, A: 1}, LogoScale: 0.24, Fit: "cover", Style: "spinner", Delay: 0,
+			Color: graphics.ColorRGBA{R: 0.08235294, G: 0.09411765, B: 0.1254902, A: 1}, TrackColor: graphics.ColorRGBA{R: 0.08235294, G: 0.09411765, B: 0.1254902, A: 0.23},
+		}
+	}
+	return config
+}
+
+func OnixRun(app *onix.App) error { return app.RunModules[OnixContentProfile](OnixLaunch()) }

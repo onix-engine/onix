@@ -19,6 +19,7 @@ type App struct {
 	idleTaskCounts      [7]func(*ecs.World) int
 	webViewBackend      any
 	windowInitError     error
+	launch              launchLoop
 	htmlNeedsFrame      func(*ecs.World) bool
 	webViewDestroy      func()
 	render3DDispose     func(*ecs.World)
@@ -277,6 +278,11 @@ func (app *App) Destroy() {
 		return
 	}
 	app.wakeContext.Store(nil)
+	if app.launch != nil {
+		app.Context.CancelLaunch()
+		app.launch.close()
+		app.launch = nil
+	}
 	app.discardCaretFrames()
 	if app.moduleRuntime != nil {
 		_ = app.moduleRuntime.Close()

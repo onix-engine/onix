@@ -47,8 +47,12 @@ func OnixSetDevicePixelRatio(ratio C.float) {
 }
 
 //export OnixUpdate
-func OnixUpdate() {
+func OnixUpdate() C.int {
 	window.Update()
+	if window.GamePresented() {
+		return 1
+	}
+	return 0
 }
 
 //export OnixTextInputConfig

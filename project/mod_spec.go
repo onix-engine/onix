@@ -31,6 +31,7 @@ const (
 // ProjectSpec selects the entry and scene order. Scene files live in
 // resources/scenes; compilation discovers additional scenes in that directory.
 type ProjectSpec struct {
+	Launch     *LaunchConfig             `json:"launch,omitempty"`
 	Types      map[ValueType]ValueSchema `json:"types,omitempty"`
 	Entry      SceneID                   `json:"entry"`
 	ClearColor string                    `json:"clearColor,omitempty"`

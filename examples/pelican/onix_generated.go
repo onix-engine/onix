@@ -76,3 +76,19 @@ func OnixModuleOptions(source iofs.FS) module.Options {
 func OnixOpenWindow(app *onix.App, spec project.ProjectSpec, source iofs.FS) error {
 	return app.OpenProjectWindow(spec)
 }
+
+func OnixLaunch() onix.ModuleLaunch {
+	config := onix.ModuleLaunch{Registry: OnixRegistry, Install: OnixInstallSystems, Options: OnixModuleOptions,
+		Window:   project.WindowConfig{Title: "鹈鹕快递 · 逆风海岸", Height: 800, Width: 1280},
+		Viewport: project.SizeConfig{Mode: "contain", Width: 1280, Height: 800},
+	}
+	if !onix.HostLaunchScreen {
+		config.Screen = &onix.LaunchScreen{
+			Background: graphics.ColorRGBA{R: 0.12941177, G: 0.27058825, B: 0.34509805, A: 1}, LogoScale: 0.24, Fit: "cover", Style: "spinner", Delay: 0,
+			Color: graphics.ColorRGBA{R: 1, G: 1, B: 1, A: 1}, TrackColor: graphics.ColorRGBA{R: 1, G: 1, B: 1, A: 0.23},
+		}
+	}
+	return config
+}
+
+func OnixRun(app *onix.App) error { return app.RunModules[OnixContentProfile](OnixLaunch()) }

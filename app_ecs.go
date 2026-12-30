@@ -87,7 +87,9 @@ func (app *App) Run() error {
 	app.wakeContext.Store(app.Context)
 	app.Context.ActivateRender()
 
-	app.bindInputEvents()
+	if app.launch == nil {
+		app.bindInputEvents()
+	}
 	app.ensureECSResources()
 	app.syncViewportState()
 	app.Context.SetIdleDeadline(app.idleDeadline)
@@ -103,12 +105,21 @@ func (app *App) Step() (bool, error) {
 	if app == nil {
 		return false, nil
 	}
+	var invalidated bool
 	if app.Context != nil {
 		app.Context.ActivateRender()
 		vw, vh := app.Context.GetViewport()
 		graphics.BindFrame(app.World, app.Context.Canvas2D(vw, vh))
-		if app.Context.TakeFrameRequest() {
+		invalidated = app.Context.TakeFrameRequest()
+		if invalidated {
 			app.renderRequested.Store(true)
+		}
+	}
+	if app.launch != nil {
+		app.syncViewportState()
+		ready, drawn, err := app.launch.advance(app, invalidated)
+		if !ready || err != nil {
+			return drawn, err
 		}
 	}
 	app.ensureECSResources()

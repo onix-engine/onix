@@ -1,30 +1,13 @@
 package main
 
-import (
-	"github.com/onix-engine/onix"
-)
+import "github.com/onix-engine/onix"
 
 func main() {
-	compiled, source, err := onix.OpenModuleProject()
-	if err != nil {
-		panic(err)
-	}
 	app := onix.NewApp()
 	app.SetRenderMode(onix.RenderOnDemand)
-	registry, err := OnixRegistry()
-	if err != nil {
-		panic(err)
-	}
-	if err := OnixInstallSystems(app); err != nil {
-		panic(err)
-	}
-	if err := OnixOpenWindow(app, compiled.Spec, source); err != nil {
-		panic(err)
-	}
-	if _, err := app.LoadModules[OnixContentProfile](compiled, registry, pelicanModuleOptions(source)); err != nil {
-		panic(err)
-	}
-	if err := app.Run(); err != nil {
+	launch := OnixLaunch()
+	launch.Options = pelicanModuleOptions
+	if err := app.RunModules[OnixContentProfile](launch); err != nil {
 		panic(err)
 	}
 }

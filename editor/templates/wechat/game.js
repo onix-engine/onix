@@ -133,13 +133,13 @@ if (typeof wx.onMemoryWarning === "function") {
 }
 
 async function start() {
-  const cover = require("./runtime/launch")(__WECHAT_WINDOW__);
+  const cover = __WECHAT_LAUNCH__;
   const mode = typeof GameGlobal === "undefined" ? {} : GameGlobal;
   console.log("[Onix] boot", "iOS high performance", !!mode.isIOSHighPerformanceMode,
     "plus", !!mode.isIOSHighPerformanceModePlus);
   let instance;
   try {
-    await cover.present();
+    if (cover) await cover.present();
     stage = "resources";
     const [result, images] = await Promise.all([
       WXWebAssembly.instantiate("resources/__WASM_FILENAME__", go.importObject).then(result => {
@@ -149,7 +149,7 @@ async function start() {
       Promise.resolve().then(() => {
         loadResources();
         stage = "instantiate and decode";
-        cover.draw(0.45);
+        if (cover) cover.draw();
         return require("./runtime/images")(__WECHAT_IMAGES__, fileSystem);
       })
     ]);
@@ -168,10 +168,10 @@ async function start() {
         console.warn("[Onix] Wasm preallocation unavailable", err);
       }
     }
-    cover.draw(0.8);
-    await cover.present();
+    if (cover) cover.draw();
+    if (cover) await cover.present();
   } finally {
-    cover.release();
+    if (cover) cover.release();
   }
   // GOMEMLIMIT is a soft Go GC target. Wasm and GPU memory can exceed it.
   const limit = __WECHAT_GC_MIB__;

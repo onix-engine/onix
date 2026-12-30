@@ -5,6 +5,7 @@ import UIKit
 final class OnixMetalView: UIView, UITextViewDelegate {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
+    private var cover: LaunchView?
     private var displayLink: CADisplayLink?
     private var started = false
     private var surfaceInstalled = false
@@ -34,6 +35,11 @@ final class OnixMetalView: UIView, UITextViewDelegate {
     }
 
     private func configure() {
+        if __LAUNCH_ENABLED__ {
+            let view = LaunchView(frame: bounds)
+            addSubview(view)
+            cover = view
+        }
         isMultipleTouchEnabled = true
         metalLayer.device = MTLCreateSystemDefaultDevice()
         metalLayer.pixelFormat = .bgra8Unorm
@@ -52,6 +58,7 @@ final class OnixMetalView: UIView, UITextViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        cover?.frame = bounds
         let scale = window?.screen.scale ?? UIScreen.main.scale
         contentScaleFactor = scale
         metalLayer.contentsScale = scale
@@ -75,7 +82,10 @@ final class OnixMetalView: UIView, UITextViewDelegate {
 
     @objc private func drawFrame() {
         guard started, surfaceInstalled, window != nil else { return }
-		OnixUpdate()
+        if OnixUpdate() != 0, let view = cover {
+            view.removeFromSuperview()
+            cover = nil
+        }
 		syncTextInput()
     }
 
@@ -181,4 +191,72 @@ final class OnixMetalView: UIView, UITextViewDelegate {
 		let index = value.index(value.startIndex, offsetBy: max(0, min(codePoints, value.count)))
 		return value[..<index].utf16.count
 	}
+}
+
+// The view stays above the Metal layer until a game frame was submitted.
+private final class LaunchView: UIView {
+    private let logo = UIImageView(image: UIImage(named: "launch_logo"))
+    private let backdrop = UIImageView(image: UIImage(named: "launch_background"))
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let track = UIView()
+    private let thumb = UIView()
+
+    private static func color(_ value: UInt32) -> UIColor {
+        UIColor(red: CGFloat((value >> 16) & 255) / 255,
+                green: CGFloat((value >> 8) & 255) / 255,
+                blue: CGFloat(value & 255) / 255,
+                alpha: CGFloat(value >> 24) / 255)
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = LaunchView.color(__LAUNCH_BG__)
+        backdrop.contentMode = "__LAUNCH_FIT__" == "cover" ? .scaleAspectFill :
+            ("__LAUNCH_FIT__" == "contain" ? .scaleAspectFit : .scaleToFill)
+        backdrop.clipsToBounds = true
+        logo.contentMode = .scaleAspectFit
+        addSubview(backdrop)
+        addSubview(logo)
+        spinner.color = LaunchView.color(__LAUNCH_INK__)
+        addSubview(spinner)
+        track.backgroundColor = LaunchView.color(__LAUNCH_TRACK__)
+        thumb.backgroundColor = spinner.color
+        track.isHidden = true
+        track.addSubview(thumb)
+        addSubview(track)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(__LAUNCH_DELAY__)) { [weak self] in
+            guard let self else { return }
+            if "__LAUNCH_STYLE__" == "bar" {
+                self.track.isHidden = false
+                self.setNeedsLayout()
+            } else if "__LAUNCH_STYLE__" == "spinner" {
+                self.spinner.startAnimating()
+            }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        backdrop.frame = bounds
+        let size = min(bounds.width, bounds.height)
+        let side = size * __LAUNCH_SCALE__
+        logo.bounds.size = CGSize(width: side, height: side)
+        logo.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let y = logo.image == nil ? bounds.midY : min(bounds.height * 0.92, logo.frame.maxY + size * 0.075)
+        spinner.center = CGPoint(x: bounds.midX, y: y)
+        track.bounds.size = CGSize(width: size * 0.32, height: max(2, size * 0.006))
+        track.center = spinner.center
+        thumb.frame = CGRect(x: 0, y: 0, width: track.bounds.width / 4, height: track.bounds.height)
+        if !track.isHidden {
+            let slide = CABasicAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = 0
+            slide.toValue = track.bounds.width - thumb.bounds.width
+            slide.duration = 0.65
+            slide.autoreverses = true
+            slide.repeatCount = .infinity
+            thumb.layer.add(slide, forKey: "loading")
+        }
+    }
 }

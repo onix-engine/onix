@@ -26,6 +26,9 @@ var plainMarkdown string
 // constants must be visible in their consumers, including array lengths in scene.
 func (o buildOmissions) featureSources() map[string]string {
 	files := make(map[string]string)
+	if o.packedLaunchLogo != "" {
+		files["launch_logo.go"] = fmt.Sprintf("package onix\n\nconst packedLaunchLogo = %q\n", o.packedLaunchLogo)
+	}
 	if o.html != 0 {
 		var source strings.Builder
 		source.WriteString("package htmlfeatures\n\nconst (\n")

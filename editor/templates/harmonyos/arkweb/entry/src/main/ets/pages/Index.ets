@@ -18,6 +18,8 @@ function contentType(path: string): string {
       return 'application/manifest+json';
     case 'icon.svg':
       return 'image/svg+xml';
+    case 'launch_logo.png':
+    case 'launch_background.png':
     case 'favicon.png':
     case 'apple-touch-icon.png':
     case 'icon-192.png':

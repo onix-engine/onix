@@ -13,6 +13,7 @@ Suggested flow on macOS:
    Set the deployment target to iOS 16 or later. The renderer requires a Metal 3 GPU with Tier 2 argument buffers.
    Set the host target's **Dead Code Stripping** (`DEAD_CODE_STRIPPING`) to **Yes** for Release so the final link can discard unused native functions and data.
 3. Use `OnixMetalView` as the game view. It installs its `CAMetalLayer` through `OnixSetMetalLayer` before starting the Go runtime and forwards resize, frame tick, touch, and device scale events.
+   The view uses the generated launch artwork until `OnixUpdate()` returns a nonzero value after the first game presentation. Configure the system launch screen in your Xcode target with the same background color to avoid a flash before the view appears.
 4. For a custom host, forward lifecycle, resize, frame tick, touch events, and device scale updates to:
    `OnixStart`, `OnixResize`, `OnixSetDevicePixelRatio`, `OnixUpdate`, `OnixTouchStart`, `OnixTouchMove`, `OnixTouchEnd`, `OnixTextInput`, `OnixTextComposition`, `OnixTextCommand`
 5. Before calling `OnixStart`/`OnixResize`, install a `CAMetalLayer` with `OnixSetMetalLayer`, then pass the render scale with `OnixSetDevicePixelRatio`.

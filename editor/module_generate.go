@@ -231,8 +231,8 @@ func (build *moduleBuild) generate(write bool) error {
 	}
 	fmt.Fprintf(&body, "\nfunc OnixModuleOptions(source iofs.FS) module.Options { return module.Options{Source: source, Resources: %s{}} }\n", resourceType)
 	openWindow := "app.OpenProjectWindow(spec)"
+	var iconDecoder string
 	if inputs.Spec.Window.Icon != "" {
-		var iconDecoder string
 		switch strings.ToLower(path.Ext(inputs.Spec.Window.Icon)) {
 		case ".png":
 			imports["windowpng"] = "github.com/onix-engine/onix/window/codec/png"
@@ -246,6 +246,7 @@ func (build *moduleBuild) generate(write bool) error {
 		openWindow = "app.OpenModuleWindow(spec,source," + iconDecoder + ")"
 	}
 	fmt.Fprintf(&body, "\nfunc OnixOpenWindow(app *onix.App,spec project.ProjectSpec,source iofs.FS) error {return %s}\n", openWindow)
+	writeModuleLaunch(&body, imports, &inputs.Spec, iconDecoder)
 	var source strings.Builder
 	source.WriteString(moduleGeneratedHeader + "package " + mainPackage.name + "\n\nimport (\n")
 	for _, alias := range sortedWorkspaceKeys(imports) {
@@ -446,8 +447,11 @@ func (roots moduleRoots) inspectModuleGoSources() (map[string]*moduleGoPackage, 
 				}
 			case *ast.FuncDecl:
 				if d.Recv == nil {
-					if pkgDir == "." && (d.Name.Name == "OnixRegistry" || d.Name.Name == "OnixInstallSystems" || d.Name.Name == "OnixModuleOptions" || d.Name.Name == "OnixOpenWindow") {
-						return fmt.Errorf("%s: %s is reserved for generated code", rel, d.Name.Name)
+					if pkgDir == "." {
+						switch d.Name.Name {
+						case "OnixRegistry", "OnixInstallSystems", "OnixModuleOptions", "OnixOpenWindow", "OnixLaunch", "OnixRun":
+							return fmt.Errorf("%s: %s is reserved for generated code", rel, d.Name.Name)
+						}
 					}
 					continue
 				}

@@ -71,6 +71,7 @@ func (build *moduleBuild) buildHarmonyOS(root string, options BuildOptions) (str
 		return "", err
 	}
 	vars := map[string]string{"__APP_NAME__": jsonStringContent(name), "__BUNDLE_NAME__": bundle}
+	launchTemplateVars(vars, &build.inputs.Spec)
 	if err := copyTemplateDir("templates/harmonyos/host", layout.BaseDir, vars, true); err != nil {
 		return "", err
 	}

@@ -191,6 +191,9 @@ func ValidateProjectSpec(spec project.ProjectSpec) error {
 // With a source, append discovered scenes after the explicit order. Without
 // one, the supplied scene list is the complete registry.
 func validateProjectSpec(spec *project.ProjectSpec, source fs.FS) (uint32, error) {
+	if err := validateLaunch(spec.Launch, source); err != nil {
+		return 0, fmt.Errorf("launch: %w", err)
+	}
 	if err := spec.Engine.Validate(); err != nil {
 		return 0, fmt.Errorf("engine: %w", err)
 	}

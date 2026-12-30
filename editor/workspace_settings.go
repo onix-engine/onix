@@ -118,6 +118,7 @@ const (
 )
 
 var (
+	launchEnabled     = newSettingsCheckbox("project.launch.enabled")
 	windowBorder      = newSettingsCheckbox("project.window.border")
 	windowShadow      = newSettingsCheckbox("project.window.shadow")
 	windowTransparent = newSettingsCheckbox("project.window.transparent")
@@ -139,6 +140,9 @@ func (a *ModuleEditor) layoutWorkspaceProjectSettings() {
 	case projectSettingsWindow:
 		a.layoutSettingsPage(layout, "project-window")
 		a.layoutWindowSettings(&a.Document.Spec)
+	case projectSettingsLaunch:
+		a.layoutSettingsPage(layout, "project-launch")
+		a.layoutLaunchSettings(&a.Document.Spec)
 	case projectSettingsRendering:
 		a.layoutSettingsPage(layout, "project-rendering")
 		a.layoutRenderingSettings(&a.Document.Spec)
@@ -216,6 +220,27 @@ func (a *ModuleEditor) layoutWindowSettings(spec *project.ProjectSpec) {
 	a.settingsCheckbox(windowTopmost, settingValue(w.AlwaysOnTop, false))
 	a.projectField("project.window.drmDevice", "string", w.DRMDevice)
 	a.projectField("project.window.drmConnectorId", "number", strconv.FormatUint(uint64(w.DRMConnectorID), 10))
+}
+
+func (a *ModuleEditor) layoutLaunchSettings(spec *project.ProjectSpec) {
+	var c project.LaunchConfig
+	if spec.Launch != nil {
+		c = *spec.Launch
+	}
+	a.settingsCheckbox(launchEnabled, settingValue(c.Enabled, true))
+	a.projectField("project.launch.background", "string", c.Background)
+	a.projectField(launchLogoField, "string", c.Logo)
+	a.projectField(launchImageField, "string", c.BackgroundImage)
+	for _, name := range [...]string{launchLogoField, launchImageField} {
+		a.projectButton(htmlDialogFieldID("project", name)+"-browse", "").Class = "dialog-path-browse"
+	}
+	a.projectField("project.launch.logoScale", "number", strconv.FormatFloat(float64(cmp.Or(c.LogoScale, .24)), 'f', -1, 32))
+	a.projectSelect("project.launch.fit", cmp.Or(c.Fit, "cover"), []string{"cover", "contain", "stretch"})
+	a.projectSelect("project.launch.progress.style", cmp.Or(c.Progress.Style, "spinner"), []string{"spinner", "bar", "none"})
+	resolved, _ := spec.LaunchSettings()
+	a.projectField("project.launch.progress.delay", "number", strconv.Itoa(resolved.IndicatorDelay()))
+	a.projectField("project.launch.progress.color", "string", c.Progress.Color)
+	a.projectField("project.launch.progress.trackColor", "string", c.Progress.TrackColor)
 }
 
 func (a *ModuleEditor) layoutRenderingSettings(spec *project.ProjectSpec) {

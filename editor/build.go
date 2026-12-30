@@ -398,6 +398,7 @@ type projectBuildLayout struct {
 }
 
 type buildOmissions struct {
+	packedLaunchLogo         string
 	html                     htmlFeatures
 	namedResources           project.NamedResourceKinds
 	renderOutputs            bool
@@ -456,6 +457,11 @@ func BuildProject(options BuildOptions) (artifact string, resultErr error) {
 	}
 	if options.Progress != nil {
 		options.Progress(BuildProgress{Message: "Preparing project files...", Value: 0.08, Indeterminate: true})
+	}
+	if options.Mode == BuildModeRelease {
+		if err := build.prepareLaunchLogo(options.Platform, options.Backend); err != nil {
+			return "", err
+		}
 	}
 	switch options.Platform {
 	case BuildPlatformWindows:
@@ -630,20 +636,26 @@ func (build *moduleBuild) buildWASMContent(root string, layout projectBuildLayou
 	// Preview tools can reload as soon as the entry point appears.
 	webDir := filepath.Dir(layout.ResourceDir)
 	vars := wasmTemplateVars(options, icon.vector != nil && layout.Platform != BuildPlatformWeChat)
+	if err := writeLaunchArt(layout.ProjectDir, webDir, layout.Platform, &build.inputs.Spec); err != nil {
+		return "", err
+	}
 	if layout.Platform == BuildPlatformWeChat {
 		if err := writeWeChatIconAssets(webDir, icon); err != nil {
 			return "", err
 		}
-		vars["__WECHAT_WINDOW__"] = weChatWindowJSON(build.inputs.Spec)
 		images, err := weChatImageManifest(layout.ResourceDir, build.remotePackageDir(layout.Platform, options.Mode), options.WeChatStartupImages)
 		if err != nil {
 			return "", err
 		}
 		vars["__WECHAT_IMAGES__"] = images
-		if err := copyTemplateDir("templates/wechat", webDir, vars, true); err != nil {
+		if err := copyWeChatTemplates(webDir, vars, &build.inputs.Spec); err != nil {
 			return "", err
 		}
 		return webDir, nil
+	}
+	if cover := webLaunch(&build.inputs.Spec); cover != "" {
+		vars["__WEB_LAUNCH__"] = cover
+		vars["__WEB_LAUNCH_CSS__"] = webLaunchCSS
 	}
 	if err := copyTemplateDir("templates/web", webDir, vars, true); err != nil {
 		return "", err
@@ -679,7 +691,18 @@ func (build *moduleBuild) compileWASM(root string, layout projectBuildLayout, op
 			return output, nil
 		}
 		reportBuildActivity(options.Progress, "Compressing WebAssembly...", .9)
-		return compressWasmBrotli(output, options.Platform == BuildPlatformWeb && options.Mode == BuildModeRelease)
+		packing := wasmDataOriginal
+		if options.Mode == BuildModeRelease {
+			switch options.Platform {
+			case BuildPlatformWeb:
+				packing = wasmDataWithStart
+			case BuildPlatformWeChat:
+				// Merge nearby initializers without adding a start function or
+				// requiring passive segments from the WeChat runtime.
+				packing = wasmDataActive
+			}
+		}
+		return compressWasmBrotli(output, packing)
 	})
 }
 
@@ -770,7 +793,7 @@ func (build *moduleBuild) buildAndroid(root string, options BuildOptions) (strin
 	if err != nil {
 		return "", err
 	}
-	if err := generateAndroidProject(config, layout.Backend, layout.ProjectDir, build.inputs.Spec.Window.Icon); err != nil {
+	if err := generateAndroidProject(config, layout.Backend, layout.ProjectDir, build.inputs.Spec); err != nil {
 		return "", err
 	}
 	libPath := filepath.Join(layout.BaseDir, filepath.FromSlash(androidJNILibDir), "libonix.so")
@@ -825,7 +848,7 @@ func (build *moduleBuild) buildIOS(root string, options BuildOptions) (string, e
 	if err != nil {
 		return "", err
 	}
-	if err := generateIOSProject(config, layout.ProjectDir, build.inputs.Spec.Window.Icon); err != nil {
+	if err := generateIOSProject(config, layout.ProjectDir, build.inputs.Spec); err != nil {
 		return "", err
 	}
 	output := filepath.Join(layout.BaseDir, "libonix.a")
@@ -949,22 +972,31 @@ func newIOSProjectConfig(root, hostDir, appName, appPkg, nativePkg string) (iosP
 	}, nil
 }
 
-func generateAndroidProject(config androidProjectConfig, backend render.Backend, projectDir, iconName string) error {
+func generateAndroidProject(config androidProjectConfig, backend render.Backend, projectDir string, spec project.ProjectSpec) error {
 	vars := androidTemplateVars(config)
+	launchTemplateVars(vars, &spec)
+	if err := writeLaunchArt(projectDir, config.HostDir, BuildPlatformAndroid, &spec); err != nil {
+		return err
+	}
 	feature := ""
 	if backend == render.BackendVulkan {
 		feature = `<uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />`
 	}
 	vars["__ANDROID_VULKAN_FEATURE__"] = feature
-	if err := copyTemplateDirSkipping("templates/android", config.HostDir, vars, true, map[string]struct{}{
-		"native": {},
-	}); err != nil {
+	skip := map[string]struct{}{"native": {}}
+	if _, enabled := spec.LaunchSettings(); enabled {
+		vars["__ANDROID_ATTACH_GAME__"] = "LaunchView.attach(rootView, surfaceView, () -> attachGame(rootView));"
+	} else {
+		vars["__ANDROID_ATTACH_GAME__"] = "attachGame(rootView);"
+		skip["app/src/main/java/__JAVA_PACKAGE_PATH__/LaunchView.java"] = struct{}{}
+	}
+	if err := copyTemplateDirSkipping("templates/android", config.HostDir, vars, true, skip); err != nil {
 		return err
 	}
 	if err := copyTemplateDir("templates/android/native", config.NativePkgDir, vars, true); err != nil {
 		return err
 	}
-	icon, err := loadBuildIcon(projectDir, iconName)
+	icon, err := loadBuildIcon(projectDir, spec.Window.Icon)
 	if err != nil {
 		return err
 	}
@@ -977,15 +1009,19 @@ func generateAndroidProject(config androidProjectConfig, backend render.Backend,
 	return applyHostOverlay(projectDir, BuildPlatformAndroid, config.HostDir, vars)
 }
 
-func generateIOSProject(config iosProjectConfig, projectDir, iconName string) error {
+func generateIOSProject(config iosProjectConfig, projectDir string, spec project.ProjectSpec) error {
 	vars := iosTemplateVars(config)
+	launchTemplateVars(vars, &spec)
+	if err := writeLaunchArt(projectDir, config.HostDir, BuildPlatformIOS, &spec); err != nil {
+		return err
+	}
 	if err := copyTemplateDir("templates/ios/host", config.HostDir, vars, true); err != nil {
 		return err
 	}
 	if err := copyTemplateDir("templates/ios/native", config.NativePkgDir, vars, true); err != nil {
 		return err
 	}
-	icon, err := loadBuildIcon(projectDir, iconName)
+	icon, err := loadBuildIcon(projectDir, spec.Window.Icon)
 	if err != nil {
 		return err
 	}
@@ -1159,33 +1195,33 @@ func (layout *projectBuildLayout) generatedResourceSources(packageName string, c
 package %s
 
 import (
+	"errors"
 	"syscall/js"
 
 	onixresource %s
 )
 
-func init() {
-	catalogData := onixResourceBytes(js.Global().Get("__onixCatalogData"))
+func init() { onixresource.RegisterDefaultLoader(onixMountResources) }
+
+func onixMountResources() error {
+	catalog := js.Global().Get("__onixCatalogData")
+	if !catalog.Truthy() { return errors.New("Onix resource catalog was not preloaded") }
+	catalogData := onixResourceBytes(catalog)
 	js.Global().Delete("__onixCatalogData")
 	values := js.Global().Get("__onixPackageData")
 	if values.IsUndefined() || values.IsNull() {
-		panic("Onix resource packages were not preloaded")
+		return errors.New("Onix resource packages were not preloaded")
 	}
 %s
 	js.Global().Delete("__onixPackageData")
 	js.Global().Delete("__onixPackageDigests")
 	if err != nil {
-		panic(err)
+		return err
 	}
-	if err := onixresource.SetDefault(source); err != nil {
-		panic(err)
-	}
+	return onixresource.SetDefault(source)
 }
 
 func onixResourceBytes(value js.Value) []byte {
-	if value.IsUndefined() || value.IsNull() {
-		panic("Onix resource data was not preloaded")
-	}
 	data := make([]byte, value.Get("byteLength").Int())
 	js.CopyBytesToGo(data, value)
 	return data
@@ -1203,10 +1239,12 @@ import (
 	onixresource %s
 )
 
-func init() {
+func init() { onixresource.RegisterDefaultLoader(onixMountResources) }
+
+func onixMountResources() error {
 	executable, err := os.Executable()
 	if err != nil {
-		panic(err)
+		return err
 	}
 	resourceDir := os.Getenv("ONIX_RESOURCE_DIR")
 	if resourceDir == "" {
@@ -1214,11 +1252,9 @@ func init() {
 	}
 	source, err := onixresource.%s
 	if err != nil {
-		panic(err)
+		return err
 	}
-	if err := onixresource.SetDefault(source); err != nil {
-		panic(err)
-	}
+	return onixresource.SetDefault(source)
 }
 `, packageName, nativeImports, quotedNativeResourceDir, desktopOpen),
 		"zz_generated_onix_resources_mobile.go": fmt.Sprintf(`// Code generated by Onix Editor; DO NOT EDIT.
@@ -1237,14 +1273,14 @@ var onixCatalogData []byte
 
 %s
 
-func init() {
+func init() { onixresource.RegisterDefaultLoader(onixMountResources) }
+
+func onixMountResources() error {
 	source, err := onixresource.%s
 	if err != nil {
-		panic(err)
+		return err
 	}
-	if err := onixresource.SetDefault(source); err != nil {
-		panic(err)
-	}
+	return onixresource.SetDefault(source)
 }
 `, packageName, nativeImports, mobileEmbeds.String(), mobileOpen),
 	}
@@ -1507,18 +1543,6 @@ func rewriteProjectGoFile(path, packageName string) ([]byte, bool, error) {
 	return buf.Bytes(), hasMain, nil
 }
 
-// The first canvas is the only visible one. Its context attributes are fixed
-// before Go starts, so use the same window settings as OpenProjectWindow.
-func weChatWindowJSON(spec project.ProjectSpec) string {
-	w := spec.Window
-	bg, err := project.ParseColor(spec.ClearColor, 1)
-	if err != nil {
-		bg, _ = project.ParseColor("#202531", 1)
-	}
-	return fmt.Sprintf(`{"alpha":%t,"antialias":%t,"scale":%g,"maxDPR":%g,"background":[%g,%g,%g]}`,
-		w.Transparent, w.Antialias != nil && *w.Antialias, w.RenderScale, w.MaxDevicePixelRatio, bg.R, bg.G, bg.B)
-}
-
 func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
 	vars := map[string]string{
 		"__WEB_FAVICON_TYPE__":     "image/png",
@@ -1534,11 +1558,13 @@ func wasmTemplateVars(options BuildOptions, vectorIcon bool) map[string]string {
 	backend, _ := render.ResolveBackend(string(options.Platform), options.Backend)
 	if options.Platform == BuildPlatformWeChat {
 		vars["__WEBGL_HELPERS__"] = webgljs.WeChat
-		vars["__WECHAT_WINDOW__"] = weChatWindowJSON(project.ProjectSpec{})
+		vars["__WECHAT_LAUNCH__"] = "null"
 		vars["__WECHAT_IMAGES__"] = "[]"
 		vars["__WECHAT_INITIAL_MIB__"] = strconv.Itoa(options.WeChatInitialMemoryMiB)
 		vars["__WECHAT_GC_MIB__"] = strconv.Itoa(options.WeChatMemoryLimitMiB)
 	}
+	vars["__WEB_LAUNCH__"] = ""
+	vars["__WEB_LAUNCH_CSS__"] = ""
 	vars["__WEB_RENDERER_SCRIPT__"] = ""
 	vars["__WEB_RENDERER_CHECK__"] = ""
 	if backend == render.BackendWebGPU {
@@ -1609,7 +1635,7 @@ func copyTemplateDir(srcDir, dstDir string, vars map[string]string, force bool) 
 	return copyTemplateDirSkipping(srcDir, dstDir, vars, force, nil)
 }
 
-func copyTemplateDirSkipping(srcDir, dstDir string, vars map[string]string, force bool, skipTopLevel map[string]struct{}) error {
+func copyTemplateDirSkipping(srcDir, dstDir string, vars map[string]string, force bool, skip map[string]struct{}) error {
 	templates, err := fs.Sub(buildTemplates, srcDir)
 	if err != nil {
 		return fmt.Errorf("open embedded template dir %s: %w", srcDir, err)
@@ -1619,14 +1645,11 @@ func copyTemplateDirSkipping(srcDir, dstDir string, vars map[string]string, forc
 		if err != nil {
 			return err
 		}
-		if len(skipTopLevel) != 0 && path != "." {
-			topLevel := strings.Split(filepath.ToSlash(path), "/")[0]
-			if _, ok := skipTopLevel[topLevel]; ok {
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
+		if _, ok := skip[path]; ok {
+			if d.IsDir() {
+				return fs.SkipDir
 			}
+			return nil
 		}
 		entries = append(entries, path)
 		return nil

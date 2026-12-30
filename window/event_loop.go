@@ -130,6 +130,7 @@ func (l *EventLoop) dispatchFrames() error {
 					if err := c.presentFrame(); err != nil {
 						return err
 					}
+					c.didPresent()
 				}
 			}
 		}
