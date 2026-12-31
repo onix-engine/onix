@@ -209,7 +209,6 @@ func (list *UIPaintList2D) RemoveBox(id uint32) {
 }
 
 func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnapshots2D, hierarchy *renderHierarchy2DCache, items []renderItem2D) []renderItem2D {
-	scale := textRasterScale(c)
 	textRegistered := RenderWorldFor(world).collectors2D[renderCollectorText2D] != nil
 	for entity, access := range world.Query[*UIPaintList2D]().All {
 		list := access.Get()
@@ -221,6 +220,7 @@ func collectUIPaintLists2D(c *graphics.Canvas2D, world *ecs.World, snapshots *re
 			matrix, clip = transform.Matrix, transform.clip
 		}
 		info := renderEntityInfo2D(world, entity, true, 0, hierarchy)
+		scale := textRasterScale(c, &matrix, true)
 		for i := range list.boxes {
 			box := &list.boxes[i]
 			if box.Shape.Kind != 0 {
@@ -330,6 +330,7 @@ func (cache *renderTree2D) patchPaintList(c *graphics.Canvas2D, world *ecs.World
 		matrix, clip = transform.Matrix, transform.clip
 	}
 	info := renderEntityInfo2D(world, entity, true, 0, frameRenderHierarchy2DCachePtr(world))
+	scale := textRasterScale(c, &matrix, true)
 	updated := 0
 	for _, id := range list.dirty {
 		box, positions := &list.boxes[id-1], index.slots[id-1]
@@ -359,7 +360,7 @@ func (cache *renderTree2D) patchPaintList(c *graphics.Canvas2D, world *ecs.World
 				run := &box.text.run
 				transform := matrix.Mul4(mgl32.Translate3D(run.X, run.Y, 0))
 				snapshots := renderSnapshots2D{borrow: true}
-				scratch.Values = box.appendText(scratch.Values, &snapshots, entity, info, transform, clip, textRasterScale(c), id)
+				scratch.Values = box.appendText(scratch.Values, &snapshots, entity, info, transform, clip, scale, id)
 			}
 			matches := len(scratch.Values) == int(positions.runs)
 			if matches {

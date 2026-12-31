@@ -763,7 +763,7 @@ func (pass *textRenderPass2D) appendText(items []renderItem2D, entity ecs.Entity
 	if !visible || text.Value.TrimSpaceEmpty() || text.Font == nil || !text.paintsVisibleGlyphs() {
 		return items
 	}
-	text.rasterScale = textRasterScale(c)
+	text.rasterScale = textRasterScale(c, &matrix, pass.ui)
 	// A first layout has no size to window another anchor against, so measure
 	// first and re-window from the size that pass establishes.
 	if !text.ensureMeasuredLayout() {
@@ -795,7 +795,7 @@ func DrawScreenText2D(c *graphics.Canvas2D, text *Text2D, transform mgl32.Mat4, 
 	if c == nil || text == nil || text.Value.TrimSpaceEmpty() || text.Font == nil {
 		return false
 	}
-	text.rasterScale = textRasterScale(c)
+	text.rasterScale = textRasterScale(c, &transform, true)
 	if !text.ensureLayout() || text.cache == nil || text.cache.AtlasCount() == 0 {
 		return false
 	}
@@ -1387,11 +1387,12 @@ func normalizeTextRasterScale(scale float64) float64 {
 	return scale
 }
 
-func textRasterScale(c *graphics.Canvas2D) float64 {
-	if c == nil {
-		return 1
+func textRasterScale(c *graphics.Canvas2D, transform *mgl32.Mat4, ui bool) float64 {
+	scale := c.RasterScale()
+	if zoom := sidewaysTextZoom(transform); ui && zoom != 0 {
+		scale *= float64(absFloat32(zoom))
 	}
-	return normalizeTextRasterScale(c.RasterScale())
+	return normalizeTextRasterScale(scale)
 }
 
 func (t *Text2D) resetGlyphBuffers(records int) {

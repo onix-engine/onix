@@ -577,6 +577,7 @@ func (c *Context) ClipboardText() (string, bool) {
 
 type Context struct {
 	closeRequestSupport
+	fileDragSupport
 	renderContext
 	iconDecoderSupport
 	onKeyup        func(input.KeyCode)
@@ -897,6 +898,7 @@ func (c *Context) Destroy() {
 		c.icon = 0
 	}
 	if c.window != 0 {
+		c.unregisterFileDrag()
 		destroyWindow(c.window)
 		c.window = 0
 	}
@@ -1123,6 +1125,15 @@ func (c *Context) handleDropFiles(drop uintptr) {
 		return
 	}
 	defer dragFinish(drop)
+	position := point{}
+	if !dragQueryPoint(drop, &position) {
+		position = point{X: int32(c.mouseX), Y: int32(c.mouseY)}
+	}
+	x, y := c.GetLogicalXY(float64(position.X), float64(position.Y))
+	c.emitDroppedFiles(drop, x, y)
+}
+
+func (c *Context) emitDroppedFiles(drop uintptr, x, y float64) {
 	if c.onFilesDropped == nil {
 		return
 	}
@@ -1147,11 +1158,6 @@ func (c *Context) handleDropFiles(drop uintptr) {
 	if len(files) == 0 {
 		return
 	}
-	position := point{}
-	if !dragQueryPoint(drop, &position) {
-		position = point{X: int32(c.mouseX), Y: int32(c.mouseY)}
-	}
-	x, y := c.GetLogicalXY(float64(position.X), float64(position.Y))
 	c.onFilesDropped(x, y, files)
 }
 

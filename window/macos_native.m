@@ -355,14 +355,20 @@ static int onix_macos_key(NSEvent *event) {
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
     NSPasteboard *pasteboard = sender.draggingPasteboard;
     NSDictionary *options = @{NSPasteboardURLReadingFileURLsOnlyKey: @YES};
-    return [pasteboard canReadObjectForClasses:@[[NSURL class]] options:options] ? NSDragOperationCopy : NSDragOperationNone;
+    if (![pasteboard canReadObjectForClasses:@[[NSURL class]] options:options]) return NSDragOperationNone;
+    NSPoint point = [self convertPoint:sender.draggingLocation fromView:nil];
+    onix_macos_push(self.state, ONIX_MAC_EVENT_FILE_DRAG, 1, point.x, point.y, NULL);
+    return NSDragOperationCopy;
 }
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
     return [self draggingEntered:sender];
 }
-- (void)draggingExited:(id<NSDraggingInfo>)sender { (void)sender; }
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    onix_macos_push(self.state, ONIX_MAC_EVENT_FILE_DRAG, 0, 0, 0, NULL);
+}
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender { return [self draggingEntered:sender] != NSDragOperationNone; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    onix_macos_push(self.state, ONIX_MAC_EVENT_FILE_DRAG, 0, 0, 0, NULL);
     NSPasteboard *pasteboard = sender.draggingPasteboard;
     NSDictionary *options = @{NSPasteboardURLReadingFileURLsOnlyKey: @YES};
     NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[[NSURL class]] options:options];

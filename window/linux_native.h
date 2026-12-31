@@ -28,6 +28,7 @@ typedef enum {
 	ONIX_EVENT_FILES_DROPPED = 14,
 	ONIX_EVENT_MOUSE_DELTA = 15,
 	ONIX_EVENT_MOUSE_CAPTURE = 16,
+	ONIX_EVENT_FILE_DRAG = 17,
 } OnixEventKind;
 
 typedef struct {

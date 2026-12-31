@@ -39,6 +39,7 @@ type macEventBuffer [256]C.OnixMacEvent
 type Context struct {
 	renderContext
 	closeRequestSupport
+	fileDragSupport
 	iconDecoderSupport
 	renderErr      error
 	nativeWindow   *C.OnixMacWindow
@@ -354,6 +355,11 @@ func (c *Context) handleEvent(event *C.OnixMacEvent) {
 	case int(C.ONIX_MAC_EVENT_MOUSE_WHEEL):
 		if c.onMouseWheel != nil {
 			c.onMouseWheel(float64(event.x), float64(event.y))
+		}
+	case int(C.ONIX_MAC_EVENT_FILE_DRAG):
+		if c.onFileDrag != nil {
+			x, y := c.GetLogicalXY(float64(event.x), float64(event.y))
+			c.onFileDrag(x, y, event.arg0 != 0)
 		}
 	case int(C.ONIX_MAC_EVENT_FILES_DROPPED):
 		if c.onFilesDropped != nil {

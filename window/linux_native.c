@@ -966,10 +966,12 @@ static void onix_wayland_data_enter(void *data, struct wl_data_device *device, u
 	wl_data_offer_accept(offer, serial, state->dnd_offer_uri ? "text/uri-list" : NULL);
 	uint32_t action = state->dnd_offer_uri ? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY : WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
 	wl_data_offer_set_actions(offer, action, action);
+	if (state->dnd_offer_uri) onix_push_event(window, ONIX_EVENT_FILE_DRAG, 1, 0, state->dnd_x, state->dnd_y);
 }
 static void onix_wayland_data_leave(void *data, struct wl_data_device *device) {
 	(void)device;
 	OnixNativeWindow *window = data;
+	if (window->state.wayland.dnd_offer_uri) onix_push_event(window, ONIX_EVENT_FILE_DRAG, 0, 0, 0, 0);
 	if (window->state.wayland.dnd_offer != NULL && window->state.wayland.dnd_offer != window->state.wayland.selection_offer) {
 		wl_data_offer_destroy(window->state.wayland.dnd_offer);
 	}
@@ -980,14 +982,19 @@ static void onix_wayland_data_leave(void *data, struct wl_data_device *device) {
 static void onix_wayland_data_motion(void *data, struct wl_data_device *device, uint32_t time, wl_fixed_t x, wl_fixed_t y) {
 	(void)device; (void)time;
 	OnixNativeWindow *window = data;
-	window->state.wayland.dnd_x = wl_fixed_to_double(x);
-	window->state.wayland.dnd_y = wl_fixed_to_double(y);
+	OnixWaylandState *state = &window->state.wayland;
+	if (!state->dnd_offer_uri) return;
+	state->dnd_x = wl_fixed_to_double(x);
+	state->dnd_y = wl_fixed_to_double(y);
+	onix_push_event(window, ONIX_EVENT_FILE_DRAG, 1, 0, state->dnd_x, state->dnd_y);
 }
 static void onix_wayland_data_drop(void *data, struct wl_data_device *device) {
 	(void)device;
 	OnixNativeWindow *window = data;
 	struct wl_data_offer *offer = window->state.wayland.dnd_offer;
 	if (offer == NULL || !window->state.wayland.dnd_offer_uri || window->state.wayland.dnd_fd >= 0) return;
+	window->state.wayland.dnd_offer_uri = 0;
+	onix_push_event(window, ONIX_EVENT_FILE_DRAG, 0, 0, 0, 0);
 	int fds[2];
 	if (pipe(fds) != 0) return;
 	if (fcntl(fds[0], F_SETFL, O_NONBLOCK) != 0) {
@@ -1872,14 +1879,20 @@ static void onix_x11_handle_dnd_client_message(OnixNativeWindow *window, XClient
 	}
 	if (message->message_type == window->state.x11.xdnd_position) {
 		if ((Window)message->data.l[0] != window->state.x11.xdnd_source) return;
-		window->state.x11.xdnd_x = (int16_t)(message->data.l[2] >> 16);
-		window->state.x11.xdnd_y = (int16_t)(message->data.l[2] & 0xffff);
+		if (window->state.x11.xdnd_accept) {
+			OnixX11State *state = &window->state.x11;
+			Window child;
+			XTranslateCoordinates(state->display, DefaultRootWindow(state->display), state->window,
+				(int16_t)(message->data.l[2] >> 16), (int16_t)message->data.l[2], &state->xdnd_x, &state->xdnd_y, &child);
+			onix_push_event(window, ONIX_EVENT_FILE_DRAG, 1, 0, state->xdnd_x, state->xdnd_y);
+		}
 		window->state.x11.xdnd_time = (Time)message->data.l[3];
 		onix_x11_send_dnd_message(window, window->state.x11.xdnd_source, window->state.x11.xdnd_status, (long)window->state.x11.window, window->state.x11.xdnd_accept ? 1 : 0, 0, 0, window->state.x11.xdnd_accept ? (long)window->state.x11.xdnd_action_copy : 0);
 		return;
 	}
 	if (message->message_type == window->state.x11.xdnd_leave) {
 		if ((Window)message->data.l[0] == window->state.x11.xdnd_source) {
+			if (window->state.x11.xdnd_accept) onix_push_event(window, ONIX_EVENT_FILE_DRAG, 0, 0, 0, 0);
 			window->state.x11.xdnd_source = 0;
 			window->state.x11.xdnd_accept = 0;
 		}
@@ -1892,6 +1905,7 @@ static void onix_x11_handle_dnd_client_message(OnixNativeWindow *window, XClient
 			window->state.x11.xdnd_source = 0;
 			return;
 		}
+		onix_push_event(window, ONIX_EVENT_FILE_DRAG, 0, 0, 0, 0);
 		window->state.x11.xdnd_time = (Time)message->data.l[2];
 		XConvertSelection(window->state.x11.display, window->state.x11.xdnd_selection, window->state.x11.text_uri_list, window->state.x11.xdnd_property, window->state.x11.window, window->state.x11.xdnd_time);
 		XFlush(window->state.x11.display);
@@ -1954,12 +1968,8 @@ static void onix_poll_x11(OnixNativeWindow *window) {
 				unsigned long item_count, bytes_after;
 				unsigned char *data = NULL;
 				if (event.xselection.property != None && XGetWindowProperty(window->state.x11.display, window->state.x11.window, window->state.x11.xdnd_property, 0, 1 << 20, True, AnyPropertyType, &actual_type, &actual_format, &item_count, &bytes_after, &data) == Success) {
-					Window child;
-					int local_x = window->state.x11.xdnd_x;
-					int local_y = window->state.x11.xdnd_y;
-					XTranslateCoordinates(window->state.x11.display, RootWindow(window->state.x11.display, DefaultScreen(window->state.x11.display)), window->state.x11.window, window->state.x11.xdnd_x, window->state.x11.xdnd_y, &local_x, &local_y, &child);
 					unsigned long bytes = actual_format == 8 ? item_count : actual_format == 16 ? item_count * 2 : actual_format == 32 ? item_count * 4 : 0;
-					onix_x11_dnd_emit_uris(window, data, bytes, local_x, local_y);
+					onix_x11_dnd_emit_uris(window, data, bytes, window->state.x11.xdnd_x, window->state.x11.xdnd_y);
 				}
 				if (data != NULL) XFree(data);
 				if (window->state.x11.xdnd_source != 0) {

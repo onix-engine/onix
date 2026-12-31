@@ -36,6 +36,7 @@ type Context struct {
 	renderErr error
 	renderContext
 	closeRequestSupport
+	fileDragSupport
 	onMouseMove    func(x, y float64)
 	onTouchEnd     func(x, y float64)
 	wakePipe       *wakePipe
@@ -423,6 +424,11 @@ func (c *Context) handleEvent(event *C.OnixEvent) {
 	case int(C.ONIX_EVENT_MOUSE_WHEEL):
 		if c.onMouseWheel != nil {
 			c.onMouseWheel(float64(event.x), float64(event.y))
+		}
+	case int(C.ONIX_EVENT_FILE_DRAG):
+		if c.onFileDrag != nil {
+			x, y := c.GetLogicalXY(float64(event.x), float64(event.y))
+			c.onFileDrag(x, y, event.arg0 != 0)
 		}
 	case int(C.ONIX_EVENT_FILES_DROPPED):
 		if c.onFilesDropped != nil {

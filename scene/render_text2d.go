@@ -119,12 +119,31 @@ func (paint *textPaint2D) appendRuns(dst []renderItem2D, item *renderItem2D, col
 	return dst
 }
 
+// A quarter turn still maps glyph axes to pixel axes. The sign of the
+// returned scale gives the direction. Allow for float32 cosine error.
+func sidewaysTextZoom(m *mgl32.Mat4) float32 {
+	if m[1] != 0 && m[4] == -m[1] && max(absFloat32(m[0]), absFloat32(m[5])) <= 1e-6*absFloat32(m[1]) {
+		return m[1]
+	}
+	return 0
+}
+
 func (item *renderItem2D) drawText(c *graphics.Canvas2D) {
 	paint := item.snapshot[textPaint2D]()
 	width, height := c.Size()
-	aligned := c.ProjectionMatrix() == mgl32.Ortho2D(0, width, height, 0) && c.ViewMatrix() == mgl32.Ident4() && item.ui && !item.outlined && item.transform[0] == 1 && item.transform[5] == 1 && item.transform[1] == 0 && item.transform[4] == 0
 	paintTransform := item.transform
-	lcd := c.BlendState() == render.PremultipliedAlphaBlend && aligned && item.lcdText && paint.LCD && item.color.A > 0 && paint.Alpha == 1
+	tx, ty := paintTransform[12], paintTransform[13]
+	screen := item.ui && !item.outlined && c.ProjectionMatrix() == mgl32.Ortho2D(0, width, height, 0) && c.ViewMatrix() == mgl32.Ident4()
+	horizontal := paintTransform[0] == 1 && paintTransform[5] == 1 && paintTransform[1] == 0 && paintTransform[4] == 0
+	zoom := sidewaysTextZoom(&paintTransform)
+	aligned := screen && (horizontal || zoom != 0)
+	if screen && zoom != 0 {
+		// Express the screen translation in glyph coordinates so the same
+		// baseline snapping and grayscale phases apply before rotation.
+		tx, ty = ty/zoom, -tx/zoom
+		paintTransform[0], paintTransform[5] = 0, 0
+	}
+	lcd := aligned && horizontal && c.BlendState() == render.PremultipliedAlphaBlend && item.lcdText && paint.LCD && item.color.A > 0 && paint.Alpha == 1
 	if lcd {
 		blend := render.LCDTextBlend
 		blend.Constant = render.Color{R: item.color.R, G: item.color.G, B: item.color.B}
@@ -151,8 +170,8 @@ func (item *renderItem2D) drawText(c *graphics.Canvas2D) {
 		raster := source
 		texture := item.texture
 		if aligned {
-			originX := (paintTransform[12] + glyph.x - baseOffsetX) * scale
-			originY := (paintTransform[13] + glyph.y - baseOffsetY) * scale
+			originX := (tx + glyph.x - baseOffsetX) * scale
+			originY := (ty + glyph.y - baseOffsetY) * scale
 			quarter := int(math.Floor(float64(originX)*4 + 0.5))
 			if lcd {
 				raster = paint.cache.GlyphLCDColorAt(base.Rune, uint8(quarter&3), lcdColor)
@@ -163,8 +182,8 @@ func (item *renderItem2D) drawText(c *graphics.Canvas2D) {
 				texture = atlas
 			}
 			c.BindTexture(texture)
-			x = (float32(quarter>>2)+raster.OffsetX)/scale - paintTransform[12]
-			y = (float32(math.Floor(float64(originY)+0.5))+raster.OffsetY)/scale - paintTransform[13]
+			x = (float32(quarter>>2)+raster.OffsetX)/scale - tx
+			y = (float32(math.Floor(float64(originY)+0.5))+raster.OffsetY)/scale - ty
 		}
 		if lcd || raster.RGBA() {
 			coverageColor := graphics.White

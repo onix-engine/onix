@@ -5,6 +5,16 @@ import (
 	"strings"
 )
 
+type fileDragSupport struct {
+	onFileDrag func(x, y float64, over bool)
+}
+
+// OnFileDrag reports the logical position of incoming files. A false over
+// ends the preview, including when the platform cancels without a drop.
+func (s *fileDragSupport) OnFileDrag(f func(x, y float64, over bool)) {
+	s.onFileDrag = chainCallback3(s.onFileDrag, f)
+}
+
 // normalizeDroppedPath converts a desktop file URI to the local path format.
 // Browser drops are already names and are returned unchanged.
 func normalizeDroppedPath(value string) string {
