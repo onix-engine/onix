@@ -19,6 +19,8 @@ type sceneBuildFeatures struct {
 	OmitUnusedEffectSnapshots bool `json:"omitUnusedEffectSnapshots,omitempty"`
 	OmitUnusedSpriteLayers    bool `json:"omitUnusedSpriteLayers,omitempty"`
 	OmitUnusedTextLayout      bool `json:"omitUnusedTextLayout,omitempty"`
+	OmitUnusedUILayout        bool `json:"omitUnusedUILayout,omitempty"`
+	OmitUnusedUIScroll        bool `json:"omitUnusedUIScroll,omitempty"`
 	OmitUnusedCFFGlyphs       bool `json:"omitUnusedCFFGlyphs,omitempty"`
 	OmitPNGGlyphs             bool `json:"omitPNGGlyphs,omitempty"`
 	RenderOutputs             bool `json:"renderOutputs,omitempty"`

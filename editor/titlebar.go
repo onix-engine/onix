@@ -51,7 +51,7 @@ type editorHTMLImages struct {
 }
 
 func (p editorHTMLImages) ResolveHTMLImage(source string, width, height float32) (*graphics.Texture, bool) {
-	if name, ok := strings.CutPrefix(source, "onix-file-icons/"); ok {
+	if name, ok := strings.CutPrefix(source, editorresources.FileIconPrefix); ok {
 		texture := editorresources.FileIconTexture(name)
 		return texture, texture != nil
 	}

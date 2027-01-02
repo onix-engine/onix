@@ -70,12 +70,38 @@ type htmlNodeRendering struct {
 	Generation uint64
 }
 
+// Optional scroll and rounded clipping components are added after spawning.
+// All overflow modes share one base archetype.
+type htmlClipSpawner struct {
+	spawn ecs.Spawner9[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Size2D, scene.ClipRect2D, htmlChild]
+	ready bool
+}
+
+func (w *htmlEntityWriter) spawnClip(parent ecs.Entity, x, y float32, order int, visible bool, size scene.Size2D, clip scene.ClipRect2D) {
+	s := w.world.FrameValue[htmlClipSpawner, htmlClipSpawner]()
+	if !s.ready {
+		s.spawn = w.world.NewSpawner9[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Size2D, scene.ClipRect2D, htmlChild]()
+		s.ready = true
+	}
+	w.entity = s.spawn.Spawn(scene.UITransformFromXY(x, y), scene.UIGlobalTransform{}, scene.Visibility{Visible: visible}, scene.AnchorTopLeft, scene.UIStackIndex(order), scene.Parent{Entity: parent}, size, clip, w.child())
+	w.optional |= clipRectSlot.mask()
+}
+
 type htmlPaintSpawners struct {
-	surfaces    ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Sprite2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]
-	texts       ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]
-	labels      ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputBlocker2D, ControlText]
-	initialized bool
-	labelsReady bool
+	surfaces      ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Sprite2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]
+	texts         ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputTarget2D, scene.InputState2D]
+	labels        ecs.Spawner11[scene.UITransform, scene.UIGlobalTransform, scene.Visibility, scene.Anchor, scene.UIStackIndex, scene.Parent, scene.Text2D, scene.Size2D, htmlChild, scene.InputBlocker2D, ControlText]
+	controls      ecs.Patch3[Control, scene.ClipRect2D, Focusable]
+	initialized   bool
+	labelsReady   bool
+	controlsReady bool
+}
+
+func (s *htmlPaintSpawners) spawnSurface(w *htmlEntityWriter, x, y float32, stack int, visible bool, sprite scene.Sprite2D, target scene.InputTarget2D) ecs.Entity {
+	w.optional |= spriteSlot.mask() | inputTargetSlot.mask()
+	return s.surfaces.Spawn(scene.UITransformFromXY(x, y), scene.UIGlobalTransform{},
+		scene.Visibility{Visible: visible}, scene.AnchorTopLeft, scene.UIStackIndex(stack), scene.Parent{Entity: w.owner},
+		sprite, scene.Size2D{Width: sprite.Width, Height: sprite.Height}, w.child(), target, scene.InputState2D{})
 }
 
 func htmlPaintSpawnersFor(world *ecs.World) *htmlPaintSpawners {
@@ -145,6 +171,14 @@ func beginHTMLPrimitive(world *ecs.World, owner ecs.Entity, key htmlRenderIdenti
 	}
 	group := state.EntityGroups[key]
 	if group == nil {
+		if len(state.PaintCullGroups) == 0 && len(state.EntityGroups) >= 8 {
+			block := new([16]htmlEntityGroup)
+			state.PaintCullGroups = slices.Grow(state.PaintCullGroups, len(block))
+			for i := range block {
+				block[i].Bindings = block[i].first[:0]
+				state.PaintCullGroups = append(state.PaintCullGroups, &block[i])
+			}
+		}
 		if n := len(state.PaintCullGroups); n != 0 {
 			group = state.PaintCullGroups[n-1]
 			state.PaintCullGroups[n-1] = nil
@@ -434,6 +468,14 @@ func (writer *htmlEntityWriter) bind(fresh bool) ecs.Entity {
 	}
 	rendered := state.RenderNodes[writer.node]
 	if rendered == nil {
+		if len(state.PaintCullNodes) == 0 && len(state.RenderNodes) >= 8 {
+			block := new([16]htmlNodeRendering)
+			state.PaintCullNodes = slices.Grow(state.PaintCullNodes, len(block))
+			for i := range block {
+				block[i].Entities = block[i].first[:0]
+				state.PaintCullNodes = append(state.PaintCullNodes, &block[i])
+			}
+		}
 		if n := len(state.PaintCullNodes); n != 0 {
 			rendered = state.PaintCullNodes[n-1]
 			state.PaintCullNodes[n-1] = nil
@@ -470,13 +512,23 @@ func htmlEntityNode(world *ecs.World, entity ecs.Entity) *uinode.Node {
 	return child.Node
 }
 
+func (state *htmlPaintState) retireRenderNode(node *uinode.Node, rendered *htmlNodeRendering) {
+	delete(state.RenderNodes, node)
+	entities := rendered.Entities
+	*rendered = htmlNodeRendering{}
+	if len(state.PaintCullNodes) < 128 && cap(entities) <= 8 {
+		rendered.Entities = entities[:0]
+		state.PaintCullNodes = append(state.PaintCullNodes, rendered)
+	}
+}
+
 func finishHTMLReconcile(world *ecs.World, state *htmlRenderState) {
 	for key, group := range state.EntityGroups {
 		trimHTMLGroup(world, state, key, group)
 	}
 	for node, rendered := range state.RenderNodes {
 		if rendered.Generation != state.RenderGeneration {
-			delete(state.RenderNodes, node)
+			state.retireRenderNode(node, rendered)
 		}
 	}
 	for node, rendered := range state.BoxRenderings {
@@ -519,8 +571,10 @@ func trimHTMLGroup(world *ecs.World, state *htmlRenderState, key htmlRenderIdent
 			}
 		}
 		delete(state.EntityGroups, key)
-		if state.PaintCullSync && len(state.PaintCullGroups) < 128 && cap(group.Bindings) <= 8 {
-			*group = htmlEntityGroup{Bindings: group.Bindings[:0]}
+		bindings := group.Bindings
+		*group = htmlEntityGroup{}
+		if len(state.PaintCullGroups) < 128 && cap(bindings) <= 8 {
+			group.Bindings = bindings
 			state.PaintCullGroups = append(state.PaintCullGroups, group)
 		}
 	}

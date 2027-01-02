@@ -582,17 +582,39 @@ func textFieldStyleFor(world *ecs.World, entity ecs.Entity, skin *Skin) *TextFie
 	return styleFor(world, entity, &skin.TextField)
 }
 
+type surfaceBindings struct {
+	size       ecs.ComponentBinding[scene.Size2D]
+	radius     ecs.ComponentBinding[CornerRadius]
+	background ecs.ComponentBinding[scene.UIShape2D[scene.UIBackground]]
+	border     ecs.ComponentBinding[scene.UIShape2D[scene.UIBorder]]
+	image      ecs.ComponentBinding[scene.UIImage2D]
+	ready      bool
+}
+
 func applySurface(world *ecs.World, entity ecs.Entity, width, height float32, surface SurfaceStyle) {
-	world.SetIfChanged(entity, scene.Size2D{Width: width, Height: height})
-	radius := cornerRadiusPixels(world, entity, width, height)
-	if background, ok := world.Get[scene.UIShape2D[scene.UIBackground]](entity); ok {
-		background.Shape, background.Alpha = withSurfaceRadius(surface.Background, radius), 1
-		world.SetIfChanged(entity, background)
+	b := world.FrameValue[surfaceBindings, surfaceBindings]()
+	if !b.ready {
+		b.size = world.BindComponent[scene.Size2D]()
+		b.radius = world.BindComponent[CornerRadius]()
+		b.background = world.BindComponent[scene.UIShape2D[scene.UIBackground]]()
+		b.border = world.BindComponent[scene.UIShape2D[scene.UIBorder]]()
+		b.image = world.BindComponent[scene.UIImage2D]()
+		b.ready = true
 	}
-	world.SetIfChanged(entity, surface.Image)
-	if border, ok := world.Get[scene.UIShape2D[scene.UIBorder]](entity); ok {
-		border.Shape, border.Alpha = withSurfaceRadius(surface.Border, radius), 1
-		world.SetIfChanged(entity, border)
+	row := world.Row(entity)
+	ecs.CommitComponent(b.size.Access(row), scene.Size2D{Width: width, Height: height})
+	corner, _ := b.radius.Get(row)
+	radius := corner.pixels(width, height)
+	if background := b.background.Access(row); background.Ref() != nil {
+		value := background.Get()
+		value.Shape, value.Alpha = withSurfaceRadius(surface.Background, radius), 1
+		ecs.CommitComponent(background, value)
+	}
+	ecs.CommitComponent(b.image.Access(row), surface.Image)
+	if border := b.border.Access(row); border.Ref() != nil {
+		value := border.Get()
+		value.Shape, value.Alpha = withSurfaceRadius(surface.Border, radius), 1
+		ecs.CommitComponent(border, value)
 	}
 }
 

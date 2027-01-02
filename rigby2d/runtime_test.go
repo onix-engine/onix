@@ -427,3 +427,30 @@ func TestBaseAnimationBoundsAndOverlayPlayback(t *testing.T) {
 		t.Fatal("paused player should be idle")
 	}
 }
+
+func TestCompileRegionSequenceNamesAndUVs(t *testing.T) {
+	for _, tc := range []struct {
+		want          []string
+		start, digits int
+	}{
+		{[]string{"a-01", "a000", "a001"}, -1, 3},
+		{[]string{"a99", "a100"}, 99, 2},
+		{[]string{"a0", "a1"}, 0, 0},
+	} {
+		at := atlas{atlasData: atlasData{Pages: []Page{{Name: "page", Width: 64, Height: 16}}, Regions: make(map[string]region)}}
+		for i, name := range tc.want {
+			at.Regions[name] = region{X: float64(i * 16), W: 16, H: 16, OW: 16, OH: 16}
+		}
+		src := &attachmentFile{Path: "a", Sequence: &sequenceFile{Start: &tc.start, Digits: tc.digits, Count: len(tc.want)}}
+		a := attachment{kind: "region"}
+		if err := a.compileFrames(at, src); err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range tc.want {
+			frame := &a.frames[i]
+			if frame.name != name || len(frame.uv) != 4 || frame.uv[0].x != float64(i)/4 {
+				t.Fatalf("frame %d has name %q and UVs %v", i, frame.name, frame.uv)
+			}
+		}
+	}
+}

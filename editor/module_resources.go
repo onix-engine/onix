@@ -363,6 +363,15 @@ func (build *moduleBuild) collectModuleAssets(mode BuildMode) (map[string]resour
 	if omissions != nil && (inputs.NativeControls || inputs.UsesHTML && omissions.html&htmlImageSize == 0) {
 		omissions.defaultSpriteLayers = false
 	}
+	// HTML also enables ModContentLayout for Go-created controls. Only native
+	// controls and authored layouts require the engine's Layout/Widget pass.
+	if scene := config.StaticScene; omissions != nil && scene != nil && !config.DynamicPackages &&
+		!inputs.NativeControls && !slices.Contains(inputs.Systems, project.FeatureWebView) {
+		omissions.omitUILayout = scene.OmitUnusedUILayout
+		// Select popups and editing can scroll without an overflow declaration.
+		const scrollUsers = htmlOverflow | htmlSelect | htmlTextEditing
+		omissions.omitUIScroll = scene.OmitUnusedUIScroll && (!inputs.UsesHTML || omissions.html&scrollUsers == scrollUsers)
+	}
 	// Read-only HTML runs already carry glyph positions. Controls that edit
 	// their own text and authored Text2D components need independent layout.
 	if scene := config.StaticScene; omissions != nil && scene != nil && scene.OmitUnusedTextLayout {
@@ -565,9 +574,9 @@ func (build *moduleBuild) remotePackageDir(platform BuildPlatform, mode BuildMod
 	return filepath.Join(build.directory, buildOutputDirName, "remote", string(platform)+"-"+string(mode))
 }
 
-func (build *moduleBuild) writePackages(root, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
+func (build *moduleBuild) writePackages(output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
 	defer debug.FreeOSMemory()
-	catalog, data, err := build.packResources(root, output, options)
+	catalog, data, err := build.packResources(output, options)
 	if err != nil {
 		return resource.Catalog{}, nil, err
 	}
@@ -578,7 +587,7 @@ func (build *moduleBuild) writePackages(root, output string, options resourcePac
 	return catalog, data, nil
 }
 
-func (build *moduleBuild) packResources(root, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
+func (build *moduleBuild) packResources(output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
 	directory, inputs, files, config := build.directory, build.inputs.PackageInputs(), build.files, build.config
 	build.files = nil
 	if options.omitted == nil {
@@ -613,7 +622,7 @@ func (build *moduleBuild) packResources(root, output string, options resourcePac
 		return resource.Catalog{}, nil, err
 	}
 	defer os.RemoveAll(temporary)
-	context := resourcePreprocessContext{Root: root, ProjectDir: directory, TempDir: temporary, Options: options, Config: config}
+	context := resourcePreprocessContext{ProjectDir: directory, TempDir: temporary, Options: options, Config: config}
 	target := textureTargetForBuildPlatform(options.Platform)
 	icon := path.Join("resources", inputs.Spec.Window.Icon)
 	if inputs.Spec.Engine.TextureCompression && target != TextureTargetSource && !target.Encodable() {

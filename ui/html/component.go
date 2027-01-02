@@ -3,6 +3,7 @@ package html
 import (
 	"errors"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -645,6 +646,7 @@ type htmlComponentChildList struct {
 	Nodes   map[*uinode.Node]bool
 	Items   []htmlComponentChildItem
 	Scratch []htmlComponentChildItem
+	roots   []*uinode.Node
 }
 
 type htmlComponentVNodeChildren struct {
@@ -658,7 +660,12 @@ type htmlComponentVNodeChildren struct {
 // duplicate input keys from old nodes actually reused by this commit.
 type htmlComponentDiffIndex struct {
 	values    map[uint64]uint64
-	retention *reuse.MapRetention
+	retention *htmlDiffRetention
+}
+
+type htmlDiffRetention struct {
+	usage reuse.Retention
+	peak  int
 }
 
 const (
@@ -666,17 +673,37 @@ const (
 	htmlComponentKeyUsed
 )
 
-func (index *htmlComponentDiffIndex) reset() {
-	// Small lists need only the index; allocate peak tracking once a list
-	// actually grows large enough to benefit from bucket reclamation.
-	if index.retention == nil && len(index.values) > 64 {
-		index.retention = &reuse.MapRetention{}
+// Stable commits skip the diff, but still count towards retiring a peak.
+// The index and the list's other workspaces grow with the same population.
+func (index *htmlComponentDiffIndex) trim(size int) bool {
+	peak := len(index.values)
+	if index.retention == nil {
+		if peak <= 64 {
+			return false
+		}
+		index.retention = &htmlDiffRetention{}
 	}
-	if index.retention != nil {
-		index.values = index.retention.Trim(index.values, 64)
+	r := index.retention
+	r.peak = max(r.peak, peak)
+	if r.usage.TrimCapacity(r.peak, size, 64) == 0 {
+		return false
 	}
+	*index = htmlComponentDiffIndex{}
+	return true
+}
+
+func (list *htmlComponentVNodeChildren) trim(size int) bool {
+	if !list.Index.trim(size) {
+		return false
+	}
+	list.Items = reuse.Compact(list.Items, 64)
+	list.Scratch, list.Removed = nil, nil
+	return true
+}
+
+func (index *htmlComponentDiffIndex) reset(size int) {
 	if index.values == nil {
-		index.values = make(map[uint64]uint64)
+		index.values = make(map[uint64]uint64, size)
 	} else {
 		clear(index.values)
 	}
@@ -1454,16 +1481,16 @@ func reconcileHTMLComponentChildList(world *ecs.World, parentEntity, page ecs.En
 	if list == nil || slotNode == nil || slotNode.Type != uinode.ElementNode {
 		return
 	}
-	list.Index.reset()
-	if list.Nodes == nil {
-		list.Nodes = make(map[*uinode.Node]bool)
+	if list.Index.trim(len(next)) {
+		list.Items = reuse.Compact(list.Items, 64)
+		list.Scratch, list.Nodes, list.roots = nil, nil, nil
 	}
+	list.Index.reset(max(len(list.Items), len(next)))
 	old := list.Items
 	for index, item := range old {
 		list.Index.values[item.Key] = uint64(index+1) << 2
 	}
-	clear(list.Scratch[:cap(list.Scratch)])
-	items := list.Scratch[:0]
+	items := reuse.Resize(list.Scratch, len(next))[:0]
 	for _, vnode := range next {
 		entry := list.Index.values[vnode.Key]
 		if vnode.definition == nil || vnode.values == nil || entry&htmlComponentKeySeen != 0 {
@@ -1526,28 +1553,28 @@ func reorderHTMLComponentChildRoots(world *ecs.World, owner ecs.Entity, slotNode
 		return
 	}
 	if list.Nodes == nil {
-		list.Nodes = make(map[*uinode.Node]bool)
+		list.Nodes = make(map[*uinode.Node]bool, len(items))
 	}
-	clear(list.Nodes)
+	// The old and new roots both need to be filtered from the unmanaged
+	// children. Keep the new roots in order so we only fetch each child once.
 	for _, item := range list.Items {
-		child, ok := world.Get[htmlComponentInstance](item.Entity)
-		if !ok {
-			continue
-		}
-		for _, root := range child.Roots {
-			if root != nil {
-				list.Nodes[root] = true
+		if child := world.GetRef[htmlComponentInstance](item.Entity); child != nil {
+			for _, root := range child.Roots {
+				if root != nil {
+					list.Nodes[root] = true
+				}
 			}
 		}
 	}
+	roots := list.roots[:0]
 	for _, item := range items {
-		child, ok := world.Get[htmlComponentInstance](item.Entity)
-		if !ok {
-			continue
-		}
-		for _, root := range child.Roots {
-			if root != nil {
-				list.Nodes[root] = true
+		if child := world.GetRef[htmlComponentInstance](item.Entity); child != nil {
+			for _, root := range child.Roots {
+				if root != nil {
+					list.Nodes[root] = true
+					roots = append(roots, root)
+					root.Parent = slotNode
+				}
 			}
 		}
 	}
@@ -1558,39 +1585,11 @@ func reorderHTMLComponentChildRoots(world *ecs.World, owner ecs.Entity, slotNode
 			remaining = append(remaining, child)
 		}
 	}
-	baseLength := len(remaining)
-	rootCount := 0
-	for _, item := range items {
-		if child, ok := world.Get[htmlComponentInstance](item.Entity); ok {
-			rootCount += len(child.Roots)
-		}
-	}
-	needed := baseLength + rootCount
-	if cap(remaining) < needed {
-		grown := make([]*uinode.Node, baseLength, needed)
-		copy(grown, remaining)
-		remaining = grown
-	}
-	remaining = remaining[:needed]
+	clear(children[len(remaining):])
 	clear(list.Nodes)
-	write := baseLength
-	for _, item := range items {
-		child, ok := world.Get[htmlComponentInstance](item.Entity)
-		if !ok {
-			continue
-		}
-		for _, root := range child.Roots {
-			if root == nil {
-				continue
-			}
-			remaining[write] = root
-			list.Nodes[root] = true
-			root.Parent = slotNode
-			write++
-		}
-	}
-	clear(remaining[write:cap(remaining)])
-	slotNode.Children = remaining[:write]
+	slotNode.Children = append(remaining, roots...)
+	clear(roots)
+	list.roots = roots[:0]
 	element.SynchronizeTextContent(slotNode)
 	Node{world: world, owner: owner, node: slotNode}.markMutation(htmlMutationStructure)
 }
@@ -1614,11 +1613,25 @@ func reconcileHTMLComponentKeyed(world *ecs.World, instance *htmlComponentInstan
 }
 
 func reconcileHTMLComponentKeyedList(world *ecs.World, owner ecs.Entity, parent *uinode.Node, list *htmlComponentKeyedList, next []VNode, scopeClass string) {
+	if list.trim(len(next)) {
+		list.Nodes = make(map[*uinode.Node]bool, len(list.Items))
+		for _, item := range list.Items {
+			list.Nodes[item.Node] = true
+		}
+		children := make(map[*uinode.Node]*htmlComponentVNodeChildren, len(list.Children))
+		maps.Copy(children, list.Children)
+		list.Children = children
+		list.Pending.Values = reuse.Compact(list.Pending.Values, 64)
+		parent.Children = reuse.Compact(parent.Children, 64)
+	}
+	if list.Anchor == nil && syncStableVNodes(world, owner, parent, list.Items, next, list.Children, scopeClass) {
+		return
+	}
 	if list.Children == nil {
 		list.Children = make(map[*uinode.Node]*htmlComponentVNodeChildren)
 	}
 	if list.Nodes == nil {
-		list.Nodes = make(map[*uinode.Node]bool)
+		list.Nodes = make(map[*uinode.Node]bool, len(next))
 	}
 	// Nodes already contains the managed nodes from the previous commit.
 	if list.Anchor == nil {
@@ -1642,15 +1655,31 @@ func reconcileHTMLComponentKeyedList(world *ecs.World, owner ecs.Entity, parent 
 	}
 }
 
+// The committed keys are already unique. Validate all of them and the
+// actual DOM order before applying any updates, so a fallback never runs twice.
+func syncStableVNodes(world *ecs.World, owner ecs.Entity, parent *uinode.Node, old []htmlComponentKeyedItem, next []VNode, children map[*uinode.Node]*htmlComponentVNodeChildren, scopeClass string) bool {
+	if len(old) != len(next) || len(parent.Children) != len(old) {
+		return false
+	}
+	for i, item := range old {
+		if item.Key != next[i].Key || item.Node != parent.Children[i] || item.Node.Parent != parent || item.Node.Data != next[i].Tag {
+			return false
+		}
+	}
+	for i, item := range old {
+		syncHTMLComponentVNodeNode(world, owner, item.Node, next[i], children, scopeClass)
+	}
+	return true
+}
+
 // reconcileHTMLComponentVNodeList shares key matching, node reuse and removal.
 func reconcileHTMLComponentVNodeList(world *ecs.World, owner ecs.Entity, parent *uinode.Node, list *htmlComponentVNodeChildren, next []VNode, children map[*uinode.Node]*htmlComponentVNodeChildren, scopeClass string) ([]htmlComponentKeyedItem, bool) {
-	list.Index.reset()
+	list.Index.reset(max(len(list.Items), len(next)))
 	for index, item := range list.Items {
 		list.Index.values[item.Key] = uint64(index+1) << 2
 	}
 
-	clear(list.Scratch[:cap(list.Scratch)])
-	items := list.Scratch[:0]
+	items := reuse.Resize(list.Scratch, len(next))[:0]
 	for _, vnode := range next {
 		tag := strings.ToLower(strings.TrimSpace(vnode.Tag))
 		entry := list.Index.values[vnode.Key]
@@ -1688,7 +1717,8 @@ func reconcileHTMLComponentVNodeList(world *ecs.World, owner ecs.Entity, parent 
 			changed = true
 			continue
 		}
-		if index >= len(items) || items[index].Node != item.Node {
+		if index >= len(items) || items[index].Node != item.Node || item.Node.Parent != parent ||
+			(len(parent.Children) == len(items) && parent.Children[index] != item.Node) {
 			changed = true
 		}
 	}
@@ -1737,18 +1767,14 @@ func reconcileHTMLComponentVNodeChildren(world *ecs.World, owner ecs.Entity, par
 	if parent == nil || list == nil {
 		return
 	}
-	items, changed := reconcileHTMLComponentVNodeList(world, owner, parent, list, next, children, scopeClass)
-	if len(parent.Children) != len(items) {
-		changed = true
-	} else {
-		for index, item := range items {
-			if parent.Children[index] != item.Node {
-				changed = true
-				break
-			}
-		}
+	if list.trim(len(next)) {
+		parent.Children = reuse.Compact(parent.Children, 64)
 	}
-	if changed {
+	if syncStableVNodes(world, owner, parent, list.Items, next, children, scopeClass) {
+		return
+	}
+	items, changed := reconcileHTMLComponentVNodeList(world, owner, parent, list, next, children, scopeClass)
+	if changed || len(parent.Children) != len(items) {
 		// Retained keyed nodes already belong to parent. Mark them before
 		// replacing the child slice to identify any displaced unmanaged nodes.
 		for _, item := range items {
@@ -1773,7 +1799,7 @@ func reconcileHTMLComponentVNodeChildren(world *ecs.World, owner ecs.Entity, par
 }
 
 func clearHTMLComponentVNodeChildren(children map[*uinode.Node]*htmlComponentVNodeChildren, node *uinode.Node) {
-	if node == nil || children == nil {
+	if node == nil || len(children) == 0 {
 		return
 	}
 	delete(children, node)
@@ -1798,6 +1824,18 @@ func clearHTMLComponentAttributes(world *ecs.World, owner ecs.Entity, node *uino
 	if len(attributes) == 0 {
 		for name := range node.Attributes() {
 			removeHTMLComponentAttributeWithScope(world, owner, node, name, scopeClass)
+		}
+		return
+	}
+	var small [8]string
+	if len(attributes) <= len(small) {
+		for i, attribute := range attributes {
+			small[i] = strings.ToLower(strings.TrimSpace(attribute.Name))
+		}
+		for name := range node.Attributes() {
+			if !slices.Contains(small[:len(attributes)], name) {
+				removeHTMLComponentAttributeWithScope(world, owner, node, name, scopeClass)
+			}
 		}
 		return
 	}
@@ -1909,19 +1947,28 @@ func reconcileHTMLComponentChildren(parent *uinode.Node, list *htmlComponentKeye
 	}
 	children := parent.Children
 	remaining := children[:0]
-	for _, child := range children {
-		if !list.Nodes[child] {
-			remaining = append(remaining, child)
+	insertAt := -1
+	// Check placement before compacting in place overwrites the old order.
+	changed := false
+	managed := 0
+	for index, child := range children {
+		if list.Nodes[child] {
+			changed = changed || managed >= len(items) || items[managed].Node != child
+			managed++
+			continue
 		}
+		if child == list.Anchor {
+			insertAt = len(remaining)
+		}
+		position := len(remaining)
+		if insertAt >= 0 {
+			position += len(items)
+		}
+		changed = changed || index != position
+		remaining = append(remaining, child)
 	}
-	insertAt := len(remaining)
-	if list.Anchor != nil {
-		for index, child := range remaining {
-			if child == list.Anchor {
-				insertAt = index
-				break
-			}
-		}
+	if insertAt < 0 {
+		insertAt = len(remaining)
 	}
 	baseLength := len(remaining)
 	needed := baseLength + len(items)
@@ -1938,17 +1985,8 @@ func reconcileHTMLComponentChildren(parent *uinode.Node, list *htmlComponentKeye
 		list.Nodes[item.Node] = true
 		item.Node.Parent = parent
 	}
-	changed := len(children) != len(remaining)
-	if !changed {
-		for index := range children {
-			if children[index] != remaining[index] {
-				changed = true
-				break
-			}
-		}
-	}
 	parent.Children = remaining
-	return changed
+	return changed || len(children) != len(remaining)
 }
 
 // A page owns one stable builder even when ECS moves its component row.

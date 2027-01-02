@@ -39,3 +39,33 @@ func TestModuleSystemCommandArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildResourcesOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "demo")
+	var output bytes.Buffer
+	if err := run([]string{"new", dir}, &output); err != nil {
+		t.Fatal(err)
+	}
+	// A resource export must work without the project's Go sources or toolchain.
+	if err := os.Remove(filepath.Join(dir, "main.go")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	for attempt := range 2 {
+		output.Reset()
+		if err := run([]string{"build", "-resources-only", "-platform", "web", "-backend", "webgl", "-mode", "release", dir}, &output); err != nil {
+			t.Fatal(err)
+		}
+		export := filepath.Join(dir, "dist", "resources", "web-release")
+		if !strings.Contains(output.String(), "Built "+export) {
+			t.Fatal(output.String())
+		}
+		files, err := os.ReadDir(export)
+		if err != nil || len(files) != 2 || files[0].Name() != "base.dat" || files[1].Name() != "catalog.bin" {
+			t.Fatalf("export = %v, %v", files, err)
+		}
+		if attempt == 1 && !strings.Contains(output.String(), "Cached resource packages ready") {
+			t.Fatal(output.String())
+		}
+	}
+}

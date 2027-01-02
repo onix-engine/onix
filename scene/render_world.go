@@ -133,7 +133,7 @@ func (state *RenderWorld) RegisterMaterial2D[T graphics.Material2D]() {
 		// Inspect only entities using this type, preserving the static scene cache.
 		for entity := range world.QueryEntities(ecs.Type[MeshMaterial2D[T]]()).All {
 			if node := cache.nodes[entity]; node != nil && node.dirty == 0 {
-				material := material2DForEntity(world, entity)
+				material := readMaterial2D(world, entity, state.materials2D)
 				for index := range node.positionCount() {
 					position := node.positionAt(index)
 					if cache.items[position].materialData() != material {
@@ -147,11 +147,15 @@ func (state *RenderWorld) RegisterMaterial2D[T graphics.Material2D]() {
 }
 
 func material2DForEntity(world *ecs.World, entity ecs.Entity) graphics.Material2DData {
-	var result graphics.Material2DData
 	var readers []material2DReader
 	if state, _ := world.GetResource[*RenderWorld](); state != nil {
 		readers = state.materials2D
 	}
+	return readMaterial2D(world, entity, readers)
+}
+
+func readMaterial2D(world *ecs.World, entity ecs.Entity, readers []material2DReader) graphics.Material2DData {
+	var result graphics.Material2DData
 	for index := len(readers) - 1; index >= 0; index-- {
 		if material, ok := readers[index].read(world, entity); ok {
 			result = material

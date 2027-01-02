@@ -225,27 +225,27 @@ type imageFrame struct {
 	quad    [4]point
 }
 
-func (a atlas) frame(name string, att *attachment, src *attachmentFile) (imageFrame, error) {
+func (a atlas) frame(frame *imageFrame, name string, att *attachment, src *attachmentFile) error {
 	var page *Page
 	r, ok := a.Regions[name]
 	if ok {
 		if uint(r.Page) >= uint(len(a.Pages)) {
-			return imageFrame{}, fmt.Errorf("rigby2d: invalid atlas page for %q", name)
+			return fmt.Errorf("rigby2d: invalid atlas page for %q", name)
 		}
 		page = &a.Pages[r.Page]
 	} else {
 		if a.Regions != nil {
-			return imageFrame{}, fmt.Errorf("rigby2d: missing image %q", name)
+			return fmt.Errorf("rigby2d: missing image %q", name)
 		}
 		page = &Page{Name: name}
 		if err := a.resolve(page); err != nil {
-			return imageFrame{}, err
+			return err
 		}
 		page.Width, page.Height = max(1, page.Width), max(1, page.Height)
 		w, h := float64(page.Width), float64(page.Height)
 		r = region{W: w, H: h, OW: w, OH: h}
 	}
-	frame := imageFrame{name: name, page: page, texture: a.textures[page.Name]}
+	frame.name, frame.page, frame.texture = name, page, a.textures[page.Name]
 	dx, dy := r.OX, r.OH-r.H-r.OY
 	w, h := r.W, r.H
 	if math.Abs(math.Mod(r.Rotation, 180)) == 90 {
@@ -260,7 +260,6 @@ func (a atlas) frame(name string, att *attachment, src *attachmentFile) (imageFr
 	}
 	if att.kind == "region" {
 		m := makeTransform(src.X, src.Y, src.Rotation, fallback(src.ScaleX, 1), fallback(src.ScaleY, 1), 0, 0).matrix()
-		frame.uv = make([]point, 4)
 		for i, p := range [4]point{{0, 0}, {r.W, 0}, {r.W, r.H}, {0, r.H}} {
 			frame.quad[i] = m.apply(point{((dx+p.x)/r.OW - .5) * src.Width, (.5 - (dy+p.y)/r.OH) * src.Height})
 			frame.uv[i] = uv(p.x, p.y)
@@ -271,5 +270,5 @@ func (a atlas) frame(name string, att *attachment, src *attachmentFile) (imageFr
 			frame.uv[i] = uv(att.mesh.uv[2*i]*r.OW-dx, att.mesh.uv[2*i+1]*r.OH-dy)
 		}
 	}
-	return frame, nil
+	return nil
 }

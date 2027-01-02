@@ -167,7 +167,10 @@ func beginHTMLBoxRendering(state *htmlRenderState, box *layout.Box, inheritedCon
 }
 
 func queueHTMLBox(state *htmlRenderState, box *layout.Box) bool {
-	rendered := state.BoxRenderings[box.Node]
+	return queueHTMLRendering(state, box, state.BoxRenderings[box.Node])
+}
+
+func queueHTMLRendering(state *htmlRenderState, box *layout.Box, rendered *htmlBoxRendering) bool {
 	if rendered == nil || rendered.SharedRendering || rendered.Composite || rendered.Box != box {
 		return false
 	}
@@ -175,7 +178,8 @@ func queueHTMLBox(state *htmlRenderState, box *layout.Box) bool {
 	if rendered.Queued {
 		return true
 	}
-	previous, exists := state.OverflowBindings[box.Node]
+	previous := rendered.Overflow
+	exists := previous != nil
 	rect := box.PaddingBox()
 	rendered.Queued = true
 	rendered.StackChanged = rendered.ZIndex != box.Style.ZIndex.Number || rendered.ZIndexSpecified != (box.Style.ZIndex.Kind == style.ValueNumber)
@@ -185,10 +189,11 @@ func queueHTMLBox(state *htmlRenderState, box *layout.Box) bool {
 	state.RenderQueue = append(state.RenderQueue, rendered)
 	if rendered.OverflowX.clips() != htmlOverflowClipsAxis(box.Style.OverflowX) || rendered.OverflowY.clips() != htmlOverflowClipsAxis(box.Style.OverflowY) {
 		for parent := box.Parent; parent != nil; parent = parent.Parent {
-			if !queueHTMLBox(state, parent) {
+			ancestor := state.BoxRenderings[parent.Node]
+			if !queueHTMLRendering(state, parent, ancestor) {
 				return false
 			}
-			state.BoxRenderings[parent.Node].ExtentDirty = true
+			ancestor.ExtentDirty = true
 		}
 	}
 	return true
@@ -199,7 +204,7 @@ func queueHTMLBox(state *htmlRenderState, box *layout.Box) bool {
 func queueHTMLLayoutBox(state *htmlRenderState, box *layout.Box) bool {
 	rendered := state.BoxRenderings[box.Node]
 	queued := rendered != nil && rendered.Queued
-	if !queueHTMLBox(state, box) {
+	if !queueHTMLRendering(state, box, rendered) {
 		return false
 	}
 	// Inline fragments can change the scroll range inside a fixed border box.
@@ -462,11 +467,7 @@ func finishHTMLBoxReconcile(world *ecs.World, state *htmlRenderState, rendered *
 			live = append(live, key)
 		}
 		if node := state.RenderNodes[key.Node]; node != nil && node.Generation != state.RenderGeneration {
-			delete(state.RenderNodes, key.Node)
-			if state.PaintCullSync && len(state.PaintCullNodes) < 128 && cap(node.Entities) <= 8 {
-				*node = htmlNodeRendering{Entities: node.Entities[:0]}
-				state.PaintCullNodes = append(state.PaintCullNodes, node)
-			}
+			state.retireRenderNode(key.Node, node)
 		}
 	}
 	clear(rendered.Groups[len(live):])
@@ -529,6 +530,8 @@ func refreshHTMLBoxOverflow(world *ecs.World, owner ecs.Entity, state *htmlRende
 		delete(state.OverflowBindings, box.Node)
 		delete(state.OverflowEntities, binding.entity)
 		rendered.Overflow = nil
+		state.spareOverflow = binding
+		*binding = htmlOverflowClipBinding{parts: binding.parts[:0]}
 		// The old overflow group is retired by finishHTMLBoxReconcile.
 	}
 	if element.IsWidgetControl(box.Node) {

@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -609,6 +610,18 @@ func TestMarkdownMergedTextRuns(t *testing.T) {
 	}
 }
 
+func TestMarkdownPlainMathMatchesSequence(t *testing.T) {
+	for _, source := range []string{
+		"", "   ", "x", " x + y ", "α + 界", "a  b", "x\ty", "a\u00a0b",
+		"a + b^2", "x _{i}", "{a + b}", "\\frac{1}{2}", "a % comment\nb", "a + \\alpha",
+	} {
+		parser := mathParser{value: strings.TrimSpace(source)}
+		if got, want := parseMathString(source), parser.sequence(0); !reflect.DeepEqual(got, want) {
+			t.Fatalf("math %q = %+v, want %+v", source, got, want)
+		}
+	}
+}
+
 func BenchmarkMarkdownTextRuns(b *testing.B) {
 	paragraph := strings.Repeat("return value + 1234\n", 1024)
 	equation := []byte(strings.Repeat("x + ", 1024))
@@ -686,5 +699,34 @@ func BenchmarkMarkdownOrderedList(b *testing.B) {
 	source := strings.Repeat("1. item\n", 4000)
 	for b.Loop() {
 		markdownToDocument(source)
+	}
+}
+
+func TestMarkdownStylesheetReusesOnlyMatchingTheme(t *testing.T) {
+	runtime := markdownRuntimeFor()
+	style := DefaultMarkdownStyle(engineui.DefaultTheme())
+	sheet := markdownStylesheet(style, runtime)
+	if allocs := testing.AllocsPerRun(20, func() {
+		if markdownStylesheet(style, runtime) != sheet {
+			t.Fatal("unchanged theme produced a different stylesheet")
+		}
+	}); allocs != 0 {
+		t.Fatalf("warm stylesheet allocated %g times", allocs)
+	}
+	style.Heading = graphics.ColorFromRGB(17, 31, 41)
+	if css := markdownStylesheet(style, runtime); css == sheet || !strings.Contains(css, style.Heading.String()) {
+		t.Fatal("a theme change did not update the stylesheet")
+	}
+}
+
+func TestMarkdownListEditsStayLocal(t *testing.T) {
+	list := markdownToDocument("1. first\n2. second").Children[0]
+	first, second := list.Children[0], list.Children[1]
+	marker := first.Children[0]
+	marker.SetAttr("class", "changed")
+	marker.AppendChild(uinode.NewText("extra"))
+	first.AppendChild(uinode.NewElement("br"))
+	if next := second.Children[0]; next.AttrValue("class") != "markdown-list-marker" || next.TextContent() != "2. " || second.TextContent() != "2. second" {
+		t.Fatal("editing the first list item changed its sibling")
 	}
 }

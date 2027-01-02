@@ -73,6 +73,28 @@ type TextEdit struct {
 }
 
 func ApplyTextEditsInRange(value string, selectionStart, selectionEnd, maxRunes int, multiline bool, edits []TextEdit) (string, int, int) {
+	// A single insertion in a flat string needs no mutable tree. Keep
+	// batches and invalid UTF-8 repair on the shared document path.
+	if len(edits) == 1 && !edits[0].HasSelection && edits[0].Text != "" && utf8.ValidString(value) {
+		length := utf8.RuneCountInString(value)
+		start := min(max(0, min(selectionStart, selectionEnd)), length)
+		end := min(max(0, max(selectionStart, selectionEnd)), length)
+		limit := -1
+		if maxRunes > 0 {
+			limit = max(0, maxRunes-length+(end-start))
+		}
+		clean, inserted := cleanText(edits[0].Text, multiline, limit)
+		caret := start + inserted
+		if length != len(value) {
+			removed := end - start
+			start = piecetree.FromString(value).ByteOffset(start)
+			end = start + piecetree.FromString(value[start:]).ByteOffset(removed)
+		}
+		if value[start:end] == clean {
+			return value, caret, 0
+		}
+		return value[:start] + clean + value[end:], caret, 0
+	}
 	var buffer TextBuffer
 	return buffer.apply(value, selectionStart, selectionEnd, maxRunes, multiline, edits, 0)
 }

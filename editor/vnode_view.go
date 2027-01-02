@@ -128,6 +128,9 @@ func (b *editorViewStrings) retain(data []byte) string {
 	return b.formatted[i]
 }
 
+// Keep the shared formatting loop out of the many generated control paths.
+//
+//go:noinline
 func (b *editorViewStrings) join(parts ...string) string {
 	buf := b.scratch
 	for _, part := range parts {
@@ -138,6 +141,12 @@ func (b *editorViewStrings) join(parts ...string) string {
 
 func (b *editorViewStrings) indexed(prefix string, index int) string {
 	return b.retain(strconv.AppendInt(append(b.scratch, prefix...), int64(index), 10))
+}
+
+func (b *editorViewStrings) counts(first int, middle string, second int, suffix string) string {
+	buf := strconv.AppendInt(b.scratch, int64(first), 10)
+	buf = strconv.AppendInt(append(buf, middle...), int64(second), 10)
+	return b.retain(append(buf, suffix...))
 }
 
 func (b *editorViewStrings) decimal(value float64, bits int) string {

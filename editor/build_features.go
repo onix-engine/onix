@@ -61,6 +61,9 @@ func (o buildOmissions) featureSources() map[string]string {
 	if o.defaultSpriteLayers {
 		files["app_sprite_layers.go"] = "package onix\n\nconst defaultSpriteLayers2D = false\n"
 	}
+	if o.omitUILayout || o.omitUIScroll {
+		files["internal/uifeatures/features.go"] = fmt.Sprintf("package uifeatures\n\nconst (\n\tNativeLayout = %t\n\tScroll = %t\n)\n", !o.omitUILayout, !o.omitUIScroll)
+	}
 	if o.omitPNGGlyphs || o.omitCFFGlyphs {
 		files["font/features.go"] = fmt.Sprintf("package font\n\nconst (\n\tpngGlyphsEnabled = %t\n\tcffGlyphsEnabled = %t\n)\n", !o.omitPNGGlyphs, !o.omitCFFGlyphs)
 	}

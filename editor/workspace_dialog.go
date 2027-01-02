@@ -126,6 +126,9 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 			panel = a.dialogPanel(760, 460)
 		case "build":
 			panel = a.dialogPanel(800, 722)
+			if a.buildOptions.ResourcesOnly {
+				panel = a.dialogPanel(800, 476)
+			}
 		case "project", "preferences":
 			panel = newSettingsDialogLayout[uint8](a.layout().Root, "Save").panel
 		case "build-error", "run-failure":
@@ -190,28 +193,32 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 			title := "Building Project"
 			if a.runBuilding {
 				title = "Preparing Play"
+			} else if a.buildOptions.ResourcesOnly {
+				title = "Building Resources"
 			}
 			a.dialogLabel(name, "progress-title", title, 24, 24, panel.W-48, 28)
-			a.dialogLabel(name, "progress-message", a.buildState.Message, 24, 66, panel.W-48, 44).Style += ";overflow:hidden;overflow-wrap:anywhere"
+			label := a.dialogLabel(name, "progress-message", a.buildState.Message, 24, 66, panel.W-48, 44)
+			label.Style = frame.styles.join(label.Style, ";overflow:hidden;overflow-wrap:anywhere")
 			width := panel.W - 48
-			bar := a.dialogElement(name, "progress-bar-bg", 24, 120, width, 8)
-			bar.Style += ";background:#1b1e25"
+			bar := a.dialogElementStyle(name, "progress-bar-bg", 24, 120, width, 8, ";background:#1b1e25")
 			bar.Attrs, bar.RemoveAttrs = bar.Attrs[:0], bar.RemoveAttrs[:0]
+			var percent string
 			if a.buildState.Indeterminate {
 				bar.RemoveAttrs = append(bar.RemoveAttrs, "aria-valuenow")
 			} else {
-				bar.Attrs = append(bar.Attrs, editorDialogAttr{Name: "aria-valuenow", Value: strconv.Itoa(int(a.buildState.Value * 100))})
+				percent = frame.styles.indexed("", int(a.buildState.Value*100))
+				bar.Attrs = append(bar.Attrs, htmlui.VNodeAttribute{Name: "aria-valuenow", Value: percent})
 			}
-			a.dialogElement(name, "progress-bar", 24, 120, width*clamp(a.buildState.Value, 0, 1), 8).Style += ";background:#84ccff"
+			a.dialogElementStyle(name, "progress-bar", 24, 120, width*clamp(a.buildState.Value, 0, 1), 8, ";background:#84ccff")
 			elapsed := time.Duration(0)
 			if a.buildProgress != nil {
 				elapsed = a.buildProgress.elapsed
 			}
 			var detail string
 			if a.buildState.Indeterminate {
-				detail = "Working · Elapsed " + elapsed.String()
+				detail = frame.styles.join("Working · Elapsed ", elapsed.String())
 			} else {
-				detail = fmt.Sprintf("%d%% · Elapsed %s", int(a.buildState.Value*100), elapsed)
+				detail = frame.styles.join(percent, "% · Elapsed ", elapsed.String())
 			}
 			a.dialogLabel(name, "progress-detail", detail, 24, 136, width, 24)
 			e := a.dialogField(name, "log", "log", a.buildLog, 24, 172, width, max(32, panel.H-196))
@@ -220,10 +227,12 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 
 		case "build-success":
 			message := "Project built successfully."
-			switch a.buildOptions.Platform {
-			case BuildPlatformWeChat:
+			switch {
+			case a.buildOptions.ResourcesOnly:
+				message = "Resource packages exported successfully."
+			case a.buildOptions.Platform == BuildPlatformWeChat:
 				message = "Open the output directory in WeChat Mini Game Helper."
-			case BuildPlatformHarmonyOS:
+			case a.buildOptions.Platform == BuildPlatformHarmonyOS:
 				if a.buildOptions.PackageFormat == BuildPackageProject {
 					message = "Open the exported project in DevEco Studio."
 				} else if strings.HasSuffix(a.buildArtifact, "-unsigned.hap") {
@@ -242,18 +251,19 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 			if name == "run-failure" {
 				title, output = "Project Run Failed", a.runOutput
 			}
-			a.dialogLabel(name, name+"-title", title, 24, 22, panel.W-48, 28)
+			a.dialogLabel(name, frame.styles.join(name, "-title"), title, 24, 22, panel.W-48, 28)
 			if name == "run-failure" {
 				e := a.dialogField(name, "output", "log", output, 24, 62, panel.W-48, panel.H-136)
 				e.ReadOnly, e.ReadOnlySet = true, true
 			} else {
-				a.dialogLabel(name, "build-error-body", output, 24, 72, panel.W-48, panel.H-148).Style += ";overflow:auto;white-space:pre-wrap;pointer-events:auto"
+				label := a.dialogLabel(name, "build-error-body", output, 24, 72, panel.W-48, panel.H-148)
+				label.Style = frame.styles.join(label.Style, ";overflow:auto;white-space:pre-wrap;pointer-events:auto")
 			}
-			a.dialogButton(name, name+"-copy", "Copy Output", 24, panel.H-54, 140, 32, false)
+			a.dialogButton(name, frame.styles.join(name, "-copy"), "Copy Output", 24, panel.H-54, 140, 32, false)
 			if a.dialogCopied {
-				a.dialogLabel(name, name+"-copied", "✓ Copied", 176, panel.H-48, 100, 28)
+				a.dialogLabel(name, frame.styles.join(name, "-copied"), "✓ Copied", 176, panel.H-48, 100, 28)
 			}
-			a.dialogButton(name, name+"-ok", "OK", panel.W-100, panel.H-54, 76, 32, false)
+			a.dialogButton(name, frame.styles.join(name, "-ok"), "OK", panel.W-100, panel.H-54, 76, 32, false)
 			a.dialogClose(name)
 		}
 		if a.dialogError != "" && name != "build-error" && name != "run-failure" && name != "progress" {
@@ -271,8 +281,7 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 					errorY -= 36
 				}
 			}
-			frame.dynamic(editorDialogDynamic{Key: editorDialogDynamicKey("workspace-dialog-error"), Tag: "span", Text: a.dialogError,
-				Attrs: []editorDialogAttr{{Name: "id", Value: "workspace-dialog-error"}, {Name: "role", Value: "alert"}, {Name: "style", Value: fmt.Sprintf("position:absolute;left:24px;top:%gpx;width:%gpx;height:%gpx;color:#f38b9c;overflow:auto;pointer-events:auto", errorY, errorWidth, errorHeight)}}})
+			frame.showError(a.dialogError, rect{X: 24, Y: errorY, W: errorWidth, H: errorHeight})
 		}
 	}
 	u.hideInactiveHTMLDialogNodes(world)
@@ -281,10 +290,14 @@ func (a *ModuleEditor) syncWorkspaceDialogs(world *ecs.World) error {
 }
 
 func (a *ModuleEditor) dialogElement(dialog, id string, x, y, w, h float32) *editorDialogElement {
+	return a.dialogElementStyle(dialog, id, x, y, w, h, "")
+}
+
+func (a *ModuleEditor) dialogElementStyle(dialog, id string, x, y, w, h float32, extra string) *editorDialogElement {
 	frame := a.dialogUI.htmlDialogFrames[dialog]
 	e := frame.element(id)
 	e.Hidden, e.HiddenSet = false, true
-	e.Style = frame.styles.rectStyle(rect{X: x, Y: y, W: w, H: h})
+	e.Style = frame.styles.rectStyleExtra(rect{X: x, Y: y, W: w, H: h}, extra)
 	return e
 }
 
@@ -312,12 +325,12 @@ func (a *ModuleEditor) dialogButton(dialog, id, label string, x, y, w, h float32
 
 func (a *ModuleEditor) dialogClose(dialog string) {
 	panel := a.dialogUI.htmlDialogPanels[dialog]
-	e := a.dialogButton(dialog, dialog+"-close", "", panel.W-40, 12, 28, 28, false)
+	e := a.dialogButton(dialog, a.dialogUI.htmlDialogFrames[dialog].styles.join(dialog, "-close"), "", panel.W-40, 12, 28, 28, false)
 	e.IconSource, e.Class, e.AriaLabel = "onix-titlebar/close.svg", "icon-only", "Close dialog"
 }
 
 func (a *ModuleEditor) dialogField(dialog, name, kind, value string, x, y, w, h float32) *editorDialogElement {
-	id := htmlDialogFieldID(dialog, name)
+	id := a.dialogUI.htmlDialogFrames[dialog].styles.dialogID(dialog, name)
 	if draft, ok := a.dialogValues[id]; ok {
 		value = draft
 	}
@@ -360,8 +373,9 @@ func (a *ModuleEditor) dialogSelect(dialog, id, name, value string, options []st
 func (a *ModuleEditor) dialogPathField(dialog, name, kind, value string, x, y, w, h float32) {
 	e := a.dialogField(dialog, name, kind, value, x, y, w-editorDialogBrowseButtonWidth, h)
 	e.Class = "dialog-path-input"
-	b := a.dialogButton(dialog, htmlDialogFieldID(dialog, name)+"-browse", "", x+w-editorDialogBrowseButtonWidth, y, editorDialogBrowseButtonWidth, h, false)
-	b.IconSource, b.Class, b.AriaLabel = "onix-titlebar/folder.svg", "icon-only dialog-path-browse", "Choose "+dialogPathPickers[name].title
+	styles := &a.dialogUI.htmlDialogFrames[dialog].styles
+	b := a.dialogButton(dialog, styles.join(e.ID, "-browse"), "", x+w-editorDialogBrowseButtonWidth, y, editorDialogBrowseButtonWidth, h, false)
+	b.IconSource, b.Class, b.AriaLabel = "onix-titlebar/folder.svg", "icon-only dialog-path-browse", styles.join("Choose ", dialogPathPickers[name].title)
 }
 
 // pickDialogPath replaces one dialog path field with a native picker result.
@@ -412,6 +426,7 @@ func (a *ModuleEditor) pickDialogPath(id string) error {
 }
 
 func (a *ModuleEditor) layoutWorkspaceProjectDialog(panel rect) {
+	b := &a.dialogUI.htmlDialogFrames["project-dialog"].styles
 	name, action, icon := "Open Project", "Open", "onix-titlebar/open.svg"
 	if a.projectMode == "new" {
 		name, action, icon = "New Project", "Create", "onix-titlebar/plus.svg"
@@ -419,16 +434,17 @@ func (a *ModuleEditor) layoutWorkspaceProjectDialog(panel rect) {
 	a.dialogLabel("project-dialog", "project-dialog-title", name, 24, 22, panel.W-70, 28)
 	if a.projectMode == "new" {
 		a.dialogLabel("project-dialog", "project-dialog-body", "Choose a parent directory for the new project.", 24, 60, panel.W-48, 28)
-		fields := []struct{ name, value, kind, label string }{{"name", a.projectName, "string", "Project Name"}, {"width", strconv.Itoa(a.projectWidth), "number", "Window Width"}, {"height", strconv.Itoa(a.projectHeight), "number", "Window Height"}}
+		fields := []struct{ name, value, kind, label string }{{"name", a.projectName, "string", "Project Name"}, {"width", b.indexed("", a.projectWidth), "number", "Window Width"}, {"height", b.indexed("", a.projectHeight), "number", "Window Height"}}
 		w := (panel.W - 64) / 3
 		for i, field := range fields {
 			x := 24 + float32(i)*(w+8)
-			a.dialogLabel("project-dialog", "project-dialog-label-project-dialog."+field.name, field.label, x, 106, w, 22)
-			a.dialogField("project-dialog", "project-dialog."+field.name, field.kind, field.value, x, 132, w, 32)
+			a.dialogLabel("project-dialog", b.join("project-dialog-label-project-dialog.", field.name), field.label, x, 106, w, 22)
+			a.dialogField("project-dialog", b.join("project-dialog.", field.name), field.kind, field.value, x, 132, w, 32)
 		}
 	}
 	a.dialogLabel("project-dialog", "project-dialog-path-label", "Project Directory", 24, 190, panel.W-48, 24)
-	a.dialogLabel("project-dialog", "project-dialog-path", a.projectParent, 24, 222, panel.W-172, 32).Style += ";overflow:hidden"
+	label := a.dialogLabel("project-dialog", "project-dialog-path", a.projectParent, 24, 222, panel.W-172, 32)
+	label.Style = b.join(label.Style, ";overflow:hidden")
 	a.dialogButton("project-dialog", "project-dialog-path-browse", "Choose...", panel.W-140, 220, 116, 34, false)
 	a.dialogButton("project-dialog", "project-dialog-confirm", action, panel.W-140, panel.H-54, 116, 32, false).IconSource = icon
 	a.dialogClose("project-dialog")

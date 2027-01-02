@@ -119,23 +119,34 @@ func (browser *FileBrowser) Entries() ([]FileBrowserEntry, error) {
 	if browser.loadedDir == browser.CurrentDir && slices.Equal(browser.loadedExtensions, browser.Extensions) {
 		return slices.Clone(browser.entries), nil
 	}
-	entries, err := os.ReadDir(browser.CurrentDir)
+	// ReadDir on an open directory leaves sorting to the single pass below.
+	directory, err := os.Open(browser.CurrentDir)
+	if err != nil {
+		return nil, errutil.Wrap("read directory: ", err)
+	}
+	entries, err := directory.ReadDir(-1)
+	_ = directory.Close()
 	if err != nil {
 		return nil, errutil.Wrap("read directory: ", err)
 	}
 	// Until the final order is known, Path holds the lowercase sort key.
 	// Resolve symlinks once and only join paths for the visible entries.
+	var keys strings.Builder
+	keys.Grow(min(len(entries)*8, 32<<10))
 	rows := make([]FileBrowserEntry, 0, len(entries))
 	for _, entry := range entries {
 		dir := fileBrowserEntryIsDir(browser.CurrentDir, entry)
 		name := entry.Name()
 		if dir || browser.acceptsExtension(name) {
-			rows = append(rows, FileBrowserEntry{Name: name, Path: strings.ToLower(name), IsDir: dir})
+			rows = append(rows, FileBrowserEntry{Name: name, Path: fileSortKey(&keys, name), IsDir: dir})
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].IsDir != rows[j].IsDir {
 			return rows[i].IsDir
+		}
+		if rows[i].Path == rows[j].Path {
+			return rows[i].Name < rows[j].Name
 		}
 		return rows[i].Path < rows[j].Path
 	})
@@ -143,13 +154,48 @@ func (browser *FileBrowser) Entries() ([]FileBrowserEntry, error) {
 	if cap(rows) > MaxFileBrowserEntries {
 		rows = slices.Clone(rows[:min(len(rows), MaxFileBrowserEntries)])
 	}
+	// Directory entries are single path components. Pack nearby paths
+	// together, bounding how much storage a retained selection can pin.
+	prefix := filepath.Join(browser.CurrentDir, "_")
+	prefix = prefix[:len(prefix)-1]
+	var paths strings.Builder
 	for i := range rows {
-		rows[i].Path = filepath.Join(browser.CurrentDir, rows[i].Name)
+		if paths.Cap()-paths.Len() < len(prefix)+len(rows[i].Name) {
+			paths.Reset()
+			paths.Grow(min(4096, (len(rows)-i)*(len(prefix)+len(rows[i].Name))))
+		}
+		start := paths.Len()
+		paths.WriteString(prefix)
+		paths.WriteString(rows[i].Name)
+		rows[i].Path = paths.String()[start:]
 	}
 	browser.loadedDir = browser.CurrentDir
 	browser.loadedExtensions = slices.Clone(browser.Extensions)
 	browser.entries = rows
 	return slices.Clone(rows), nil
+}
+
+func fileSortKey(keys *strings.Builder, name string) string {
+	start := keys.Len()
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 128 {
+			return strings.ToLower(name)
+		}
+		if 'A' <= c && c <= 'Z' {
+			if keys.Len() == start {
+				keys.WriteString(name[:i])
+			}
+			c += 'a' - 'A'
+		} else if keys.Len() == start {
+			continue
+		}
+		keys.WriteByte(c)
+	}
+	if start == keys.Len() {
+		return name
+	}
+	return keys.String()[start:]
 }
 
 func (browser *FileBrowser) OpenValue(value string) (string, error) {

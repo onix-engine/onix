@@ -67,6 +67,7 @@ func run(args []string, output io.Writer) error {
 			flags.SetOutput(output)
 			platform := flags.String("platform", runtime.GOOS, "windows, macos, linux, web, android, ios, harmonyos or wechat")
 			mode := flags.String("mode", "debug", "debug or release")
+			resourcesOnly := flags.Bool("resources-only", false, "export catalog.bin and .dat packages without building the app")
 			format := flags.String("package", "", "platform package format")
 			arch := flags.String("arch", "universal", "macOS architecture")
 			sdk := flags.String("sdk", "", "Android SDK directory")
@@ -79,7 +80,7 @@ func run(args []string, output io.Writer) error {
 				return err
 			}
 			if flags.NArg() != 1 {
-				return fmt.Errorf("usage: onix build [-platform TARGET] [-mode debug|release] DIRECTORY")
+				return fmt.Errorf("usage: onix build [-platform TARGET] [-mode debug|release] [-resources-only] DIRECTORY")
 			}
 			if *platform == "darwin" {
 				*platform = "macos"
@@ -87,6 +88,7 @@ func run(args []string, output io.Writer) error {
 			options := editor.DefaultBuildOptions(flags.Arg(0))
 			options.Platform = editor.BuildPlatform(*platform)
 			options.Mode = editor.BuildMode(*mode)
+			options.ResourcesOnly = *resourcesOnly
 			options.PackageFormat = editor.BuildPackageFormat(*format)
 			options.Architecture = editor.BuildArchitecture(*arch)
 			options.AndroidSDK = *sdk

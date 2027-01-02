@@ -91,3 +91,21 @@ func TestArenaCloneReusesStorage(t *testing.T) {
 		t.Fatalf("warm clone allocations = %v", allocs)
 	}
 }
+
+func TestArenaCloneIndependentChildLists(t *testing.T) {
+	root := NewDocument()
+	for _, name := range []string{"left", "right"} {
+		child := NewElement("div")
+		child.AppendChild(NewText(name))
+		root.AppendChild(child)
+	}
+	var arena Arena
+	for range 2 {
+		clone := arena.Clone(root)
+		clone.Children[0].AppendChild(NewText("!"))
+		if clone.TextContent() != "left!right" || root.TextContent() != "leftright" {
+			t.Fatal("appending to a cloned node overwrote a sibling or the original")
+		}
+		arena.Reset()
+	}
+}

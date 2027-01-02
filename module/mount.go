@@ -11,12 +11,12 @@ import (
 	"github.com/onix-engine/onix/scene"
 )
 
-func (r *Runtime) initContext(c *Context, s *Scene, mod *project.CompiledMod, enabled bool) {
+func (r *Runtime) initContext(c *Context, s *Scene, index int, mod *project.CompiledMod, enabled bool) {
 	r.nextIdentity++
 	if r.nextIdentity == 0 {
 		panic("module: instance identity exhausted")
 	}
-	*c = Context{runtime: r, scene: s, definition: mod, identity: r.nextIdentity, live: true, enabled: enabled, orderDirty: mod != nil && mod.Space != project.CoordinateSpaceNone}
+	*c = Context{index: index, runtime: r, scene: s, definition: mod, identity: r.nextIdentity, live: true, enabled: enabled, orderDirty: mod != nil && mod.Space != project.CoordinateSpaceNone}
 }
 
 // mount runs inside the manager's isolated preparation batch. Only activation
@@ -43,7 +43,7 @@ func (r *Runtime) mount(p *project.CompiledScene) (*Scene, error) {
 		}
 		return nil, wrapErrors(err, cleanup)
 	}
-	r.initContext(&s.context, s, nil, true)
+	r.initContext(&s.context, s, -1, nil, true)
 	r.scenes = append(r.scenes, s)
 	s.uiRoot = r.spawnTransform(p.Transform, true, 0, 0, true)
 	s.worldRoot = r.spawnTransform(p.Transform, false, 0, 0, true)
@@ -56,8 +56,8 @@ func (r *Runtime) mount(p *project.CompiledScene) (*Scene, error) {
 			return fail(ErrInvalid)
 		}
 		c := &s.modules[i]
-		r.initContext(c, s, &r.compiled.Mods[instance.Mod], instance.Enabled)
-		c.name, c.index, c.end = instance.ID, i, i+1
+		r.initContext(c, s, i, &r.compiled.Mods[instance.Mod], instance.Enabled)
+		c.name, c.end = instance.ID, i+1
 		if err := r.mountInstance(c, instance); err != nil {
 			return fail(errutil.Wrap(string(c.definition.ID)+": ", err))
 		}

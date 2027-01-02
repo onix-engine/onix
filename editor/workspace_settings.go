@@ -16,34 +16,36 @@ import (
 )
 
 func (a *ModuleEditor) layoutWorkspaceSettings[C ~uint8](dialog, title, save string, categories []settingsCategoryItem, category C) settingsDialogLayout[C] {
+	b := &a.dialogUI.htmlDialogFrames[dialog].styles
 	layout := newSettingsDialogLayout[C](a.layout().Root, save)
 	p := layout.panel
-	a.dialogLabel(dialog, dialog+"-title", title, 24, 22, p.W-70, 28)
-	a.dialogElement(dialog, dialog+"-sidebar", 1, 64, layout.sidebar.W, p.H-65).Style += ";background:#20232b"
-	a.dialogElement(dialog, dialog+"-header-divider", 1, 64, p.W-2, 1).Style += ";background:#3b404b"
-	a.dialogElement(dialog, dialog+"-sidebar-divider", layout.sidebar.W+1, 64, 1, p.H-65).Style += ";background:#3b404b"
+	a.dialogLabel(dialog, b.join(dialog, "-title"), title, 24, 22, p.W-70, 28)
+	a.dialogElementStyle(dialog, b.join(dialog, "-sidebar"), 1, 64, layout.sidebar.W, p.H-65, ";background:#20232b")
+	a.dialogElementStyle(dialog, b.join(dialog, "-header-divider"), 1, 64, p.W-2, 1, ";background:#3b404b")
+	a.dialogElementStyle(dialog, b.join(dialog, "-sidebar-divider"), layout.sidebar.W+1, 64, 1, p.H-65, ";background:#3b404b")
 	for index, item := range categories {
 		r := layout.categoryRect(C(index))
 		active := category == C(index)
-		a.dialogButton(dialog, dialog+"-category-"+item.Key, item.Label, r.X-p.X, r.Y-p.Y, r.W, r.H, active)
+		a.dialogButton(dialog, b.join(dialog, "-category-", item.Key), item.Label, r.X-p.X, r.Y-p.Y, r.W, r.H, active)
 		if active {
-			a.dialogLabel(dialog, dialog+"-category-title", item.Label, layout.content.X-p.X, layout.content.Y-p.Y+14, layout.content.W, 26)
+			a.dialogLabel(dialog, b.join(dialog, "-category-title"), item.Label, layout.content.X-p.X, layout.content.Y-p.Y+14, layout.content.W, 26)
 		}
 	}
 	r := layout.action
-	a.dialogButton(dialog, dialog+"-save", save, r.X-p.X, r.Y-p.Y, r.W, r.H, false)
+	a.dialogButton(dialog, b.join(dialog, "-save"), save, r.X-p.X, r.Y-p.Y, r.W, r.H, false)
 	a.dialogClose(dialog)
 	return layout
 }
 
 func (a *ModuleEditor) layoutWorkspacePreferences() {
 	const dialog = "preferences"
+	b := &a.dialogUI.htmlDialogFrames[dialog].styles
 	layout := a.layoutWorkspaceSettings(dialog, "Preferences", "Save Preferences", preferencesCategories[:], a.preferencesCategory)
 	field := func(index int, name, label, kind, value string) {
 		r := layout.fieldRect(index)
 		x, y := r.X-layout.panel.X, r.Y-layout.panel.Y
 		labelX := layout.content.X - layout.panel.X
-		a.dialogLabel(dialog, "preferences-label-"+name, label, labelX, y+5, x-labelX-16, 24)
+		a.dialogLabel(dialog, b.join("preferences-label-", name), label, labelX, y+5, x-labelX-16, 24)
 		a.dialogField(dialog, name, kind, value, x, y, r.W, r.H)
 	}
 	switch a.preferencesCategory {
@@ -174,9 +176,9 @@ func (a *ModuleEditor) layoutSettingsPage(layout settingsDialogLayout[projectSet
 	panel.Class = "settings-page"
 	switch {
 	case c.W < 360:
-		panel.Class += " narrow"
+		panel.Class = "settings-page narrow"
 	case c.W < 540:
-		panel.Class += " compact"
+		panel.Class = "settings-page compact"
 	}
 }
 
@@ -202,16 +204,17 @@ func settingValue[T bool | int](value *T, fallback T) T {
 }
 
 func (a *ModuleEditor) layoutWindowSettings(spec *project.ProjectSpec) {
+	b := &a.dialogUI.htmlDialogFrames["project"].styles
 	w := &spec.Window
 	a.projectField("project.window.title", "string", w.Title)
 	a.projectField(projectWindowIconField, "string", w.Icon)
-	a.projectButton(htmlDialogFieldID("project", projectWindowIconField)+"-browse", "").Class = "dialog-path-browse"
+	a.projectButton(b.join(b.dialogID("project", projectWindowIconField), "-browse"), "").Class = "dialog-path-browse"
 	a.projectDimensions("project.window.", w.Width, w.Height, spec.Viewport.Width, spec.Viewport.Height)
-	a.projectField("project.window.fps", "number", strconv.Itoa(settingValue(w.FPS, onix.DefaultTargetFPS)))
-	a.projectField("project.window.tps", "number", strconv.Itoa(settingValue(w.TPS, onix.DefaultTargetTPS)))
+	a.projectField("project.window.fps", "number", b.indexed("", settingValue(w.FPS, onix.DefaultTargetFPS)))
+	a.projectField("project.window.tps", "number", b.indexed("", settingValue(w.TPS, onix.DefaultTargetTPS)))
 	a.projectSelect("project.window.decorations", cmp.Or(string(w.Decorations), string(window.DecorationSystem)), windowDecorations)
-	a.projectField("project.window.titleBarHeight", "number", strconv.FormatFloat(w.TitleBarHeight, 'f', -1, 64))
-	a.projectField("project.window.cornerRadius", "number", strconv.Itoa(cmp.Or(w.CornerRadius, window.DefaultCornerRadius)))
+	a.projectField("project.window.titleBarHeight", "number", b.decimal(w.TitleBarHeight, 64))
+	a.projectField("project.window.cornerRadius", "number", b.indexed("", cmp.Or(w.CornerRadius, window.DefaultCornerRadius)))
 	a.settingsCheckbox(windowBorder, settingValue(w.Border, true))
 	a.settingsCheckbox(windowShadow, settingValue(w.Shadow, true))
 	a.settingsCheckbox(windowTransparent, w.Transparent)
@@ -219,10 +222,11 @@ func (a *ModuleEditor) layoutWindowSettings(spec *project.ProjectSpec) {
 	a.settingsCheckbox(windowTaskbar, settingValue(w.ShowInTaskbar, true))
 	a.settingsCheckbox(windowTopmost, settingValue(w.AlwaysOnTop, false))
 	a.projectField("project.window.drmDevice", "string", w.DRMDevice)
-	a.projectField("project.window.drmConnectorId", "number", strconv.FormatUint(uint64(w.DRMConnectorID), 10))
+	a.projectField("project.window.drmConnectorId", "number", b.retain(strconv.AppendUint(b.scratch, uint64(w.DRMConnectorID), 10)))
 }
 
 func (a *ModuleEditor) layoutLaunchSettings(spec *project.ProjectSpec) {
+	b := &a.dialogUI.htmlDialogFrames["project"].styles
 	var c project.LaunchConfig
 	if spec.Launch != nil {
 		c = *spec.Launch
@@ -232,18 +236,19 @@ func (a *ModuleEditor) layoutLaunchSettings(spec *project.ProjectSpec) {
 	a.projectField(launchLogoField, "string", c.Logo)
 	a.projectField(launchImageField, "string", c.BackgroundImage)
 	for _, name := range [...]string{launchLogoField, launchImageField} {
-		a.projectButton(htmlDialogFieldID("project", name)+"-browse", "").Class = "dialog-path-browse"
+		a.projectButton(b.join(b.dialogID("project", name), "-browse"), "").Class = "dialog-path-browse"
 	}
-	a.projectField("project.launch.logoScale", "number", strconv.FormatFloat(float64(cmp.Or(c.LogoScale, .24)), 'f', -1, 32))
+	a.projectField("project.launch.logoScale", "number", b.decimal(float64(cmp.Or(c.LogoScale, .24)), 32))
 	a.projectSelect("project.launch.fit", cmp.Or(c.Fit, "cover"), []string{"cover", "contain", "stretch"})
 	a.projectSelect("project.launch.progress.style", cmp.Or(c.Progress.Style, "spinner"), []string{"spinner", "bar", "none"})
 	resolved, _ := spec.LaunchSettings()
-	a.projectField("project.launch.progress.delay", "number", strconv.Itoa(resolved.IndicatorDelay()))
+	a.projectField("project.launch.progress.delay", "number", b.indexed("", resolved.IndicatorDelay()))
 	a.projectField("project.launch.progress.color", "string", c.Progress.Color)
 	a.projectField("project.launch.progress.trackColor", "string", c.Progress.TrackColor)
 }
 
 func (a *ModuleEditor) layoutRenderingSettings(spec *project.ProjectSpec) {
+	b := &a.dialogUI.htmlDialogFrames["project"].styles
 	v, w := &spec.Viewport, &spec.Window
 	a.projectDimensions("project.viewport.", v.Width, v.Height, w.Width, w.Height)
 	a.projectButton("project-match-window", "Use Window Size")
@@ -251,29 +256,30 @@ func (a *ModuleEditor) layoutRenderingSettings(spec *project.ProjectSpec) {
 	color := a.projectField(projectClearColorField, "string", spec.ClearColor)
 	swatch := a.projectButton("project-color-picker", "")
 	if rgba, err := workspacePickerRGBA(color); err == nil && color != "" {
-		swatch.Style += fmt.Sprintf(";background:#%02x%02x%02x%02x", rgba[0], rgba[1], rgba[2], rgba[3])
+		swatch.Style = b.background(swatch.Style, rgba[:])
 	}
 	defaults := window.DefaultOptions()
-	a.projectField("project.window.renderScale", "number", strconv.FormatFloat(cmp.Or(w.RenderScale, defaults.RenderScale), 'f', -1, 64))
-	a.projectField("project.window.maxDevicePixelRatio", "number", strconv.FormatFloat(cmp.Or(w.MaxDevicePixelRatio, defaults.MaxDevicePixelRatio), 'f', -1, 64))
+	a.projectField("project.window.renderScale", "number", b.decimal(cmp.Or(w.RenderScale, defaults.RenderScale), 64))
+	a.projectField("project.window.maxDevicePixelRatio", "number", b.decimal(cmp.Or(w.MaxDevicePixelRatio, defaults.MaxDevicePixelRatio), 64))
 	a.settingsCheckbox(windowVsync, settingValue(w.Vsync, true))
 	a.settingsCheckbox(windowAntialias, settingValue(w.Antialias, defaults.Antialias))
 }
 
 func (a *ModuleEditor) projectDimensions(prefix string, width, height, fallbackWidth, fallbackHeight int) {
+	b := &a.dialogUI.htmlDialogFrames["project"].styles
 	if width == 0 || height == 0 {
 		other := "project.window."
 		if prefix == other {
 			other = "project.viewport."
 		}
-		w := cmp.Or(a.dialogValues[htmlDialogFieldID("project", other+"width")], strconv.Itoa(fallbackWidth))
-		h := cmp.Or(a.dialogValues[htmlDialogFieldID("project", other+"height")], strconv.Itoa(fallbackHeight))
-		a.projectField(prefix+"width", "number", w)
-		a.projectField(prefix+"height", "number", h)
+		w := cmp.Or(a.dialogValues[b.dialogID("project", b.join(other, "width"))], b.indexed("", fallbackWidth))
+		h := cmp.Or(a.dialogValues[b.dialogID("project", b.join(other, "height"))], b.indexed("", fallbackHeight))
+		a.projectField(b.join(prefix, "width"), "number", w)
+		a.projectField(b.join(prefix, "height"), "number", h)
 		return
 	}
-	a.projectField(prefix+"width", "number", strconv.Itoa(width))
-	a.projectField(prefix+"height", "number", strconv.Itoa(height))
+	a.projectField(b.join(prefix, "width"), "number", b.indexed("", width))
+	a.projectField(b.join(prefix, "height"), "number", b.indexed("", height))
 }
 
 func (a *ModuleEditor) matchViewportToWindow() {
@@ -290,12 +296,13 @@ func (a *ModuleEditor) matchViewportToWindow() {
 }
 
 func (a *ModuleEditor) projectField(name, kind, value string) string {
-	id := htmlDialogFieldID("project", name)
+	frame := a.dialogUI.htmlDialogFrames["project"]
+	id := frame.styles.dialogID("project", name)
 	if draft, ok := a.dialogValues[id]; ok {
 		value = draft
 	}
 	a.dialogFields[id] = workspaceDialogField{Name: name, Kind: kind, Value: value}
-	input := a.dialogUI.htmlDialogFrames["project"].element(id)
+	input := frame.element(id)
 	input.Hidden, input.Style = false, "display:block"
 	if kind == "textarea" {
 		input.Text, input.TextSet = value, true
@@ -306,16 +313,24 @@ func (a *ModuleEditor) projectField(name, kind, value string) string {
 }
 
 func (a *ModuleEditor) projectListField(name string, values []string) {
-	a.projectField(name, "textarea", strings.Join(values, "\n"))
+	b := &a.dialogUI.htmlDialogFrames["project"].styles
+	buf := b.scratch
+	for i, value := range values {
+		if i != 0 {
+			buf = append(buf, '\n')
+		}
+		buf = append(buf, value...)
+	}
+	a.projectField(name, "textarea", b.retain(buf))
 }
 
 func (a *ModuleEditor) projectSelect(name, value string, options []string) *editorDialogElement {
-	id := "project-input-" + name
+	frame := a.dialogUI.htmlDialogFrames["project"]
+	id := frame.styles.join("project-input-", name)
 	if draft, ok := a.dialogValues[id]; ok {
 		value = draft
 	}
 	a.dialogFields[id] = workspaceDialogField{Name: name, Kind: "string", Value: value}
-	frame := a.dialogUI.htmlDialogFrames["project"]
 	frame.selectElement(id, options, value)
 	input := frame.element(id)
 	input.Hidden, input.Style = false, "display:block"
@@ -330,17 +345,19 @@ func (a *ModuleEditor) projectButton(id, label string) *editorDialogElement {
 
 func (a *ModuleEditor) layoutWorkspacePackages() {
 	rules := a.packages.Packages
-	options := make([]string, len(rules))
-	for i, rule := range rules {
-		options[i] = rule.Name
-	}
+	frame := a.dialogUI.htmlDialogFrames["project"]
+	options := frame.names[:0]
 	selected := a.packageIndex >= 0 && a.packageIndex < len(rules)
 	value := "No packages"
 	if selected {
+		for i := range rules {
+			options = append(options, rules[i].Name)
+		}
 		value = options[a.packageIndex]
 	} else {
-		options = []string{value}
+		options = append(options, value)
 	}
+	frame.names = options
 	selector := a.projectSelect("resource-packages.package", value, options)
 	selector.Disabled, selector.DisabledSet = !selected, true
 	a.projectButton("project-resource-packages-add", "Add Package")
@@ -486,19 +503,23 @@ func (a *ModuleEditor) setWorkspacePackageValue(name, value string) {
 
 func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 	const dialog = "build"
-	a.dialogLabel(dialog, "build-title", "Build Project", 24, 22, p.W-70, 28)
+	b := &a.dialogUI.htmlDialogFrames[dialog].styles
+	resourcesOnly := a.buildOptions.ResourcesOnly
+	a.dialogLabel(dialog, "build-title", "Build Project", 24, 22, p.W-378, 28)
+	a.dialogButton(dialog, "build-full-project", "Full Project", p.W-344, 18, 132, 32, !resourcesOnly)
+	a.dialogButton(dialog, "build-resources-only", "Resources Only", p.W-208, 18, 148, 32, resourcesOnly)
 	a.dialogLabel(dialog, "build-platform-label", "Platform", 24, 70, p.W-48, 24)
 	platforms := buildPlatforms()
 	const columns = 4
 	w := (p.W - 48) / columns
 	for i, platform := range platforms {
-		e := a.dialogButton(dialog, "build-platform-"+string(platform), buildPlatformLabel(platform), 24+float32(i%columns)*w, 100+float32(i/columns)*36, w, 32, a.buildOptions.Platform == platform)
-		e.IconSource = "onix-titlebar/" + string(buildPlatformIcon(platform)) + ".svg"
+		e := a.dialogButton(dialog, b.join("build-platform-", string(platform)), buildPlatformLabel(platform), 24+float32(i%columns)*w, 100+float32(i/columns)*36, w, 32, a.buildOptions.Platform == platform)
+		e.IconSource = b.join("onix-titlebar/", string(buildPlatformIcon(platform)), ".svg")
 	}
 	y := 146 + float32((len(platforms)-1)/columns)*36
 	a.dialogLabel(dialog, "build-mode-label", "Configuration", 24, y, p.W-48, 24)
 	for i, mode := range []BuildMode{BuildModeDebug, BuildModeRelease} {
-		a.dialogButton(dialog, "build-mode-"+string(mode), buildModeLabel(mode), 24+float32(i)*(p.W-48)/2, y+30, (p.W-48)/2, 32, a.buildOptions.Mode == mode)
+		a.dialogButton(dialog, b.join("build-mode-", string(mode)), buildModeLabel(mode), 24+float32(i)*(p.W-48)/2, y+30, (p.W-48)/2, 32, a.buildOptions.Mode == mode)
 	}
 	y += 82
 	backends := render.Backends(string(a.buildOptions.Platform))
@@ -516,17 +537,35 @@ func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 			}
 		}
 		if i == 0 {
-			label += " (default)"
+			label = b.join(label, " (default)")
 		}
-		a.dialogButton(dialog, "build-backend-"+string(value), label, 24+float32(i)*w, y+24, w, 30, backend == value)
+		a.dialogButton(dialog, b.join("build-backend-", string(value)), label, 24+float32(i)*w, y+24, w, 30, backend == value)
 	}
-	y += 72
+	submit := "Build Resources"
+	if resourcesOnly {
+		a.dialogLabel(dialog, "build-resources-info", "Export catalog.bin and .dat files without rebuilding the application.", 24, y+72, p.W-48, 24)
+	} else {
+		submit = a.layoutWorkspaceAppOptions(p, y+72, backend)
+	}
+	a.dialogLabel(dialog, "build-output-label", "Output", 24, p.H-88, p.W-48, 20)
+	output := a.dialogElement(dialog, "build-output", 24, p.H-64, p.W-230, 40)
+	if key := a.buildOptions.outputKey(); !output.TextSet || a.buildOutput != key {
+		a.buildOutput = key
+		output.Text, output.TextSet = key.path(), true
+	}
+	a.dialogButton(dialog, "build-submit", submit, p.W-190, p.H-54, 166, 32, false)
+	a.dialogClose(dialog)
+}
+
+func (a *ModuleEditor) layoutWorkspaceAppOptions(p rect, y float32, backend render.Backend) string {
+	const dialog = "build"
+	b := &a.dialogUI.htmlDialogFrames[dialog].styles
 	architectures := buildArchitectures(a.buildOptions.Platform)
 	if len(architectures) != 0 {
 		a.dialogLabel(dialog, "build-architecture-label", "Architecture", 24, y-6, p.W-48, 24)
 		w := (p.W - 48) / float32(len(architectures))
 		for i, value := range architectures {
-			a.dialogButton(dialog, "build-architecture-"+string(value), buildArchitectureLabel(value), 24+float32(i)*w, y+24, w, 30, a.buildOptions.Architecture == value)
+			a.dialogButton(dialog, b.join("build-architecture-", string(value)), buildArchitectureLabel(value), 24+float32(i)*w, y+24, w, 30, a.buildOptions.Architecture == value)
 		}
 		y += 72
 	}
@@ -535,60 +574,56 @@ func (a *ModuleEditor) layoutWorkspaceBuild(p rect) {
 		a.dialogLabel(dialog, "build-package-format-label", "Package", 24, y-6, p.W-48, 24)
 		w := (p.W - 48) / float32(len(formats))
 		for i, value := range formats {
-			a.dialogButton(dialog, "build-package-format-"+string(value), buildPackageFormatLabel(value), 24+float32(i)*w, y+24, w, 30, a.buildOptions.PackageFormat == value)
+			a.dialogButton(dialog, b.join("build-package-format-", string(value)), buildPackageFormatLabel(value), 24+float32(i)*w, y+24, w, 30, a.buildOptions.PackageFormat == value)
 		}
 		y += 72
 	}
-	fields := []workspaceDialogField{{Name: buildAppNameField, Kind: "string", Value: a.buildOptions.AppName}}
-	labels := []string{"App Name"}
+	i := 0
+	field := func(name, label, kind, value string) {
+		w := (p.W - 60) / 2
+		x := 24 + float32(i%2)*(w+12)
+		rowY := y + float32(i/2)*62
+		i++
+		a.dialogLabel(dialog, b.join("build-label-", name), label, x, rowY, w, 22)
+		if _, ok := dialogPathPickers[name]; ok {
+			a.dialogPathField(dialog, name, kind, value, x, rowY+24, w, 30)
+		} else {
+			a.dialogField(dialog, name, kind, value, x, rowY+24, w, 30)
+		}
+	}
+	field(buildAppNameField, "App Name", "string", a.buildOptions.AppName)
 	submit := "Build Project"
 	switch a.buildOptions.Platform {
 	case BuildPlatformAndroid:
-		fields = append(fields, workspaceDialogField{Name: buildJavaPackageField, Kind: "string", Value: a.buildOptions.JavaPackage}, workspaceDialogField{Name: buildAndroidMinSDKField, Kind: "number", Value: strconv.Itoa(a.buildOptions.AndroidMinSDK)}, workspaceDialogField{Name: buildAndroidSDKField, Kind: "string", Value: a.buildOptions.AndroidSDK}, workspaceDialogField{Name: buildAndroidNDKField, Kind: "string", Value: a.buildOptions.AndroidNDK})
-		labels = append(labels, "Java Package", "Minimum SDK", "Android SDK", "Android NDK")
+		field(buildJavaPackageField, "Java Package", "string", a.buildOptions.JavaPackage)
+		field(buildAndroidMinSDKField, "Minimum SDK", "number", b.indexed("", a.buildOptions.AndroidMinSDK))
+		field(buildAndroidSDKField, "Android SDK", "string", a.buildOptions.AndroidSDK)
+		field(buildAndroidNDKField, "Android NDK", "string", a.buildOptions.AndroidNDK)
 	case BuildPlatformHarmonyOS:
 		submit = "Build HAP"
 		if a.buildOptions.PackageFormat == BuildPackageProject {
 			submit = "Export Project"
 		}
-		fields = append(fields, workspaceDialogField{Name: buildHarmonyBundleField, Kind: "string", Value: a.buildOptions.HarmonyBundleName})
-		labels = append(labels, "Bundle Name")
+		field(buildHarmonyBundleField, "Bundle Name", "string", a.buildOptions.HarmonyBundleName)
 		if backend == render.BackendVulkan || a.buildOptions.PackageFormat != BuildPackageProject {
-			fields = append(fields, workspaceDialogField{Name: buildHarmonyToolsField, Kind: "string", Value: a.buildOptions.HarmonyTools})
-			labels = append(labels, "HarmonyOS Command Line Tools")
+			field(buildHarmonyToolsField, "HarmonyOS Command Line Tools", "string", a.buildOptions.HarmonyTools)
 		}
 		if backend == render.BackendVulkan {
-			fields = append(fields, workspaceDialogField{Name: buildHarmonyGoField, Kind: "string", Value: a.buildOptions.HarmonyGoRoot})
-			labels = append(labels, "OpenHarmony Go Root")
+			field(buildHarmonyGoField, "OpenHarmony Go Root", "string", a.buildOptions.HarmonyGoRoot)
 		}
 	case BuildPlatformWeb:
-		fields = append(fields, workspaceDialogField{Name: buildWebTitleField, Kind: "string", Value: a.buildOptions.WebTitle})
-		labels = append(labels, "Page Title")
+		field(buildWebTitleField, "Page Title", "string", a.buildOptions.WebTitle)
 	case BuildPlatformWeChat:
-		fields = append(fields, workspaceDialogField{Name: buildWeChatAppIDField, Kind: "string", Value: a.buildOptions.WeChatAppID})
-		labels = append(labels, "App ID")
+		field(buildWeChatAppIDField, "App ID", "string", a.buildOptions.WeChatAppID)
 	}
-	for i, field := range fields {
-		row := float32(i / 2)
-		col := float32(i % 2)
-		w := (p.W - 60) / 2
-		x := 24 + col*(w+12)
-		rowY := y + row*62
-		a.dialogLabel(dialog, "build-label-"+field.Name, labels[i], x, rowY, w, 22)
-		if _, ok := dialogPathPickers[field.Name]; ok {
-			a.dialogPathField(dialog, field.Name, field.Kind, field.Value, x, rowY+24, w, 30)
-			continue
-		}
-		a.dialogField(dialog, field.Name, field.Kind, field.Value, x, rowY+24, w, 30)
-	}
-	a.dialogLabel(dialog, "build-output-label", "Output", 24, p.H-88, p.W-48, 20)
-	a.dialogLabel(dialog, "build-output", a.buildOptions.outputDir(), 24, p.H-64, p.W-230, 40)
-	a.dialogButton(dialog, "build-submit", submit, p.W-190, p.H-54, 166, 32, false)
-	a.dialogClose(dialog)
+	return submit
 }
 
 func (a *ModuleEditor) handleWorkspaceBuildAction(id string) {
 	switch {
+	case id == "build-full-project", id == "build-resources-only":
+		a.buildOptions.ResourcesOnly = id == "build-resources-only"
+		a.changed()
 	case strings.HasPrefix(id, "build-platform-"):
 		platform := BuildPlatform(strings.TrimPrefix(id, "build-platform-"))
 		for _, value := range buildPlatforms() {
@@ -625,7 +660,7 @@ func (a *ModuleEditor) handleWorkspaceBuildAction(id string) {
 		a.buildOptions.PackageFormat = BuildPackageFormat(strings.TrimPrefix(id, "build-package-format-"))
 		a.changed()
 	case id == "build-submit":
-		if a.buildOptions.Platform == BuildPlatformAndroid && a.buildOptions.AndroidMinSDK < 1 {
+		if !a.buildOptions.ResourcesOnly && a.buildOptions.Platform == BuildPlatformAndroid && a.buildOptions.AndroidMinSDK < 1 {
 			a.report(fmt.Errorf("Minimum SDK must be positive"))
 			return
 		}

@@ -49,7 +49,11 @@ func (row workspaceTreeRow) isModule() bool {
 }
 
 func (b *editorViewStrings) rectStyle(bounds rect) string {
-	return b.retain(appendRectStyle(b.scratch, bounds))
+	return b.rectStyleExtra(bounds, "")
+}
+
+func (b *editorViewStrings) rectStyleExtra(bounds rect, extra string) string {
+	return b.retain(append(appendRectStyle(b.scratch, bounds), extra...))
 }
 
 func appendRectStyle(dst []byte, bounds rect) []byte {

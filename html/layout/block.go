@@ -214,7 +214,21 @@ func layoutBlockContents(box *Box, width, height style.Value, containing Rect, a
 				textHeight = markerHeight
 			}
 		}
-		clearLayoutTail(box.TextFragments, len(textFragments))
+		// Inline content can disappear and return on the next update. Keep
+		// small lines' glyph buffers without retaining the DOM or its styles.
+		if len(textFragments) == 0 && cap(box.TextFragments) <= 8 {
+			textFragments = box.TextFragments[:0]
+			for i := range box.TextFragments {
+				glyphs := box.TextFragments[i].Glyphs
+				if cap(glyphs) > 256 {
+					textFragments = nil
+					break
+				}
+				box.TextFragments[i] = TextFragment{Glyphs: glyphs[:0]}
+			}
+		} else {
+			clearLayoutTail(box.TextFragments, len(textFragments))
+		}
 		clearLayoutTail(box.ImageFragments, len(imageFragments))
 		clearLayoutTail(box.ControlFragments, len(controlFragments))
 		box.TextFragments = textFragments

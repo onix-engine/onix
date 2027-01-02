@@ -1,11 +1,11 @@
 package editor
 
 import (
+	"encoding/hex"
 	"fmt"
 	"image"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -74,11 +74,21 @@ func workspacePickerRGBA(value string) ([4]uint8, error) {
 	}, nil
 }
 
-func (p *workspaceColorPicker) hex() string {
+func (p *workspaceColorPicker) channels() []byte {
 	if p.rgba[3] == 255 {
-		return fmt.Sprintf("#%02x%02x%02x", p.rgba[0], p.rgba[1], p.rgba[2])
+		return p.rgba[:3]
 	}
-	return fmt.Sprintf("#%02x%02x%02x%02x", p.rgba[0], p.rgba[1], p.rgba[2], p.rgba[3])
+	return p.rgba[:]
+}
+
+func (p *workspaceColorPicker) hex() string {
+	buf := [9]byte{'#'}
+	return string(hex.AppendEncode(buf[:1], p.channels()))
+}
+
+func (b *editorViewStrings) background(style string, channels []byte) string {
+	buf := append(append(b.scratch, style...), ";background:#"...)
+	return b.retain(hex.AppendEncode(buf, channels))
 }
 
 func (a *ModuleEditor) workspaceColorPickerRect() rect {
@@ -107,19 +117,21 @@ func (a *ModuleEditor) workspaceColorPickerAreas() (sv, hue rect) {
 
 func (a *ModuleEditor) layoutWorkspaceColorPicker(world *ecs.World, panel rect) {
 	const name = "color-picker"
+	b := &a.dialogUI.htmlDialogFrames[name].styles
 	p := &a.colorPicker
 	a.dialogLabel(name, "color-picker-title", "Color", 16, 12, panel.W-64, 24)
 	a.dialogButton(name, "color-picker-mode-hex", "HEX", 16, 42, 86, 28, p.mode == "hex")
 	a.dialogButton(name, "color-picker-mode-rgba", "RGBA", 106, 42, 86, 28, p.mode == "rgba")
 	a.dialogClose(name)
 	if p.mode == "rgba" {
-		for i, channel := range [...]string{"r", "g", "b", "a"} {
+		for i, channel := range [...]string{"color-picker.r", "color-picker.g", "color-picker.b", "color-picker.a"} {
 			width := (panel.W - 44) / 2
 			x, y := 16+float32(i%2)*(width+12), 104+float32(i/2)*60
-			a.dialogLabel(name, "color-picker-label-color-picker."+channel, strings.ToUpper(channel), x, y-22, width, 20)
-			a.dialogField(name, "color-picker."+channel, "number", strconv.Itoa(int(p.rgba[i])), x, y, width, 32).Step = "1"
+			a.dialogLabel(name, b.join("color-picker-label-", channel), "RGBA"[i:i+1], x, y-22, width, 20)
+			a.dialogField(name, channel, "number", b.indexed("", int(p.rgba[i])), x, y, width, 32).Step = "1"
 		}
-		a.dialogElement(name, "color-picker-preview", 16, 220, panel.W-32, 32).Style += ";background:" + p.hex()
+		preview := a.dialogElement(name, "color-picker-preview", 16, 220, panel.W-32, 32)
+		preview.Style = b.background(preview.Style, p.channels())
 		return
 	}
 	if err := p.rebuildTextures(); err != nil {
@@ -132,12 +144,12 @@ func (a *ModuleEditor) layoutWorkspaceColorPicker(world *ecs.World, panel rect) 
 	a.dialogElement(name, "color-picker-sv", sv.X-panel.X, sv.Y-panel.Y, sv.W, sv.H).Source = "onix-dialog/color-picker-sv"
 	a.dialogElement(name, "color-picker-hue", hue.X-panel.X, hue.Y-panel.Y, hue.W, hue.H).Source = "onix-dialog/color-picker-hue"
 	x, y := sv.X-panel.X+float32(p.saturation)*sv.W-5, sv.Y-panel.Y+float32(1-p.value)*sv.H-5
-	a.dialogElement(name, "color-picker-sv-indicator-shadow", x-1, y-1, 12, 12).Style += ";border:1px solid #111;border-radius:50%"
-	a.dialogElement(name, "color-picker-sv-indicator", x, y, 10, 10).Style += ";border:1px solid #fff;border-radius:50%"
+	a.dialogElementStyle(name, "color-picker-sv-indicator-shadow", x-1, y-1, 12, 12, ";border:1px solid #111;border-radius:50%")
+	a.dialogElementStyle(name, "color-picker-sv-indicator", x, y, 10, 10, ";border:1px solid #fff;border-radius:50%")
 	y = hue.Y - panel.Y + float32(p.hue/360)*hue.H - 2
-	a.dialogElement(name, "color-picker-hue-indicator-shadow", hue.X-panel.X-4, y-1, hue.W+8, 6).Style += ";background:#111"
-	a.dialogElement(name, "color-picker-hue-indicator", hue.X-panel.X-3, y, hue.W+6, 4).Style += ";background:#fff"
-	a.dialogField(name, "color-picker.hex", "string", p.hex(), 16, 230, panel.W-32, 32)
+	a.dialogElementStyle(name, "color-picker-hue-indicator-shadow", hue.X-panel.X-4, y-1, hue.W+8, 6, ";background:#111")
+	a.dialogElementStyle(name, "color-picker-hue-indicator", hue.X-panel.X-3, y, hue.W+6, 4, ";background:#fff")
+	a.dialogField(name, "color-picker.hex", "string", b.retain(hex.AppendEncode(append(b.scratch, '#'), p.channels())), 16, 230, panel.W-32, 32)
 }
 
 func (a *ModuleEditor) setWorkspacePickerValue(name, value string) error {

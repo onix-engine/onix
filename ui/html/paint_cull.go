@@ -287,7 +287,6 @@ func reconcileHTMLPaintCull(world *ecs.World, owner ecs.Entity, state *htmlRende
 	}
 	state.RenderGeneration++
 	state.Reconciling, state.LocalReconcile = true, true
-	state.PaintCullSync = true
 	children := state.Children
 	mounted, blocked := false, false
 	prepareHTMLNodeBindings(world, state)
@@ -314,7 +313,6 @@ func reconcileHTMLPaintCull(world *ecs.World, owner ecs.Entity, state *htmlRende
 	state.Children = children
 	state.Reconciling, state.LocalReconcile = false, false
 	state.finishScrollBindings(world)
-	state.PaintCullSync = false
 	state.EmittingBox = nil
 	state.Textures.sweep()
 	if blocked {

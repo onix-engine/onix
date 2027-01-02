@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/onix-engine/onix/graphics"
 	graphicswebp "github.com/onix-engine/onix/graphics/codec/webp"
@@ -44,62 +45,81 @@ func FileIconTexture(name string) *graphics.Texture {
 	return fileIcons.atlas.SubTexture(name)
 }
 
-// FileIconName identifies formats without opening files. Structured resource
-// suffixes take precedence over the generic JSON icon.
+const FileIconPrefix = "onix-file-icons/"
+
+// FileIconName returns the atlas region for the file.
 func FileIconName(filename string, directory bool) string {
-	if directory {
-		return "folder"
-	}
-	name := strings.ToLower(path.Base(filename))
-	extension := path.Ext(name)
-	if extension == ".json" {
-		if name == "mod.json" {
-			return "module"
+	return FileIconSource(filename, directory)[len(FileIconPrefix):]
+}
+
+func iconExtension(name string, lower []byte) []byte {
+	lower = lower[:0]
+	for _, r := range path.Ext(name) {
+		r = unicode.ToLower(r)
+		if r > unicode.MaxASCII || len(lower) == cap(lower) {
+			return nil
 		}
-		name = strings.TrimSuffix(name, extension)
-		extension = path.Ext(name)
+		lower = append(lower, byte(r))
+	}
+	return lower
+}
+
+// FileIconSource identifies formats without opening files. Structured resource
+// suffixes take precedence over the generic JSON icon.
+func FileIconSource(filename string, directory bool) string {
+	if directory {
+		return FileIconPrefix + "folder"
+	}
+	name := path.Base(filename)
+	var buf [16]byte
+	extension := string(iconExtension(name, buf[:]))
+	if extension == ".json" {
+		if strings.EqualFold(name, "mod.json") {
+			return FileIconPrefix + "module"
+		}
+		extension = string(iconExtension(name[:len(name)-len(extension)], buf[:]))
 		if strings.HasPrefix(filename, "resources/scenes/") {
-			return "scene"
+			return FileIconPrefix + "scene"
 		}
 		switch extension {
 		case ".mat", ".material":
-			return "material"
+			return FileIconPrefix + "material"
 		case ".anim", ".animation":
-			return "animation"
+			return FileIconPrefix + "animation"
 		case ".tile", ".tilemap", ".tileset":
-			return "tile"
+			return FileIconPrefix + "tile"
 		case ".atlas":
-			return "image"
+			return FileIconPrefix + "image"
 		default:
-			return "json"
+			return FileIconPrefix + "json"
 		}
 	}
 	switch extension {
 	case ".ttf", ".otf", ".woff", ".woff2":
-		return "font"
+		return FileIconPrefix + "font"
 	case ".gltf", ".glb", ".obj", ".fbx", ".mqo", ".stl", ".blend":
-		return "model"
+		return FileIconPrefix + "model"
 	case ".wav", ".mp3", ".ogg", ".flac", ".aac", ".m4a":
-		return "audio"
+		return FileIconPrefix + "audio"
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif", ".ktx", ".ktx2", ".dds", ".ontex", ".atlas", ".hdr", ".exr":
-		return "image"
+		return FileIconPrefix + "image"
 	case ".mat", ".material":
-		return "material"
+		return FileIconPrefix + "material"
 	case ".wgsl", ".glsl", ".vert", ".frag", ".geom", ".comp", ".hlsl", ".metal", ".spv", ".shader":
-		return "shader"
+		return FileIconPrefix + "shader"
 	case ".scene":
-		return "scene"
+		return FileIconPrefix + "scene"
 	case ".go", ".js", ".ts", ".jsx", ".tsx", ".lua", ".py", ".cs", ".rs", ".c", ".h", ".cpp", ".sh":
-		return "script"
+		return FileIconPrefix + "script"
 	case ".mp4", ".webm", ".mov", ".avi", ".mkv":
-		return "video"
+		return FileIconPrefix + "video"
 	case ".anim", ".animation", ".skel":
-		return "animation"
+		return FileIconPrefix + "animation"
 	case ".txt", ".md", ".html", ".css", ".xml", ".yaml", ".yml", ".toml", ".csv", ".mod", ".sum":
-		return "text"
+		return FileIconPrefix + "text"
 	case ".tile", ".tilemap", ".tileset", ".tmx", ".tmj", ".tsj":
-		return "tile"
+		return FileIconPrefix + "tile"
 	default:
-		return "binary"
+		return FileIconPrefix + "binary"
 	}
 }

@@ -20,7 +20,7 @@ func prepareHTMLStructure(state *htmlRenderState, root *layout.Box) bool {
 			return false
 		}
 	}
-	if !prepareHTMLStructureBox(state, root) {
+	if !prepareHTMLStructureBox(state, root, 0) {
 		return false
 	}
 	for _, box := range state.LayoutCache.Removed {
@@ -38,13 +38,13 @@ func prepareHTMLStructure(state *htmlRenderState, root *layout.Box) bool {
 	return true
 }
 
-func prepareHTMLStructureBox(state *htmlRenderState, box *layout.Box) bool {
+func prepareHTMLStructureBox(state *htmlRenderState, box *layout.Box, depth int) bool {
 	rendered := state.BoxRenderings[box.Node]
 	if rendered == nil {
 		rendered = &htmlBoxRendering{Box: box, Parent: box.Parent, ZIndex: box.Style.ZIndex.Number, ZIndexSpecified: box.Style.ZIndex.Kind == style.ValueNumber, OverflowX: htmlOverflowModeFor(box.Style.OverflowX), OverflowY: htmlOverflowModeFor(box.Style.OverflowY), ExtentRect: box.BorderBox()}
 		state.BoxRenderings[box.Node] = rendered
 		// New boxes must emit even if their first layout produced no geometry.
-		if !queueHTMLBox(state, box) {
+		if !queueHTMLRendering(state, box, rendered) {
 			return false
 		}
 	} else if rendered.SharedRendering || rendered.Box != box {
@@ -52,17 +52,14 @@ func prepareHTMLStructureBox(state *htmlRenderState, box *layout.Box) bool {
 	}
 	// Refresh depth in the existing topology walk, including descendants whose
 	// immediate parent stayed equal when their whole subtree moved.
-	rendered.Depth = 0
-	if box.Parent != nil {
-		rendered.Depth = state.BoxRenderings[box.Parent.Node].Depth + 1
-	}
+	rendered.Depth = depth
 	if rendered.Parent != box.Parent {
-		if rendered.Parent == nil || !queueHTMLBox(state, box) {
+		if rendered.Parent == nil || !queueHTMLRendering(state, box, rendered) {
 			return false
 		}
 	}
 	for _, child := range box.Children {
-		if !prepareHTMLStructureBox(state, child) {
+		if !prepareHTMLStructureBox(state, child, depth+1) {
 			return false
 		}
 	}
@@ -85,7 +82,7 @@ func setHTMLScrollbarPaintEnd(world *ecs.World, state *htmlRenderState, rendered
 	}
 	changed := end != rendered.PaintEnd
 	rendered.PaintEnd = end
-	if binding, ok := state.OverflowBindings[rendered.Box.Node]; ok {
+	if binding := rendered.Overflow; binding != nil {
 		for _, entity := range binding.parts {
 			part, _ := world.Get[ScrollbarPart](entity)
 			next := scene.UIStackIndex(end - 1 + int(part.Kind))

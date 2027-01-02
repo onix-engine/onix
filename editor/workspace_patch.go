@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/onix-engine/onix/internal/smallsort"
 )
 
 type DocumentPatch struct {
@@ -72,16 +74,73 @@ func applyDocumentPatches(data []byte, patches []DocumentPatch) ([]byte, error) 
 	if value.raw != nil {
 		return value.raw, nil
 	}
-	var keys [16]string
-	raw := value.appendJSON(make([]byte, 0, len(data)), keys[:0])
+	raw := value.appendJSON(make([]byte, 0, len(data)+1))
 	// Commit and staging own canonical formatting; compilation only needs JSON.
 	return append(raw, '\n'), nil
 }
 
 type documentPatchValue struct {
-	object map[string]documentPatchValue
+	object *documentPatchObject
 	array  *documentPatchArray
 	raw    json.RawMessage
+}
+
+// Most expanded objects along a JSON pointer contain just a field or two.
+// Keep them inline and index larger objects to bound lookup cost.
+type documentPatchObject struct {
+	index  map[string]int
+	fields []documentPatchField
+	inline [2]documentPatchField
+}
+
+type documentPatchField struct {
+	name  string
+	value documentPatchValue
+}
+
+func (o *documentPatchObject) field(name string, remove bool) *documentPatchValue {
+	i := -1
+	if o.index != nil {
+		if pos, ok := o.index[name]; ok {
+			i = pos
+		}
+	} else {
+		for pos := range o.fields {
+			if o.fields[pos].name == name {
+				i = pos
+				break
+			}
+		}
+	}
+	if remove {
+		if i >= 0 {
+			last := len(o.fields) - 1
+			o.fields[i] = o.fields[last]
+			if o.index != nil {
+				o.index[o.fields[i].name] = i
+				delete(o.index, name)
+			}
+			o.fields = o.fields[:last]
+		}
+		return nil
+	}
+	if i < 0 {
+		i = len(o.fields)
+		if o.fields == nil {
+			o.fields = o.inline[:0]
+		}
+		if i == 8 && o.index == nil {
+			o.index = make(map[string]int, i+1)
+			for pos := range o.fields {
+				o.index[o.fields[pos].name] = pos
+			}
+		}
+		if o.index != nil {
+			o.index[name] = i
+		}
+		o.fields = append(o.fields, documentPatchField{name: name})
+	}
+	return &o.fields[i].value
 }
 
 // Keep the unread tail intact. Deletions shift only the decoded prefix.
@@ -122,7 +181,7 @@ func (r *documentPatchReader) expand(value *documentPatchValue) error {
 	raw := bytes.Trim(value.raw, " \t\r\n")
 	value.raw = nil
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
-		value.object = make(map[string]documentPatchValue)
+		value.object = new(documentPatchObject)
 		return nil
 	}
 	if raw[0] == '[' {
@@ -135,14 +194,14 @@ func (r *documentPatchReader) expand(value *documentPatchValue) error {
 	if err := r.open(raw); err != nil {
 		return err
 	}
-	value.object = make(map[string]documentPatchValue)
+	value.object = new(documentPatchObject)
 	for r.decoder.PeekKind() != '}' {
 		name, err := r.decoder.ReadToken()
 		if err != nil {
 			return err
 		}
-		key := name.String()
-		value.object[key], err = r.child()
+		field := value.object.field(name.String(), false)
+		*field, err = r.child()
 		if err != nil {
 			return err
 		}
@@ -156,14 +215,14 @@ func (r *documentPatchReader) expand(value *documentPatchValue) error {
 	return nil
 }
 
-func (value documentPatchValue) appendJSON(data []byte, scratch []string) []byte {
+func (value documentPatchValue) appendJSON(data []byte) []byte {
 	if a := value.array; a != nil {
 		data = append(data, '[')
 		for i, child := range a.values {
 			if i != 0 {
 				data = append(data, ',')
 			}
-			data = child.appendJSON(data, scratch)
+			data = child.appendJSON(data)
 		}
 		tail := a.reader.raw[a.reader.decoder.InputOffset():]
 		if len(a.values) == 0 {
@@ -175,19 +234,16 @@ func (value documentPatchValue) appendJSON(data []byte, scratch []string) []byte
 		return append(data, value.raw...)
 	}
 	data = append(data, '{')
-	// Children borrow the unused tail, keeping the parent keys intact.
-	keys := slices.Grow(scratch, len(value.object))
-	for key := range value.object {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for i, key := range keys {
+	// Serialization consumes the patch tree. No key lookups remain.
+	fields := value.object.fields
+	smallsort.SortFunc(fields, func(a, b documentPatchField) int { return strings.Compare(a.name, b.name) })
+	for i := range fields {
 		if i != 0 {
 			data = append(data, ',')
 		}
-		data, _ = jsontext.AppendQuote(data, key)
+		data, _ = jsontext.AppendQuote(data, fields[i].name)
 		data = append(data, ':')
-		data = value.object[key].appendJSON(data, keys[len(keys):])
+		data = fields[i].value.appendJSON(data)
 	}
 	return append(data, '}')
 }
@@ -195,6 +251,11 @@ func (value documentPatchValue) appendJSON(data []byte, scratch []string) []byte
 func (a *documentPatchArray) index(key string, add bool) (int, error) {
 	index, err := strconv.Atoi(key)
 	if add || err == nil && index >= 0 {
+		// Reserve the requested prefix once for sparse edits. Bound speculative
+		// growth for invalid pointers and let sequential edits grow normally.
+		if !add && index >= cap(a.values) && index-len(a.values) >= 8 && index < len(a.reader.raw)/2 {
+			a.values = slices.Grow(a.values, min(index+1-len(a.values), 4096))
+		}
 		for (add || len(a.values) <= index) && a.reader.decoder.PeekKind() != ']' {
 			child, err := a.reader.child()
 			if err != nil {
@@ -234,16 +295,12 @@ func (r *documentPatchReader) patch(value *documentPatchValue, pointer string, p
 		}
 		return nil
 	}
+	child := value.object.field(key, !nested && patch.Remove)
 	if nested {
-		child := value.object[key]
-		if err := r.patch(&child, tail, patch); err != nil {
-			return err
-		}
-		value.object[key] = child
-	} else if patch.Remove {
-		delete(value.object, key)
-	} else {
-		value.object[key] = documentPatchValue{raw: patch.Value}
+		return r.patch(child, tail, patch)
+	}
+	if child != nil {
+		*child = documentPatchValue{raw: patch.Value}
 	}
 	return nil
 }

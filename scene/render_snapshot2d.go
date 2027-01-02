@@ -11,6 +11,7 @@ type renderSnapshot2D interface {
 type renderSnapshots2DScratch struct{}
 
 type renderSnapshots2D struct {
+	readers             []material2DReader
 	order               []uint32
 	materials           []graphics.Material2DData
 	sprites             []Sprite2D

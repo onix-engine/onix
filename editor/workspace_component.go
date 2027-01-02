@@ -74,7 +74,7 @@ func (state *workspaceFilesState) refresh(document *WorkspaceDocument, mod proje
 		tile.File = file
 		tile.Label = path.Base(file.Path)
 		tile.ID = "file:" + url.PathEscape(file.Path)
-		tile.Icon = "onix-file-icons/" + editorresources.FileIconName(file.Path, file.IsDir)
+		tile.Icon = editorresources.FileIconSource(file.Path, file.IsDir)
 	}
 	clear(state.Tiles[len(state.Files):])
 	state.Tiles = state.Tiles[:len(state.Files)]
@@ -426,7 +426,7 @@ func (a *ModuleEditor) moduleDeclarationTree[V any](b *editorVNodeView, row work
 }
 
 func workspaceResourceTreeInfo(resource compiler.ModResourceSpec) (label, icon, title string) {
-	return string(resource.Kind), "onix-file-icons/" + editorresources.FileIconName(resource.Path, false), resource.Path
+	return string(resource.Kind), editorresources.FileIconSource(resource.Path, false), resource.Path
 }
 
 func workspaceSlotTreeInfo(slot compiler.SlotSpec) (label, icon, title string) {
@@ -511,6 +511,8 @@ func renderWorkspaceInspector(context html.RenderContext[workspaceComponentProps
 
 func (a *ModuleEditor) syncWorkspaceComponent(world *ecs.World) error {
 	a.captureAnimationScroll(world)
+	// Reconciliation restores the authored percentage positions.
+	a.offsetPlayheads(0)
 	definition, err := editorWorkspaceDefinition()
 	if err != nil {
 		return err

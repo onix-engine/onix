@@ -10,7 +10,10 @@ import (
 )
 
 func (v Val) MarshalJSON() ([]byte, error) {
-	return json.Marshal(v.String())
+	// Numbers and unit suffixes contain no JSON escape characters.
+	buf := make([]byte, 1, 16)
+	buf[0] = '"'
+	return append(v.appendTo(buf), '"'), nil
 }
 
 func (v *Val) UnmarshalJSON(data []byte) error {

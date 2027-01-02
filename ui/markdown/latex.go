@@ -76,8 +76,32 @@ func parseMarkdownMath(value []byte) mathNode {
 }
 
 func parseMathString(value string) mathNode {
-	parser := mathParser{value: strings.TrimSpace(value)}
-	return parser.sequence(0)
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return mathNode{kind: mathSequence}
+	}
+	// A plain run with single spaces already has its final text. Preserve
+	// the sequence wrapper that the parser emits for multiple tokens.
+	multiple := false
+	for i, r := range value {
+		if r == ' ' && i > 0 && value[i-1] != ' ' {
+			multiple = true
+			continue
+		}
+		switch r {
+		case '{', '}', '\\', '^', '_', '%':
+		default:
+			if !unicode.IsSpace(r) {
+				continue
+			}
+		}
+		return (&mathParser{value: value}).sequence(0)
+	}
+	node := mathNode{kind: mathText, value: value}
+	if multiple {
+		return mathNode{kind: mathSequence, children: []mathNode{node}}
+	}
+	return node
 }
 
 func (parser *mathParser) sequence(stop byte) mathNode {

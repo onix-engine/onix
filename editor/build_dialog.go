@@ -114,7 +114,26 @@ func buildArchitectureLabel(architecture BuildArchitecture) string {
 	}
 }
 
+type buildOutputKey struct {
+	ProjectDir    string
+	Platform      BuildPlatform
+	Mode          BuildMode
+	PackageFormat BuildPackageFormat
+	ResourcesOnly bool
+}
+
+func (options *BuildOptions) outputKey() buildOutputKey {
+	return buildOutputKey{options.ProjectDir, options.Platform, options.Mode, options.PackageFormat, options.ResourcesOnly}
+}
+
 func (options BuildOptions) outputDir() string {
+	return options.outputKey().path()
+}
+
+func (options buildOutputKey) path() string {
+	if options.ResourcesOnly {
+		return filepath.Join(options.ProjectDir, buildOutputDirName, "resources", string(options.Platform)+"-"+string(options.Mode))
+	}
 	dir := filepath.Join(options.ProjectDir, buildOutputDirName, string(options.Platform))
 	if options.Platform == BuildPlatformHarmonyOS && options.PackageFormat != BuildPackageProject {
 		return filepath.Join(dir, harmonyHAPDir)

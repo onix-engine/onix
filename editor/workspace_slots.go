@@ -1,11 +1,12 @@
 package editor
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/onix-engine/onix/project"
 )
@@ -19,70 +20,83 @@ func (a *ModuleEditor) slotValueField(b *editorVNodeView, target DocumentID, poi
 	if unset {
 		value = fallback
 	}
-	controlKind, text := string(kind), strings.TrimSpace(string(value))
-	var vector [3]float32
+	controlKind, text := string(kind), ""
+	var vector [4]float64
 	var axes []string
 	switch kind {
 	case project.StringValue, project.ColorValue:
-		text = ""
-		if len(value) != 0 {
-			_ = json.Unmarshal(value, &text)
-		} else if kind == project.ColorValue {
+		if data := bytes.TrimSpace(value); len(data) > 0 && data[0] == '"' {
+			unquoted, err := jsontext.AppendUnquote(b.scratch, data)
+			if err == nil {
+				text = b.retain(unquoted)
+			} else {
+				var decoded string
+				_ = json.Unmarshal(value, &decoded)
+				text = decoded
+			}
+		} else if len(value) == 0 && kind == project.ColorValue {
 			text = "#00000000"
-		}
-	case project.BoolValue:
-		if text == "" || text == "null" {
-			text = "false"
-		}
-	case project.IntValue, project.NumberValue:
-		if text == "" || text == "null" {
-			text = "0"
 		}
 	case project.Vec2Value, project.Vec3Value:
 		if len(value) != 0 {
-			_ = json.Unmarshal(value, &vector)
+			var v [3]float32
+			_ = json.Unmarshal(value, &v)
+			vector = [4]float64{float64(v[0]), float64(v[1]), float64(v[2])}
 		}
 		axes = axesXYZ
 		if kind == project.Vec2Value {
 			axes = axes[:2]
 		}
 	default:
-		controlKind = "json"
+		text = b.retain(append(b.scratch, bytes.TrimSpace(value)...))
+		switch kind {
+		case project.BoolValue:
+			if text == "" || text == "null" {
+				text = "false"
+			}
+		case project.IntValue, project.NumberValue:
+			if text == "" || text == "null" {
+				text = "0"
+			}
+		default:
+			controlKind = "json"
+		}
 	}
-	var id string
-	b.open("div", pointer+"-group", "class", "content-property")
+	var id, control, labelID string
+	b.open("div", b.join(pointer, "-group"), "class", "content-property")
 	b.open("div", "heading", "class", "slot-value-heading")
 	if axes != nil {
 		id = b.fieldID(target, pointer, "")
-		b.text("div", "label", label, "id", id+"-label", "class", "content-field-label")
+		labelID = b.join(id, "-label")
+		b.text("div", "label", label, "id", labelID, "class", "content-field-label")
 	} else {
 		id, text = a.contentFieldValue(b, target, pointer, controlKind, text)
 		field := a.fields[id]
 		field.SlotValue, field.Unset = true, unset
 		a.fields[id] = field
-		labelFor := id
+		control = id
 		if kind == project.ColorValue {
-			labelFor = "content-color:" + id
+			control = b.join("content-color:", id)
 		}
 		if kind == project.BoolValue {
 			b.open("label", "label", "for", id, "class", "content-check")
-			a.contentFieldControl(b, id, label, controlKind, text, "")
+			a.contentFieldControl(b, control, label, controlKind, text, "")
 			b.text("span", "label", label)
 			b.close()
 		} else {
-			b.text("label", "label", label, "for", labelFor)
+			b.text("label", "label", label, "for", control)
 		}
 	}
-	b.button("slot-reset:"+id, resetLabel, "class", "slot-value-reset", "aria-label", resetLabel+" for "+label)
+	b.button(b.join("slot-reset:", id), resetLabel, "class", "slot-value-reset", "aria-label", b.join(resetLabel, " for ", label))
 	b.close()
 	if axes != nil {
-		b.open("div", "vector", "role", "group", "aria-labelledby", id+"-label")
-		a.numericVectorFields(b, target, pointer, [4]float64{float64(vector[0]), float64(vector[1]), float64(vector[2])}, axes, 32, workspaceField{SlotValue: true, Unset: unset})
+		b.open("div", "vector", "role", "group", "aria-labelledby", labelID)
+		a.numericVectorFields(b, target, pointer, vector, axes, 32, workspaceField{SlotValue: true, Unset: unset})
 		// The reset action addresses the entire vector, including invalid drafts.
 		a.fields[id] = workspaceField{Target: target, Pointer: pointer, Axis: -1, VectorSize: uint8(len(axes)), SlotValue: true, Unset: unset}
 		b.close()
 	} else if kind != project.BoolValue {
-		a.contentFieldControl(b, id, label, controlKind, text, "")
+		a.contentFieldControl(b, control, label, controlKind, text, "")
 	}
 	b.close()
 }

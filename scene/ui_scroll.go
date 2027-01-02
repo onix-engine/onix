@@ -375,13 +375,18 @@ func (s *UIScroll) scrollbarAxis(g uiScrollGeometry, x, y float32) uint8 {
 // ActiveScrollbars reports hover or capture for both axes in one hit test.
 // The caller supplies the area's current Size2D alongside its scroll state.
 func (s *UIScroll) ActiveScrollbars(world *ecs.World, entity ecs.Entity, size Size2D) (active [2]bool) {
-	if s.ScrollbarSize <= 0 || s.DisableInput || !IsInteractive(world, entity) {
+	if s.ScrollbarSize <= 0 || s.DisableInput {
 		return active
 	}
-	if s.dragging && (s.dragAxis == uiScrollDragHorizontal || s.dragAxis == uiScrollDragVertical) {
+	captured := s.dragging && (s.dragAxis == uiScrollDragHorizontal || s.dragAxis == uiScrollDragVertical)
+	state, _ := world.GetResource[*input.State]()
+	if (!captured && state == nil) || !IsInteractive(world, entity) {
+		return active
+	}
+	if captured {
 		active[s.dragAxis-uiScrollDragHorizontal] = true
 	}
-	if state, _ := world.GetResource[*input.State](); state != nil {
+	if state != nil {
 		pointer := state.Pointer()
 		if axis, hit := s.hitTest(world, entity, s.geometry(size), pointer.X, pointer.Y); hit && axis != uiScrollDragContent {
 			active[axis-uiScrollDragHorizontal] = true

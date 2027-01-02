@@ -188,12 +188,14 @@ func collectRenderSnapshotsInto2D(c *graphics.Canvas2D, world *ecs.World, items 
 	snapshots := world.FrameValue[renderSnapshots2DScratch, renderSnapshots2D]()
 	snapshots.reset()
 	snapshots.borrow = borrow
+	snapshots.readers = state.materials2D
 	hierarchy := frameRenderHierarchy2DCachePtr(world)
 	for _, collect := range state.collectors2D {
 		if collect != nil {
 			items = collect(c, world, snapshots, hierarchy, items)
 		}
 	}
+	snapshots.readers = nil
 	snapshots.sortItems(items)
 	snapshots.releaseUnused()
 	world.FrameValue[renderSnapshots2DScratch, reuse.Retention]().Record(snapshots.length())

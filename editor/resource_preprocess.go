@@ -30,7 +30,6 @@ type resourcePackageOptions struct {
 }
 
 type resourcePreprocessContext struct {
-	Root       string
 	ProjectDir string
 	TempDir    string
 	Options    resourcePackageOptions

@@ -134,3 +134,20 @@ func BenchmarkWorkspacePatchBatch(b *testing.B) {
 	}
 	run("last_element", len(mod.Elements)-1, 1)
 }
+
+func TestWorkspacePatchIndexedObject(t *testing.T) {
+	data := []byte(`{"":0,"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":{},"d":40}`)
+	got, err := applyDocumentPatches(data, []DocumentPatch{
+		{Pointer: "/b", Remove: true},
+		{Pointer: "/i/nested", Value: json.RawMessage("10")},
+		{Pointer: "/b", Value: json.RawMessage("20")},
+		{Pointer: "/", Remove: true},
+		{Pointer: "/b", Value: json.RawMessage("21")},
+		{Pointer: "/", Value: json.RawMessage("42")},
+		{Pointer: "/missing", Remove: true},
+	})
+	const want = `{"":42,"a":1,"b":21,"c":3,"d":40,"e":5,"f":6,"g":7,"h":8,"i":{"nested":10}}`
+	if err != nil || string(bytes.TrimSpace(got)) != want {
+		t.Fatalf("indexed patch got %s, want %s (%v)", got, want, err)
+	}
+}

@@ -233,7 +233,7 @@ func (a *ModuleEditor) visibilityHeader(b *editorVNodeView, target DocumentID, p
 	if value == "true" {
 		icon, label = "onix-rightbar/eye.svg", "Hide"
 	}
-	control := "content-toggle:" + id
+	control := b.join("content-toggle:", id)
 	b.open("header", "detail-header", "class", "detail-header")
 	b.text("h2", "element-title", name, "class", "element-title")
 	b.open("button", control, "id", control, "type", "button", "class", "detail-visibility", "aria-label", label, "title", label)
@@ -244,12 +244,12 @@ func (a *ModuleEditor) visibilityHeader(b *editorVNodeView, target DocumentID, p
 
 // elementHeader shows the element name with an eye button that toggles visibility.
 func (a *ModuleEditor) elementHeader(b *editorVNodeView, target DocumentID, base string, element compiler.ModElementSpec) {
-	a.visibilityHeader(b, target, base+"/visible", element.ID, element.Visible == nil || *element.Visible)
+	a.visibilityHeader(b, target, b.join(base, "/visible"), element.ID, element.Visible == nil || *element.Visible)
 }
 
 // elementInspector groups identity, size and anchor before transform and components.
 func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target DocumentID, index int, element compiler.ModElementSpec, elements []compiler.ModElementSpec) {
-	base := "/elements/" + strconv.Itoa(index)
+	base := b.indexed("/elements/", index)
 	// Texture tracks can provide an implicit sprite without an authored component.
 	var implicitSprite project.ModSpriteSpec
 	implicit := a.animation.Detail.ValuePointer != "" && a.animation.Detail.Pointer == base+"/components/sprite/texture" && element.Components.Sprite == nil
@@ -260,12 +260,12 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 	a.section(b, "element-identity", "Element")
 	b.open("div", "identity", "class", "content-fields")
 	b.open("div", "name", "class", "content-property")
-	a.contentField(b, target, base+"/id", "Name", "string", element.ID, "")
+	a.contentField(b, target, b.join(base, "/id"), "Name", "string", element.ID, "")
 	b.close()
 	b.open("div", "parent", "class", "content-property")
-	a.contentParentField(b, target, base+"/parent", element.ID, element.Parent, elements)
+	a.contentParentField(b, target, b.join(base, "/parent"), element.ID, element.Parent, elements)
 	b.close()
-	pointer := base + "/components"
+	pointer := b.join(base, "/components")
 	value := reflect.ValueOf(element.Components)
 	var available, attached [32]*workspaceContentProperty
 	var animationProperty *workspaceContentProperty
@@ -307,12 +307,12 @@ func (a *ModuleEditor) elementInspector(b, picker *editorVNodeView, target Docum
 		attachedCount++
 	}
 	b.open("div", "space", "class", "content-property")
-	a.contentOptions(b, target, base+"/space", &workspaceElementSpace, "string", string(element.Space))
+	a.contentOptions(b, target, b.join(base, "/space"), &workspaceElementSpace, "string", string(element.Space))
 	b.close()
 	b.close()
 	a.sectionEnd(b)
 	a.section(b, "element-transform", "Transform")
-	a.transform(b, target, base+"/transform", element.Transform)
+	a.transform(b, target, b.join(base, "/transform"), element.Transform)
 	a.sectionEnd(b)
 	for _, p := range attached[:attachedCount] {
 		path := b.join(pointer, "/", p.Name)
@@ -449,7 +449,7 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 	}
 	if len(p.Axes) != 0 {
 		if p.Name != "size" && p.Name != "anchor" && p.Name != "cellSize" {
-			b.text("div", pointer+"-label", p.Label, "class", "content-field-label")
+			b.text("div", b.join(pointer, "-label"), p.Label, "class", "content-field-label")
 		}
 		a.contentVectorInputs(b, target, pointer, p, value)
 		return
@@ -457,7 +457,7 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 	if p.Type.Kind() == reflect.Struct {
 		if p.Type == reflect.TypeFor[project.AnimationComponentSpec]() {
 			animation := value.Interface().(project.AnimationComponentSpec)
-			b.open("div", pointer+"-fields", "class", "content-fields")
+			b.open("div", b.join(pointer, "-fields"), "class", "content-fields")
 			b.open("div", "properties", "class", "content-animation-fields")
 			if detail := &a.animation.Detail; detail.ValuePointer != "" && target == detail.Target && pointer == detail.AnimationPointer {
 				a.animationControl(b, "key-time", "Keyframe time (s)", detail.Time)
@@ -476,7 +476,7 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 			b.close()
 			b.close()
 			b.open("div", "actions", "class", "content-animation-actions")
-			b.text("p", "tracks", fmt.Sprintf("%d tracks · %d events", len(animation.Clip.FloatTracks)+len(animation.Clip.TextureTracks)+len(animation.Clip.BoolTracks), len(animation.Clip.Events)), "class", "muted")
+			b.text("p", "tracks", b.counts(len(animation.Clip.FloatTracks)+len(animation.Clip.TextureTracks)+len(animation.Clip.BoolTracks), " tracks · ", len(animation.Clip.Events), " events"), "class", "muted")
 			b.button("animation:open", "Edit Animation")
 			b.close()
 			b.close()
@@ -494,7 +494,7 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 		if p.Type == reflect.TypeFor[project.ModInputSpec]() {
 			class = "content-fields content-input-fields"
 		}
-		b.open("div", pointer+"-fields", "class", class)
+		b.open("div", b.join(pointer, "-fields"), "class", class)
 		for i := range p.Fields {
 			child := &p.Fields[i]
 			v := value.Field(child.Index)
@@ -502,13 +502,13 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 				a.contentProperty(b, target, pointer, child, v)
 				continue
 			}
-			path := pointer + "/" + child.Name
+			path := b.join(pointer, "/", child.Name)
 			if child.Type.Kind() == reflect.Struct {
 				a.contentGroup(b, target, path, child, v)
 			} else {
 				property := "content-property"
 				if contentFieldCompact(child) {
-					property += " content-compact"
+					property = "content-property content-compact"
 				}
 				b.open("div", path, "class", property)
 				a.contentProperty(b, target, path, child, v)
@@ -525,11 +525,11 @@ func (a *ModuleEditor) contentProperty(b *editorVNodeView, target DocumentID, po
 	case reflect.Bool:
 		kind, text = "bool", strconv.FormatBool(value.Bool())
 	case reflect.Float32, reflect.Float64:
-		kind, text = "number", strconv.FormatFloat(value.Float(), 'f', -1, p.Type.Bits())
+		kind, text = "number", b.decimal(value.Float(), p.Type.Bits())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		kind, text = "number", strconv.FormatInt(value.Int(), 10)
+		kind, text = "number", b.retain(strconv.AppendInt(b.scratch, value.Int(), 10))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		kind, text = "number", strconv.FormatUint(value.Uint(), 10)
+		kind, text = "number", b.retain(strconv.AppendUint(b.scratch, value.Uint(), 10))
 	default:
 		kind, text = "json", encodeFormJSON(value.Interface())
 	}
@@ -560,8 +560,8 @@ func (a *ModuleEditor) tilemapSummaryField(b *editorVNodeView, target DocumentID
 			painted++
 		}
 	}
-	b.text("div", pointer+"-label", p.Label, "class", "content-field-label")
-	b.text("p", pointer+"-summary", fmt.Sprintf("%d of %d tiles painted · edit in the viewport", painted, total), "class", "muted")
+	b.text("div", b.join(pointer, "-label"), p.Label, "class", "content-field-label")
+	b.text("p", b.join(pointer, "-summary"), b.counts(painted, " of ", total, " tiles painted · edit in the viewport"), "class", "muted")
 }
 
 func (a *ModuleEditor) contentGroup(b *editorVNodeView, target DocumentID, pointer string, p *workspaceContentProperty, value reflect.Value) {
@@ -573,7 +573,7 @@ func (a *ModuleEditor) contentGroup(b *editorVNodeView, target DocumentID, point
 	}
 	b.close()
 	if p.Optional && value.IsNil() {
-		a.contentAddButton(b, target, pointer, p, "Add "+p.Label, "class", "content-add")
+		a.contentAddButton(b, target, pointer, p, b.join("Add ", p.Label), "class", "content-add")
 	} else {
 		a.contentProperty(b, target, pointer, p, value)
 	}

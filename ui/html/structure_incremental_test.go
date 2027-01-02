@@ -218,3 +218,30 @@ func TestDetachedSubtreeKeepsReparentedStyles(t *testing.T) {
 		t.Fatal("retirement lost a reattached node or retained a detached subtree")
 	}
 }
+
+func TestHTMLWarmInlineRemovalReusesGlyphs(t *testing.T) {
+	const source = `<div id="parent"><span id="child">Text</span></div>`
+	world, owner := incrementalHTMLFixture(t, source)
+	parent := incrementalHTMLNode(t, world, owner, "parent")
+	child := incrementalHTMLNode(t, world, owner, "child")
+	cycle := func() {
+		child.Remove()
+		incrementalSync(t, world)
+		box := world.GetRef[htmlRenderState](owner).boxForNode(parent.node)
+		if len(box.TextFragments) != 0 {
+			t.Fatal("removed text still participates in layout")
+		}
+		for _, fragment := range box.TextFragments[:cap(box.TextFragments)] {
+			if fragment.Node != nil || fragment.Style != nil || fragment.Text != "" {
+				t.Fatal("spare fragment retained references to the old content")
+			}
+		}
+		parent.Append(child)
+		incrementalSync(t, world)
+	}
+	cycle()
+	if n := testing.AllocsPerRun(20, cycle); n != 0 {
+		t.Fatalf("inline removal and reinsertion allocated %g times", n)
+	}
+	assertHTMLPartialMatchesFresh(t, world, owner, source)
+}

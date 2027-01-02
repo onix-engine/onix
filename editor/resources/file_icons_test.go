@@ -117,3 +117,15 @@ func TestFileIconStructuredPathsAndFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestFileIconSourceAllocations(t *testing.T) {
+	if allocs := testing.AllocsPerRun(50, func() {
+		if FileIconSource("res/图.PnG", false) != FileIconPrefix+"image" ||
+			FileIconSource("res/hero.AnImAtIoN.JSON", false) != FileIconPrefix+"animation" ||
+			FileIconSource("assets/MOD.JSON", false) != FileIconPrefix+"module" {
+			t.Fatal("incorrect icon for mixed-case extension")
+		}
+	}); allocs != 0 {
+		t.Fatalf("file icons allocated %g times", allocs)
+	}
+}

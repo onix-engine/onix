@@ -131,6 +131,10 @@ type BuildOptions struct {
 	// WeChatMemoryLimitMiB sets the Go GC soft limit. Zero disables each hint.
 	WeChatInitialMemoryMiB int
 	WeChatMemoryLimitMiB   int
+
+	// ResourcesOnly exports the catalog and packages without generating Go
+	// sources, compiling the application or running platform packaging tools.
+	ResourcesOnly bool
 }
 
 // BuildProgress reports completed work within build phases. Indeterminate
@@ -411,6 +415,8 @@ type buildOmissions struct {
 	omitPNGGlyphs            bool
 	omitCFFGlyphs            bool
 	omitTextLayout           bool
+	omitUILayout             bool
+	omitUIScroll             bool
 	dynamicPackages          bool
 }
 
@@ -442,8 +448,21 @@ func BuildProject(options BuildOptions) (artifact string, resultErr error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve project directory: %w", err)
 	}
-	build, err := prepareModuleBuild(options.ProjectDir, options.Mode, true)
+	build, err := collectModuleBuild(options.ProjectDir, options.Mode)
 	if err != nil {
+		return "", fmt.Errorf("collect module project: %w", err)
+	}
+	if options.ResourcesOnly {
+		output := options.outputDir()
+		_, _, err := build.writePackages(output, resourcePackageOptions{
+			Mode: options.Mode, Platform: options.Platform, Backend: backend, Progress: options.Progress,
+		})
+		if err != nil {
+			return "", err
+		}
+		return output, nil
+	}
+	if err := build.generate(true); err != nil {
 		return "", fmt.Errorf("generate module project: %w", err)
 	}
 	packageFormat, err := normalizedBuildPackageFormat(options.Platform, options.PackageFormat)
@@ -1129,7 +1148,7 @@ func (build *moduleBuild) prepareExternalProjectResources(root string, layout *p
 			resultErr = errors.Join(resultErr, cleanupResourceOverlay(*layout))
 		}
 	}()
-	catalog, _, err := build.writePackages(root, layout.ResourceDir, resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
+	catalog, _, err := build.writePackages(layout.ResourceDir, resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
 	if err != nil {
 		return err
 	}
@@ -1137,7 +1156,7 @@ func (build *moduleBuild) prepareExternalProjectResources(root string, layout *p
 }
 
 func (build *moduleBuild) prepareEmbeddedProjectResources(root string, layout *projectBuildLayout, mode BuildMode, progress func(BuildProgress)) error {
-	catalog, _, err := build.writePackages(root, filepath.Join(layout.AppDir, "zz_generated_resources"), resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
+	catalog, _, err := build.writePackages(filepath.Join(layout.AppDir, "zz_generated_resources"), resourcePackageOptions{Mode: mode, Platform: layout.Platform, Backend: layout.Backend, Progress: progress, omitted: &layout.omitted})
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
@@ -2911,7 +2910,7 @@ func htmlEditableControlTextFragment(world *ecs.World, control ecs.Entity, node 
 	if live := ControlValue(world, control); live != "" {
 		fragment.Text = live
 		if strings.EqualFold(strings.TrimSpace(value.Type), "password") {
-			fragment.Text = strings.Repeat("•", utf8.RuneCountInString(live))
+			fragment.Text = element.PasswordMask(live)
 		}
 		return fragment
 	}
@@ -3181,7 +3180,7 @@ func applyHTMLOverflowClips(world *ecs.World, owner ecs.Entity, state *htmlRende
 		}
 		current := parent
 		if htmlBoxNeedsOverflowClip(state, box) {
-			state.EmittingBox = state.BoxRenderings[box.Node]
+			state.EmittingBox = rendered
 			binding := emitHTMLOverflowClip(world, owner, state, box, parent, stackIndex, visible)
 			state.EmittingBox = nil
 			state.Children = append(state.Children, binding.entity)
@@ -3243,10 +3242,18 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 	if parent != nil {
 		parentEntity, origin = parent.entity, parent.rect
 	}
-	bundle := beginHTMLEntity(world, owner, box.Node, htmlRoleOverflow, "", 0, 10)
-	bundle.putPlacement(parentEntity, float32(rect.X-origin.X), float32(rect.Y-origin.Y), htmlBoxStackIndex(box, stackIndex)-1, visible)
-	(&bundle).putHTML(scene.Size2D{Width: float32(rect.Width), Height: float32(rect.Height)})
-	bundle.putOptional(clipRectSlot, scene.ClipRect2D{X: clipX, Y: clipY, Width: clipWidth, Height: clipHeight})
+	bundle := beginHTMLEntity(world, owner, box.Node, htmlRoleOverflow, "", 0, 0)
+	x, y, order := float32(rect.X-origin.X), float32(rect.Y-origin.Y), htmlBoxStackIndex(box, stackIndex)-1
+	size := scene.Size2D{Width: float32(rect.Width), Height: float32(rect.Height)}
+	clip := scene.ClipRect2D{X: clipX, Y: clipY, Width: clipWidth, Height: clipHeight}
+	fresh := bundle.entity == 0
+	if fresh {
+		bundle.spawnClip(parentEntity, x, y, order, visible, size, clip)
+	} else {
+		bundle.putPlacement(parentEntity, x, y, order, visible)
+		bundle.putHTML(size)
+		bundle.putOptional(clipRectSlot, clip)
+	}
 	if modeX.clips() && modeY.clips() {
 		radius := htmlOverflowClipRadius(box.Style, rect.Width, rect.Height)
 		if radius > 0 {
@@ -3280,18 +3287,26 @@ func emitHTMLOverflowClip(world *ecs.World, owner ecs.Entity, state *htmlRenderS
 			DisableContentDrag:    true,
 		})
 	}
-	entity := bundle.finish()
-	rendered := state.BoxRenderings[box.Node]
+	var entity ecs.Entity
+	if fresh {
+		entity = bundle.finishSpawn(bundle.entity)
+	} else {
+		entity = bundle.finish()
+	}
+	rendered := state.EmittingBox
 	binding := rendered.Overflow
 	if binding == nil {
-		binding = &htmlOverflowClipBinding{}
+		binding, state.spareOverflow = state.spareOverflow, nil
+		if binding == nil {
+			binding = &htmlOverflowClipBinding{}
+		}
 		rendered.Overflow = binding
 	}
 	clear(binding.parts)
 	*binding = htmlOverflowClipBinding{node: box.Node, entity: entity, rect: rect, parts: binding.parts[:0]}
 	if barSize > 0 && (showHorizontal || showVertical) {
 		style := htmlOverflowScrollbarColors(box.Style)
-		barStack := state.BoxRenderings[box.Node].PaintEnd - 1
+		barStack := rendered.PaintEnd - 1
 		trackWidth, trackHeight := clipWidth, clipHeight
 		barX, barY := clipWidth, clipHeight
 		if overlay {
@@ -3435,6 +3450,10 @@ func SyncScrollbars(world *ecs.World) {
 		return
 	}
 	index := changedHTMLScrollbars(world)
+	if len(index.pending) == 0 {
+		index.lastRun = world.ChangeTick()
+		return
+	}
 	for entity, row := range world.Query4[ScrollbarPart, scene.UITransform, scene.Size2D, scene.Sprite2D]().In(index.pending).All {
 		part := row.A.Ref()
 		snapshot := &index.groups[part.Area].snapshot
@@ -3607,10 +3626,7 @@ func spawnHTMLBoxSurface(world *ecs.World, owner ecs.Entity, state *htmlRenderSt
 	var entity ecs.Entity
 	if writer.entity == 0 {
 		spawners := htmlPaintSpawnersFor(world)
-		writer.optional = spriteSlot.mask() | inputTargetSlot.mask()
-		entity = writer.finishSpawn(spawners.surfaces.Spawn(scene.UITransformFromXY(float32(rect.X), float32(rect.Y)), scene.UIGlobalTransform{},
-			scene.Visibility{Visible: visible}, scene.AnchorTopLeft, scene.UIStackIndex(stackIndex), scene.Parent{Entity: owner},
-			sprite, scene.Size2D{Width: sprite.Width, Height: sprite.Height}, writer.child(), target, scene.InputState2D{}))
+		entity = writer.finishSpawn(spawners.spawnSurface(&writer, float32(rect.X), float32(rect.Y), stackIndex, visible, sprite, target))
 	} else {
 		putHTMLSurface(&writer, owner, float32(rect.X), float32(rect.Y), sprite, stackIndex, visible)
 		writer.putOptional(inputTargetSlot, target)
@@ -4280,30 +4296,47 @@ func spawnHTMLControl(world *ecs.World, owner ecs.Entity, node *uinode.Node, rec
 	}
 	focusable, hasFocusable := htmlFocusableFromNode(owner, node)
 	bundle := beginHTMLEntity(world, owner, node, htmlRoleControl, control.Type, 0, 15)
-	if old := world.GetRef[Control](bundle.entity); old != nil {
-		control.Open = old.Open
-		control.SelectionAnchor, control.SelectionFocus = old.SelectionAnchor, old.SelectionFocus
-		if ControlValueDirty(world, bundle.entity) {
-			control.value = old.value
+	target := scene.InputTarget2D{Width: width, Height: height, Disabled: control.Disabled, AllowDisabledInput: true}
+	clip := scene.ClipRect2D{Width: width, Height: height}
+	spawnFocusable := bundle.entity == 0 && hasFocusable
+	if spawnFocusable {
+		// Use the surface spawner and add the control-specific components
+		// together, avoiding a separate spawner for each control shape.
+		spawners := htmlPaintSpawnersFor(world)
+		if !spawners.controlsReady {
+			spawners.controls = world.NewPatch3[Control, scene.ClipRect2D, Focusable]()
+			spawners.controlsReady = true
+		}
+		bundle.entity = spawners.spawnSurface(&bundle, float32(rect.X), float32(rect.Y), stackIndex, visible, sprite, target)
+		_ = spawners.controls.Apply(bundle.entity, control, clip, focusable)
+		bundle.optional |= clipRectSlot.mask() | focusableSlot.mask()
+	} else {
+		if old := world.GetRef[Control](bundle.entity); old != nil {
+			control.Open = old.Open
+			control.SelectionAnchor, control.SelectionFocus = old.SelectionAnchor, old.SelectionFocus
+			if ControlValueDirty(world, bundle.entity) {
+				control.value = old.value
+			}
+		}
+		putHTMLSurface(&bundle, owner, float32(rect.X), float32(rect.Y), sprite, stackIndex, visible)
+		bundle.putOptional(clipRectSlot, clip)
+		bundle.putOptional(inputTargetSlot, target)
+		bundle.ensureComponent[scene.InputState2D]()
+		bundle.putHTML(control)
+		if hasFocusable {
+			bundle.putOptional(focusableSlot, focusable)
 		}
 	}
 	if isHTMLEditableControlNode(node) {
 		bundle.putTextField(control.DefaultValue, control.Placeholder, control.MaxLength, element.HasInputType(node, "password"), false)
 	}
-	bundle.putPlacement(owner, float32(rect.X), float32(rect.Y), stackIndex, visible)
-	bundle.putOptional(spriteSlot, sprite)
-	(&bundle).putHTML(scene.Size2D{Width: width, Height: height})
-	bundle.putOptional(clipRectSlot, scene.ClipRect2D{Width: width, Height: height})
 	// A block control is parented to its own padding-box overflow clip.
 	// Keep that clip on the contents but paint and hit-test the full border.
 	if box := bundle.state.EmittingBox; htmlfeatures.Overflow && box != nil && box.Box.Node == node && htmlBoxNeedsOverflowClip(bundle.state, box.Box) {
 		bundle.putOptional(clipExemptSlot, scene.ClipExempt2D{ParentOnly: true, SelfOnly: true})
 	}
-	bundle.putOptional(inputTargetSlot, scene.InputTarget2D{Width: width, Height: height, Disabled: control.Disabled, AllowDisabledInput: true})
-	bundle.ensureComponent[scene.InputState2D]()
-	(&bundle).putHTML(control)
-	if hasFocusable {
-		bundle.putOptional(focusableSlot, focusable)
+	if spawnFocusable {
+		return bundle.finishSpawn(bundle.entity)
 	}
 	return bundle.finish()
 }

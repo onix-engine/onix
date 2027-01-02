@@ -70,7 +70,7 @@ func TestReleaseHTMLFeaturesFollowPackagedResources(t *testing.T) {
 	build := func(mode BuildMode, want htmlFeatures) {
 		t.Helper()
 		var omitted buildOmissions
-		_, _, err := writeModuleResourcePackages(dir, dir, output, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, output, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestPackagedHTMLIncludesCompiledCompanion(t *testing.T) {
 		mode := run.mode
 		moduleBuildFile(t, dir, "resources/packages.json", fmt.Sprintf(`{"precompileHTML":true,"omitHTMLSource":%t,"packages":[{"name":"pages","include":["asset/page.ui"]}]}`, run.omit))
 		var omitted buildOmissions
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Mode: mode, Platform: BuildPlatformLinux, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Mode: mode, Platform: BuildPlatformLinux, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestStaticHTMLCSSParserFollowsCompiledPages(t *testing.T) {
 	check := func(mode BuildMode, want bool) {
 		t.Helper()
 		var omitted buildOmissions
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}

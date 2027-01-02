@@ -156,3 +156,26 @@ func TestTextEditedHardLinesMatchFullLayout(t *testing.T) {
 		edit(0, len(value), "")
 	}
 }
+
+func TestTextWindowAlternationReusesThenReleasesGlyphs(t *testing.T) {
+	value, short, dense := windowRelayoutFixture(t, TextWrapNone)
+	value.OutlineWidth = 1
+	layout := func(text string) {
+		value.SetValue(text)
+		if !value.ensureLayout() {
+			t.Fatal("layout failed")
+		}
+	}
+	cycle := func() { layout(dense); layout(short) }
+	cycle()
+	if n := testing.AllocsPerRun(8, cycle); n != 0 {
+		t.Fatalf("warmed window alternation allocated %g times", n)
+	}
+	if cap(value.glyphs) < 6000 || cap(value.outlineGlyphs) < 6000 {
+		t.Fatal("alternating layouts dropped reusable glyph storage")
+	}
+	layout("x")
+	if cap(value.glyphs) > 4096 || cap(value.outlineGlyphs) > 4096 {
+		t.Fatal("sustained small layouts retained the dense document")
+	}
+}

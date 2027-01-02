@@ -28,9 +28,8 @@ type workspaceAnimation struct {
 	Mod                     project.ModID
 	Element, Instance, Kind string
 	Target                  string
-	Playheads               []htmlui.Node
+	Playheads               []workspacePlayhead
 	Detail                  workspaceAnimationDetail
-	TrackCounts             [3]int
 	CurveFocus              ecs.Entity
 	LastSegmentClick        float64
 	ElementIndex            int
@@ -50,10 +49,16 @@ type workspaceAnimation struct {
 	Segment                 bool
 	Active                  bool
 	Playing                 bool
+	PlayheadOffset          bool
 	Open                    bool
 	DragTime                bool
 	CurveOpen               bool
 	ScrollPending           bool
+}
+
+type workspacePlayhead struct {
+	node htmlui.Node
+	id   string
 }
 
 type workspaceAnimationDetail struct {
@@ -257,6 +262,7 @@ func (a *ModuleEditor) openAnimation() {
 	a.changed()
 }
 func (a *ModuleEditor) releaseAnimationPreview() {
+	a.offsetPlayheads(0)
 	s := &a.animation
 	if s.PreviewWorld != nil {
 		if animator := s.PreviewWorld.GetMut[scene.Animator](s.PreviewEntity); animator != nil {
@@ -308,32 +314,35 @@ func (a *ModuleEditor) syncAnimationPreview(delta float32) {
 
 func (a *ModuleEditor) bindAnimation(root htmlui.Node) {
 	s := &a.animation
-	clear(s.Playheads)
-	s.Playheads = s.Playheads[:0]
 	s.UITime = -1
 	if !s.Active {
 		return
 	}
-	if node, ok := root.FindByID("animation:playhead:ruler"); ok {
-		s.Playheads = append(s.Playheads, node)
-	}
-	for kind, count := range s.TrackCounts {
-		name := [...]string{"float", "texture", "bool"}[kind]
-		for i := 0; i < count; i++ {
-			if node, ok := root.FindByID("animation:playhead:" + name + ":" + strconv.Itoa(i)); ok {
-				s.Playheads = append(s.Playheads, node)
-			}
-		}
+	for i := range s.Playheads {
+		head := &s.Playheads[i]
+		head.node, _ = root.FindByID(head.id)
 	}
 }
 
-// Refresh only retained playhead nodes, without rebuilding the component tree.
+func (a *ModuleEditor) offsetPlayheads(x float32) {
+	s := &a.animation
+	if !s.PlayheadOffset && x == 0 {
+		return
+	}
+	for _, head := range s.Playheads {
+		htmlui.SetNodeOffset(a.world, a.shell, head.id, x, 0)
+	}
+	s.PlayheadOffset = x != 0
+}
+
+// During playback all lanes share the ruler width. Move the retained visuals
+// from a fixed origin so every frame doesn't intern a new percentage style.
 func (a *ModuleEditor) updateAnimationPlaybackUI() {
 	s := &a.animation
 	if !s.Active || s.PreviewWorld == nil {
 		return
 	}
-	if s.Time == s.UITime {
+	if s.Time == s.UITime && (s.Playing || !s.PlayheadOffset) {
 		return
 	}
 	animator := s.PreviewWorld.GetRef[scene.Animator](s.PreviewEntity)
@@ -342,9 +351,24 @@ func (a *ModuleEditor) updateAnimationPlaybackUI() {
 	}
 	s.UITime = s.Time
 	start, end := s.timelineRange(animator.Clip.Duration)
-	style := animationPlayheadStyle(nil, s.Time, start, end)
-	for _, node := range s.Playheads {
-		node.SetAttribute("style", style)
+	var style string
+	if s.Playing && s.Time >= start && s.Time <= end && end > start {
+		ruler, _ := htmlui.NodeByID(a.world, a.shell, "animation-ruler")
+		if box, ok := ruler.Bounds(); ok {
+			moving := s.PlayheadOffset
+			a.offsetPlayheads((s.Time - start) / (end - start) * box.Width)
+			if moving {
+				return
+			}
+			style = "left:0%"
+		}
+	}
+	if style == "" {
+		a.offsetPlayheads(0)
+		style = animationPlayheadStyle(nil, s.Time, start, end)
+	}
+	for _, head := range s.Playheads {
+		head.node.SetAttribute("style", style)
 	}
 }
 
@@ -638,13 +662,14 @@ func animationIconButton(b *editorVNodeView, id, label string, icon icons.Name, 
 }
 
 func (a *ModuleEditor) renderAnimation(b *editorVNodeView) bool {
+	s := &a.animation
+	clear(s.Playheads)
+	s.Playheads = s.Playheads[:0]
 	clip, ok := a.animationClip()
 	if !ok {
 		return false
 	}
-	s := &a.animation
 	normalizeAnimationSelection(s, clip)
-	s.TrackCounts = [3]int{len(clip.FloatTracks), len(clip.TextureTracks), len(clip.BoolTracks)}
 	a.controlValues["animation:target"] = s.Target
 	b.open("div", "animation-editor", "class", "animation-editor")
 	b.open("div", "toolbar", "class", "animation-toolbar")
@@ -716,7 +741,7 @@ func (a *ModuleEditor) renderAnimation(b *editorVNodeView) bool {
 	endLabel := b.decimal(float64(end), 32)
 	b.button(b.join("animation:seek:", endLabel), endLabel, "style", "position:absolute;right:0;top:0;transform:none")
 	playhead := animationPlayheadStyle(b, s.Time, start, end)
-	b.text("div", "cursor", "", "id", "animation:playhead:ruler", "class", "animation-playhead", "style", playhead)
+	b.animationPlayhead(s, "animation:playhead:ruler", playhead)
 	b.close()
 	b.close()
 	b.renderAnimationTracks(s, "float", clip.FloatTracks, start, end, playhead)
@@ -774,6 +799,12 @@ func normalizeAnimationSelection(s *workspaceAnimation, clip *project.AnimationC
 	s.CurveOpen = s.CurveOpen && s.Segment
 	s.Time = min(max(s.Time, 0), clip.Duration)
 }
+
+func (b *editorVNodeView) animationPlayhead(s *workspaceAnimation, id, style string) {
+	s.Playheads = append(s.Playheads, workspacePlayhead{id: id})
+	b.text("div", "cursor", "", "id", id, "class", "animation-playhead", "style", style)
+}
+
 func (b *editorVNodeView) renderAnimationTracks[T project.AnimationSpecValue](s *workspaceAnimation, kind string, tracks []project.AnimationTrackSpec[T], start, end float32, playhead string) {
 	span := end - start
 	title := "Double-click to edit transition"
@@ -818,7 +849,7 @@ func (b *editorVNodeView) renderAnimationTracks[T project.AnimationSpecValue](s 
 				b.button(id, "◆", "class", "animation-key", "aria-label", label, "aria-pressed", strconv.FormatBool(s.Kind == kind && s.Track == i && s.Key == j && !s.Segment), "style", style)
 			}
 		}
-		b.text("div", "cursor", "", "id", b.join("animation:playhead:", prefix), "class", "animation-playhead", "style", playhead)
+		b.animationPlayhead(s, b.join("animation:playhead:", prefix), playhead)
 		b.close()
 		b.close()
 	}

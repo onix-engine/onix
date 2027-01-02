@@ -5,6 +5,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/internal/uifeatures"
 	enginephysics "github.com/onix-engine/onix/physics"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -483,11 +484,13 @@ func (app *App) ensureUIRuntime() error {
 	if err := app.AddSystem(StageFrameUpdate, engineui.UpdateSystem("update_ui")); err != nil {
 		return err
 	}
-	if err := app.AddSystem(StageFrameEnd, scene.UIScrollSystem("ui_scroll")); err != nil {
-		return err
-	}
 	sync := engineui.SyncSystem("sync_ui")
-	sync.After = []string{"ui_scroll"}
+	if uifeatures.Scroll {
+		if err := app.AddSystem(StageFrameEnd, scene.UIScrollSystem("ui_scroll")); err != nil {
+			return err
+		}
+		sync.After = []string{"ui_scroll"}
+	}
 	if err := app.AddSystem(StageFrameEnd, sync); err != nil {
 		return err
 	}
@@ -499,7 +502,10 @@ func (app *App) ensureUIRuntime() error {
 			if app.moduleRuntime != nil {
 				app.moduleRuntime.SyncScopes()
 			}
-			return engineui.SyncLayoutSystem("").System(context)
+			if uifeatures.NativeLayout {
+				return engineui.SyncLayoutSystem("").System(context)
+			}
+			return nil
 		},
 	}); err != nil {
 		return err
@@ -527,7 +533,9 @@ func (app *App) ensureUIRuntime() error {
 			app.moduleRuntime.SyncScopes()
 		}
 	}))
-	app.uiLayoutPending = engineui.LayoutPending
+	if uifeatures.NativeLayout {
+		app.uiLayoutPending = engineui.LayoutPending
+	}
 	app.uiCaretBlinkDelay = engineui.CaretBlinkDelay
 	app.uiCaretVisible = engineui.CaretVisible
 	app.installedSystemSets |= systemSetUIRuntime

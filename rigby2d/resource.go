@@ -288,23 +288,44 @@ func (r *Resource) deformIndex(att *attachment) int {
 func (a *attachment) compileFrames(at atlas, src *attachmentFile) error {
 	base := cmp.Or(src.Path, src.Name, a.name)
 	count := 1
+	var names strings.Builder
 	if s := src.Sequence; s != nil {
 		if s.Count < 1 || s.Count > 65536 || s.Digits < 0 || s.Digits > 32 {
 			return fmt.Errorf("rigby2d: invalid sequence %q", base)
 		}
 		count = s.Count
 		a.setup = min(count-1, max(0, s.Setup))
+		names.Grow(count * (min(len(base), 128) + max(s.Digits, 5)))
+	}
+	a.frames = make([]imageFrame, count)
+	var regions []point
+	if a.kind == "region" {
+		regions = make([]point, count*4)
 	}
 	for i := range count {
 		name := base
 		if s := src.Sequence; s != nil {
-			name += fmt.Sprintf("%0*d", s.Digits, fallback(s.Start, 1)+i)
+			start := names.Len()
+			names.WriteString(base)
+			var buf [20]byte
+			number := strconv.AppendInt(buf[:0], int64(fallback(s.Start, 1)+i), 10)
+			if padding := s.Digits - len(number); padding > 0 {
+				if number[0] == '-' {
+					names.WriteByte('-')
+					number = number[1:]
+				}
+				names.WriteString("00000000000000000000000000000000"[:padding])
+			}
+			names.Write(number)
+			name = names.String()[start:]
 		}
-		frame, err := at.frame(name, a, src)
-		if err != nil {
+		frame := &a.frames[i]
+		if regions != nil {
+			frame.uv, regions = regions[:4:4], regions[4:]
+		}
+		if err := at.frame(frame, name, a, src); err != nil {
 			return err
 		}
-		a.frames = append(a.frames, frame)
 	}
 	return nil
 }

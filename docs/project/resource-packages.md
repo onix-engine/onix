@@ -10,6 +10,18 @@ go run ./editor/cmd/onix build -platform linux -mode release ./examples/2048
 
 The default output is `resources/catalog.bin` and `resources/base.dat`. The base package contains `resources/modules.bin` and resources outside named packages. A direct `go build -tags onix_release` expects a mounted binary project and skips automatic preprocessing and trimming.
 
+## Build resources only
+
+In **Build Project**, select **Resources Only**. Match the platform, Debug or Release mode, and renderer of the existing app, then click **Build Resources**. The equivalent CLI command for a WebGL release is
+
+```sh
+go run ./editor/cmd/onix build -resources-only -platform web -mode release -backend webgl ./examples/2048
+```
+
+This mode reuses resource preprocessing and the incremental cache. It skips Go source generation, app compilation, and platform packaging. Find `catalog.bin` and local `*.dat` files under the project's `dist/resources/<platform>-<mode>/`. Remote packages still go to `dist/remote/<platform>-<mode>/`. Changing the renderer updates the same output directory.
+
+For desktop and Web apps, deploy the new `catalog.bin` and changed `.dat` files together to the app's resource directory, then restart the app or reload the page. Use **Full Project** to update embedded native mobile resources or to change module data structures, Go behavior, or required engine features.
+
 ## Paths and configuration
 
 Edit **Project Settings → Resource Packages** or `resources/packages.json`. This example bundles shared assets and downloads chapter 1 on demand.
@@ -116,8 +128,12 @@ Keep the defaults for dynamic content. Use these keys in `resources/packages.jso
 | `omitPNGGlyphs` | All fonts and fallbacks work without PNG strikes, including color emoji. |
 | `omitUnusedCFFGlyphs` | Fonts loaded by Go and system fallbacks do not need CFF/CFF2 outlines. |
 | `omitUnusedTextLayout` | Static HTML provides all glyph positions. Leave off for Go-created text, custom controls and font services. |
+| `omitUnusedUILayout` | Go creates no `ui.Layout` or `ui.Widget` components that need automatic layout. HTML and CSS layout remain available. |
+| `omitUnusedUIScroll` | Go uses no `scene.UIScroll`, `SetNodeScroll` or `HTMLSetScroll`, and no system depends on `ui_scroll`. HTML projects also require `staticHTML` and no scrolling styles, select controls or editable text. |
 | `omitUnusedSpriteLayers` | All layered sprites are declared. For Go-created layers keep the default or call `scene.RegisterSpriteLayersRenderer2D(world)`. |
 | `omitUnusedEffectSnapshots` | No particles, tilemaps or Rigby2D are needed. Declare features used from Go. |
+
+The two UI options work independently. The builder keeps both systems when a project enables `dynamicPackages`, native UI controls, Markdown or WebView, or when any registered scene declares a native layout.
 
 ## Incremental builds and file formats
 

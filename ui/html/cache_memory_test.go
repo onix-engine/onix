@@ -36,15 +36,15 @@ func TestHTMLComponentCompactDiffHandlesDuplicatesAndReplacements(t *testing.T) 
 
 func TestHTMLCompactDiffAndAncestorsReclaimPeaks(t *testing.T) {
 	var index htmlComponentDiffIndex
-	index.reset()
+	index.reset(0)
 	for key := range uint64(4096) {
 		index.values[key] = (key + 1) << 2
 	}
 	oldIndex := index.values
-	index.reset()
 	for range reuse.RetentionFrames + 1 {
+		index.trim(2)
+		index.reset(2)
 		index.values[0], index.values[^uint64(0)] = 1, 2
-		index.reset()
 	}
 	oldIndex[17] = 1
 	if _, ok := index.values[17]; ok {
@@ -73,5 +73,46 @@ func TestHTMLCompactDiffAndAncestorsReclaimPeaks(t *testing.T) {
 		ancestors.resolve(2, parent, inherit)
 	}); n != 0 {
 		t.Fatalf("reclaimed ancestor cache allocated %g", n)
+	}
+}
+
+func TestStableKeyedCommitUpdatesDOMAndReleasesPeak(t *testing.T) {
+	world := ecs.NewWorld()
+	spawn := world.NewSpawner1[htmlRenderState]()
+	owner := spawn.Spawn(htmlRenderState{})
+	parent := uinode.NewElement("ul")
+	list := &htmlComponentKeyedList{}
+	next := make([]VNode, 256)
+	for i := range next {
+		next[i] = TextVNode(uint64(i), "li", "old")
+	}
+	next[0].Attributes = []VNodeAttribute{{"class", "old"}, {"id", "remove"}}
+	next[0].Children = []VNode{TextVNode(1, "span", "old")}
+	commit := func() { reconcileHTMLComponentKeyedList(world, owner, parent, list, next, "scope") }
+	commit()
+	first, second := parent.Children[0], parent.Children[1]
+	nested := first.Children[0]
+	next[0].Attributes = []VNodeAttribute{{" CLASS ", "new"}, {"title", "tip"}}
+	next[0].Children[0].Text = "updated"
+	commit()
+	if first.Children[0] != nested || nested.TextContent() != "updated" || first.AttrValue("class") != "new scope" || first.AttrValue("id") != "" || first.AttrValue("title") != "tip" {
+		t.Fatal("stable keys skipped a nested change or attribute update")
+	}
+	parent.Children[0], parent.Children[1] = second, first
+	commit()
+	if parent.Children[0] != first || parent.Children[1] != second {
+		t.Fatal("external DOM reordering survived a keyed commit")
+	}
+	next = next[:2]
+	for range reuse.RetentionFrames + 2 {
+		commit()
+	}
+	if cap(list.Scratch) > 64 || cap(parent.Children) > 64 || len(list.Index.values) > 64 || list.Children[first] == nil {
+		t.Fatal("shrinking a stable list retained its peak or lost nested state")
+	}
+	next[0], next[1] = next[1], next[0]
+	commit()
+	if parent.Children[0] != second || parent.Children[1] != first || first.Children[0] != nested {
+		t.Fatal("compacting the index lost keyed identity")
 	}
 }

@@ -24,6 +24,7 @@ func markdownToDocument(value string) *uinode.Node {
 	root := builder.nodes.New(uinode.DocumentNode, "#document")
 	if !builder.appendMarkdownNode(root, parsed, source) {
 		var output strings.Builder
+		output.Grow(len(source))
 		if err := document.Renderer().Render(&output, source, parsed); err == nil {
 			if fallback, err := parse.ParseTree(output.String()); err == nil {
 				return fallback
@@ -34,9 +35,10 @@ func markdownToDocument(value string) *uinode.Node {
 }
 
 type markdownNodeBuilder struct {
-	last  *uinode.Node
-	text  strings.Builder
-	nodes uinode.Arena
+	last   *uinode.Node
+	marker *uinode.Node
+	text   strings.Builder
+	nodes  uinode.Arena
 }
 
 func (b *markdownNodeBuilder) markdownElement(parent *uinode.Node, tag string, attrs ...uinode.Attribute) *uinode.Node {
@@ -142,13 +144,23 @@ func (b *markdownNodeBuilder) appendMarkdownNode(parent *uinode.Node, node ast.N
 			tag = "ol"
 		}
 		list := b.markdownElement(parent, tag, markdownAttributes(node)...)
+		b.nodes.ReserveChildren(list, node.ChildCount())
 		if value.IsOrdered() && value.Start != 1 {
 			list.SetAttr("start", strconv.Itoa(value.Start))
 		}
 		return b.appendMarkdownChildren(list, node, source)
 	case *ast.ListItem:
 		item := b.markdownElement(parent, "li", markdownAttributes(node)...)
-		marker := b.markdownElement(item, "span", uinode.Attribute{Name: "class", Value: "markdown-list-marker"})
+		b.nodes.ReserveChildren(item, node.ChildCount()+1)
+		marker := b.nodes.New(uinode.ElementNode, "span")
+		if b.marker == nil {
+			marker.SetAttributes(uinode.Attribute{Name: "class", Value: "markdown-list-marker"})
+			b.marker = marker
+		} else {
+			marker.ShareAttributes(b.marker)
+		}
+		b.nodes.ReserveChildren(marker, 1)
+		item.AppendChild(marker)
 		if list, ok := node.Parent().(*ast.List); ok && list.IsOrdered() {
 			ordinal := max(list.Start, 1) + len(parent.Children) - 1
 			var buf [24]byte

@@ -9,6 +9,7 @@ import (
 	"github.com/onix-engine/onix/html/element"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/internal/uifeatures"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/text/piecetree"
@@ -158,8 +159,10 @@ func SyncHTML(world *ecs.World) error {
 }
 
 func syncHTMLScroll(world *ecs.World) {
-	htmlui.SyncScrollContent(world)
-	htmlui.SyncScrollbars(world)
+	if uifeatures.Scroll {
+		htmlui.SyncScrollContent(world)
+		htmlui.SyncScrollbars(world)
+	}
 }
 
 // RefreshHTMLScope includes newly created UI children in the current scene query scope.

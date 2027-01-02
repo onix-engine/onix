@@ -22,8 +22,11 @@ func (a *ModuleEditor) startModuleBuild() error {
 	options.Progress = a.buildProgress.report
 	a.buildLog = ""
 	a.buildOpen = false
-	a.buildState = BuildProgress{Message: "Building project…", Indeterminate: true}
 	a.status = "Building project…"
+	if options.ResourcesOnly {
+		a.status = "Building resources…"
+	}
+	a.buildState = BuildProgress{Message: a.status, Indeterminate: true}
 	a.changed()
 	go func() {
 		artifact, err := BuildProject(options)
@@ -54,7 +57,7 @@ func (a *ModuleEditor) updateModuleBuild() {
 			a.buildError = a.buildLog + "\n" + result.err.Error()
 			a.showWorkspaceDialog("build-error")
 		}
-		if a.Document != nil {
+		if a.Document != nil && !a.buildOptions.ResourcesOnly {
 			if err := a.Document.Refresh(); err != nil {
 				a.status += "\nRefresh generated files: " + err.Error()
 			}

@@ -75,6 +75,7 @@ type ModuleEditor struct {
 	runExecutable         string
 	dimension             previewDimension
 	runDirectory          string
+	buildOutput           buildOutputKey
 	buildOptions          BuildOptions
 	draftPreview          workspaceDraftPreview
 	imageEditor           workspaceImageEditor

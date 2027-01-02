@@ -128,6 +128,14 @@ func (v Val) String() string {
 	if v.Kind == ValAuto {
 		return "auto"
 	}
+	var buf [64]byte
+	return string(v.appendTo(buf[:0]))
+}
+
+func (v Val) appendTo(dst []byte) []byte {
+	if v.Kind == ValAuto {
+		return append(dst, "auto"...)
+	}
 	unit := "px"
 	switch v.Kind {
 	case ValPercent:
@@ -141,7 +149,7 @@ func (v Val) String() string {
 	case ValVMax:
 		unit = "vmax"
 	}
-	return strconv.FormatFloat(float64(v.Value), 'f', -1, 32) + unit
+	return append(strconv.AppendFloat(dst, float64(v.Value), 'f', -1, 32), unit...)
 }
 
 func (v Val) IsZero() bool {

@@ -353,6 +353,10 @@ func (t *Tree) Replace(start, end int, value string) {
 	if !t.boundary(start) || (end != start && !t.boundary(end)) {
 		panic("piecetree: range splits a rune")
 	}
+	// Retain the published snapshot and the arena for an unchanged edit.
+	if t.cached && end-start == len(value) && t.snapshot[start:end] == value {
+		return
+	}
 	// Append before splitting, so offsets remain valid even when the arena grows.
 	addedStart := len(t.added)
 	t.added = append(t.added, value...)

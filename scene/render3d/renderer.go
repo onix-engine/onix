@@ -404,6 +404,10 @@ func readMaterial3D[T graphics.Material3D](world *ecs.World, entity ecs.Entity, 
 }
 
 func (state *World) materialFor(world *ecs.World, entity ecs.Entity, slot int) graphics.Material3DData {
+	return state.readMaterial(world, entity, slot, world.GetRef[scene.Shader[graphics.MeshShader]](entity))
+}
+
+func (state *World) readMaterial(world *ecs.World, entity ecs.Entity, slot int, shader *scene.Shader[graphics.MeshShader]) graphics.Material3DData {
 	readers := []material3DReader{readMaterial3D[graphics.StandardMaterial]}
 	if state != nil {
 		readers = state.materials
@@ -418,7 +422,7 @@ func (state *World) materialFor(world *ecs.World, entity ecs.Entity, slot int) g
 	if !found {
 		result = graphics.NewStandardMaterial(graphics.White).Material3D()
 	}
-	if shader, ok := world.Get[scene.Shader[graphics.MeshShader]](entity); ok {
+	if shader != nil {
 		result.Shader, result.Custom = shader.Program, shader.Custom
 	}
 	return result
@@ -504,6 +508,8 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		return state.releaseUnusedViews()
 	}
 
+	visibilityBinding := world.BindComponent[scene.Visibility]()
+	shaders := world.BindComponent[scene.Shader[graphics.MeshShader]]()
 	ambient := NewAmbientLight()
 	if value, ok := world.GetResource[*AmbientLight](); ok && value != nil {
 		ambient = value
@@ -513,7 +519,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 	for entity, access := range world.Query2[AmbientLight, scene.GlobalTransform]().All {
 		light := access.A.Get()
 
-		if visibility, ok := world.Get[scene.Visibility](entity); ok && !visibility.Visible {
+		if visibility, ok := visibilityBinding.Get(world.Row(entity)); ok && !visibility.Visible {
 			continue
 		}
 		color := [4]float32{light.Color.R * light.Brightness, light.Color.G * light.Brightness, light.Color.B * light.Brightness, 1}
@@ -531,7 +537,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		if light.Validate() != nil {
 			continue
 		}
-		if visibility, ok := world.Get[scene.Visibility](entity); ok && !visibility.Visible {
+		if visibility, ok := visibilityBinding.Get(world.Row(entity)); ok && !visibility.Visible {
 			continue
 		}
 		direction := transform.Matrix.Mul4x1(mgl32.Vec4{0, 0, -1, 0}).Vec3().Normalize()
@@ -564,7 +570,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 		if mesh.Mesh == nil || len(mesh.Mesh.Vertices) == 0 || len(mesh.Mesh.Indices) == 0 {
 			continue
 		}
-		if visibility, ok := world.Get[scene.Visibility](entity); ok && !visibility.Visible {
+		if visibility, ok := visibilityBinding.Get(world.Row(entity)); ok && !visibility.Visible {
 			continue
 		}
 		// Check the row identity even with unchanged revisions: query scopes
@@ -698,7 +704,7 @@ func extractRender3D(context *ecs.SystemContext) (err error) {
 					continue
 				}
 				if base.first < 0 {
-					state.captureMesh(world, base)
+					state.captureMesh(world, base, shaders.Access(world.Row(base.entity)).Ref())
 				}
 				snapshot := state.snapshotAt(base.first + partIndex)
 				delta := position.Sub(view.frame.Camera.position)
@@ -1279,13 +1285,25 @@ func (state *World) releaseSnapshots() {
 
 // Capture one immutable payload per entity/submesh only after a camera or shadow
 // needs it. Fully culled candidates retain no material snapshots.
-func (state *World) captureMesh(world *ecs.World, base *extractedMeshCandidate3D) {
-	base.first = state.snapshotCount
-	meshKey, known := state.meshKeys[base.mesh]
-	if !known {
-		meshKey = uint32(len(state.meshKeys) + 1)
-		state.meshKeys[base.mesh] = meshKey
+func (state *World) meshKey(mesh *graphics.Mesh) uint32 {
+	// Consecutive instances commonly share geometry. The previous snapshot
+	// already has the key and belongs to this extraction.
+	if state.snapshotCount != 0 {
+		if previous := state.snapshotAt(state.snapshotCount - 1); previous.mesh == mesh {
+			return previous.meshKey
+		}
 	}
+	if key := state.meshKeys[mesh]; key != 0 {
+		return key
+	}
+	key := uint32(len(state.meshKeys) + 1)
+	state.meshKeys[mesh] = key
+	return key
+}
+
+func (state *World) captureMesh(world *ecs.World, base *extractedMeshCandidate3D, shader *scene.Shader[graphics.MeshShader]) {
+	base.first = state.snapshotCount
+	meshKey := state.meshKey(base.mesh)
 	for index := 0; index < base.count; index++ {
 		part := graphics.Submesh{IndexCount: uint32(len(base.mesh.Indices)), Node: -1}
 		slot := -1
@@ -1295,7 +1313,7 @@ func (state *World) captureMesh(world *ecs.World, base *extractedMeshCandidate3D
 		}
 		*state.appendSnapshot() = meshSnapshot3D{
 			entity: base.entity, mesh: base.mesh, meshKey: meshKey,
-			materialSnapshot3D: state.captureMaterial(state.materialFor(world, base.entity, slot)), transform: base.partTransform(index),
+			materialSnapshot3D: state.captureMaterial(state.readMaterial(world, base.entity, slot, shader)), transform: base.partTransform(index),
 			deformation: base.deformation, firstIndex: part.FirstIndex, indexCount: part.IndexCount,
 			noShadow: base.noShadow, noOcclusion: base.noOcclusion, noReflection: base.noReflection,
 		}

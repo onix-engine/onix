@@ -34,6 +34,12 @@ TrueType outlines. The project enables `omitUnusedTextLayout` and
 `omitUnusedCFFGlyphs` in `resources/packages.json`. Disable the first option
 when adding Go-created labels and the second when relying on CFF system fonts.
 
+The board uses CSS flex layout and handles swipes in the game module.
+Release builds enable `omitUnusedUILayout` and `omitUnusedUIScroll` in
+`staticScene`. Turn off the corresponding option before creating native layout
+components or scroll areas from Go. The builder checks authored scenes and
+static HTML for these features.
+
 Release builds enable `staticHTML` in `resources/packages.json`. The packager
 checks all shipped HTML and CSS, including rules for classes the game toggles,
 and omits unused text editing, select controls, Grid, table layout, CSS motion,

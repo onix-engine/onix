@@ -1,8 +1,6 @@
 package editor
 
 import (
-	"strings"
-
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/scene"
@@ -142,17 +140,26 @@ func (u *editorDialogUI) hideInactiveHTMLDialogNodes(world *ecs.World) {
 }
 
 func htmlDialogFieldID(dialog, name string) string {
-	var b strings.Builder
-	b.Grow(len(dialog) + len(name) + 13)
-	b.WriteString("dialog-field-")
-	for _, r := range dialog + "-" + name {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('-')
+	var buf [96]byte
+	return string(appendDialogFieldID(buf[:0], dialog, name))
+}
+
+func (b *editorViewStrings) dialogID(dialog, name string) string {
+	return b.retain(appendDialogFieldID(b.scratch, dialog, name))
+}
+
+func appendDialogFieldID(dst []byte, dialog, name string) []byte {
+	dst = append(dst, "dialog-field"...)
+	for _, part := range [...]string{dialog, name} {
+		dst = append(dst, '-')
+		for _, r := range part {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				r = '-'
+			}
+			dst = append(dst, byte(r))
 		}
 	}
-	return b.String()
+	return dst
 }
 
 func (u *editorDialogUI) show(world *ecs.World, entity ecs.Entity) {

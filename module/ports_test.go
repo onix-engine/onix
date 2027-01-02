@@ -549,3 +549,28 @@ func TestPortBindingSharesRepeatedEndpoints(t *testing.T) {
 		t.Fatalf("wrong delivery order or missing receiver: %v", got)
 	}
 }
+
+func TestPortNamesAcrossInlineLimit(t *testing.T) {
+	p := Ports{links: make([]portBinding, 6), slots: make(map[uint64]uint32)}
+	for i, name := range []string{"alpha", "beta", "gamma"} {
+		p.reserve(-1, portName{name, true}, 2*i)
+		p.reserve(0, portName{name, false}, 2*i+1)
+	}
+	p.owner = &Context{index: -1}
+	for i, name := range []string{"alpha", "beta", "gamma"} {
+		if !p.HasInput(name) || p.bind(name, true, true) != &p.links[2*i] || p.bind(name, false, true) != nil {
+			t.Fatalf("wrong scene port for %q", name)
+		}
+	}
+	p.owner = &Context{index: 0}
+	for i, name := range []string{"alpha", "beta", "gamma"} {
+		if p.HasInput(name) || p.bind(name, false, true) != &p.links[2*i+1] || p.err != nil {
+			t.Fatalf("wrong module port for %q", name)
+		}
+	}
+	p.bind("unused", true, true)
+	p.bind("unused", true, true)
+	if p.err != ErrInvalid {
+		t.Fatal("duplicate unused port accepted after spilling names to the map")
+	}
+}

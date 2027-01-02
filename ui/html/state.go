@@ -74,6 +74,7 @@ type htmlLayoutState struct {
 type htmlPaintState struct {
 	BoxRenderings     map[*uinode.Node]*htmlBoxRendering
 	EmittingBox       *htmlBoxRendering
+	spareOverflow     *htmlOverflowClipBinding
 	StickyBindings    map[*uinode.Node]*htmlStickyBinding
 	PaintCullOffsets  map[*uinode.Node]mgl32.Vec2
 	PaintBindingRoots map[*layout.Box]struct{}
@@ -100,7 +101,6 @@ type htmlPaintState struct {
 	Reconciling       bool
 	LocalReconcile    bool
 	PaintCullDisabled bool
-	PaintCullSync     bool
 	StickyDirty       bool
 	PaintListDirty    bool
 }

@@ -3,8 +3,56 @@ package editor
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestStaticSceneUIOmissions(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	const opts = `"staticScene":{"omitUnusedUILayout":true,"omitUnusedUIScroll":true}`
+	const static = `{` + opts + `,"staticHTML":true}`
+	const page = `{"resources":{"page":{"kind":"html","path":"page.html"}},"components":{"html":{"resource":"page"}}}`
+	moduleBuildFile(t, dir, "asset/mod.json", page)
+	moduleBuildFile(t, dir, "asset/page.html", "<button>Move</button>")
+	check := func(mode BuildMode, config string, layout, scroll bool) {
+		t.Helper()
+		moduleBuildFile(t, dir, "resources/packages.json", config)
+		build, err := collectModuleBuild(dir, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := build.omitted.featureSources()["internal/uifeatures/features.go"]
+		if (source != "") != (layout || scroll) || strings.Contains(source, "NativeLayout = false") != layout ||
+			strings.Contains(source, "Scroll = false") != scroll {
+			t.Fatalf("%s %s: want layout omitted %t, scroll omitted %t, got %q", mode, config, layout, scroll, source)
+		}
+	}
+	check(BuildModeDebug, static, false, false)
+	check(BuildModeRelease, `{"staticScene":{},"staticHTML":true}`, false, false)
+	check(BuildModeRelease, `{`+opts+`,"staticHTML":true,"dynamicPackages":true}`, false, false)
+	check(BuildModeRelease, `{`+opts+`}`, true, false)
+	check(BuildModeRelease, `{"staticScene":{"omitUnusedUILayout":true},"staticHTML":true}`, true, false)
+	check(BuildModeRelease, `{"staticScene":{"omitUnusedUIScroll":true},"staticHTML":true}`, false, true)
+	check(BuildModeRelease, static, true, true)
+	for _, source := range []string{
+		`<style>.later {overflow:auto}</style>`, `<div style="position:sticky"></div>`,
+		"<textarea></textarea>", "<select></select>", "<script></script>",
+	} {
+		moduleBuildFile(t, dir, "asset/page.html", source)
+		check(BuildModeRelease, static, true, false)
+	}
+	// Only the second scene uses this layout. An unused module has no effect.
+	moduleBuildFile(t, dir, "asset/mod.json", `{"elements":[{"id":"panel","components":{"layout":{}}}]}`)
+	check(BuildModeRelease, static, false, false)
+	moduleBuildFile(t, dir, "unused/mod.json", `{"components":{"layout":{}}}`)
+	moduleBuildFile(t, dir, "asset/mod.json", page)
+	moduleBuildFile(t, dir, "asset/page.html", "<button>Move</button>")
+	check(BuildModeRelease, static, true, true)
+	for _, feature := range []string{"ui-widgets", "ui-controls", "ui-markdown", "webview"} {
+		moduleBuildFile(t, dir, "resources/project.json", `{"entry":"main.json","engine":{"features":["render2d","input2d","`+feature+`"]}}`)
+		check(BuildModeRelease, static, false, false)
+	}
+}
 
 func TestReleaseTextOmissions(t *testing.T) {
 	dir := moduleBuildFixture(t)
@@ -54,7 +102,7 @@ func TestStaticScenePNGGlyph(t *testing.T) {
 	check := func(mode BuildMode, want bool) {
 		t.Helper()
 		var omitted buildOmissions
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +125,7 @@ func TestStaticSceneUltraHDR(t *testing.T) {
 	check := func(mode BuildMode, wantOmitted bool) {
 		t.Helper()
 		var omitted buildOmissions
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +156,7 @@ func TestStaticSceneReleaseFeatures(t *testing.T) {
 	var omitted buildOmissions
 	build := func(mode BuildMode, noOutputs, noLists bool) {
 		t.Helper()
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +198,7 @@ func TestStaticSceneDefaultSpriteLayers(t *testing.T) {
 	build := func(mode BuildMode, wantOmitted bool) {
 		t.Helper()
 		var omitted buildOmissions
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +239,7 @@ func TestReleaseMarkdownHighlighting(t *testing.T) {
 	var omitted buildOmissions
 	check := func(mode BuildMode, want bool) {
 		t.Helper()
-		_, _, err := writeModuleResourcePackages(dir, dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
+		_, _, err := writeModuleResourcePackages(dir, out, resourcePackageOptions{Platform: BuildPlatformLinux, Mode: mode, omitted: &omitted})
 		if err != nil {
 			t.Fatal(err)
 		}

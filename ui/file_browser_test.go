@@ -141,3 +141,26 @@ func BenchmarkFileBrowserMixedNames(b *testing.B) {
 		}
 	}
 }
+
+func TestFileBrowserMixedUnicodePaths(t *testing.T) {
+	dir := t.TempDir()
+	want := []string{"alpha.TXT", "BeTA.txt", "CÉ.txt", "Z界.txt", "Å.txt"}
+	for _, name := range want {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	browser, err := NewFileBrowser(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := browser.Entries()
+	if err != nil || len(entries) != len(want) {
+		t.Fatalf("read directory: %v, %v", entries, err)
+	}
+	for i, name := range want {
+		if entries[i].Name != name || entries[i].Path != filepath.Join(dir, name) {
+			t.Fatalf("entry %d = %+v, want %q", i, entries[i], name)
+		}
+	}
+}

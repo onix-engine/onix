@@ -124,23 +124,23 @@ func (index *htmlScrollIndex[T, S]) addSticky(binding *htmlStickyBinding, entry 
 }
 
 type htmlScrollbarSnapshot struct {
-	scroll  scene.UIScroll
-	size    scene.Size2D
-	clip    scene.ClipRect2D
-	rounded scene.RoundedClip2D
-	active  [2]bool
-	exists  bool
+	scroll scene.UIScroll
+	size   scene.Size2D
+	clip   scene.ClipRect2D
+	active [2]bool
+	exists bool
 }
 
 func changedHTMLScrollbars(world *ecs.World) *htmlScrollIndex[ScrollbarPart, htmlScrollbarSnapshot] {
 	index := world.ScopeValue[htmlScrollbarSyncTag, htmlScrollIndex[ScrollbarPart, htmlScrollbarSnapshot]]()
 	parts, _ := world.ComponentValueRevision[ScrollbarPart]()
-	_, transforms := world.ComponentValueRevision[scene.UITransform]()
-	_, sizes := world.ComponentValueRevision[scene.Size2D]()
-	_, sprites := world.ComponentValueRevision[scene.Sprite2D]()
+	transformWrites, transforms := world.ComponentValueRevision[scene.UITransform]()
+	sizeWrites, sizes := world.ComponentValueRevision[scene.Size2D]()
+	spriteWrites, sprites := world.ComponentValueRevision[scene.Sprite2D]()
 	exemptions, _ := world.ComponentValueRevision[scene.ClipExempt2D]()
-	_, clips := world.ComponentValueRevision[scene.ClipRect2D]()
-	_, rounded := world.ComponentValueRevision[scene.RoundedClip2D]()
+	clipWrites, clips := world.ComponentValueRevision[scene.ClipRect2D]()
+	roundedWrites, rounded := world.ComponentValueRevision[scene.RoundedClip2D]()
+	outputs := [5]uint64{transformWrites, sizeWrites, spriteWrites, clipWrites, roundedWrites}
 	if index.rebuild(world, [7]uint64{parts, transforms, sizes, sprites, exemptions, clips, rounded}, 0) {
 		for entity, access := range world.Query[ScrollbarPart](ecs.With[scene.UITransform](), ecs.With[scene.Size2D](), ecs.With[scene.Sprite2D]()).All {
 			part := access.Get()
@@ -152,20 +152,28 @@ func changedHTMLScrollbars(world *ecs.World) *htmlScrollIndex[ScrollbarPart, htm
 		// Include the previous tick: another synchronizer may write after this
 		// one within the same enclosing system invocation.
 		index.context = world.ChangesSince(index.lastRun - 1)
-		outputs := htmlScrollbarOutputVersions(world)
 		index.dirtyOutput(world, outputs[0], 0, index.context.Changed[scene.UITransform](), htmlScrollbarArea)
 		index.dirtyOutput(world, outputs[1], 1, index.context.Changed[scene.Size2D](), htmlScrollbarArea)
 		index.dirtyOutput(world, outputs[2], 2, index.context.Changed[scene.Sprite2D](), htmlScrollbarArea)
 		index.dirtyOutput(world, outputs[3], 3, index.context.Changed[scene.ClipRect2D](), htmlScrollbarArea)
 		index.dirtyOutput(world, outputs[4], 4, index.context.Changed[scene.RoundedClip2D](), htmlScrollbarArea)
 	}
+	index.outputs = outputs
 	index.pending = index.pending[:0]
+	if len(index.groups) == 0 {
+		return index
+	}
+	scrolls := world.BindComponent[scene.UIScroll]()
+	frames := world.BindComponent[scene.Size2D]()
+	rects := world.BindComponent[scene.ClipRect2D]()
 	for area, group := range index.groups {
+		row := world.Row(area)
 		snapshot := htmlScrollbarSnapshot{}
-		snapshot.scroll, snapshot.exists = world.Get[scene.UIScroll](area)
-		snapshot.size, _ = world.Get[scene.Size2D](area)
-		snapshot.clip, _ = world.Get[scene.ClipRect2D](area)
-		snapshot.rounded, _ = world.Get[scene.RoundedClip2D](area)
+		if scroll := scrolls.Access(row).Ref(); scroll != nil {
+			snapshot.scroll, snapshot.exists = *scroll, true
+		}
+		snapshot.size, _ = frames.Get(row)
+		snapshot.clip, _ = rects.Get(row)
 		snapshot.active = snapshot.scroll.ActiveScrollbars(world, area, snapshot.size)
 		if !group.dirty && group.snapshot == snapshot {
 			continue

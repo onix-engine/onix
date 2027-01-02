@@ -536,3 +536,24 @@ func TestWorkspaceContentSchemaMatchesSerializedComponents(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkspaceContentFieldAllocations(t *testing.T) {
+	a := ModuleEditor{Document: &WorkspaceDocument{}, fields: make(map[string]workspaceField), controlValues: make(map[string]string)}
+	var view editorVNodeView
+	value := json.RawMessage(`"a\\b\"c"`)
+	draw := func() {
+		view.reset()
+		a.contentTexture(&view, "test/mod.json", "/sprite/texture", project.TextureSpec{Image: "image.png"})
+		a.contentTexture(&view, "test/mod.json", "/label/texture", project.TextureSpec{Color: "#123456"})
+		a.contentOptions(&view, "test/mod.json", "/space", &workspaceModuleSpace, "string", "ui")
+		a.slotValueField(&view, "test/mod.json", "/slots/0/value", "Label", project.StringValue, value, nil, "Reset")
+		view.nodes()
+	}
+	draw()
+	if allocs := testing.AllocsPerRun(20, draw); allocs != 0 {
+		t.Fatalf("unchanged property fields allocated %g times", allocs)
+	}
+	if got := a.controlValues[workspaceFieldID("test/mod.json", "/slots/0/value", "")]; got != `a\b"c` {
+		t.Fatalf("incorrectly unquoted slot %q", got)
+	}
+}

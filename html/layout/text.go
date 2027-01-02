@@ -983,7 +983,7 @@ func syntheticControlText(node *uinode.Node) (controlText, bool) {
 		}
 		if element.HasInputType(node, "password") {
 			if value, ok := node.Attr("value"); ok && value != "" {
-				return controlText{Text: strings.Repeat("•", utf8.RuneCountInString(value))}, true
+				return controlText{Text: element.PasswordMask(value)}, true
 			}
 			if placeholder, ok := node.Attr("placeholder"); ok && placeholder != "" {
 				return controlText{Text: placeholder, IsPlaceholder: true}, true

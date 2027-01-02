@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"maps"
 	"time"
 	"unicode/utf8"
 
@@ -9,7 +10,9 @@ import (
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/input"
 	"github.com/onix-engine/onix/internal/htmlfeatures"
+	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/internal/smallsort"
+	"github.com/onix-engine/onix/internal/uifeatures"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/text/piecetree"
@@ -52,7 +55,27 @@ type selectorMetrics struct {
 	layout selectorItemLayout
 }
 type itemMetricsControl interface{ Menu | ContextMenu | Selector }
-type itemMetricsScratch[K itemMetricsControl] struct{}
+type menuMetricCache struct {
+	metrics   syncMetrics
+	versions  [11]uint64
+	retention [3]reuse.MapRetention
+	ttl       uint8
+}
+
+func (c *menuMetricCache) MaintainCache() {
+	if c.ttl == 0 {
+		return
+	}
+	c.ttl--
+	if c.ttl == 0 {
+		*c = menuMetricCache{}
+		return
+	}
+	c.metrics.menus = c.retention[0].Trim(c.metrics.menus, 64)
+	c.metrics.contextMenus = c.retention[1].Trim(c.metrics.contextMenus, 64)
+	c.metrics.selectors = c.retention[2].Trim(c.metrics.selectors, 64)
+}
+
 type focusedInputReaderTag struct{}
 type htmlFocusCandidatesScratch struct{}
 type htmlFocusCandidate struct {
@@ -2309,6 +2332,9 @@ func (parts *fieldParts) valueText(world *ecs.World, owner ecs.Entity) ecs.Entit
 }
 
 func prepareScrollAreas(world *ecs.World) {
+	if !uifeatures.Scroll {
+		return
+	}
 	if scroll := widgetsFor(world).scroll; scroll != nil {
 		scroll.prepare(world)
 	}
@@ -2365,6 +2391,9 @@ func finalizeNativeScrollAreas(world *ecs.World) {
 }
 
 func finalizeScrollAreas(world *ecs.World) {
+	if !uifeatures.Scroll {
+		return
+	}
 	systems := runtimeSystemsFor(world)
 	if scroll := systems.widgets.scroll; scroll != nil {
 		scroll.finalize(world)
@@ -2602,11 +2631,35 @@ func (widgets *widgetSystems) metrics(world *ecs.World) syncMetrics {
 }
 
 func collectSyncMetrics(world *ecs.World) syncMetrics {
-	metrics := syncMetrics{
-		menus:        collectItemMetricCounts[Menu](world),
-		contextMenus: collectItemMetricCounts[ContextMenu](world),
-		selectors:    collectSelectorCounts(world),
+	cache := world.ScopeValue[Menu, menuMetricCache]()
+	cache.ttl = reuse.RetentionFrames
+	var versions [11]uint64
+	_, versions[0] = world.QueryScopeKey()
+	_, versions[1] = world.ComponentValueRevision[Menu]()
+	_, versions[2] = world.ComponentValueRevision[ContextMenu]()
+	versions[3], _ = world.ComponentValueRevision[Item[Menu]]()
+	versions[4], _ = world.ComponentValueRevision[Item[ContextMenu]]()
+	versions[5], _ = world.ComponentValueRevision[SelectorItem]()
+	versions[6], _ = world.ComponentValueRevision[Relation[scene.Text2D]]()
+	versions[7], _ = world.ComponentValueRevision[scene.Text2D]()
+	_, versions[8] = world.ComponentValueRevision[Part[ItemPart]]()
+	_, versions[9] = world.ComponentValueRevision[Part[LabelPart]]()
+	versions[10], _ = world.ComponentValueRevision[*selectorPopup]()
+	metrics := cache.metrics
+	if metrics.menus != nil && cache.versions == versions {
+		// syncSelectors writes transient list geometry into the returned map.
+		metrics.selectors = world.FrameScratchMap[Selector, ecs.Entity, selectorMetrics]()
+		maps.Copy(metrics.selectors, cache.metrics.selectors)
+		return metrics
 	}
+	if metrics.menus == nil {
+		metrics.menus = make(map[ecs.Entity]itemMetrics)
+		metrics.contextMenus = make(map[ecs.Entity]itemMetrics)
+		cache.metrics.selectors = make(map[ecs.Entity]selectorMetrics)
+	}
+	collectItemMetricCounts[Menu](world, metrics.menus)
+	collectItemMetricCounts[ContextMenu](world, metrics.contextMenus)
+	metrics.selectors = collectSelectorCounts(world)
 	for entity, access := range world.Query2[Relation[scene.Text2D], scene.Text2D]().All {
 		visual := access.A.Ref()
 		text := access.B.Ref()
@@ -2633,16 +2686,17 @@ func collectSyncMetrics(world *ecs.World) syncMetrics {
 			}
 		}
 	}
+	cache.versions = versions
+	cache.metrics.menus, cache.metrics.contextMenus = metrics.menus, metrics.contextMenus
+	clear(cache.metrics.selectors)
+	maps.Copy(cache.metrics.selectors, metrics.selectors)
 	return metrics
 }
 
 func collectSelectorCounts(world *ecs.World) map[ecs.Entity]selectorMetrics {
 	metrics := world.FrameScratchMap[Selector, ecs.Entity, selectorMetrics]()
-	for _, row := range world.Query[SelectorItem]().All {
-		owner := row.Ref().Owner
-		metric := metrics[owner]
-		metric.count++
-		metrics[owner] = metric
+	for owner, count := range selectorIndexFor(world).counts {
+		metrics[owner] = selectorMetrics{itemMetrics: itemMetrics{count: count}}
 	}
 	return metrics
 }
@@ -2655,8 +2709,8 @@ func updateSelectorWidth(metrics map[ecs.Entity]selectorMetrics, owner ecs.Entit
 	}
 }
 
-func collectItemMetricCounts[K interface{ Menu | ContextMenu }](world *ecs.World) map[ecs.Entity]itemMetrics {
-	metrics := world.FrameScratchMap[itemMetricsScratch[K], ecs.Entity, itemMetrics]()
+func collectItemMetricCounts[K interface{ Menu | ContextMenu }](world *ecs.World, metrics map[ecs.Entity]itemMetrics) {
+	clear(metrics)
 	for entity := range world.QueryEntities(ecs.Type[K]()).All {
 		metrics[entity] = itemMetrics{}
 	}
@@ -2667,7 +2721,6 @@ func collectItemMetricCounts[K interface{ Menu | ContextMenu }](world *ecs.World
 		metric.count++
 		metrics[item.Owner] = metric
 	}
-	return metrics
 }
 
 func itemMetricOwner[K itemMetricsControl](world *ecs.World, entity ecs.Entity) ecs.Entity {

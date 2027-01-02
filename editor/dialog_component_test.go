@@ -126,3 +126,55 @@ func TestEditorDialogFieldsAreAuthoredHTMLControls(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorDialogRetainsSelectOptions(t *testing.T) {
+	var frame editorDialogFrame
+	draw := func() {
+		frame.reset(rect{}, rect{})
+		frame.selectElement("first", []string{"a", "b"}, "b")
+		frame.selectElement("second", []string{"x", "y"}, "x")
+		frame.selectElement("first", []string{"c"}, "c")
+		frame.showError("invalid value", rect{W: 40, H: 20})
+	}
+	if allocs := testing.AllocsPerRun(20, draw); allocs != 0 {
+		t.Fatalf("rebuilding unchanged options allocated %g times", allocs)
+	}
+	first, second := frame.Selects[0].Options, frame.Selects[1].Options
+	if len(frame.Selects) != 2 || len(first) != 1 || first[0].Attributes[0].Value != "c" ||
+		len(second) != 2 || second[0].Attributes[0].Value != "x" || second[0].Attributes[1].Name != "selected" || len(second[1].Attributes) != 1 {
+		t.Fatal("selects shared or retained obsolete option attributes")
+	}
+	frame.reset(rect{}, rect{})
+	if len(frame.Alert) != 0 {
+		t.Fatal("an earlier alert survived reset")
+	}
+}
+
+func TestWorkspaceDialogLayoutAllocations(t *testing.T) {
+	a := ModuleEditor{Document: &WorkspaceDocument{}, dialogFields: make(map[string]workspaceDialogField), width: 1400, height: 900}
+	a.dialogUI.init()
+	a.projectCategory = projectSettingsWindow
+	a.Document.Spec.Window.Width, a.Document.Spec.Window.Height = 1200, 900
+	a.colorPicker.mode, a.colorPicker.rgba = "rgba", [4]uint8{0, 128, 250, 255}
+	a.buildOptions.Platform = BuildPlatformAndroid
+	for _, name := range []string{"project", "color-picker", "build"} {
+		frame := &editorDialogFrame{}
+		panel := rect{W: 800, H: 722}
+		a.dialogUI.htmlDialogFrames[name], a.dialogUI.htmlDialogPanels[name] = frame, panel
+		draw := func() {
+			frame.reset(rect{}, panel)
+			switch name {
+			case "project":
+				a.layoutWorkspaceProjectSettings()
+			case "color-picker":
+				a.layoutWorkspaceColorPicker(nil, panel)
+			case "build":
+				a.layoutWorkspaceBuild(panel)
+			}
+		}
+		draw()
+		if allocs := testing.AllocsPerRun(20, draw); allocs != 0 {
+			t.Fatalf("%s layout allocated %g times", name, allocs)
+		}
+	}
+}

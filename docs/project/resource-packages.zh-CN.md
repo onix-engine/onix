@@ -10,6 +10,18 @@ go run ./editor/cmd/onix build -platform linux -mode release ./examples/2048
 
 默认生成 `resources/catalog.bin` 与 `resources/base.dat`。基础包包含 `resources/modules.bin` 和未分到命名包的资源。直接执行 `go build -tags onix_release` 要求已挂载二进制项目，并会跳过自动预处理和裁剪。
 
+## 仅构建资源包
+
+在 **Build Project** 中选择 **Resources Only**，按已有应用选择相同的平台、Debug 或 Release 模式和渲染器，点击 **Build Resources**。命令行示例：
+
+```sh
+go run ./editor/cmd/onix build -resources-only -platform web -mode release -backend webgl ./examples/2048
+```
+
+此模式复用资源预处理和增量缓存，跳过 Go 代码生成、应用编译和平台打包。本地的 `catalog.bin` 和 `*.dat` 输出到项目的 `dist/resources/<platform>-<mode>/`，远程包仍输出到 `dist/remote/<platform>-<mode>/`。更换渲染器会更新同一输出目录。
+
+更新桌面或 Web 应用时，将新目录中的 `catalog.bin` 和变更的 `.dat` 一起部署到应用的资源目录，再重启应用或刷新页面。原生移动端的内嵌资源仍需重新构建应用。模块数据结构、Go 行为或所需引擎能力发生变化时，选择 **Full Project** 重新构建。
+
 ## 路径与配置
 
 在 **Project Settings → Resource Packages** 或 `resources/packages.json` 中配置。下例将共享资源随应用分发，第一章按需下载。
@@ -116,8 +128,12 @@ Rigby2D 骨骼和图集元数据合并为一个二进制文件。TexturePacker �
 | `omitPNGGlyphs` | 所有字体与回退字体均无需内嵌 PNG 字形，包括彩色表情。 |
 | `omitUnusedCFFGlyphs` | Go 加载的字体与系统回退字体无需 CFF/CFF2 轮廓。 |
 | `omitUnusedTextLayout` | 所有字形位置由静态 HTML 提供。Go 创建文本、自定义控件或字体服务时保持关闭。 |
+| `omitUnusedUILayout` | Go 不创建需要自动布局的 `ui.Layout` 或 `ui.Widget`。HTML 和 CSS 布局仍然可用。 |
+| `omitUnusedUIScroll` | Go 不使用 `scene.UIScroll`、`SetNodeScroll`、`HTMLSetScroll`，且没有系统依赖 `ui_scroll`。HTML 项目还需启用 `staticHTML`，并且没有滚动样式、下拉列表或可编辑文本。 |
 | `omitUnusedSpriteLayers` | 已声明所有分层精灵。Go 动态创建时保留默认配置或调用 `scene.RegisterSpriteLayersRenderer2D(world)`。 |
 | `omitUnusedEffectSnapshots` | 无需粒子、瓦片图或 Rigby2D。从 Go 使用时声明对应引擎能力。 |
+
+这两个 UI 选项独立生效。启用 `dynamicPackages`、原生 UI 控件、Markdown 或 WebView，或任何已注册场景声明了原生布局时，构建器保留两项功能。
 
 ## 增量构建与文件格式
 

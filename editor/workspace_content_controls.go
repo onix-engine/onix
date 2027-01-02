@@ -2,6 +2,7 @@ package editor
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"math/big"
 	"os"
@@ -68,18 +69,18 @@ func (a *ModuleEditor) contentFieldValue(b *editorVNodeView, target DocumentID, 
 func (a *ModuleEditor) contentField(b *editorVNodeView, target DocumentID, pointer, label, kind, value, resource string) {
 	id, value := a.contentFieldValue(b, target, pointer, kind, value)
 	if kind == "bool" {
-		b.open("label", id+"-label", "for", id, "class", "content-check")
+		b.open("label", b.join(id, "-label"), "for", id, "class", "content-check")
 		a.contentFieldControl(b, id, label, kind, value, resource)
 		b.text("span", "label", label)
 		b.close()
 		return
 	}
-	labelFor := id
+	control := id
 	if kind == "color" {
-		labelFor = "content-color:" + id
+		control = b.join("content-color:", id)
 	}
-	b.text("label", id, label, "for", labelFor)
-	a.contentFieldControl(b, id, label, kind, value, resource)
+	b.text("label", id, label, "for", control)
+	a.contentFieldControl(b, control, label, kind, value, resource)
 }
 
 func (a *ModuleEditor) contentFieldControl(b *editorVNodeView, id, label, kind, value, resource string) {
@@ -100,15 +101,16 @@ func (a *ModuleEditor) contentFieldControl(b *editorVNodeView, id, label, kind, 
 			if color.R*.299+color.G*.587+color.B*.114 > 160.0/255 {
 				textColor = "#18202c"
 			}
-			style = "background:" + color.String() + ";color:" + textColor
+			buf := color.AppendCSS(append(b.scratch, "background:"...))
+			style = b.retain(append(append(buf, ";color:"...), textColor...))
 		}
-		b.button("content-color:"+id, value, "class", "content-color", "style", style, "aria-label", "Edit "+label, "aria-haspopup", "dialog")
+		b.button(id, value, "class", "content-color", "style", style, "aria-label", b.join("Edit ", label), "aria-haspopup", "dialog")
 	default:
 		class, inputType := "content-control", "text"
 		if kind == "number" || kind == "int" {
 			class, inputType = "content-control content-number", "number"
 		}
-		b.open("div", id+"-control", "class", class)
+		b.open("div", b.join(id, "-control"), "class", class)
 		b.open("input", id, "id", id, "type", inputType, "value", value)
 		if kind == "int" {
 			b.attr("step", "1")
@@ -119,10 +121,10 @@ func (a *ModuleEditor) contentFieldControl(b *editorVNodeView, id, label, kind, 
 		if kind == "number" || kind == "int" {
 			contentStepButtons(b, id, label)
 		} else if resource != "" {
-			button := "content-resource:" + id
+			button := b.join("content-resource:", id)
 			field := a.fields[id]
 			a.fields[button] = workspaceField{Target: field.Target, Pointer: field.Pointer, Kind: "content-resource", Value: resource, Axis: -1}
-			b.open("button", button, "id", button, "type", "button", "class", "content-file-button", "aria-label", "Choose "+label)
+			b.open("button", button, "id", button, "type", "button", "class", "content-file-button", "aria-label", b.join("Choose ", label))
 			b.text("img", "icon", "", "src", "onix-rightbar/folder.svg", "alt", "")
 			b.close()
 		}
@@ -136,22 +138,12 @@ func (a *ModuleEditor) contentParentField(b *editorVNodeView, target DocumentID,
 	id, value := a.contentFieldValue(b, target, pointer, "string", parent)
 	b.text("label", id, "Parent", "for", id)
 	b.open("select", id, "id", id)
-	b.open("option", "default", "value", "")
-	if value == "" {
-		b.attr("selected", "")
-	}
-	b.content("None")
-	b.close()
+	b.option("", "None", value)
 	for _, candidate := range elements {
 		if elementIsDescendant(elements, candidate.ID, elementID) {
 			continue
 		}
-		b.open("option", candidate.ID, "value", candidate.ID)
-		if value == candidate.ID {
-			b.attr("selected", "")
-		}
-		b.content(candidate.ID)
-		b.close()
+		b.option(candidate.ID, candidate.ID, value)
 	}
 	b.close()
 }
@@ -210,29 +202,36 @@ func (a *ModuleEditor) contentPickerBounds(anchor rect, count int) rect {
 	return rect{X: clamp(anchor.X+anchor.W-width, 8, max(8, a.width-width-8)), Y: clamp(y, top, max(top, bottom-height)), W: width, H: height}
 }
 
+func (b *editorVNodeView) option(value, label, selected string) {
+	b.open("option", value, "value", value)
+	if value == selected {
+		b.attr("selected", "")
+	}
+	b.content(label)
+	b.close()
+}
+
 func (a *ModuleEditor) contentOptions(b *editorVNodeView, target DocumentID, pointer string, p *workspaceContentProperty, kind, value string) {
 	id, value := a.contentFieldValue(b, target, pointer, kind, value)
 	if p.Segmented {
-		b.text("div", id+"-label", p.Label, "id", id+"-label", "class", "content-field-label")
-		b.open("div", id, "class", "content-segments", "role", "group", "aria-labelledby", id+"-label")
+		labelID := b.join(id, "-label")
+		b.text("div", labelID, p.Label, "id", labelID, "class", "content-field-label")
+		b.open("div", id, "class", "content-segments", "role", "group", "aria-labelledby", labelID)
 	} else {
 		b.text("label", id, p.Label, "for", id)
 		b.open("select", id, "id", id)
 	}
 	for i, label := range p.Options {
-		option := strconv.Itoa(i)
+		var option string
 		if len(p.Values) != 0 {
 			option = p.Values[i]
+		} else {
+			option = b.indexed("", i)
 		}
 		if p.Segmented {
 			a.contentChoice(b, target, pointer, label, option, kind, value == option)
 		} else {
-			b.open("option", option, "value", option)
-			if value == option {
-				b.attr("selected", "")
-			}
-			b.content(label)
-			b.close()
+			b.option(option, label, value)
 		}
 	}
 	b.close()
@@ -241,7 +240,8 @@ func (a *ModuleEditor) contentOptions(b *editorVNodeView, target DocumentID, poi
 func (a *ModuleEditor) contentChoice(b *editorVNodeView, target DocumentID, pointer, label, value, kind string, selected bool) {
 	id := b.join("content-choice:", b.fieldID(target, pointer, ""), ":", label)
 	if kind != "number" {
-		value = encodeFormJSON(value)
+		quoted, _ := jsontext.AppendQuote(b.scratch, value)
+		value = b.retain(quoted)
 	}
 	a.fields[id] = workspaceField{Target: target, Pointer: pointer, Kind: "content-set", Value: value, Axis: -1, Selected: selected}
 	b.button(id, label, "aria-pressed", strconv.FormatBool(selected))
@@ -252,8 +252,8 @@ func (a *ModuleEditor) contentSprite(b *editorVNodeView, target DocumentID, poin
 	if sprite.Texture != nil {
 		texture = *sprite.Texture
 	}
-	a.contentTexture(b, target, pointer+"/texture", texture)
-	b.open("div", pointer+"-fields", "class", "content-fields")
+	a.contentTexture(b, target, b.join(pointer, "/texture"), texture)
+	b.open("div", b.join(pointer, "-fields"), "class", "content-fields")
 	value := reflect.ValueOf(sprite)
 	for i := range p.Fields {
 		child := &p.Fields[i]
@@ -261,7 +261,7 @@ func (a *ModuleEditor) contentSprite(b *editorVNodeView, target DocumentID, poin
 			continue
 		}
 		// Optional authoring groups keep their own add/remove controls.
-		path, v := pointer+"/"+child.Name, value.Field(child.Index)
+		path, v := b.join(pointer, "/", child.Name), value.Field(child.Index)
 		if child.Type.Kind() == reflect.Struct {
 			a.contentGroup(b, target, path, child, v)
 		} else {
@@ -283,10 +283,11 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 	} else if texture.Atlas != "" {
 		mode = "Atlas"
 	}
-	b.open("div", pointer+"-fields", "class", "content-fields")
+	b.open("div", b.join(pointer, "-fields"), "class", "content-fields")
 	b.open("div", "source", "class", "content-property")
-	b.text("div", "label", "Texture", "id", pointer+"-source-label", "class", "content-field-label")
-	b.open("div", "modes", "class", "content-segments", "role", "group", "aria-labelledby", pointer+"-source-label")
+	sourceLabel := b.join(pointer, "-source-label")
+	b.text("div", "label", "Texture", "id", sourceLabel, "class", "content-field-label")
+	b.open("div", "modes", "class", "content-segments", "role", "group", "aria-labelledby", sourceLabel)
 	textureID := b.fieldID(target, pointer, "")
 	if selected := a.textureModes[textureID]; selected != "" {
 		mode = selected
@@ -303,20 +304,21 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 	b.close()
 	switch mode {
 	case "Image":
-		a.contentTextureField(b, target, pointer+"/image", "Image", "string", texture.Image, "image")
+		a.contentTextureField(b, target, b.join(pointer, "/image"), "Image", "string", texture.Image, "image")
 	case "Atlas":
-		a.contentTextureField(b, target, pointer+"/atlas", "Atlas", "string", texture.Atlas, "atlas")
+		a.contentTextureField(b, target, b.join(pointer, "/atlas"), "Atlas", "string", texture.Atlas, "atlas")
 		a.contentAtlasFrame(b, target, pointer, texture.Atlas, texture.Frame)
 	case "Color":
-		a.contentTextureField(b, target, pointer+"/color", "Sprite Color", "color", texture.Color, "")
+		a.contentTextureField(b, target, b.join(pointer, "/color"), "Sprite Color", "color", texture.Color, "")
 	}
 	if mode != "Color" {
-		a.contentTextureField(b, target, pointer+"/mipmap", "Mipmap", "bool", strconv.FormatBool(texture.Mipmap), "")
+		a.contentTextureField(b, target, b.join(pointer, "/mipmap"), "Mipmap", "bool", strconv.FormatBool(texture.Mipmap), "")
 	}
 	if mode != "Color" && strings.HasSuffix(pointer, "/sprite/texture") {
 		b.open("div", "scale", "class", "content-property")
-		b.text("div", "label", "Scale Mode", "id", pointer+"-scale-label", "class", "content-field-label")
-		b.open("div", "modes", "class", "content-segments", "role", "group", "aria-labelledby", pointer+"-scale-label")
+		scaleLabel := b.join(pointer, "-scale-label")
+		b.text("div", "label", "Scale Mode", "id", scaleLabel, "class", "content-field-label")
+		b.open("div", "modes", "class", "content-segments", "role", "group", "aria-labelledby", scaleLabel)
 		slicePointer := b.join(pointer, "/slice")
 		sliceID := b.fieldID(target, slicePointer, "")
 		for _, option := range [...]string{"Stretch", "9-Slice"} {
@@ -340,7 +342,7 @@ func (a *ModuleEditor) contentTexture(b *editorVNodeView, target DocumentID, poi
 				Name, Label string
 				Value       int
 			}{{"left", "Left", texture.Slice.Left}, {"right", "Right", texture.Slice.Right}, {"top", "Top", texture.Slice.Top}, {"bottom", "Bottom", texture.Slice.Bottom}} {
-				a.contentTextureField(b, target, pointer+"/slice/"+field.Name, field.Label, "number", strconv.Itoa(field.Value), "")
+				a.contentTextureField(b, target, b.join(pointer, "/slice/", field.Name), field.Label, "number", b.indexed("", field.Value), "")
 			}
 			b.close()
 		}
@@ -357,26 +359,31 @@ func (a *ModuleEditor) contentTextureField(b *editorVNodeView, target DocumentID
 // contentAtlasFrame offers the atlas's own regions instead of free text. An
 // unreadable atlas or a frame it no longer declares keeps the editable field.
 func (a *ModuleEditor) contentAtlasFrame(b *editorVNodeView, target DocumentID, pointer, atlas, frame string) {
-	// contentOptions overlays drafts; keep the authored value as its baseline.
+	// Keep the authored frame as the field baseline when displaying a draft.
 	originalFrame := frame
-	if draft, ok := a.drafts[workspaceFieldID(target, pointer+"/atlas", "")]; ok {
+	framePath := b.join(pointer, "/frame")
+	if draft, ok := a.drafts[b.fieldID(target, b.join(pointer, "/atlas"), "")]; ok {
 		atlas = draft
 	}
-	if draft, ok := a.drafts[workspaceFieldID(target, pointer+"/frame", "")]; ok {
+	if draft, ok := a.drafts[b.fieldID(target, framePath, "")]; ok {
 		frame = draft
 	}
 	options := a.atlasFrameNames(target, atlas)
 	if len(options) == 0 || frame != "" && !slices.Contains(options, frame) {
-		a.contentTextureField(b, target, pointer+"/frame", "Frame", "string", originalFrame, "")
+		a.contentTextureField(b, target, framePath, "Frame", "string", originalFrame, "")
 		return
 	}
-	p := workspaceContentProperty{Label: "Frame", Options: options, Values: options}
+	id, frame := a.contentFieldValue(b, target, framePath, "string", originalFrame)
+	b.open("div", framePath, "class", "content-property")
+	b.text("label", id, "Frame", "for", id)
+	b.open("select", id, "id", id)
 	if frame == "" {
-		p.Options = append([]string{"Choose a frame"}, options...)
-		p.Values = append([]string{""}, options...)
+		b.option("", "Choose a frame", frame)
 	}
-	b.open("div", pointer+"/frame", "class", "content-property")
-	a.contentOptions(b, target, pointer+"/frame", &p, "string", originalFrame)
+	for _, name := range options {
+		b.option(name, name, frame)
+	}
+	b.close()
 	b.close()
 }
 

@@ -19,7 +19,7 @@ func Serialize(world *ecs.World, page ecs.Entity) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return markup.HTML(root.node), nil
+	return root.Serialize()
 }
 
 // Serialize serializes this retained node and all of its descendants as HTML
@@ -27,6 +27,10 @@ func Serialize(world *ecs.World, page ecs.Entity) (string, error) {
 func (n Node) Serialize() (string, error) {
 	if !n.valid() {
 		return "", errors.New("ecs: html node is invalid")
+	}
+	if state := n.world.GetRef[htmlRenderState](n.owner); state != nil && n.node == state.Root {
+		// Metadata is stripped and live edits may have removed most of the source.
+		return markup.HTMLWithSizeHint(n.node, min(len(state.Source), 1<<20)), nil
 	}
 	return markup.HTML(n.node), nil
 }

@@ -22,12 +22,12 @@ import (
 	htmlui "github.com/onix-engine/onix/ui/html"
 )
 
-func writeModuleResourcePackages(root, directory, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
+func writeModuleResourcePackages(directory, output string, options resourcePackageOptions) (resource.Catalog, []byte, error) {
 	build, err := collectModuleBuild(directory, options.Mode)
 	if err != nil {
 		return resource.Catalog{}, nil, err
 	}
-	return build.writePackages(root, output, options)
+	return build.writePackages(output, options)
 }
 
 func moduleBuildFile(t *testing.T, directory, name, source string) {
@@ -190,7 +190,7 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), "publish")
-	catalog, _, err := writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
+	catalog, _, err := writeModuleResourcePackages(d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	cached, _, err := writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
+	cached, _, err := writeModuleResourcePackages(d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestModuleBuildBinaryPackagesIncludeAllScenesAndReuseDefinitions(t *testing
 		t.Fatal("cached package changed")
 	}
 	moduleBuildFile(t, d, "asset/custom/value.dat", "changed")
-	_, _, err = writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
+	_, _, err = writeModuleResourcePackages(d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformWeb})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +564,7 @@ func TestModuleBuildAtlasFrameNamesAreNotFileDependencies(t *testing.T) {
 		t.Fatal("atlas frame identity treated as a source file", err)
 	}
 	output := t.TempDir()
-	if _, _, err := writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
+	if _, _, err := writeModuleResourcePackages(d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := resource.OpenManager(output)
@@ -707,7 +707,7 @@ func TestModulePackagesPreserveUltraHDRJPEGWithTextureCompression(t *testing.T) 
 		}
 	}
 	output := filepath.Join(t.TempDir(), "publish")
-	if _, _, err := writeModuleResourcePackages(d, d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
+	if _, _, err := writeModuleResourcePackages(d, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := resource.OpenManager(output)
@@ -732,7 +732,7 @@ func TestModulePackagesPreserveThemedSVGWithTextureCompression(t *testing.T) {
 	moduleBuildFile(t, directory, "a/resources/themed.svg", string(themed))
 	moduleBuildFile(t, directory, "a/resources/static.svg", strings.ReplaceAll(string(themed), "currentColor", "#ffffff"))
 	output := filepath.Join(t.TempDir(), "publish")
-	if _, _, err := writeModuleResourcePackages(directory, directory, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
+	if _, _, err := writeModuleResourcePackages(directory, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux}); err != nil {
 		t.Fatal(err)
 	}
 	manager, err := resource.OpenManager(output)
@@ -791,7 +791,7 @@ func TestModulePackagesReuseCompiledProjectAndShaderOwner(t *testing.T) {
 	moduleBuildFile(t, dir, "resources/project.json", "null")
 	moduleBuildFile(t, dir, "resources/packages.json", "null")
 	output := t.TempDir()
-	catalog, _, err := build.writePackages(dir, output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux})
+	catalog, _, err := build.writePackages(output, resourcePackageOptions{Mode: BuildModeRelease, Platform: BuildPlatformLinux})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -874,7 +874,7 @@ func TestRemotePackageOutputAndCachedBuild(t *testing.T) {
 	remote := filepath.Join(dir, "dist", "remote", string(options.Platform)+"-"+string(options.Mode), "level.dat")
 	for range 2 {
 		output := t.TempDir()
-		catalog, _, err := writeModuleResourcePackages(dir, dir, output, options)
+		catalog, _, err := writeModuleResourcePackages(dir, output, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -894,6 +894,52 @@ func TestRemotePackageOutputAndCachedBuild(t *testing.T) {
 		}
 		if err := os.Remove(remote); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestResourcesOnlyUpdatesPackagesAndPreservesApp(t *testing.T) {
+	dir := moduleBuildFixture(t)
+	options := DefaultBuildOptions(dir)
+	options.Platform, options.Mode, options.ResourcesOnly = BuildPlatformWeb, BuildModeRelease, true
+	const asset = "asset/custom/value.dat"
+	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"level","include":["asset/**"]}]}`)
+	preserved := []string{"dist/web/resources/main.wasm", "dist/web/resources/base.dat", "onix_generated.go"}
+	for _, path := range preserved {
+		moduleBuildFile(t, dir, path, "unchanged")
+	}
+	for _, content := range []string{"initial", "updated content"} {
+		moduleBuildFile(t, dir, asset, content)
+		output, err := BuildProject(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager, err := resource.OpenManager(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.Load("level"); err != nil {
+			t.Fatal(err)
+		}
+		data, err := manager.ReadFile(asset)
+		if err != nil || string(data) != content {
+			t.Fatalf("read %q, want %q, err %v", data, content, err)
+		}
+		if err := manager.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moduleBuildFile(t, dir, "resources/packages.json", `{"packages":[{"name":"level","include":["asset/**"],"url":"https://example.com/level.dat"}]}`)
+	output, err := BuildProject(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(output, "level.dat")); !os.IsNotExist(err) || !isRegularFile(filepath.Join(dir, "dist", "remote", "web-release", "level.dat")) {
+		t.Fatal("level.dat should only be published in the remote directory")
+	}
+	for _, path := range preserved {
+		if data, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(data) != "unchanged" {
+			t.Fatalf("modified %s: %q, %v", path, data, err)
 		}
 	}
 }

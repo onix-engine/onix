@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -14,11 +15,6 @@ type editorDialogComponentProps struct {
 	Frame *editorDialogFrame
 }
 type editorDialogComponentState struct{ styles editorViewStrings }
-
-type editorDialogAttr struct {
-	Name  string
-	Value string
-}
 
 type editorDialogElement struct {
 	Type        string
@@ -38,7 +34,7 @@ type editorDialogElement struct {
 	AriaLabel   string
 	AriaPressed string
 	Children    []html.VNode
-	Attrs       []editorDialogAttr
+	Attrs       []html.VNodeAttribute
 	RemoveAttrs []string
 	CheckedSet  bool
 	TextSet     bool
@@ -56,18 +52,10 @@ type editorDialogElement struct {
 	Authored    bool
 }
 
-type editorDialogDynamic struct {
-	Tag      string
-	Text     string
-	Attrs    []editorDialogAttr
-	Children []html.VNode
-	Key      uint64
-}
-
 type editorDialogSelect struct {
-	ID       string
-	Selected string
-	Options  []string
+	ID      string
+	Options []html.VNode
+	attrs   []html.VNodeAttribute
 }
 
 // editorDialogFrame is the retained data model for one dialog render. The UI
@@ -75,9 +63,9 @@ type editorDialogSelect struct {
 // DOM writes and control lifetime.
 type editorDialogFrame struct {
 	Elements map[string]*editorDialogElement
-	Dynamic  []editorDialogDynamic
+	Alert    []html.VNode
 	Selects  []editorDialogSelect
-	Scratch  []html.VNode
+	names    []string
 	styles   editorViewStrings
 	Root     rect
 	Panel    rect
@@ -95,9 +83,13 @@ func (f *editorDialogFrame) reset(root, panel rect) {
 		element.Hidden, element.HiddenSet = true, true
 		element.Style = "display:none !important"
 	}
-	f.Dynamic = f.Dynamic[:0]
+	if len(f.Alert) > 0 {
+		f.Alert[0].Text = ""
+		f.Alert = f.Alert[:0]
+	}
 	f.Selects = f.Selects[:0]
-	f.Scratch = f.Scratch[:0]
+	clear(f.names)
+	f.names = f.names[:0]
 }
 
 func (f *editorDialogFrame) element(id string) *editorDialogElement {
@@ -112,33 +104,42 @@ func (f *editorDialogFrame) element(id string) *editorDialogElement {
 	return element
 }
 
-func (f *editorDialogFrame) dynamic(element editorDialogDynamic) {
-	f.Dynamic = append(f.Dynamic, element)
-}
-
 func (f *editorDialogFrame) selectElement(id string, options []string, selected string) {
 	element := f.element(id)
 	element.Selected, element.SelectedSet = selected, true
-	for index := range f.Selects {
-		if f.Selects[index].ID != id {
-			continue
-		}
-		f.Selects[index].Options = append(f.Selects[index].Options[:0], options...)
-		f.Selects[index].Selected = selected
-		return
+	i := 0
+	for i < len(f.Selects) && f.Selects[i].ID != id {
+		i++
 	}
-	selectFrame := editorDialogSelect{ID: id, Selected: selected}
-	selectFrame.Options = append(selectFrame.Options, options...)
-	f.Selects = append(f.Selects, selectFrame)
+	if i == len(f.Selects) {
+		f.Selects = slices.Grow(f.Selects, 1)[:i+1]
+	}
+	// Keyed copies the nodes, but their attributes must outlive this render.
+	s := &f.Selects[i]
+	s.ID = id
+	clear(s.Options)
+	clear(s.attrs)
+	s.Options = slices.Grow(s.Options[:0], len(options))
+	s.attrs = slices.Grow(s.attrs[:0], 2*len(options))
+	for index, option := range options {
+		start := len(s.attrs)
+		s.attrs = append(s.attrs, html.VNodeAttribute{Name: "value", Value: option})
+		if option == selected {
+			s.attrs = append(s.attrs, html.VNodeAttribute{Name: "selected"})
+		}
+		s.Options = append(s.Options, html.VNode{Key: uint64(index + 1), Tag: "option", Text: option, Attributes: s.attrs[start:len(s.attrs):len(s.attrs)]})
+	}
 }
 
-func editorDialogDynamicKey(id string) uint64 {
-	value := uint64(14695981039346656037)
-	for index := 0; index < len(id); index++ {
-		value ^= uint64(id[index])
-		value *= 1099511628211
-	}
-	return value
+func (f *editorDialogFrame) showError(message string, bounds rect) {
+	f.Alert = slices.Grow(f.Alert[:0], 1)[:1]
+	node := &f.Alert[0]
+	node.Key, node.Tag, node.Text = 1, "span", message
+	node.Attributes = append(node.Attributes[:0],
+		html.VNodeAttribute{Name: "id", Value: "workspace-dialog-error"},
+		html.VNodeAttribute{Name: "role", Value: "alert"},
+		html.VNodeAttribute{Name: "style", Value: f.styles.rectStyleExtra(bounds, ";color:#f38b9c;overflow:auto;pointer-events:auto")},
+	)
 }
 
 func (b *editorViewStrings) dialogRoot(view *html.View, root rect) {
@@ -243,22 +244,9 @@ func renderEditorDialogComponent(context html.RenderContext[editorDialogComponen
 			view.Text(element.ID, element.Text)
 		}
 	}
-	if len(frame.Dynamic) > 0 {
-		for _, dynamic := range frame.Dynamic {
-			frame.Scratch = append(frame.Scratch, editorDialogVNode(dynamic))
-		}
-	}
-	view.Keyed("content", frame.Scratch)
+	view.Keyed("content", frame.Alert)
 	for _, selectFrame := range frame.Selects {
-		frame.Scratch = frame.Scratch[:0]
-		for index, option := range selectFrame.Options {
-			attrs := []html.VNodeAttribute{{Name: "value", Value: option}}
-			if option == selectFrame.Selected {
-				attrs = append(attrs, html.VNodeAttribute{Name: "selected", Value: ""})
-			}
-			frame.Scratch = append(frame.Scratch, html.VNode{Key: uint64(index + 1), Tag: "option", Text: option, Attributes: attrs})
-		}
-		view.Keyed(selectFrame.ID, frame.Scratch)
+		view.Keyed(selectFrame.ID, selectFrame.Options)
 	}
 }
 
@@ -304,18 +292,6 @@ func updateEditorDialogComponent(context *html.ComponentContext[editorDialogComp
 			}
 		}
 	}
-}
-
-func editorDialogVNode(dynamic editorDialogDynamic) html.VNode {
-	attrs := make([]html.VNodeAttribute, len(dynamic.Attrs))
-	for index, attr := range dynamic.Attrs {
-		attrs[index] = html.VNodeAttribute{Name: attr.Name, Value: attr.Value}
-	}
-	children := dynamic.Children
-	if dynamic.Text != "" {
-		return html.VNode{Key: dynamic.Key, Tag: dynamic.Tag, Text: dynamic.Text, Attributes: attrs}
-	}
-	return html.VNodeElement(dynamic.Key, dynamic.Tag, attrs, children)
 }
 
 type editorDialogDefinitionCache struct {

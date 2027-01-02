@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/onix-engine/onix/internal/htmlfeatures"
 	uinode "github.com/onix-engine/onix/scene/node"
@@ -33,6 +34,17 @@ func InitializeDocument(root *uinode.Node, visit func(*uinode.Node), keep func(*
 	if htmlfeatures.Forms && radios != nil {
 		radios.finish(root)
 	}
+}
+
+// PasswordMask shares the common lengths between layout and live controls.
+func PasswordMask(value string) string {
+	const group = "••••••••••••••••"
+	const mask = group + group + group + group
+	n := utf8.RuneCountInString(value)
+	if n <= len(mask)/len("•") {
+		return mask[:n*len("•")]
+	}
+	return strings.Repeat("•", n)
 }
 
 func HasInputType(node *uinode.Node, inputType string) bool {

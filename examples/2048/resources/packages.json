@@ -3,6 +3,8 @@
     "omitUnusedSpriteLayers": true,
     "omitUnusedEffectSnapshots": true,
     "omitUnusedTextLayout": true,
+    "omitUnusedUILayout": true,
+    "omitUnusedUIScroll": true,
     "omitUnusedCFFGlyphs": true,
     "omitPNGGlyphs": true
   },

@@ -28,6 +28,13 @@ type renderHierarchy2DCacheScratch struct{}
 type renderHierarchy2DCache struct {
 	hierarchy  *Hierarchy
 	sparse     map[ecs.Entity]renderHierarchy2DInfo
+	layers     ecs.ComponentBinding[RenderLayers]
+	order      ecs.ComponentBinding[RenderOrder2D]
+	layer      ecs.ComponentBinding[SceneLayer]
+	group      ecs.ComponentBinding[PainterGroup2D]
+	target     ecs.ComponentBinding[UITargetCamera]
+	stack      ecs.ComponentBinding[UIStackIndex]
+	anchor     ecs.ComponentBinding[Anchor]
 	values     entitycache.Store[renderHierarchy2DInfo]
 	retention  reuse.MapRetention
 	population int
@@ -67,6 +74,15 @@ func (c *renderHierarchy2DCache) MaintainCache() {
 // frameRenderHierarchy2DCachePtr retains inherited state until its inputs change.
 func frameRenderHierarchy2DCachePtr(world *ecs.World) *renderHierarchy2DCache {
 	cache := world.FrameValue[renderHierarchy2DCacheScratch, renderHierarchy2DCache]()
+	if cache.hierarchy == nil {
+		cache.layers = world.BindComponent[RenderLayers]()
+		cache.order = world.BindComponent[RenderOrder2D]()
+		cache.layer = world.BindComponent[SceneLayer]()
+		cache.group = world.BindComponent[PainterGroup2D]()
+		cache.target = world.BindComponent[UITargetCamera]()
+		cache.stack = world.BindComponent[UIStackIndex]()
+		cache.anchor = world.BindComponent[Anchor]()
+	}
 	cache.hierarchy = HierarchyFor(world)
 	versions := [6]uint64{
 		componentValueVersion[Parent](world), componentValueVersion[SceneLayer](world),
@@ -83,8 +99,9 @@ func frameRenderHierarchy2DCachePtr(world *ecs.World) *renderHierarchy2DCache {
 func renderEntityInfo2D(world *ecs.World, entity ecs.Entity, ui bool, fallback int, cache *renderHierarchy2DCache) renderEntity2DInfo {
 	resolved := cache.resolve(world, entity)
 	if !ui {
-		layers, _ := world.Get[RenderLayers](entity)
-		if order, ok := world.Get[RenderOrder2D](entity); ok {
+		row := world.Row(entity)
+		layers, _ := cache.layers.Get(row)
+		if order, ok := cache.order.Get(row); ok {
 			fallback = int(order)
 		}
 		return renderEntity2DInfo{scene: resolved.scene, group: resolved.group, layers: layers, sortIndex: fallback}
@@ -112,19 +129,20 @@ func (c *renderHierarchy2DCache) resolve(world *ecs.World, entity ecs.Entity) re
 	if parent := c.hierarchy.Parent(entity); parent != 0 {
 		info = c.resolve(world, parent)
 	}
-	if layers, ok := world.Get[RenderLayers](entity); ok {
+	row := world.Row(entity)
+	if layers, ok := c.layers.Get(row); ok {
 		info.layers = layers
 	}
-	if layer, ok := world.Get[SceneLayer](entity); ok {
+	if layer, ok := c.layer.Get(row); ok {
 		info.scene = layer
 	}
-	if group, ok := world.Get[PainterGroup2D](entity); ok {
+	if group, ok := c.group.Get(row); ok {
 		info.group = uint64(group)
 	}
-	if target, ok := world.Get[UITargetCamera](entity); ok {
+	if target, ok := c.target.Get(row); ok {
 		info.target = target.Entity
 	}
-	if stack, ok := world.Get[UIStackIndex](entity); ok {
+	if stack, ok := c.stack.Get(row); ok {
 		info.stack, info.hasStack = int(stack), true
 	}
 	c.setValue(entity, info)

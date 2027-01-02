@@ -5,6 +5,7 @@ import (
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/uifeatures"
 	"github.com/onix-engine/onix/project"
 	"github.com/onix-engine/onix/scene"
 	"github.com/onix-engine/onix/scene/render3d"
@@ -188,6 +189,9 @@ func (AnimationsContent) contentFeature() contentSupport {
 type LayoutContent struct{}
 
 func (LayoutContent) contentFeature() contentSupport {
+	if !uifeatures.NativeLayout {
+		return contentSupport{}
+	}
 	return contentSupport{features: project.ModContentLayout, append: (*project.Resources).AppendModContentLayout, layout: ui.UpdateLayout}
 }
 
@@ -200,7 +204,15 @@ func (TrailsContent) contentFeature() contentSupport {
 type HTMLContent struct{}
 
 func (HTMLContent) contentFeature() contentSupport {
-	return contentSupport{features: project.ModContentHTML, registerText: scene.RegisterTextLayout2D, append: (*project.Resources).AppendModContentHTML, syncHTML: ui.SyncHTML, layout: ui.UpdateLayout, release: html.Release, controlID: func(w *ecs.World, e ecs.Entity) string { c, _ := w.Get[html.Control](e); return c.ID }}
+	s := contentSupport{
+		features: project.ModContentHTML, registerText: scene.RegisterTextLayout2D,
+		append: (*project.Resources).AppendModContentHTML, syncHTML: ui.SyncHTML, release: html.Release,
+		controlID: func(w *ecs.World, e ecs.Entity) string { c, _ := w.Get[html.Control](e); return c.ID },
+	}
+	if uifeatures.NativeLayout {
+		s.layout = ui.UpdateLayout
+	}
+	return s
 }
 
 type ParticlesContent struct{}

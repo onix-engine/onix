@@ -64,7 +64,16 @@ func (e *encoder) write(n *node.Node) {
 			}
 		}
 	}
-	for _, child := range n.Children {
+	children := n.Children
+	// Sample the first child of a long list during encoding. Bound both
+	// factors so an unusually large first item cannot inflate the estimate.
+	if len(children) >= 16 && out.Cap() < 256 {
+		start := out.Len()
+		e.write(children[0])
+		children = children[1:]
+		out.Grow(min(len(children), 8192) * min(out.Len()-start, 128))
+	}
+	for _, child := range children {
 		e.write(child)
 	}
 	if n.Type == node.ElementNode {

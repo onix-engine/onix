@@ -62,17 +62,19 @@ func writeHighlightedCodeBlock(writer util.BufWriter, block *ast.FencedCodeBlock
 		return false
 	}
 	writeMarkdownCodeBlockStart(writer, language, true)
+	// RawWrite takes a byte slice. Share a single conversion across all tokens.
+	data := []byte(code)
 	var offset uint32
 	for _, r := range tokens.Ranges {
-		htmlrenderer.DefaultWriter.RawWrite(writer, []byte(code[offset:r.Start]))
+		htmlrenderer.DefaultWriter.RawWrite(writer, data[offset:r.Start])
 		_, _ = writer.WriteString(`<span class="syntax-token" style="`)
 		_, _ = writer.WriteString(tokens.Kinds[r.Kind].CSS)
 		_, _ = writer.WriteString(`">`)
-		htmlrenderer.DefaultWriter.RawWrite(writer, []byte(code[r.Start:r.End]))
+		htmlrenderer.DefaultWriter.RawWrite(writer, data[r.Start:r.End])
 		_, _ = writer.WriteString("</span>")
 		offset = r.End
 	}
-	htmlrenderer.DefaultWriter.RawWrite(writer, []byte(code[offset:]))
+	htmlrenderer.DefaultWriter.RawWrite(writer, data[offset:])
 	_, _ = writer.WriteString("</code></pre>\n")
 	return true
 }

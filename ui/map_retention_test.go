@@ -106,3 +106,81 @@ func TestPartIndexMapRetentionPreservesLookupAndFramePeaks(t *testing.T) {
 		t.Fatal("lookup failed to rebuild an idle cache")
 	}
 }
+
+func TestWidgetMetricsRefreshAcrossScopesAndMaintenance(t *testing.T) {
+	world := ecs.NewWorld()
+	owners := world.NewSpawner2[Menu, Selector]()
+	owner := owners.Spawn(Menu{}, Selector{})
+	items := world.NewSpawner2[Item[Menu], SelectorItem]()
+	first := items.Spawn(Item[Menu]{Owner: owner}, SelectorItem{Owner: owner, Label: "first"})
+	second := items.Spawn(Item[Menu]{Owner: owner}, SelectorItem{Owner: owner, Label: "second"})
+	check := func(count int, want string) {
+		t.Helper()
+		m := collectSyncMetrics(world)
+		if m.menus[owner].count != count || m.selectors[owner].count != count || collectSelectorLabels(world)[owner] != want {
+			t.Fatalf("stale menu or selector in query scope, want %d and %q", count, want)
+		}
+		m.selectors[owner] = selectorMetrics{}
+	}
+	check(2, "first")
+	check(2, "first")
+	var scope ecs.QueryScope
+	scope.Reset([]ecs.Entity{owner, first})
+	world.SetQueryScope(&scope)
+	check(1, "first")
+	scope.Reset([]ecs.Entity{owner, second})
+	check(1, "second")
+	world.GetMut[SelectorItem](second).Label = "edited"
+	check(1, "edited")
+	world.SetQueryScope(nil)
+	check(2, "first")
+	labels := selectorIndexFor(world)
+	menus := world.ScopeValue[Menu, menuMetricCache]()
+	for range reuse.RetentionFrames + 1 {
+		world.Maintain()
+	}
+	if labels.labels != nil || labels.counts != nil || menus.metrics.menus != nil {
+		t.Fatal("unused metrics retained their maps")
+	}
+	check(2, "first")
+}
+
+func TestTreeTopologyRefreshesAfterCollapseAndScopeReset(t *testing.T) {
+	world := ecs.NewWorld()
+	trees := world.NewSpawner2[Tree[int], scene.Size2D]()
+	tree := trees.Spawn(Tree[int]{Width: 120, RowHeight: 20}, scene.Size2D{})
+	nodes := world.NewSpawner1[TreeNode[int]]()
+	parent := nodes.Spawn(TreeNode[int]{Tree: tree, ID: 1, Expanded: true})
+	child := nodes.Spawn(TreeNode[int]{Tree: tree, ID: 2, Parent: 1, HasParent: true, Order: 1})
+	system := SyncTreeSystem[int]("")
+	check := func(height float32) {
+		t.Helper()
+		if err := system.Run(world); err != nil {
+			t.Fatal(err)
+		}
+		if got := world.GetRef[scene.Size2D](tree).Height; got != height {
+			t.Fatalf("tree height %g, want %g", got, height)
+		}
+	}
+	check(40)
+	world.GetMut[TreeNode[int]](parent).Expanded = false
+	check(20)
+	world.GetMut[TreeNode[int]](parent).Expanded = true
+	var scope ecs.QueryScope
+	world.SetQueryScope(&scope)
+	scope.Reset([]ecs.Entity{tree, child})
+	check(0)
+	scope.Reset([]ecs.Entity{tree, parent, child})
+	check(40)
+	world.SetQueryScope(nil)
+	world.Despawn(child)
+	check(20)
+	cache := world.ScopeValue[treeNodesScratch[int], treeTopology[int]]()
+	for range reuse.RetentionFrames + 1 {
+		world.Maintain()
+	}
+	if cache.rows != nil {
+		t.Fatal("unused tree retained its rows")
+	}
+	check(20)
+}

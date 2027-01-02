@@ -123,3 +123,38 @@ func TestTextBufferRandomBatchDelta(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleTextEditMatchesDocument(t *testing.T) {
+	for _, initial := range []string{"", "abc", "一😀二", "a\xffb"} {
+		for _, text := range []string{"x", "😀界", "a\r\nb", "\t", "\xff"} {
+			edits := []TextEdit{{Text: text}}
+			for _, sel := range [][2]int{{-1, 0}, {1, 1}, {2, 1}, {3, 9}, {-1, 9}} {
+				for _, limit := range []int{0, 2, 4} {
+					for _, multiline := range []bool{false, true} {
+						var buffer TextBuffer
+						want, caret, submits := buffer.ApplyTextEditsInRange(initial, sel[0], sel[1], limit, multiline, edits)
+						got, pos, count := ApplyTextEditsInRange(initial, sel[0], sel[1], limit, multiline, edits)
+						if got != want || pos != caret || count != submits {
+							t.Fatalf("%q + %q, selection %v limit %d multiline %t: got (%q,%d,%d), want (%q,%d,%d)", initial, text, sel, limit, multiline, got, pos, count, want, caret, submits)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestTextBufferUnchangedReplacementKeepsSnapshot(t *testing.T) {
+	var buffer TextBuffer
+	value := "a界" + strings.Repeat("b", 4096)
+	buffer.Sync(value)
+	retained := buffer.RetainedBytes()
+	if n := testing.AllocsPerRun(100, func() {
+		got, caret, _ := buffer.ApplyTextEditsInRange(value, 2, 1, 0, true, []TextEdit{{Text: "界"}})
+		if unsafe.StringData(got) != unsafe.StringData(value) || caret != 2 {
+			t.Fatal("unchanged selection replacement lost its snapshot or caret")
+		}
+	}); n != 0 || buffer.RetainedBytes() != retained {
+		t.Fatalf("unchanged replacement allocated %g times or grew the arena", n)
+	}
+}

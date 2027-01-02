@@ -77,7 +77,7 @@ func TestModuleResourceProgressListsPackagesAndCachedRestores(t *testing.T) {
 	options := resourcePackageOptions{Mode: BuildModeDebug, Platform: BuildPlatformWeb, Progress: func(p BuildProgress) { events = append(events, p) }}
 	for attempt := range 2 {
 		events = events[:0]
-		catalog, _, err := writeModuleResourcePackages(directory, directory, filepath.Join(t.TempDir(), "publish"), options)
+		catalog, _, err := writeModuleResourcePackages(directory, filepath.Join(t.TempDir(), "publish"), options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -289,5 +289,43 @@ func TestBuildProgressOnlyDirtiesDialogOnChange(t *testing.T) {
 	a.updateBuildProgress()
 	if !a.progressDirty {
 		t.Fatal("elapsed time did not trigger a refresh")
+	}
+}
+
+func TestWorkspaceBuildResourcesOnly(t *testing.T) {
+	a := workspaceEditorFixture(t)
+	world := ecs.NewWorld()
+	a.action("debug.build")
+	syncWorkspaceTest(t, a, world)
+	click := func(id string) { workspaceDialogTestEvent(t, a, world, id, "", htmlui.EventClick) }
+	click("build-platform-android")
+	click("build-mode-release")
+	a.buildOptions.AndroidMinSDK = 0
+	click("build-resources-only")
+	dialog := a.dialogUI.htmlDialogs["build"]
+	want := filepath.Join(a.Document.ProjectDir, "dist", "resources", "android-release")
+	if !strings.Contains(titlebarButtonTag(t, world, dialog, "build-submit"), ">Build Resources<") || a.buildOptions.outputDir() != want {
+		t.Fatalf("unexpected resource build action for %s", a.buildOptions.outputDir())
+	}
+	if field, ok := htmlui.NodeByID(world, dialog, htmlDialogFieldID("build", buildAndroidSDKField)); ok {
+		if _, visible := field.Bounds(); visible {
+			t.Fatal("resource export still displays SDK settings")
+		}
+	}
+	click("build-submit")
+	for a.buildDone != nil {
+		time.Sleep(time.Millisecond)
+		a.updateModuleBuild()
+	}
+	if a.activeWorkspaceDialog() != "build-success" || a.buildArtifact != want || a.buildDirectory != want || !isRegularFile(filepath.Join(want, "catalog.bin")) {
+		t.Fatal(a.status, a.buildError)
+	}
+	syncWorkspaceTest(t, a, world)
+	click("build-success-ok")
+	a.action("debug.build")
+	syncWorkspaceTest(t, a, world)
+	click("build-full-project")
+	if a.buildOptions.ResourcesOnly || a.buildOptions.outputDir() != filepath.Join(a.Document.ProjectDir, "dist", "android") {
+		t.Fatal("could not return to full project build")
 	}
 }

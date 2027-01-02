@@ -12,6 +12,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/font"
 	"github.com/onix-engine/onix/graphics"
+	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/mgl32"
 	"github.com/onix-engine/onix/render"
 	onixtext "github.com/onix-engine/onix/text"
@@ -164,6 +165,7 @@ type Text2D struct {
 	prelayoutActive bool
 	prelayoutSeen   bool
 	prelayoutStale  bool
+	glyphRefit      uint8
 }
 
 type TextPrelayout2D struct {
@@ -568,6 +570,7 @@ func collectText2D(c *graphics.Canvas2D, world *ecs.World, snapshots *renderSnap
 }
 
 func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
+	device := graphics.DeviceFor(world)
 	for entity, access := range world.Query3[SpriteTrail2D, T, Visibility]().All {
 		trail := access.A.Ref()
 		visibility := access.C.Ref()
@@ -576,7 +579,7 @@ func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGloba
 			continue
 		}
 		info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-		material := material2DForEntity(world, entity)
+		material := readMaterial2D(world, entity, snapshots.readers)
 		for sampleIndex := range trail.samples {
 			sample := trail.sample(sampleIndex)
 			if !renderItemWithinClip2D(sample.transform, sample.anchor, sample.width, sample.height, ui, sample.clip) {
@@ -584,7 +587,7 @@ func (snapshots *renderSnapshots2D) appendSpriteTrailRenderItems2D[T renderGloba
 			}
 			sprite := sample.sprite
 			sprite.Alpha *= trail.alphaAt(sample.age)
-			if !spriteDrawable2D(&sprite, graphics.DeviceFor(world)) {
+			if !spriteDrawable2D(&sprite, device) {
 				continue
 			}
 			items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), snapshots.addMaterial(material), sample.anchor, sample.transform, sample.clip, sample.width, sample.height, ui, info.sortIndex)
@@ -609,12 +612,12 @@ func (snapshots *renderSnapshots2D) appendSpriteItem2D(world *ecs.World, hierarc
 	if width <= 0 || height <= 0 {
 		return items
 	}
-	anchor := anchorForEntity2D(world, entity)
+	anchor, _ := hierarchy.anchor.Get(world.Row(entity))
 	if !renderItemWithinClip2D(matrix, anchor, width, height, ui, clip) {
 		return items
 	}
 	info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-	return appendSprite2D(items, entity, &info, snapshots.capture(sprite, snapshots.addSprite), snapshots.addMaterial(material2DForEntity(world, entity)), anchor, matrix, clip, width, height, ui, info.sortIndex)
+	return appendSprite2D(items, entity, &info, snapshots.capture(sprite, snapshots.addSprite), snapshots.addMaterial(readMaterial2D(world, entity, snapshots.readers)), anchor, matrix, clip, width, height, ui, info.sortIndex)
 }
 
 func (snapshots *renderSnapshots2D) appendSpriteLayerRenderItems2D[T renderGlobalTransform2D](world *ecs.World, hierarchy *renderHierarchy2DCache, items []renderItem2D, ui bool) []renderItem2D {
@@ -637,11 +640,12 @@ func (snapshots *renderSnapshots2D) appendSpriteLayers2D(world *ecs.World, hiera
 		return items
 	}
 	info := renderEntityInfo2D(world, entity, ui, 0, hierarchy)
-	material := material2DForEntity(world, entity)
+	material := readMaterial2D(world, entity, snapshots.readers)
+	device := graphics.DeviceFor(world)
 	for index := range layers.Layers {
 		layer := &layers.Layers[index]
 		width, height := layer.Sprite.Size()
-		if !layer.Visible || !spriteDrawable2D(&layer.Sprite, graphics.DeviceFor(world)) || width <= 0 || height <= 0 {
+		if !layer.Visible || !spriteDrawable2D(&layer.Sprite, device) || width <= 0 || height <= 0 {
 			continue
 		}
 		matrix := rootMatrix.Mul4(layers.LayerMatrix(index))
@@ -1364,6 +1368,7 @@ func (t *Text2D) rebuildGlyphWindow() {
 			previous, hasItem = character, true
 		}
 	}
+	t.finishGlyphWindow()
 	t.glyphlessLayout = false
 	t.lastGlyphBand = t.glyphBand
 }
@@ -1372,6 +1377,7 @@ func (t *Text2D) invalidateFace() {
 	t.changed = true
 	t.cache = nil
 	t.glyphs = nil
+	t.glyphRefit = 0
 	t.outlineGlyphs = nil
 	t.measurementValid = false
 	if t.face != nil {
@@ -1395,10 +1401,35 @@ func textRasterScale(c *graphics.Canvas2D, transform *mgl32.Mat4, ui bool) float
 	return normalizeTextRasterScale(scale)
 }
 
+// Release the first large peak immediately. If the next layout grows back,
+// keep that buffer across one small window. Repeated small windows still
+// shrink it, and very large documents never enter the reuse cycle.
+func (t *Text2D) finishGlyphWindow() {
+	const (
+		shrunk  = 1
+		regrown = 2
+	)
+	if cap(t.glyphs) <= 2*len(t.glyphs)+4096 {
+		if t.glyphRefit != 0 && len(t.glyphs) > 4096 {
+			t.glyphRefit = regrown
+		} else {
+			t.glyphRefit = 0
+		}
+		return
+	}
+	if t.glyphRefit != regrown || cap(t.glyphs) > 32768 {
+		t.glyphs = trimLayoutBuffer(t.glyphs)
+		t.outlineGlyphs = trimLayoutBuffer(t.outlineGlyphs)
+	}
+	t.glyphRefit = shrunk
+}
+
 func (t *Text2D) resetGlyphBuffers(records int) {
-	t.glyphs = resetLayoutBuffer(t.glyphs, records)
+	// The count can be an upper bound. Decide whether to shrink once
+	// the actual visible glyph count is known.
+	t.glyphs = reuse.Resize(t.glyphs, records)[:0]
 	if validOutlineWidth(t.OutlineWidth) {
-		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, records)
+		t.outlineGlyphs = reuse.Resize(t.outlineGlyphs, records)[:0]
 	} else {
 		t.outlineGlyphs = nil
 	}
@@ -1761,9 +1792,8 @@ func (t *Text2D) buildLayout(withGlyphs bool) bool {
 		}
 		finishLine()
 	}
-	if edited == nil && withGlyphs && t.glyphBand.valid {
-		t.glyphs = trimLayoutBuffer(t.glyphs)
-		t.outlineGlyphs = trimLayoutBuffer(t.outlineGlyphs)
+	if withGlyphs {
+		t.finishGlyphWindow()
 	}
 	t.lineCount = len(t.lines)
 	alignmentWidth := t.layoutWidth
@@ -1877,7 +1907,14 @@ func (t *Text2D) buildPrelayout(withGlyphs bool) bool {
 		baseline: baseline, width: t.layoutWidth, height: t.layoutHeight, advance: t.layoutWidth, end: t.Value.Len(),
 	})
 	t.glyphLineHeight = t.layoutHeight
-	t.resetGlyphBuffers(len(t.Prelayout.Glyphs))
+	t.glyphRefit = 0
+	count := len(t.Prelayout.Glyphs)
+	t.glyphs = resetLayoutBuffer(t.glyphs, count)
+	if validOutlineWidth(t.OutlineWidth) {
+		t.outlineGlyphs = resetLayoutBuffer(t.outlineGlyphs, count)
+	} else {
+		t.outlineGlyphs = nil
+	}
 	if withGlyphs {
 		t.glyphs, t.outlineGlyphs = appendPrelayoutGlyphs(t.glyphs, t.outlineGlyphs, t.Prelayout, t.cache, rasterScale, t.Value, t.OutlineWidth)
 	}

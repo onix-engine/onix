@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
@@ -85,7 +86,13 @@ type markdownSyncEntry struct {
 
 type markdownEntriesScratch struct{}
 
+type markdownCSS struct {
+	text  string
+	style MarkdownStyle
+}
+
 type markdownRuntime struct {
+	lastCSS    atomic.Pointer[markdownCSS]
 	document   goldmark.Markdown
 	background string
 	css        string
@@ -97,7 +104,8 @@ var markdownRuntimeValue markdownRuntime
 func markdownRuntimeFor() *markdownRuntime {
 	markdownRuntimeOnce.Do(func() {
 		background, css := markdownCodeColors()
-		runtime := &markdownRuntime{background: background, css: css}
+		runtime := &markdownRuntimeValue
+		runtime.background, runtime.css = background, css
 		runtime.document = goldmark.New(
 			goldmark.WithExtensions(extension.GFM),
 			goldmark.WithParserOptions(
@@ -111,7 +119,6 @@ func markdownRuntimeFor() *markdownRuntime {
 			),
 		)
 		runtime.document.SetRenderer(markdownHTMLRenderer{runtime.document.Renderer()})
-		markdownRuntimeValue = *runtime
 	})
 	return &markdownRuntimeValue
 }
@@ -426,9 +433,21 @@ type markdownHTMLWriter struct {
 	ordinals []int
 }
 
+var markdownHTMLWriters = sync.Pool{New: func() any {
+	return &markdownHTMLWriter{Writer: bufio.NewWriter(nil)}
+}}
+
 func (r markdownHTMLRenderer) Render(dst io.Writer, source []byte, node ast.Node) error {
-	out := markdownHTMLWriter{Writer: bufio.NewWriter(dst)}
-	return r.Renderer.Render(&out, source, node)
+	if buffered, ok := dst.(*bufio.Writer); ok {
+		return r.Renderer.Render(&markdownHTMLWriter{Writer: buffered}, source, node)
+	}
+	out := markdownHTMLWriters.Get().(*markdownHTMLWriter)
+	out.Reset(dst)
+	err := r.Renderer.Render(out, source, node)
+	out.Reset(nil)
+	out.ordinals = out.ordinals[:0]
+	markdownHTMLWriters.Put(out)
+	return err
 }
 
 func renderMarkdownListItem(writer util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -531,9 +550,16 @@ func writeMarkdownCodeBlockStart(writer util.BufWriter, language []byte, highlig
 }
 
 func markdownStylesheet(style MarkdownStyle, runtime *markdownRuntime) string {
+	// Many documents share a theme. Keep just the latest sheet without
+	// retaining fonts or distinguishing surface-only layout settings.
+	style.Font, style.BoldFont = nil, nil
+	style.FontSize, style.DPI, style.StackIndex = 0, 0, 0
+	if last := runtime.lastCSS.Load(); last != nil && last.style == style {
+		return last.text
+	}
 	quote, mathColor := style.Quote.String(), style.Math.String()
 	radius := strconv.FormatFloat(float64(style.Radius), 'g', -1, 64)
-	return `
+	text := `
 *,html,body{color:` + style.Text.String() + `}
 html,body{margin:0;padding:0;background-color:rgba(0,0,0,0)}
 body{width:100%;line-height:1.45}
@@ -570,4 +596,6 @@ tbody tr:nth-child(odd) td{background-color:` + style.TableOddBackground.String(
 
 ` + runtime.css + `
 `
+	runtime.lastCSS.Store(&markdownCSS{text, style})
+	return text
 }

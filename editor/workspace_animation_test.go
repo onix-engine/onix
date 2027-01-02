@@ -1440,3 +1440,57 @@ func TestLocateWorkspaceInstancePointer(t *testing.T) {
 		t.Fatalf("missing instance returned path %q", path)
 	}
 }
+
+func TestWorkspacePlayheadMotionUsesRetainedVisuals(t *testing.T) {
+	a := animationEditorFixture(t)
+	animationClick(t, a, "open")
+	a.syncDraftPreview()
+	a.Preview.Sync(a.previewDocument(), a.Local)
+	if err := a.syncViewport2D(); err != nil {
+		t.Fatal(err)
+	}
+	a.animation.Playing = true
+	for _, zoom := range []float32{1, 3} {
+		a.animation.Zoom = zoom
+		syncAnimationLayoutTest(t, a)
+		ruler, ok := a.animationRulerBounds()
+		if !ok || len(a.animation.Playheads) != 2 {
+			t.Fatal("missing ruler or track playhead")
+		}
+		a.animation.Time = .25
+		a.updateAnimationPlaybackUI()
+		if err := htmlui.Sync(a.world); err != nil {
+			t.Fatal(err)
+		}
+		before := make(map[ecs.Entity]float32)
+		for entity, access := range a.world.Query[scene.UITransform]().All {
+			before[entity] = access.Ref().Translation.X.Value
+		}
+		a.animation.Time = .5
+		a.updateAnimationPlaybackUI()
+		moved := 0
+		for entity, access := range a.world.Query[scene.UITransform]().All {
+			if delta := access.Ref().Translation.X.Value - before[entity]; abs(delta-ruler.W*.25) < .01 {
+				moved++
+			}
+		}
+		if moved != len(a.animation.Playheads) {
+			t.Fatalf("zoom %g moved %d playheads by a quarter of %g", zoom, moved, ruler.W)
+		}
+		if allocs := testing.AllocsPerRun(20, func() {
+			a.animation.Time += .001
+			a.updateAnimationPlaybackUI()
+		}); allocs != 0 {
+			t.Fatalf("visible playheads allocated %g times per tick", allocs)
+		}
+	}
+	a.animation.Time = .5
+	a.updateAnimationPlaybackUI()
+	a.animation.Playing = false
+	a.updateAnimationPlaybackUI()
+	for _, head := range a.animation.Playheads {
+		if style, _ := head.node.Attribute("style"); style != "left:50%" || a.animation.PlayheadOffset {
+			t.Fatalf("pause left a stale position, style=%q", style)
+		}
+	}
+}

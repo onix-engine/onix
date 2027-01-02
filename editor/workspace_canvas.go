@@ -131,7 +131,7 @@ func (a *ModuleEditor) syncCanvas(w *ecs.World) error {
 }
 
 func (a *ModuleEditor) ResolveHTMLImage(name string, width, height float32) (*graphics.Texture, bool) {
-	if icon, ok := strings.CutPrefix(name, "onix-file-icons/"); ok {
+	if icon, ok := strings.CutPrefix(name, editorresources.FileIconPrefix); ok {
 		texture := editorresources.FileIconTexture(icon)
 		return texture, texture != nil
 	}

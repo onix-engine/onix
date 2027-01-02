@@ -138,7 +138,7 @@ func appendUIImageLayer2D(c *graphics.Canvas2D, world *ecs.World, snapshots *ren
 			sprite.Tint = image.Tint
 			sprite.Alpha = image.Alpha
 
-			items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), snapshots.addMaterial(material2DForEntity(world, entity)), anchor, matrix, clip, width, height, true, info.sortIndex)
+			items = appendSprite2D(items, entity, &info, snapshots.addSprite(sprite), snapshots.addMaterial(readMaterial2D(world, entity, snapshots.readers)), anchor, matrix, clip, width, height, true, info.sortIndex)
 		}
 	}
 	return items

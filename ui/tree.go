@@ -8,6 +8,7 @@ import (
 	"github.com/onix-engine/onix/ecs"
 	"github.com/onix-engine/onix/graphics"
 	"github.com/onix-engine/onix/internal/errutil"
+	"github.com/onix-engine/onix/internal/reuse"
 	"github.com/onix-engine/onix/internal/smallsort"
 	"github.com/onix-engine/onix/scene"
 	onixtext "github.com/onix-engine/onix/text"
@@ -117,7 +118,26 @@ type treeNodeState[T comparable] struct {
 }
 
 type treeNodesScratch[T comparable] struct{}
-type treeStatesScratch[T comparable] struct{}
+type treeTopology[T comparable] struct {
+	rows           []treeNodeState[T]
+	version, scope uint64
+	retention      reuse.Retention
+	ttl            uint8
+	valid          bool
+}
+
+func (cache *treeTopology[T]) MaintainCache() {
+	if cache.ttl == 0 {
+		return
+	}
+	cache.ttl--
+	if cache.ttl == 0 {
+		*cache = treeTopology[T]{}
+		return
+	}
+	cache.rows = cache.retention.Trim(cache.rows, 64)
+}
+
 type treeVisibleCountsScratch[T comparable] struct{}
 
 // treeRow holds the generated visuals and routes clicks to the typed node.
@@ -160,7 +180,7 @@ func SpawnTree[T comparable](world *ecs.World, opts TreeOptions[T]) ecs.Entity {
 	iconWidths.update(theme, &style)
 	_ = world.Insert(tree, iconWidths)
 	putStyleOverride(world, tree, opts.Style)
-	depthByID := map[T]int{}
+	depthByID := make(map[T]int, len(opts.Nodes))
 	rowVisualHeight := treeRowVisualHeight(rowHeight)
 	rowInset := treeRowInset(rowHeight)
 	for i, spec := range opts.Nodes {
@@ -228,39 +248,52 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 		theme = DefaultTheme()
 	}
 	defaults := treeStyleFor(world, theme)
-	nodes := world.FrameScratchMap[treeNodesScratch[T], treeNodeKey[T], int]()
-	states := world.FrameScratch[treeStatesScratch[T], treeNodeState[T]]()
-	defer states.ReleaseUnused()
-	for entity, access := range world.Query[TreeNode[T]]().All {
-		node := access.Get()
-
-		states.Values = append(states.Values, treeNodeState[T]{entity: entity, node: node})
-	}
-	smallsort.SortFunc(states.Values, func(a, b treeNodeState[T]) int {
-		if a.node.Tree == b.node.Tree {
-			return cmp.Compare(a.node.Order, b.node.Order)
+	cache := world.ScopeValue[treeNodesScratch[T], treeTopology[T]]()
+	cache.ttl = reuse.RetentionFrames
+	version, _ := world.ComponentRevision[TreeNode[T]]()
+	_, scope := world.QueryScopeKey()
+	if !cache.valid || cache.version != version || cache.scope != scope {
+		cache.valid = false
+		nodes := world.FrameScratchMap[treeNodesScratch[T], treeNodeKey[T], int]()
+		old := cache.rows
+		rows := old[:0]
+		for entity, access := range world.Query[TreeNode[T]]().All {
+			rows = append(rows, treeNodeState[T]{entity: entity, node: access.Get()})
 		}
-		return cmp.Compare(a.node.Tree, b.node.Tree)
-	})
-	for i := range states.Values {
-		node := &states.Values[i].node
-		nodes[treeNodeKey[T]{tree: node.Tree, id: node.ID}] = i
+		if len(rows) < len(old) {
+			clear(old[len(rows):])
+		}
+		smallsort.SortFunc(rows, func(a, b treeNodeState[T]) int {
+			if a.node.Tree == b.node.Tree {
+				return cmp.Compare(a.node.Order, b.node.Order)
+			}
+			return cmp.Compare(a.node.Tree, b.node.Tree)
+		})
+		for i := range rows {
+			node := &rows[i].node
+			nodes[treeNodeKey[T]{tree: node.Tree, id: node.ID}] = i
+		}
+		cache.rows = rows
+		for i := range rows {
+			if _, err := treeNodeVisible(nodes, rows, i); err != nil {
+				return err
+			}
+		}
+		cache.version, cache.scope, cache.valid = version, scope, true
 	}
+	rows := cache.rows
 	visibleCountByTree := world.FrameScratchMap[treeVisibleCountsScratch[T], ecs.Entity, int]()
-	for i := 0; i < len(states.Values); {
-		entity := states.Values[i].node.Tree
+	for i := 0; i < len(rows); {
+		entity := rows[i].node.Tree
 		tree, exists := world.Get[Tree[T]](entity)
 		inset := treeRowInset(tree.RowHeight)
 		visibleCount := 0
 		style := styleFor(world, entity, defaults)
 		rowHeight := treeRowVisualHeight(tree.RowHeight)
-		widths := treeIconWidths(world, entity, theme, style)
-		for ; i < len(states.Values) && states.Values[i].node.Tree == entity; i++ {
-			visible, err := treeNodeVisible(nodes, states.Values, i)
-			if err != nil {
-				return err
-			}
-			row := &states.Values[i]
+		var widths treeIconWidthCache
+		for ; i < len(rows) && rows[i].node.Tree == entity; i++ {
+			row := &rows[i]
+			visible := row.visibility == treeVisible
 			y := float32(0)
 			if visible && exists {
 				y = float32(visibleCount)*tree.RowHeight + inset
@@ -286,6 +319,9 @@ func syncTree[T comparable](context *ecs.SystemContext) error {
 			state.Disabled = state.Disabled || node.Disabled
 			applySurface(world, row.entity, tree.Width, rowHeight, style.Row.Resolve(selected, state))
 			if parts := world.GetRef[treeRow](row.entity); parts != nil {
+				if !widths.valid {
+					widths = treeIconWidths(world, entity, theme, style)
+				}
 				icon := treeNodeIcon(style, node.Leaf, node.Expanded)
 				iconWidth := widths.width(node.Leaf, node.Expanded)
 				syncTreeVisuals(world, parts.indicator, parts.label, node.Label, node.Depth, rowHeight, iconWidth, icon, node.treeIndicatorColor(theme), theme.Text, visible)

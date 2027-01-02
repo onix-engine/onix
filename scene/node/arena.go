@@ -2,7 +2,6 @@ package node
 
 import (
 	"math/bits"
-	"slices"
 	"strings"
 )
 
@@ -11,6 +10,7 @@ import (
 // Reset invalidates all previous node pointers.
 type Arena struct {
 	blocks [][]Node
+	spare  []*Node
 	used   int
 }
 
@@ -45,7 +45,7 @@ func (a *Arena) clone(source *Node, packed map[string]string) *Node {
 		n.Data = packed[source.Data]
 		n.copyCompactAttributes(source, packed)
 	}
-	n.Children = slices.Grow(n.Children, len(source.Children))
+	a.ReserveChildren(n, len(source.Children))
 	for _, child := range source.Children {
 		if child != nil {
 			n.AppendChild(a.clone(child, packed))
@@ -54,6 +54,20 @@ func (a *Arena) clone(source *Node, packed map[string]string) *Node {
 		}
 	}
 	return n
+}
+
+// ReserveChildren reserves space for count children from the arena.
+// The capacity boundary keeps a future append out of adjacent sibling lists.
+func (a *Arena) ReserveChildren(n *Node, count int) {
+	if count <= cap(n.Children) {
+		return
+	}
+	if count > len(a.spare) {
+		a.spare = make([]*Node, max(count, min(256, max(8, a.used))))
+	}
+	children := a.spare[:len(n.Children):count]
+	copy(children, n.Children)
+	n.Children, a.spare = children, a.spare[count:]
 }
 
 func (a *Arena) Reset() {

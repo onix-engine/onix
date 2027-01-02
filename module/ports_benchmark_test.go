@@ -68,7 +68,7 @@ func BenchmarkPortBinding(b *testing.B) {
 			for b.Loop() {
 				for i := range s.modules {
 					c := &s.modules[i]
-					r.initContext(c, s, nil, true)
+					r.initContext(c, s, i, nil, true)
 					if err := install(c); err != nil {
 						b.Fatal(err)
 					}
